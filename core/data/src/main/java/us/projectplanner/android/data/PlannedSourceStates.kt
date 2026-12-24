@@ -22,6 +22,7 @@ internal class PlannedSourceStates(private val size: Int) {
     private val failed = BooleanArray(size)
     private val pending = BooleanArray(size)
     private val server = BooleanArray(size)
+    private val refused = BooleanArray(size)
 
     /** A listener is (re)registered for [index]: it has not answered from the server since. */
     fun attached(index: Int) {
@@ -35,6 +36,7 @@ internal class PlannedSourceStates(private val size: Int) {
      */
     fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true) {
         failed[index] = false
+        refused[index] = false
         val held = latest[index].orEmpty()
         latest[index] = if (liveMerge) LiveSnapshotMerge.apply(held, documents, fromCache, StoredDocument::id) ?: held else documents
         cached[index] = fromCache || pendingWrites
@@ -54,6 +56,7 @@ internal class PlannedSourceStates(private val size: Int) {
         latest[index] = emptyList()
         cached[index] = false
         server[index] = true
+        refused[index] = true
     }
 
     fun rows(): PlannedRows {
@@ -68,6 +71,14 @@ internal class PlannedSourceStates(private val size: Int) {
             failedSources = failed.count { it },
             pendingWrites = pending.any { it },
             serverAnswered = answered,
+            sources = List(size) { i ->
+                when {
+                    refused[i] -> SourceAnswer.Refused
+                    failed[i] -> SourceAnswer.Failed
+                    server[i] && latest[i] != null -> SourceAnswer.Server
+                    else -> SourceAnswer.Waiting
+                }
+            },
         )
     }
 }

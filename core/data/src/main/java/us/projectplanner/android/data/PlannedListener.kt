@@ -39,7 +39,33 @@ data class PlannedRows(
      * write does not turn it back off (that is [pendingWrites]). iOS: `DataParityListenerLedger.Snapshot.serverSnapshot`.
      */
     val serverAnswered: Boolean = !fromCache,
-)
+    /**
+     * What each source of the plan has said so far, in the plan's order (one per document for [PlannedQuery.Documents]),
+     * for a page that reads several people in one listener and must know whose answer is missing. Empty from a listener
+     * that does not say; [source] then reads the whole answer's flags.
+     */
+    val sources: List<SourceAnswer> = emptyList(),
+) {
+    /** [sources] at [index], or what the whole answer says when the listener named no sources. */
+    fun source(index: Int): SourceAnswer = sources.getOrNull(index) ?: when {
+        failedSources > 0 -> SourceAnswer.Failed
+        fromCache -> SourceAnswer.Waiting
+        else -> SourceAnswer.Server
+    }
+}
+
+/** Where one source of a [PlannedListener] stands. */
+enum class SourceAnswer {
+    /** No server answer yet (nothing, or only what the phone holds). */
+    Waiting,
+    Server,
+
+    /** Failed, and being asked again. */
+    Failed,
+
+    /** A single document that was refused or is gone: not asked again. */
+    Refused,
+}
 
 /**
  * Runs a rulebook read plan as live Firestore listeners: one per plan entry (one per document for

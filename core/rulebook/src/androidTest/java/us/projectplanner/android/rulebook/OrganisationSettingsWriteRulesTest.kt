@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -140,5 +141,45 @@ class OrganisationSettingsWriteRulesTest {
         assertEquals(json("""{"enabled":true,"start":"08:00","end":"13:00"}"""), engine.resolveWeekendCoverageDay(coverage, true, policy, "saturday"))
         assertEquals(json("""{"enabled":true,"start":"07:30","end":"16:00"}"""), engine.resolveWeekendCoverageDay(coverage, true, policy, "sunday"))
         assertEquals(json("""{"enabled":false,"start":"07:30","end":"16:00"}"""), engine.resolveWeekendCoverageDay(coverage, false, policy, "sunday"))
+    }
+
+    @Test fun theCutOffsMinutesAndItsTimes() = runTest {
+        assertEquals(14 * 60 + 30, engine.materialCutOffClockMinutes(json("""{"materialCutOffHour":14,"materialCutOffMinute":30}""")))
+        assertEquals(
+            listOf("00:00", "23:30"),
+            engine.formatMaterialCutOffClocks(listOf(json("""{"materialCutOffHour":0,"materialCutOffMinute":0}"""), json("""{"materialCutOffHour":23,"materialCutOffMinute":30}"""))),
+        )
+        assertEquals(emptyList<String>(), engine.formatMaterialCutOffClocks(emptyList()))
+    }
+
+    /** Every contract case (1.154.0, P111 (a)): the fields to save, or the sentence that refuses them. */
+    @Test fun theLeaveDefaultsAreTheContracts() = runTest {
+        val cases = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("annualLeaveDefaultsWriteFields") }
+        assertTrue("cases: ${cases.size}", cases.size >= 6)
+        for (c in cases) {
+            val (defaults, region) = c.getValue("args").jsonArray
+            val expected = c.getValue("expected").jsonObject
+            assertEquals(
+                c["name"].toString(),
+                if (expected["ok"] == JsonPrimitive(true)) LeaveDefaultsWrite.Fields(expected.getValue("set").jsonObject)
+                else LeaveDefaultsWrite.Refused((expected["message"] as JsonPrimitive).content),
+                engine.annualLeaveDefaultsWriteFields(defaults.jsonObject, (region as JsonPrimitive).content),
+            )
+        }
+    }
+
+    @Test fun theLeaveYearIsTwelveMonthsWhicheverMonthIsChosen() = runTest {
+        for (start in 1..12) assertEquals(start, engine.leaveYearStartMonth(engine.leaveYearEndMonth(start)!!))
+        assertEquals(1, engine.leaveYearStartMonth(12))
+        assertEquals(4, engine.leaveYearStartMonth(3))
+    }
+
+    @Test fun theCapOnDaysCarriedOver() = runTest {
+        assertEquals(Answered(5.0), engine.parseMaxCarryOverDays("5"))
+        assertEquals(Answered(2.5), engine.parseMaxCarryOverDays(" 2.4 "))
+        assertEquals(Answered<Double>(null), engine.parseMaxCarryOverDays(""))
+        assertEquals(Answered<Double>(null), engine.parseMaxCarryOverDays("lots"))
+        assertEquals(5.0, engine.suggestedMaxCarryOverDays())
     }
 }

@@ -5,6 +5,8 @@ import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -31,6 +33,14 @@ import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CompanyDetailsView
 import us.projectplanner.android.data.CurrencyView
 import us.projectplanner.android.data.CutOffDraft
+import androidx.compose.ui.test.performScrollTo
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.data.DeadlineRow
+import us.projectplanner.android.data.DeadlineEdit
+import us.projectplanner.android.data.OrgSettingsSave
+import us.projectplanner.android.data.OrgChoice
+import us.projectplanner.android.data.LeaveDefaultsDraft
+import us.projectplanner.android.data.LeaveDefaultsBase
 import us.projectplanner.android.data.CutOffView
 import us.projectplanner.android.data.LeaveDefaultsView
 import us.projectplanner.android.data.OrgSettingsEditBase
@@ -380,5 +390,128 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag("orgSettings.payRuns.mode.recurring_timeframe"))
         rule.onNodeWithTag("orgSettings.payRuns.mode.recurring_timeframe").assertUsable()
         rule.assertTextsNotCut("orgSettings.payRuns.mode.recurring_timeframe")
+    }
+
+    // MARK: Annual leave and the cut-off time (A73, A75)
+
+    private val leaveBase = warningsBase.copy(
+        cutOff = CutOffDraft(on = true, minutes = 14 * 60),
+        leave = LeaveDefaultsBase(
+            LeaveDefaultsDraft("28", 1, 12, carriesOver = true, maxCarry = "", regionId = "GB-ENG-WLS"),
+            regions = listOf(OrgChoice("GB-ENG-WLS", "England & Wales"), OrgChoice("GB-SCT", "Scotland")), savedRegionTitle = "England & Wales", suggestedMaxCarry = "5",
+        ),
+    )
+
+    private fun scrollLeave(tag: String) = rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun anAdminEditsTheLeaveDefaultsAsIos() {
+        val admin = settings.copy(edit = leaveBase)
+        assertEquals(true, editable(OrgSection.Leave, admin, OrgEditState(mayEdit = true)))
+        assertEquals(false, editable(OrgSection.Leave, settings.copy(edit = leaveBase.copy(leave = null)), OrgEditState(mayEdit = true)))
+        val drafts = mutableListOf<LeaveDefaultsDraft>()
+        val months = mutableListOf<String>()
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Leave, admin, OrgEditState(mayEdit = true),
+                OrgEditActions(leave = { drafts += it }, leaveStart = { months += "start $it" }, leaveEnd = { months += "end $it" }), onBack = {},
+            )
+        }
+        rule.onNodeWithTag("orgSettings.leave.days").performTextReplacement("27.5")
+        assertEquals("27.5", drafts.last().days)
+        scrollLeave("orgSettings.leave.start")
+        rule.onNodeWithTag("orgSettings.leave.start").performClick()
+        rule.onNodeWithTag("orgSettings.leave.start.4").performClick()
+        scrollLeave("orgSettings.leave.end")
+        rule.onNodeWithTag("orgSettings.leave.end").performClick()
+        rule.onNodeWithTag("orgSettings.leave.end.3").performClick()
+        assertEquals(listOf("start 4", "end 3"), months)
+        scrollLeave("orgSettings.leave.year")
+        rule.onNodeWithText("Leave year: 1 January – end of December").assertIsDisplayed()
+        scrollLeave("orgSettings.leave.carryMax")
+        rule.onNodeWithTag("orgSettings.leave.carry").performClick()
+        assertEquals(false, drafts.last().carriesOver)
+        scrollLeave("orgSettings.leave.region")
+        rule.onNodeWithTag("orgSettings.leave.region").performClick()
+        rule.onNodeWithTag("orgSettings.leave.region.GB-SCT").performClick()
+        assertEquals("GB-SCT", drafts.last().regionId)
+    }
+
+    @Test fun leaveDaysThatAreNoNumberAreExplained() {
+        val edit = OrgEditState(mayEdit = true, notes = mapOf(OrgSettingsSave.Leave to OrgNote.LeaveDaysNeeded))
+        rule.setContent { OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), edit, OrgEditActions(), onBack = {}) }
+        rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasText("Enter a valid annual leave allowance (a positive number of days)."))
+        rule.onNodeWithText("Enter a valid annual leave allowance (a positive number of days).").assertIsDisplayed()
+    }
+
+    @Test fun theLeaveDefaultsFitEveryPhone() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true), OrgEditActions(), onBack = {})
+    }) {
+        listOf("days", "start", "end", "carry", "carryMax", "region").forEach { name ->
+            scrollLeave("orgSettings.leave.$name")
+            rule.onNodeWithTag("orgSettings.leave.$name").assertUsable()
+        }
+    }
+
+    @Test fun theCutOffTimeIsChosenFromTheList() {
+        val drafts = mutableListOf<CutOffDraft>()
+        val edit = OrgEditState(mayEdit = true, cutOffTimes = listOf(OrgChoice("570", "09:30"), OrgChoice("840", "14:00")))
+        var state by mutableStateOf(edit)
+        rule.setContent { OrgSettingsEditContent(OrgSection.CutOff, settings.copy(edit = leaveBase), state, OrgEditActions(cutOff = { drafts += it }), onBack = {}) }
+        rule.onNodeWithText("The iPhone app reminds managers daily at 14:00; Android does not yet.").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.cutOff.time").performClick()
+        rule.onNodeWithTag("orgSettings.cutOff.time.570").performClick()
+        assertEquals(CutOffDraft(on = true, minutes = 570), drafts.single())
+        state = edit.copy(cutOff = drafts.single())
+        rule.onNodeWithText("The iPhone app reminds managers daily at 09:30; Android does not yet.").assertIsDisplayed()
+        // Off, there is nothing to choose.
+        state = edit.copy(cutOff = CutOffDraft(on = false, minutes = 840))
+        rule.onNodeWithTag("orgSettings.cutOff.time").assertIsNotEnabled()
+        rule.onNodeWithTag("orgSettings.cutOff.saturday").assertIsNotEnabled()
+        rule.onNodeWithText("Turn on the notification to choose a time").assertIsDisplayed()
+    }
+
+    // MARK: Timesheet reminders (A76)
+
+    private val deadlineRows = listOf(
+        DeadlineRow("20th", 19, "", 17 * 60, "17:00", 17, "", 8 * 60, "08:00", customised = true, preview = "Timesheets need to be submitted by close of play on the 19th for payment on the 20th."),
+        DeadlineRow(null, 0, "", 17 * 60, "17:00", 0, "", 8 * 60, "08:00", customised = false, preview = ""),
+    )
+
+    private fun scrollPay(tag: String) = rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun anAdminSetsTheTimesheetDeadlines() {
+        val edits = mutableListOf<Any>()
+        val state = payRunsState.copy(deadlines = Answered(deadlineRows), cutOffTimes = listOf(OrgChoice("570", "09:30"), OrgChoice("1020", "17:00")))
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), state, OrgEditActions(deadline = { i, e -> edits += i to e }, deadlineReset = { edits += it }), onBack = {})
+        }
+        scrollPay("orgSettings.payRuns.deadline.0.preview")
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.0.paid").assertTextEquals("Paid on the 20th")
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.0.day").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.0.day.2").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.0.time").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.0.time.570").performClick()
+        scrollPay("orgSettings.payRuns.deadline.0.reset")
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.0.reset").performClick()
+        assertEquals(listOf<Any>(0 to DeadlineEdit(deadlineDay = 2), 0 to DeadlineEdit(deadlineMinutes = 570), 0), edits)
+        // The second run has no payment date yet: nothing to choose, and why.
+        scrollPay("orgSettings.payRuns.deadline.1.day")
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.1.day").assertIsNotEnabled()
+        rule.onNodeWithTag("orgSettings.payRuns.deadline.1.paid").assertTextEquals("Set a payment date above")
+    }
+
+    @Test fun noDeadlineAnswerSaysSo() {
+        rule.setContent { OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState.copy(deadlines = Answered(null)), OrgEditActions(), onBack = {}) }
+        scrollPay("orgSettings.payRuns.deadlines.empty")
+        rule.onNodeWithTag("orgSettings.payRuns.deadlines.empty").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    @Test fun theDeadlinesFitEveryPhone() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState.copy(deadlines = Answered(deadlineRows)), OrgEditActions(), onBack = {})
+    }) {
+        scrollPay("orgSettings.payRuns.deadline.0")
+        listOf("day", "time", "notifyDay", "notifyTime", "reset").forEach { name ->
+            rule.onNodeWithTag("orgSettings.payRuns.deadline.0.$name").performScrollTo().assertUsable()
+        }
     }
 }

@@ -1,0 +1,188 @@
+package us.projectplanner.android.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.LeaveTeamRow
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.annualLeaveBalances
+import us.projectplanner.android.rulebook.annualLeaveBankHolidayRanges
+import us.projectplanner.android.rulebook.annualLeaveEmploymentInputs
+import us.projectplanner.android.rulebook.annualLeaveTeamPersonRows
+import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustmentsEach
+import us.projectplanner.android.rulebook.leaveAllowanceDaysTexts
+import us.projectplanner.android.rulebook.leaveOperativeRowIdsForAccounts
+import us.projectplanner.android.rulebook.personPayProfileIdsEach
+import us.projectplanner.android.rulebook.text
+
+/** A person on Annual leave → Team: their id and their row's words (`annualLeaveTeamPersonRow`). */
+data class TeamListPerson(val id: String, val row: LeaveTeamRow)
+
+/**
+ * One Team person's balance as the Team page needs it (iOS `teamBalance(for:)`), every figure `annualLeaveBalance`'s and
+ * every text `leaveAllowanceDaysText`'s.
+ */
+data class TeamPersonBalance(
+    val hasAllowance: Boolean,
+    /** Days left; null without an allowance. */
+    val remaining: Double?,
+    /** Approved leave this leave year: what "Days booked" adds up. */
+    val taken: Double,
+    /**
+     * The allowance [remaining] is out of. Null without an allowance, and while this leave year has manual adjustments:
+     * no rulebook answer gives the total with them, and Kotlin does not add them up (proposal P676).
+     */
+    val allowance: Double?,
+    /** The figure on the row: [remaining], or the days taken without an allowance. */
+    val figureText: String,
+    /** [allowance] in words, or null when it is. */
+    val allowanceText: String?,
+)
+
+/**
+ * The Team's balances, by person id.
+ *
+ * @property settled nobody's is still loading.
+ * @property missing somebody's could not be had (offline, refused, no bank holidays): the days booked by the whole team
+ *   are then not known.
+ */
+data class TeamBalances(val byPerson: Map<String, TeamPersonBalance>, val settled: Boolean, val missing: Boolean)
+
+/** Whose records a Team person's balance is worked out from: their account, and what the viewer may read of it. */
+internal data class TeamBalanceSubject(
+    val personId: String,
+    /** Whose pay record gives the employment type, in the order tried (`personPayProfileIds`). */
+    val payIds: List<String>,
+    /** The id whose adjustments are read, or null when `canViewAnnualLeaveAdjustments` does not allow the viewer. */
+    val adjustmentsId: String?,
+)
+
+/** The Team list's rows and balances. Every answer is the rulebook's; Kotlin passes the inputs and matches them up by id. */
+internal object TeamLeave {
+    /**
+     * Each of [people]'s row (`annualLeaveTeamPersonRow`), with their account and the `operatives` row that is theirs
+     * (`leaveOperativeRowIdForAccount`; a catalogue person is their own row). Null when the engine had no answer.
+     */
+    suspend fun rows(engine: RulebookEngine, people: List<JsonObject>, users: List<JsonObject>, operatives: List<JsonObject>): List<TeamListPerson>? {
+        val accounts = users.associateBy { it.text("id") }
+        val operativesById = operatives.associateBy { it.text("id") }
+        val withAccount = people.filter { it.text("id") in accounts }
+        val rowIds = engine.leaveOperativeRowIdsForAccounts(
+            withAccount.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) },
+            operatives.map { row -> JsonObject(listOf("id", "email", "name", "firstName", "lastName").mapNotNull { key -> row[key]?.let { key to it } }.toMap()) },
+        ) ?: return null
+        val rowIdOf = withAccount.mapNotNull { it.text("id") }.zip(rowIds).toMap()
+        val asked = people.map { person ->
+            val id = person.text("id")
+            val account = accounts[id]
+            if (account != null) account to rowIdOf[id]?.let(operativesById::get) else null to (operativesById[id] ?: person)
+        }
+        val rows = engine.annualLeaveTeamPersonRows(asked) ?: return null
+        return people.zip(rows) { person, row -> TeamListPerson(person.text("id") ?: return null, row) }
+    }
+
+    /** Who of [people] has an account, and what [viewer] may read for each one's balance. Null when the engine had no answer. */
+    suspend fun subjects(engine: RulebookEngine, viewer: JsonObject, people: List<JsonObject>, users: List<JsonObject>): List<TeamBalanceSubject>? {
+        val accounts = users.associateBy { it.text("id") }
+        val subjects = people.mapNotNull { accounts[it.text("id")] }
+        val may = engine.canViewAnnualLeaveAdjustmentsEach(viewer, subjects, users) ?: return null
+        val payIds = engine.personPayProfileIdsEach(subjects) ?: return null
+        return subjects.indices.map { i ->
+            val id = subjects[i].text("id") ?: return null
+            TeamBalanceSubject(id, payIds[i], if (may[i]) id else null)
+        }
+    }
+
+    /** What each balance is worked out from, before the leave: null in its place while the pay record is not known. */
+    suspend fun bases(
+        engine: RulebookEngine,
+        accounts: List<JsonObject>,
+        pay: List<LeavePayRecord>,
+        defaults: JsonObject,
+        today: String,
+        zone: String,
+    ): List<Map<String, JsonElement>?>? {
+        val inputs = accounts.zip(pay).withIndex().mapNotNull { (i, one) ->
+            (one.second as? LeavePayRecord.On)?.let { i to LeaveBalanceInputs.employmentInput(it, LeaveBalanceInputs.storedEmployment(one.first)) }
+        }
+        val answers = inputs.map { it.first }.zip(engine.annualLeaveEmploymentInputs(inputs.map { it.second }) ?: return null).toMap()
+        return accounts.zip(pay).withIndex().map { (i, one) ->
+            val (account, record) = one
+            val employment: JsonElement? = when (record) {
+                LeavePayRecord.Off -> LeaveBalanceInputs.storedEmployment(account)
+                is LeavePayRecord.On -> answers[i] ?: return null
+                LeavePayRecord.RulesUnavailable -> return null
+                LeavePayRecord.Loading, LeavePayRecord.Unavailable -> null
+            }
+            employment?.let { LeaveBalanceInputs.base(account, defaults, it, today, zone) }
+        }
+    }
+
+    /** The calendar years whose bank holidays [bases] need, in the same order ([LeaveBalanceInputs.rangeYears]). */
+    suspend fun years(engine: RulebookEngine, bases: List<Map<String, JsonElement>?>): List<List<Int>?>? {
+        val known = bases.filterNotNull()
+        val ranges = (engine.annualLeaveBankHolidayRanges(known.map(::JsonObject)) ?: return null).map { range ->
+            (range["years"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: return null } ?: return null
+        }.iterator()
+        return bases.map { if (it == null) null else ranges.next() }
+    }
+
+    /**
+     * The balances of [subjects]: a figure only with the pay record, the bank holidays of its own leave years and the
+     * adjustments, as one person's page ([LeaveBalanceInputs.decide]). Null when the engine had no answer.
+     */
+    suspend fun balances(
+        engine: RulebookEngine,
+        subjects: List<TeamBalanceSubject>,
+        pay: List<LeavePayRecord>,
+        adjustments: List<LeaveAdjustments>,
+        bases: List<Map<String, JsonElement>?>,
+        holidays: List<HolidayStatus?>,
+        records: Map<String, List<JsonObject>>,
+        nonWorking: List<String>,
+    ): TeamBalances? {
+        if (adjustments.any { it is LeaveAdjustments.RulesUnavailable }) return null
+        var loading = false
+        var missing = false
+        val ready = subjects.indices.filter { i ->
+            val rows = adjustments[i] as? LeaveAdjustments.Rows
+            when {
+                pay[i] is LeavePayRecord.Unavailable || holidays[i] == HolidayStatus.Missing || rows?.failed == true -> { missing = true; false }
+                bases[i] == null || holidays[i] != HolidayStatus.Loaded || rows == null -> { loading = true; false }
+                else -> true
+            }
+        }
+        val answers = engine.annualLeaveBalances(ready.map { i ->
+            leaveBalanceInput(bases[i]!!, records[subjects[i].personId].orEmpty(), nonWorking, (adjustments[i] as LeaveAdjustments.Rows).rows)
+        }) ?: return null
+        val figures = answers.map { figuresOf(it) ?: return null }
+        val shown = engine.leaveAllowanceDaysTexts(figures.map { it.remaining ?: it.used }) ?: return null
+        val allowances = engine.leaveAllowanceDaysTexts(figures.mapNotNull { it.allowance })?.iterator() ?: return null
+        val byPerson = ready.withIndex().associate { (n, i) ->
+            val f = figures[n]
+            subjects[i].personId to TeamPersonBalance(f.hasAllowance, f.remaining, f.taken, f.allowance, shown[n], f.allowance?.let { allowances.next() })
+        }
+        return TeamBalances(byPerson, settled = !loading, missing = missing)
+    }
+
+    private class Figures(val hasAllowance: Boolean, val remaining: Double?, val taken: Double, val used: Double, val allowance: Double?)
+
+    private fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+    /** `annualLeaveBalance`'s answer as the row reads it; null when it lacks a figure (never filled in). */
+    private fun figuresOf(balance: JsonObject): Figures? {
+        val hasAllowance = (balance["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
+        val adjusted = balance.number("adjustmentDays") ?: return null
+        return Figures(
+            hasAllowance = hasAllowance,
+            remaining = if (hasAllowance) balance.number("remaining") ?: return null else null,
+            taken = balance.number("taken") ?: return null,
+            used = balance.number("usedThisYear") ?: return null,
+            allowance = if (hasAllowance && adjusted == 0.0) balance.number("allowanceBeforeAdjustments") ?: return null else null,
+        )
+    }
+}

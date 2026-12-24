@@ -29,6 +29,8 @@ import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CurrencyChoice
 import us.projectplanner.android.data.CutOffDraft
 import us.projectplanner.android.data.HoursPreview
+import us.projectplanner.android.data.LeaveDefaultsDraft
+import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrgSettingsSave
 import us.projectplanner.android.data.OrgSettingsSaves
@@ -83,6 +85,8 @@ sealed interface OrgNote {
     data object RulesUnavailable : OrgNote
     /** The server has no `invoicing` map: the page stays read only (P111 (d)). */
     data object ReadOnly : OrgNote
+    /** Annual leave: days per year is not a number above zero (iOS's sentence). */
+    data object LeaveDaysNeeded : OrgNote
     /** The rulebook's sentence, the offline message, or the server's refusal. */
     data class Failed(val message: String) : OrgNote
     /** The logo's upload or link failed with Storage's [message] (blank: the page's own words for the logo). */
@@ -118,11 +122,16 @@ data class OrgEditState(
     val schedule: ScheduleOptionsDraft? = null,
     val newItem: String = "",
     val cutOff: CutOffDraft? = null,
+    /** The cut-off times offered; null until (or without) an answer. */
+    val cutOffTimes: List<OrgChoice>? = null,
+    val leave: LeaveDefaultsDraft? = null,
     val payRuns: PayRunsDraft? = null,
     val payChoices: PayRunChoices? = null,
     val reminderSummary: String? = null,
     /** "At a glance" for the payment runs draft (or the server's value while it is clean); null until it comes. */
     val payRunGlance: PayRunGlance? = null,
+    /** The payment runs draft's "Timesheet reminders" rows; null until they come, `Answered(null)` when the rules gave none. */
+    val deadlines: Answered<List<DeadlineRow>>? = null,
     val warnings: WarningsDraft? = null,
     /** The Warnings page's answers for the draft (or the server's value while it is clean); null until they come. */
     val warningsPreview: WarningsPreview? = null,
@@ -140,6 +149,7 @@ data class OrgEditState(
             OrgSettingsSave.CutOff -> cutOff != null && cutOff != base.cutOff
             OrgSettingsSave.PayRuns -> payRuns != null && base.payRuns != null && payRuns != base.payRuns
             OrgSettingsSave.Warnings -> warnings != null && base.warnings != null && warnings != base.warnings
+            OrgSettingsSave.Leave -> leave != null && base.leave != null && leave != base.leave?.draft
         }
     }
 }
@@ -183,7 +193,8 @@ class OrgSettingsEditController(
             val currencies = saves.currencyChoices()
             val payChoices = saves.payRunChoices()
             val logoHint = saves.logoHint()
-            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices, logoHint = logoHint) }
+            val cutOffTimes = saves.cutOffTimes()
+            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices, logoHint = logoHint, cutOffTimes = cutOffTimes) }
         }
         // "At a glance" needs the organisation's zone: asked again once the session is known.
         refreshReminder()
@@ -219,7 +230,7 @@ class OrgSettingsEditController(
         mutable.update {
             val waiting = it.notes.filterValues { note -> note is OrgNote.WaitingForServer }
             OrgEditState(
-                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoHint = it.logoHint,
+                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoHint = it.logoHint, cutOffTimes = it.cutOffTimes,
                 saving = if (waiting.isEmpty()) null else it.saving, notes = waiting,
             )
         }
@@ -424,6 +435,33 @@ class OrgSettingsEditController(
 
     fun cutOff(draft: CutOffDraft) = mutable.update { it.copy(cutOff = draft, notes = it.notes - OrgSettingsSave.CutOff) }
 
+    // MARK: Annual leave
+
+    fun currentLeave(): LeaveDefaultsDraft? = mutable.value.leave ?: base?.leave?.draft
+
+    fun leave(draft: LeaveDefaultsDraft) = mutable.update { it.copy(leave = draft, notes = it.notes - OrgSettingsSave.Leave) }
+
+    /** "Starts" chose a month: the end follows, so the leave year stays 12 months (`leaveYearEndMonth`). */
+    fun leaveStart(month: Int) = moveLeaveYear { saves.withLeaveStart(it, month) }
+
+    /** "Ends" chose a month: the start follows (`leaveYearStartMonth`). */
+    fun leaveEnd(month: Int) = moveLeaveYear { saves.withLeaveEnd(it, month) }
+
+    /** No answer: the months stay and the page says "Couldn't load the rules — try again". */
+    private fun moveLeaveYear(move: suspend (LeaveDefaultsDraft) -> LeaveDefaultsDraft?) {
+        if (mutable.value.saving != null) return
+        val now = currentLeave() ?: return
+        scope.launch {
+            val moved = move(now)
+            if (moved == null) {
+                mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.Leave to OrgNote.RulesUnavailable)) }
+                return@launch
+            }
+            // What was typed meanwhile stays: only the months are the answer's.
+            currentLeave()?.let { leave(it.copy(startMonth = moved.startMonth, endMonth = moved.endMonth)) }
+        }
+    }
+
     // MARK: Payment runs
 
     fun currentPayRuns(): PayRunsDraft? = mutable.value.payRuns ?: base?.payRuns
@@ -479,6 +517,26 @@ class OrgSettingsEditController(
         }
     }
 
+    /** Timesheet reminder [index]: a day or time was chosen, so the row is the admin's own from now on (iOS `customiseTimesheet`). */
+    fun deadline(index: Int, edit: DeadlineEdit) = moveDeadlines { saves.withDeadline(it, index, edit) }
+
+    /** "Reset to payment-day defaults" (iOS `resetTimesheet`). */
+    fun deadlineReset(index: Int) = moveDeadlines { saves.withDeadlineReset(it, index) }
+
+    private fun moveDeadlines(move: suspend (PayRunsDraft) -> PayRunsDraft?) {
+        if (mutable.value.saving != null) return
+        val now = currentPayRuns() ?: return
+        scope.launch {
+            val moved = move(now)
+            if (moved == null) {
+                mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.PayRuns to OrgNote.RulesUnavailable)) }
+                return@launch
+            }
+            // What was typed meanwhile stays: only the rows are the answer's.
+            currentPayRuns()?.let { payRuns(it.copy(timesheetSubmission = moved.timesheetSubmission)) }
+        }
+    }
+
     /** The payment runs page's answers for the draft: the reminder line, and "At a glance". */
     private fun refreshReminder() {
         val draft = currentPayRuns() ?: return
@@ -486,6 +544,10 @@ class OrgSettingsEditController(
         scope.launch {
             val line = saves.reminderSummary(days)
             if (currentPayRuns()?.reminderDays == days) mutable.update { it.copy(reminderSummary = line) }
+        }
+        scope.launch {
+            val rows = Answered(saves.deadlineRows(draft))
+            if (currentPayRuns() == draft) mutable.update { it.copy(deadlines = rows) }
         }
         val zone = session?.timeZone ?: return
         scope.launch {
@@ -604,6 +666,7 @@ class OrgSettingsEditController(
                 }
             }
             OrgSettingsSave.Warnings -> launchSave(page) { saves.saveWarnings(s, st.warnings!!) }
+            OrgSettingsSave.Leave -> launchSave(page) { saves.saveLeaveDefaults(s, st.leave!!) }
         }
     }
 
@@ -733,6 +796,7 @@ class OrgSettingsEditController(
         OrgSettingsSave.CutOff -> copy(cutOff = null)
         OrgSettingsSave.PayRuns -> copy(payRuns = null)
         OrgSettingsSave.Warnings -> copy(warnings = null)
+        OrgSettingsSave.Leave -> copy(leave = null)
     }
 
     private fun note(result: SettingsSave): OrgNote = when (result) {
@@ -740,6 +804,7 @@ class OrgSettingsEditController(
         SettingsSave.NotAllowed -> OrgNote.NotAllowed
         SettingsSave.RulesUnavailable -> OrgNote.RulesUnavailable
         SettingsSave.ReadOnly -> OrgNote.ReadOnly
+        SettingsSave.LeaveDaysNeeded -> OrgNote.LeaveDaysNeeded
         is SettingsSave.Offline -> OrgNote.Failed(result.message)
         is SettingsSave.Invalid -> OrgNote.Failed(result.message)
         is SettingsSave.Failed -> if (result.code == LOGO_UPLOAD_FAILED_CODE) OrgNote.LogoFailed(result.message) else OrgNote.Failed(result.message)

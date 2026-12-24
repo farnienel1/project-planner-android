@@ -1,10 +1,14 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -18,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,9 +68,18 @@ class AnnualLeaveContentTest {
     private val cancelling = LeaveListRow("h4", "Wed 30 Dec", "PM", "cancelling", "Cancellation pending", "amber")
     private val waiting = LeaveRow("h2", "Ollie Op", "Fri 18 Dec · AM · 0.5 days", cancellation = false, alsoOff = "Also off: Bob Fox")
 
-    private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(TeamPersonRow("ollie", "Ollie Op", "operative"))) = LeaveUi.Ready(
+    private val ollie = TeamPersonRow("ollie", "Ollie Op", "Electrician", TeamRowBalance("12.5", hasAllowance = true, allowance = "25", over = false))
+
+    /** `teamLeaveHero`'s words, as node printed them for these counts (rulebook 1.164.0). */
+    private val teamHeroUi = TeamHeroUi(
+        "TEAM · Jan 2026 – Dec 2026", "2", "Away today", 0.5f, "3 soon",
+        listOf(TeamTile("requestsWaiting", "Requests waiting", "1"), TeamTile("people", "People", "4"), TeamTile("daysBooked", "Days booked", "18.5")),
+    )
+
+    private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(ollie)) = LeaveUi.Ready(
         page = page, teamVisible = teamVisible, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        teamYearLabel = "Jan 2026 – Dec 2026", upcoming = listOf(mine, asked), requests = listOf(asked, declined), waiting = listOf(waiting), people = people,
+        teamHero = teamHeroUi, upcoming = listOf(mine, asked), requests = listOf(asked, declined), waiting = listOf(waiting),
+        team = TeamListUi(trades = listOf("Electrician", "Plumber"), people = people, teamIsEmpty = people.isEmpty()),
         teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.",
         teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
         teamDays = (1..31).map { d ->
@@ -78,7 +92,7 @@ class AnnualLeaveContentTest {
                 else -> TeamDayCell(key, d, "$d Dec", emptyList(), isToday = d == 8, colour = "none")
             }
         },
-        awayToday = 2, soonText = "3 soon", offline = false,
+        offline = false,
     )
 
     private val pages = mutableListOf<LeavePage>()
@@ -480,5 +494,89 @@ class AnnualLeaveContentTest {
         val style = layouts.single().layoutInput.style
         assertEquals("\"$text\" is rounded", PPFont.Rounded, style.fontFamily)
         assertEquals("\"$text\" is bold", FontWeight.Bold, style.fontWeight)
+    }
+
+    private val listCalls = mutableListOf<String>()
+    private val listActions = TeamListActions(onSearch = { listCalls += "search $it" }, onSort = { listCalls += "sort $it" }, onTrade = { listCalls += "trade $it" })
+
+    private fun showTeam(ui: LeaveUi) = rule.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, teamList = listActions) }
+
+    /** iOS `teamHero`'s third tile, and a dash while somebody's balance is not in. */
+    @Test fun daysBookedShowsOnceEverybodysBalanceIsIn() {
+        var ui by mutableStateOf(ready(page = LeavePage.Team))
+        rule.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}) }
+        rule.onNodeWithTag("leave.teamHero.daysBooked").assertTextEquals("18.5")
+        rule.onNodeWithTag("leave.teamHero.people").assertTextEquals("4")
+        ui = ui.copy(teamHero = teamHeroUi.copy(tiles = teamHeroUi.tiles.map { if (it.key == "daysBooked") it.copy(value = null) else it }))
+        rule.onNodeWithTag("leave.teamHero.daysBooked").assertTextEquals("–").assertContentDescriptionEquals("Not known yet")
+    }
+
+    /** iOS `teamPersonRow`: the trade under the name, then days left out of the allowance, or the days taken without one. */
+    @Test fun aTeamPersonShowsTheirTradeAndBalance() {
+        val people = listOf(
+            ollie,
+            TeamPersonRow("bob", "Bob Fox", "General", TeamRowBalance("3", hasAllowance = false, allowance = null, over = false)),
+            TeamPersonRow("amy", "Amy Ash", "Plumber", TeamRowBalance("-2", hasAllowance = true, allowance = null, over = true)),
+            TeamPersonRow("cat", "Cat Coe", "Plumber"),
+        )
+        showTeam(ready(page = LeavePage.Team, people = people))
+        fun text(tag: String, value: String) {
+            scrollTo("leave.person.${tag.substringBefore('.')}")
+            rule.onNodeWithTag("leave.person.$tag", useUnmergedTree = true).assertTextEquals(value)
+        }
+        text("ollie.trade", "Electrician")
+        text("ollie.balance", "12.5")
+        text("ollie.balanceNote", "of 25 left")
+        text("bob.balance", "3")
+        text("bob.balanceNote", "Days taken this leave year")
+        text("amy.balance", "-2")
+        text("amy.balanceNote", "days left")
+        scrollTo("leave.person.cat")
+        rule.onNodeWithTag("leave.person.cat.balance", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun searchSortAndTradeAreAskedFor() {
+        showTeam(ready(page = LeavePage.Team))
+        scrollTo("leave.searchNameOrTrade")
+        rule.onNodeWithTag("leave.searchNameOrTrade").performTextInput("ele")
+        rule.onNodeWithTag("leave.sortBy").assertTextEquals("First name").performClick()
+        rule.onNodeWithTag("leave.sortBy.surname").performClick()
+        rule.onNodeWithTag("leave.trade").assertTextEquals("All trades").performClick()
+        rule.onNodeWithTag("leave.trade.Plumber").performClick()
+        rule.onNodeWithTag("leave.trade").performClick()
+        rule.onNodeWithTag("leave.trade.all").performClick()
+        assertEquals(listOf("search ele", "sort surname", "trade Plumber", "trade null"), listCalls)
+    }
+
+    @Test fun nobodyMatchingSaysHowToSeeTheTeam() {
+        val ui = ready(page = LeavePage.Team)
+        showTeam(ui.copy(team = ui.team.copy(people = emptyList(), teamIsEmpty = false)))
+        scrollTo("leave.people.empty")
+        rule.onNodeWithText("No one on the team matches those filters. Clear the trade or search to see your team.").assertIsDisplayed()
+    }
+
+    @Test fun theListAndTheBalancesSayWhenTheRulesDidNotLoad() {
+        val ui = ready(page = LeavePage.Team)
+        showTeam(ui.copy(team = ui.team.copy(people = emptyList(), rulesUnavailable = true, balancesUnavailable = true)))
+        scrollTo("leave.people.rulesUnavailable")
+        rule.onNodeWithTag("leave.people.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("leave.people.balancesUnavailable").assertExists()
+        rule.onNodeWithTag("leave.people.empty").assertDoesNotExist()
+    }
+
+    /** iOS `teamRequestCard`: the trade under the name, "Remaining after" between the dates and "Also off". */
+    @Test fun aWaitingRequestShowsTheTradeAndWhatIsLeftAfterIt() {
+        showTeam(ready(page = LeavePage.Team).copy(waiting = listOf(waiting.copy(trade = "Electrician", remainingAfter = "Remaining after: 12 of 25"))))
+        rule.onNodeWithTag("leave.waiting.h2.trade", useUnmergedTree = true).assertTextEquals("Electrician")
+        rule.onNodeWithTag("leave.waiting.h2.remainingAfter", useUnmergedTree = true).assertTextEquals("Remaining after: 12 of 25")
+    }
+
+    @Test fun theTeamListIsUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(ready(page = LeavePage.Team), onPage = {}, onMonth = {}, teamList = listActions) }) {
+            listOf("leave.searchNameOrTrade", "leave.sortBy", "leave.trade", "leave.person.ollie").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+        }
     }
 }
