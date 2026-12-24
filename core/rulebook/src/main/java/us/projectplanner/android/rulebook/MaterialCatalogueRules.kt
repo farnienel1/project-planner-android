@@ -66,6 +66,22 @@ suspend fun RulebookEngine.materialCatalogueItemWriteFields(before: JsonObject?,
 /** `materialCatalogueCounts(...)`: how many brands and categories the whole catalogue has, and what was added today. */
 data class MaterialCatalogueCounts(val brands: Int, val categories: Int, val addedToday: Int)
 
+/**
+ * `materialCatalogueCounts(items, { nowMs, timeZone })` (1.169.0): the three figures at the top of the catalogue, of the
+ * whole of [items] whatever is searched, "today" being the organisation's day in [timeZone]. Only the fields the rule
+ * reads are sent. Null when the engine had no answer. iOS counts them in Swift (`MaterialCatalogStore.brandCount`,
+ * `categoryCount`, `countAddedToday`).
+ */
+suspend fun RulebookEngine.materialCatalogueCounts(items: List<JsonObject>, nowMs: Long, timeZone: String): MaterialCatalogueCounts? {
+    val rows = JsonArray(items.map { item -> JsonObject(COUNTED_FIELDS.mapNotNull { key -> item[key]?.let { key to it } }.toMap()) })
+    val options = JsonObject(mapOf("nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone)))
+    val answer = call("materialCatalogueCounts", args(rows, options)).valueOrNull() as? JsonObject ?: return null
+    fun count(key: String) = (answer[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toInt()
+    return MaterialCatalogueCounts(count("brands") ?: return null, count("categories") ?: return null, count("addedToday") ?: return null)
+}
+
+private val COUNTED_FIELDS = listOf("brand", "category", "createdAtMs")
+
 // MARK: - CSV (§28 "Catalogue CSV")
 
 /** `MATERIAL_CATALOGUE_CSV_HEADER`: the blank template's only line. iOS: `CanonicalBusinessEngine.materialCatalogueCsvHeader`. */

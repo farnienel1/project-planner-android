@@ -530,7 +530,7 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope, withCounts = true)
         data.value = catalogue
         _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session).also { catalogueFor(it, catalogue) }
         this.session.value = session
