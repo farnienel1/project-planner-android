@@ -1,0 +1,317 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.SyncWriteTrigger
+import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.rulebook.HealthSafetyFolder
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.fileDeletePermission
+import us.projectplanner.android.rulebook.healthSafetyDocumentIds
+import us.projectplanner.android.rulebook.healthSafetyJobFilePath
+import us.projectplanner.android.rulebook.normalizeDocumentIds
+import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.uploadPdfContentType
+
+/** `STORED_FILE_KINDS`: a job's health & safety file (photos and PDF, `uploadAllowed` decides). */
+const val HEALTH_SAFETY_UPLOAD_KIND = "health_safety"
+
+/**
+ * Online only (iPhone: a save it can't confirm is "not saved"). The rulebook has no row for it, which its
+ * `offlineAvailability` answers as online only.
+ */
+const val HEALTH_SAFETY_UPLOAD_ACTION = "health_safety.upload_document"
+
+/**
+ * What the person typed for a new RAMS, H&S document or toolbox talk. [id] is made once, when the form opens, so a save
+ * pressed again after a lost answer finds its row already there instead of adding a second one.
+ */
+sealed interface HsNewDocument {
+    val id: String
+    val title: String
+
+    /** iOS `HSRamsUploadSheet`: [trade] null is "Unassigned"; [reviewDayKey] the review date's day (`YYYY-MM-DD`). */
+    data class Rams(override val id: String, override val title: String, val trade: String?, val reviewDayKey: String) : HsNewDocument
+
+    /** iOS `HSOtherDocumentUploadSheet`: [category] `trade` or `site_wide`. */
+    data class Other(
+        override val id: String,
+        override val title: String,
+        val trade: String?,
+        val category: String,
+        val issuableToClient: Boolean,
+    ) : HsNewDocument
+
+    /** iOS `HSUploadTalkSheet`: the company's own talk. [category] is the trade picked; [trade] the same, null for a general talk. */
+    data class Talk(override val id: String, override val title: String, val category: String, val trade: String?, val purpose: String) : HsNewDocument
+}
+
+/** What one save came to. The page words each one; none of them is a guess. */
+sealed interface HsUploadOutcome {
+    /** The server confirmed it. */
+    data object Saved : HsUploadOutcome
+
+    /** An earlier press of the same form had already saved it (its answer was lost): nothing written again. */
+    data object AlreadySaved : HsUploadOutcome
+
+    /** No connection: [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing written. */
+    data class Offline(val message: String) : HsUploadOutcome
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
+    data object RulesUnavailable : HsUploadOutcome
+
+    /** The rulebook refused the file with [message] (`uploadAllowed`). Nothing written. */
+    data class Refused(val message: String) : HsUploadOutcome
+
+    /** A toolbox talk needs its PDF (iOS picks `.pdf` only): none was picked, or it is not one. */
+    data object PdfNeeded : HsUploadOutcome
+
+    /** The file could not be sent. Nothing written. */
+    data object UploadFailed : HsUploadOutcome
+
+    /** The file went up but its link could not be made: nothing written, the file deleted again. */
+    data object LinkFailed : HsUploadOutcome
+
+    /** The server refused the row, or it could not be sent; [message] is the reason. The file is deleted again. */
+    data class Failed(val message: String?) : HsUploadOutcome
+
+    /** The row was handed over but no answer came back, and the stored list could not be read either. */
+    data object Unconfirmed : HsUploadOutcome
+}
+
+/**
+ * Puts a new RAMS, H&S document or the company's own toolbox talk on a job (parity A54). iOS:
+ * `ProjectHealthSafetyViewModel.addRams` / `addOtherDocument` / `createCustomTalk` → `FirebaseBackend.uploadHealthSafetyFile`
+ * and `saveHealthSafetyData`.
+ *
+ * 1. `offlineAvailability` ([HEALTH_SAFETY_UPLOAD_ACTION]): online only.
+ * 2. The file, when one was picked (a talk must have its PDF), through the shared [StorageUploader] (`uploadAllowed`
+ *    for `health_safety`) to `healthSafetyFileStoragePath`, then its link.
+ * 3. One transaction on the job's shared document (`healthSafetyDocumentIds`, first id) that reads it and adds only this
+ *    row ([HsRowChange]) through `healthSafetyDocumentWriteFields`, with `writeMetadataFields(uid, 'android')`. A row
+ *    with this id already stored is left as it is.
+ * 4. A row that was not saved has its file deleted again when `fileDeletePermission` allows it. When no answer came, the
+ *    stored document is read first; when that fails too, the file is kept (a row whose file is gone is worse).
+ *
+ * The row holds only what the person gave, its id and its time. Left to the rulebook's reader
+ * (`parseHealthSafetyDocument`), because no packed rule gives them: the version, reference and status words (P709), and
+ * whether a new RAMS is sent out to be signed (P710; iOS sends it by itself, web does not).
+ */
+class HealthSafetyUploads(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val reader: DocumentReader,
+    private val uploader: StorageUploader,
+    private val links: FileLinks,
+    private val gate: OfflineGate,
+    private val online: StateFlow<Boolean>,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    /** A picked and copied file: `uploadAllowed` for `health_safety` on its bytes. */
+    suspend fun check(source: UploadSource): UploadCheckResult = uploader.check(HEALTH_SAFETY_UPLOAD_KIND, source)
+
+    /** Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes. Null: go on. */
+    suspend fun checkBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
+        uploader.checkBeforeCopy(HEALTH_SAFETY_UPLOAD_KIND, fileName, declaredType, sizeBytes)
+
+    /** Whether [contentType] (what [check] answered) is the PDF a toolbox talk needs. Null without an answer. */
+    suspend fun isPdf(contentType: String): Boolean? = engine.uploadPdfContentType()?.let { it == contentType }
+
+    /** Saves [document] with its [file] on job [jobId]. Once the file is in Storage the rest finishes even if cancelled. */
+    suspend fun save(session: Session, jobId: String, isSmallWorks: Boolean, document: HsNewDocument, file: UploadSource?): HsUploadOutcome {
+        when (val g = gate.gate(HEALTH_SAFETY_UPLOAD_ACTION, online.value)) {
+            ActionGate.Enabled -> Unit
+            is ActionGate.Disabled -> return HsUploadOutcome.Offline(g.message)
+            ActionGate.RulesUnavailable -> return HsUploadOutcome.RulesUnavailable
+        }
+        val documentId = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.firstOrNull() ?: return HsUploadOutcome.RulesUnavailable
+        if (session.organizationId.isBlank() || '/' in documentId) return HsUploadOutcome.Failed(null)
+        val ms = nowMs()
+        // Everything the row needs from the rulebook is asked before a byte leaves the phone.
+        val row = row(session, document, ms) ?: return HsUploadOutcome.RulesUnavailable
+        if (document is HsNewDocument.Talk) talkFileRefusal(file)?.let { return it }
+        val path = siteDocumentPath(session.organizationId, "settings", documentId)
+        if (file == null) return withContext(NonCancellable) { saveRow(session, path, document, row, uploaded = null, ms) }
+
+        // The path is noted before its bytes are sent: an upload that lands as Cancel is pressed, or whose answer is lost,
+        // is in Storage all the same, so it is deleted again.
+        var started: String? = null
+        val uploaded = try {
+            uploader.upload(HEALTH_SAFETY_UPLOAD_KIND, file, onStarting = { started = it }) {
+                engine.healthSafetyJobFilePath(session.organizationId, jobId, document.folder, session.uid, file.fileName, ms)
+            }
+        } catch (e: CancellationException) {
+            started?.let { withContext(NonCancellable) { discard(session, it, ms) } }
+            throw e
+        }
+        return when (uploaded) {
+            is UploadOutcome.Refused -> HsUploadOutcome.Refused(uploaded.message)
+            UploadOutcome.RulesUnavailable -> HsUploadOutcome.RulesUnavailable
+            is UploadOutcome.Failed -> {
+                started?.let { withContext(NonCancellable) { discard(session, it, ms) } }
+                HsUploadOutcome.UploadFailed
+            }
+            is UploadOutcome.Uploaded -> withContext(NonCancellable) {
+                val url = link(uploaded.path)
+                if (url == null) {
+                    discard(session, uploaded.path, ms)
+                    HsUploadOutcome.LinkFailed
+                } else {
+                    val withFile = JsonObject(row + ("fileURL" to JsonPrimitive(url)) + document.fileName(file.fileName))
+                    saveRow(session, path, document, withFile, uploaded.path, ms)
+                }
+            }
+        }
+    }
+
+    /** iOS `HSUploadTalkSheet`: Save needs the PDF, "the file people will sign against". */
+    private suspend fun talkFileRefusal(file: UploadSource?): HsUploadOutcome? {
+        if (file == null) return HsUploadOutcome.PdfNeeded
+        return when (val checked = check(file)) {
+            is UploadCheckResult.Allowed -> when (isPdf(checked.contentType)) {
+                true -> null
+                false -> HsUploadOutcome.PdfNeeded
+                null -> HsUploadOutcome.RulesUnavailable
+            }
+            is UploadCheckResult.Refused -> HsUploadOutcome.Refused(checked.message)
+            UploadCheckResult.RulesUnavailable -> HsUploadOutcome.RulesUnavailable
+        }
+    }
+
+    /** The new row without its file (the fields iOS `serializeHealthSafety…` writes that the person or this save gives). */
+    private suspend fun row(session: Session, document: HsNewDocument, ms: Long): JsonObject? {
+        val fields = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(document.id), "title" to JsonPrimitive(document.title))
+        when (document) {
+            is HsNewDocument.Rams -> {
+                document.trade?.let { fields["trade"] = JsonPrimitive(it) }
+                fields["reviewDate"] = storedInstant(engine.organizationDayStartMs(document.reviewDayKey, session.timeZone) ?: return null)
+                fields["uploadedAt"] = storedInstant(ms)
+            }
+            is HsNewDocument.Other -> {
+                document.trade?.let { fields["trade"] = JsonPrimitive(it) }
+                fields["category"] = JsonPrimitive(document.category)
+                fields["issuableToClient"] = JsonPrimitive(document.issuableToClient)
+                fields["uploadedAt"] = storedInstant(ms)
+            }
+            is HsNewDocument.Talk -> {
+                fields["category"] = JsonPrimitive(document.category)
+                fields["trades"] = JsonArray(listOfNotNull(document.trade?.let(::JsonPrimitive)))
+                fields["purpose"] = JsonPrimitive(document.purpose)
+                fields["source"] = JsonPrimitive("uploaded")
+                fields["ownerOrganizationId"] = JsonPrimitive(session.organizationId)
+                fields["updatedAt"] = storedInstant(ms)
+            }
+        }
+        return JsonObject(fields)
+    }
+
+    private val HsNewDocument.field: String get() = when (this) {
+        is HsNewDocument.Rams -> "ramsDocuments"
+        is HsNewDocument.Other -> "otherDocuments"
+        is HsNewDocument.Talk -> "talks"
+    }
+
+    private val HsNewDocument.folder: HealthSafetyFolder get() = when (this) {
+        is HsNewDocument.Rams -> HealthSafetyFolder.RAMS
+        is HsNewDocument.Other -> HealthSafetyFolder.OTHER
+        is HsNewDocument.Talk -> HealthSafetyFolder.TALKS
+    }
+
+    /** A talk row has no `fileName` on iPhone or web. */
+    private fun HsNewDocument.fileName(name: String): Map<String, JsonElement> =
+        if (this is HsNewDocument.Talk || name.isBlank()) emptyMap() else mapOf("fileName" to JsonPrimitive(name))
+
+    /** The transaction, then what became of the [uploaded] file when the row was not saved. */
+    private suspend fun saveRow(session: Session, path: String, document: HsNewDocument, row: JsonObject, uploaded: String?, ms: Long): HsUploadOutcome {
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path)
+            storedHsRows(stored, document.field).let { rows ->
+                val at = hsRowIndex(engine, rows, document.id)
+                // Firestore may run this again after its answer was lost: true only when the stored row is this save's own.
+                if (at >= 0) return@transaction uploaded == null || rows[at].text("fileURL") == row.text("fileURL")
+            }
+            val ready = hsDocumentWrite(engine, stored, HsRowChange(document.field, listOf(row)))
+            if (ready.write.isEmpty) noAnswer()
+            if (stored != null) update(path, ready.write, withMetadata = true, tokens = ready.tokens)
+            else setMerge(path, ready.write.set, withMetadata = true, tokens = ready.tokens)
+            true
+        }
+        return when (result) {
+            is TransactionResult.Committed -> if (result.value) HsUploadOutcome.Saved else {
+                uploaded?.let { discard(session, it, ms) }
+                HsUploadOutcome.AlreadySaved
+            }
+            TransactionResult.RulesUnavailable -> notSaved(session, uploaded, ms, HsUploadOutcome.RulesUnavailable)
+            TransactionResult.NotAllowed -> notSaved(session, uploaded, ms, HsUploadOutcome.Failed(null))
+            is TransactionResult.Failed ->
+                if (result.code in REFUSED) notSaved(session, uploaded, ms, HsUploadOutcome.Failed(result.message))
+                else when (storedRow(path, document)) {
+                    StoredRow.There -> HsUploadOutcome.Saved
+                    StoredRow.NotThere -> notSaved(session, uploaded, ms, HsUploadOutcome.Failed(result.message))
+                    StoredRow.Unknown -> HsUploadOutcome.Unconfirmed
+                }
+        }
+    }
+
+    private enum class StoredRow { There, NotThere, Unknown }
+
+    /** Whether the server's copy holds this form's row, after a save whose answer never came. */
+    private suspend fun storedRow(path: String, document: HsNewDocument): StoredRow = when (val read = reader.serverOnly(path)) {
+        is DocumentRead.Found -> {
+            val rows = storedHsRows(FirestoreJson.document(read.data), document.field)
+            val keys = engine.normalizeDocumentIds(rows.map { it.text("id").orEmpty() } + document.id)
+            when {
+                keys == null -> StoredRow.Unknown
+                keys.last() in keys.dropLast(1) -> StoredRow.There
+                else -> StoredRow.NotThere
+            }
+        }
+        DocumentRead.Missing -> StoredRow.NotThere
+        else -> StoredRow.Unknown
+    }
+
+    private suspend fun notSaved(session: Session, uploaded: String?, ms: Long, outcome: HsUploadOutcome): HsUploadOutcome {
+        uploaded?.let { discard(session, it, ms) }
+        return outcome
+    }
+
+    /** The file's link, asked for up to [LINK_TRIES] times, as iOS (`uploadHealthSafetyFile`). Null: none. */
+    private suspend fun link(path: String): String? {
+        repeat(LINK_TRIES) {
+            try {
+                links.downloadUrl(path).takeIf { url -> url.isNotBlank() }?.let { url -> return url }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Asked again below.
+            }
+        }
+        return null
+    }
+
+    /** Deletes the file this person just uploaded, when `fileDeletePermission` allows it (best effort). */
+    private suspend fun discard(session: Session, path: String, uploadedAtMs: Long) {
+        val role = engine.taskViewerRole(session.userDocument) ?: return
+        if (engine.fileDeletePermission(path, session.organizationId, session.uid, role, nowMs(), uploadedAtMs) == true) uploader.deleteEach(listOf(path))
+    }
+
+    private companion object {
+        const val LINK_TRIES = 3
+
+        /** Firestore's codes for a write the server looked at and refused: it is certainly not stored. */
+        val REFUSED = setOf(
+            "permission-denied", "unauthenticated", "invalid-argument", "not-found", "already-exists", "failed-precondition", "out-of-range", "unimplemented",
+        )
+    }
+}
