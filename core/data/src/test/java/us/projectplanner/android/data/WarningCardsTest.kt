@@ -43,7 +43,7 @@ class WarningCardsTest {
             "leave" -> Json.parseToJsonElement("""{"kind":"leave","title":"Booked during annual leave","severity":"high","severityLabel":"HIGH","sentence":[{"text":"Sam Twologins is booked.","strong":false}],"people":[{"id":null,"name":"Sam Twologins","subtitle":"Full day annual leave · 17 November 2026","badge":null}],"lines":[[{"text":"Yard","strong":true},{"text":" 07:30–16:00 overlaps leave 07:30–16:00","strong":false}]],"note":null,"bookLabel":null,"dismissible":true}""")
             "qualification" -> {
                 val gone = input.getValue("row").jsonObject.getValue("daysUntilExpiry").jsonPrimitive.content.toInt() < 0
-                Json.parseToJsonElement("""{"kind":"qualification","title":"${if (gone) "Qualification expired" else "Qualification expiry"}","severity":"low","severityLabel":"LOW","sentence":[{"text":"CSCS","strong":false}],"people":[],"lines":[],"note":${if (gone) "\"Dismissing hides this on web and iOS until a new expiry date is saved.\"" else "null"},"dismissible":$gone}""")
+                Json.parseToJsonElement("""{"kind":"qualification","title":"${if (gone) "Qualification expired" else "Qualification expiry"}","severity":"low","severityLabel":"LOW","sentence":[{"text":"CSCS","strong":false}],"people":[],"lines":[],"note":${if (gone) "\"Dismissing hides this for everyone until a new expiry date is saved.\"" else "null"},"dismissible":$gone}""")
             }
             else -> error("not asked for $kind")
         }
@@ -91,7 +91,7 @@ class WarningCardsTest {
     @Test fun onlyAnExpiredQualificationMayBeDismissed() = runTest {
         val cards = WarningCards.of(CannedEngine(answers), listOf(expired, expiring)).byRow
         assertEquals(NoticeDismiss.Qualification("op1", "cscs", "2026-12-05"), cards.getValue(expired.key).dismiss)
-        assertEquals("Dismissing hides this on web and iOS until a new expiry date is saved.", cards.getValue(expired.key).note)
+        assertEquals("Dismissing hides this for everyone until a new expiry date is saved.", cards.getValue(expired.key).note)
         assertNull(cards.getValue(expiring.key).dismiss)
     }
 
