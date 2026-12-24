@@ -438,7 +438,7 @@ class WarningsContentTest {
     }
     private val expiredCard = NoticeCard(
         qualification.key, NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "low", plain(qualification.message), emptyList(), emptyList(),
-        "Dismissing hides this on web and iOS until a new expiry date is saved.", listOf(qualification.key), NoticeDismiss.Qualification("op1", "cscs", "2026-12-05"),
+        "Dismissing hides this for everyone until a new expiry date is saved.", listOf(qualification.key), NoticeDismiss.Qualification("op1", "cscs", "2026-12-05"),
     )
     private fun cards(vararg cards: NoticeCard) = NoticeCards(cards.flatMap { card -> card.rowKeys.map { it to card } }.toMap(), copy)
 
