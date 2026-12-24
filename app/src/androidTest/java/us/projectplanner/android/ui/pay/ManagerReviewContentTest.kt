@@ -443,10 +443,12 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.leave.noRules").assertTextEquals("Couldn't load the rules — try again")
     }
 
+    /** The rulebook's longest label (`timesheetLeaveLabel`), with its hours. */
     @Test fun theLeaveRowsHoldUnderEachPhoneCondition() = rule.showUnderEachCondition(content = {
-        SheetContent(PageState.Ready(sheet().copy(reviewLeave = ReviewLeave(listOf(halfDay), notLoaded = true))), onBack = {})
+        val fullDay = SheetLeaveLine("h2", "2026-12-02", "Annual leave (full day) · 07:30–16:00")
+        SheetContent(PageState.Ready(sheet().copy(reviewLeave = ReviewLeave(listOf(halfDay, fullDay), notLoaded = true))), onBack = {})
     }) {
-        for (tag in listOf("pay.sheet.leave.h1", "pay.sheet.leave.notLoaded")) {
+        for (tag in listOf("pay.sheet.leave.h1", "pay.sheet.leave.h2", "pay.sheet.leave.notLoaded")) {
             onSheet(tag).assertUsable()
             rule.assertTextsNotCut(tag)
         }

@@ -356,7 +356,10 @@ internal class OwnSheetCardReads(
 /** The reviewed person's approved leave in the pay run, among the lines of Review Timesheet (iOS `reviewBreakdownCard`). */
 data class ReviewLeave(
     val lines: List<SheetLeaveLine> = emptyList(),
-    /** The server has not answered for the leave, or the reviewer may read only their own: [lines] may be short, and the page says so. */
+    /**
+     * The server has not answered for the leave: [lines] may be short, and the page says so. Never for a reviewer who may read only
+     * their own leave: there is nothing to load again, and the iPhone shows nothing.
+     */
     val notLoaded: Boolean = false,
     /** The rules gave no answer: the page says so in place of [lines]. */
     val rulesUnavailable: Boolean = false,
@@ -382,7 +385,7 @@ internal class ReviewSheetLeaveReads(
         val waited = flow { emit(false); delay(offlineWaitMs); emit(true) }
         val reads: Flow<Read?> = combine(leave, readsEveryLeave, holidays, waited) { leave, every, days, late ->
             if ((!leaveLoaded(leave) || every == null) && leave !is Live.RulesUnavailable && !late) null
-            else Read(leave, loaded = leaveLoaded(leave) && every == true, days)
+            else Read(leave, notLoaded = every != false && !(leaveLoaded(leave) && every == true), days)
         }
         return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatest { (shown, read) ->
             val request = (shown as? PayLoad.Ready)?.value?.manager?.request
@@ -391,9 +394,9 @@ internal class ReviewSheetLeaveReads(
                 engine, timeZone, (read.leave as? Live.Rows)?.items.orEmpty(), reviewedAccount(request), operatives, organization,
                 request.startDayKey, request.endDayKey, read.nonWorkingDayKeys,
             )
-            shown.copy(value = shown.value.copy(reviewLeave = if (lines == null) ReviewLeave(rulesUnavailable = true) else ReviewLeave(lines, notLoaded = !read.loaded)))
+            shown.copy(value = shown.value.copy(reviewLeave = if (lines == null) ReviewLeave(rulesUnavailable = true) else ReviewLeave(lines, notLoaded = read.notLoaded)))
         }
     }
 
-    private data class Read(val leave: Live?, val loaded: Boolean, val nonWorkingDayKeys: List<String>)
+    private data class Read(val leave: Live?, val notLoaded: Boolean, val nonWorkingDayKeys: List<String>)
 }

@@ -558,14 +558,14 @@ class OperativeSheetReadsTest {
 
     /**
      * Known issue #152 (1): the person's leave beside the sheet, from the app's one leave list. Somebody at the operative level
-     * reads only their own once `operativeOwnLeave` is on, so their page says the person's may be missing.
+     * may read only their own once `operativeOwnLeave` is on (`readsEveryLeave` false): their page shows none, as the iPhone.
      */
     @Test fun aReviewersPageHasThePersonsLeave() = switchOffAndOn { on ->
         val leave = reviewing + mapOf<String, (JsonArray) -> JsonElement>(
             "operativeOwnLeaveEnabled" to { JsonPrimitive(on) },
             "leaveQueryPlan" to { a ->
                 val whole = a[0].jsonObject["uid"] == JsonPrimitive("mia") || a[1].jsonObject["operativeOwnLeave"] != JsonPrimitive(true)
-                json(if (whole) """{"queries":[{"kind":"all","collection":"holidayBookings"}]}""" else """{"queries":[{"kind":"own","collection":"holidayBookings","anyOf":[{"field":"userId","op":"in","values":["pia"]}]}]}""")
+                json(if (whole) """{"readsEveryLeave":true,"queries":[{"kind":"all","collection":"holidayBookings"}]}""" else """{"readsEveryLeave":false,"queries":[{"kind":"own","collection":"holidayBookings","anyOf":[{"field":"userId","op":"in","values":["pia"]}]}]}""")
             },
             "parseHolidayDocuments" to { a -> JsonArray(a[0].jsonArray.map { JsonObject(mapOf("id" to it.jsonObject.getValue("id")) + it.jsonObject.getValue("data").jsonObject) }) },
             "leaveRecordsForAccount" to { a -> JsonArray(a[0].jsonArray.filter { it.jsonObject["userId"] == a[1].jsonObject["id"] }) },
@@ -578,7 +578,7 @@ class OperativeSheetReadsTest {
         for (viewer in listOf("mia", "pia")) {
             val reads = Rules(viewer, on, refused = emptySet(), data = if (on && viewer == "pia") stored else data)
             val shown = pages(viewer, reads, on, leave).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").mapNotNull { (it as? PayLoad.Ready)?.value?.reviewLeave }.first()
-            val expected = if (on && viewer == "pia") ReviewLeave(notLoaded = true) else ReviewLeave(listOf(SheetLeaveLine("h-sam", "2026-12-07", "Annual leave · m450–m960")))
+            val expected = if (on && viewer == "pia") ReviewLeave() else ReviewLeave(listOf(SheetLeaveLine("h-sam", "2026-12-07", "Annual leave · m450–m960")))
             assertEquals("$viewer, switch $on", expected, shown)
         }
     }

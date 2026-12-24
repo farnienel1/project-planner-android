@@ -13,7 +13,7 @@ shows: each app works that out in its own code. Android has no strip, because it
 
 | App | Where |
 |---|---|
-| Website | `components/settings/PaymentRunsPanel.tsx`, `MonthCoverage` |
+| Website | `components/settings/panels/PaymentRunsPanel.tsx`, `MonthCoverage` |
 | iPhone | `Views/OrganisationInvoicingSettingsView.swift`, `PaymentRunMonthCoverage` |
 | Android | Not shown |
 

@@ -58,10 +58,10 @@ class ReadPlanReadersTest {
 
     @Test fun leaveIsReadByOwnIdsAndEmailOnlyWhenTheSwitchIsOn() = runTest {
         assertEquals(
-            listOf(PlannedQuery.AnyOf("holidayBookings", listOf("userId" to listOf("u1", "old1", "Sam@X.test", "sam@x.test"), "operativeId" to listOf("u1", "old1")))),
+            LeaveReadPlan(listOf(PlannedQuery.AnyOf("holidayBookings", listOf("userId" to listOf("u1", "old1", "Sam@X.test", "sam@x.test"), "operativeId" to listOf("u1", "old1")))), readsEveryLeave = false),
             engine.leaveQueryPlan(viewer("operative"), listOf("u1", "old1"), "Sam@X.test", operativeOwnLeave = true),
         )
-        assertEquals(listOf(PlannedQuery.All("holidayBookings")), engine.leaveQueryPlan(viewer("operative"), listOf("u1"), null, operativeOwnLeave = false))
+        assertEquals(LeaveReadPlan(listOf(PlannedQuery.All("holidayBookings")), readsEveryLeave = true), engine.leaveQueryPlan(viewer("operative"), listOf("u1"), null, operativeOwnLeave = false))
         // Six ids a query; no email sent: the viewer's own.
         assertEquals(
             listOf(
@@ -71,7 +71,7 @@ class ReadPlanReadersTest {
                 ),
                 PlannedQuery.AnyOf("holidayBookings", listOf("userId" to listOf("f", "g"), "operativeId" to listOf("f", "g"))),
             ),
-            engine.leaveQueryPlan(viewer("operative"), listOf("a", "b", "c", "d", "e", "f", "g"), null, operativeOwnLeave = true),
+            engine.leaveQueryPlan(viewer("operative"), listOf("a", "b", "c", "d", "e", "f", "g"), null, operativeOwnLeave = true)?.queries,
         )
     }
 
