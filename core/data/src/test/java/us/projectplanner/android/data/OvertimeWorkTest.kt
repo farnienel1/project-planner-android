@@ -97,7 +97,7 @@ class OvertimeWorkTest {
         val base = PayData.Base(
             nowIso = "2026-12-11T10:00:00.000Z", today = "2026-12-11", organization = JsonObject(emptyMap()), organizationLoaded = true,
             currency = "GBP", invoicing = JsonObject(emptyMap()), run = PayRun(start, end, ""), role = JsonObject(emptyMap()),
-            timesheetViewer = JsonObject(emptyMap()), users = w.roster, members = w.roster, operatives = emptyList(), offline = false,
+            timesheetViewer = JsonObject(emptyMap()), users = w.roster, members = w.roster, operatives = emptyList(), bookingPlan = null, offline = false,
         )
         val person = w.roster.first { it.text("id") == personId }
         val viewer = JsonObject(mapOf(
