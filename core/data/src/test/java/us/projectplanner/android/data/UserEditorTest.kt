@@ -21,6 +21,7 @@ import org.junit.Test
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.EngineState
@@ -36,6 +37,8 @@ import us.projectplanner.android.rulebook.parseUserDocument
  * Edit user's and Change user type's writes (parity A56, A60) against canned rulebook answers. `user-edit-canned.json`
  * was produced by running the packed `canonical-business.js` 1.124.0 with node for exactly the calls these tests make:
  * the fake engine answers only a call whose arguments match exactly, so the tests also prove the input Android builds.
+ * Two answers were worked out by hand from web's `permissionLevels.ts` and `peopleDocuments.ts` instead (known issue
+ * #717): `permissionsWriteMap` of the stored operative, and `userProfileWriteFields` of the one toggle that changed.
  * Nothing here decides what is written: the tests check that the editor writes what the builders answer
  * (`userProfileWriteFields`, `memberLineManagerWriteFields`, `userActiveWrites`, `accountTypeChangeWrites`,
  * `sensitiveProfileWriteFields`), where they say, in the order web and iOS write them, and nothing when a rule refuses.
@@ -162,9 +165,11 @@ class UserEditorTest {
         assertEquals("m2", update.fields["assignedManagerUserId"])
         assertEquals(false, update.fields["hasNoLineManager"])
         assertEquals(false, update.fields["annualLeaveEnabled"])
-        // `userProfileWriteFields` writes the permissions group whole (`permissionsWriteMap`) and each top-level toggle.
-        assertEquals(true, (update.fields["permissions"] as Map<*, *>)["siteAudit"])
+        // Only the toggle that changed, in both places it is stored (iOS `patchChangedUserPermissions`).
+        assertEquals(true, update.fields["permissions.siteAudit"])
         assertEquals(true, update.fields["siteAudit"])
+        assertFalse("Materials was on already", update.fields.keys.any { "materials" in it })
+        assertFalse("never the whole map", "permissions" in update.fields)
         assertFalse("unchanged fields are not re-saved", update.fields.containsKey("email"))
         // `writeMetadataFields(uid, 'android')` and the server time.
         assertEquals("android", update.fields["updatedFrom"])
@@ -265,6 +270,22 @@ class UserEditorTest {
         assertEquals("999", fields["utrNumber"])
         assertEquals("a1", fields["updatedByUserId"])
         assertFalse(fields.containsKey("updatedFrom"))
+        // Known issue #718: then the copies an older app left on THAT person's users document go.
+        assertEquals(listOf("users/o1/private/taxIds", "users/o1"), s.sink.written.map { it.first })
+        val old = s.sink.written.last().second
+        assertEquals("DELETE", old["utrNumber"])
+        assertEquals("DELETE", old["vatNumber"])
+        assertEquals("a1", old["updatedBy"])
+    }
+
+    @Test
+    fun aRefusedVatSaveLeavesTheOldCopies() = runTest {
+        val s = setup()
+        s.sink.onUpdate = { path -> s.sink.answerAtOnce = if ("/private/" in path) Result.failure(Refusal("permission-denied")) else Result.success(Unit) }
+        val shown = SensitiveFields.Shown(vat = "", utr = "", vatMasked = "", utrMasked = "", maxLength = 20)
+        val out = s.editor.save(session(), UserEdit(loaded(s.engine, operative, sensitive = shown), sensitive = "GB123" to "999"))
+        assertTrue("$out", out is UserEditSave.Failed)
+        assertEquals(listOf("users/o1/private/taxIds"), s.sink.written.map { it.first })
     }
 
     @Test

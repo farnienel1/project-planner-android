@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -91,7 +94,10 @@ class OwnAccountWriter(
      * iOS's write wait ([FirestoreWriter.DEFAULT_WAIT_MILLIS], `FirestoreWriteAck.defaultTimeoutSeconds`).
      */
     private val queueWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
+    /** Where billing details the server confirms late remove their old copies; it outlives the page. */
+    lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
+    private val taxIds = TaxIdsSave(engine, writer, lateScope)
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
     /**
@@ -147,6 +153,8 @@ class OwnAccountWriter(
      * `sensitiveProfileDocPath(uid)` with `updatedAt` as the server time and **no write metadata**: web
      * `firestore.rules` (`users/{uid}/private/taxIds`) allows only `utrNumber`, `vatNumber`, `updatedByUserId` and
      * `updatedAt`, and iOS and web write it so. Blank values clear. Allowed offline (`profile.own_fields`), queued whole.
+     * Once the server has it, and never before, the old copies on `users/{uid}` are removed ([TaxIdsSave]); for a queued
+     * one the queue does that after it is sent ([us.projectplanner.android.data.offline.OutboxReplayer]).
      */
     suspend fun saveBillingDetails(session: Session, vatNumber: String, utrNumber: String): OwnSave {
         val path = engine.sensitiveProfileDocPath(session.uid) ?: return OwnSave.RulesUnavailable
@@ -155,23 +163,13 @@ class OwnAccountWriter(
             is SensitiveProfileWrite.Refused -> return OwnSave.Invalid(built.error)
             is SensitiveProfileWrite.Fields -> built.fields
         }
-        val serverTime = listOf(UPDATED_AT)
         if (!online.value) {
             return queue(
                 session, PROFILE_ACTION,
-                PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = serverTime),
+                PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = listOf(UPDATED_AT)),
             )
         }
-        return outcome(
-            writer.setDocument(
-                path = path,
-                fields = fields,
-                uid = session.uid,
-                trigger = SyncWriteTrigger.USER_ACTION,
-                withMetadata = false,
-                serverTimeFields = serverTime,
-            ),
-        )
+        return outcome(taxIds.save(session.uid, path, fields, session.uid))
     }
 
     /**
