@@ -16,6 +16,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
+import us.projectplanner.android.data.BookingRemoval
+import us.projectplanner.android.data.BookingRemovalAsked
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerBookingRemover
+import us.projectplanner.android.data.ManagerLabourLine
+import us.projectplanner.android.data.ManagerSaveOutcome
+import us.projectplanner.android.data.ManagerSheetRequest
+import us.projectplanner.android.data.ManagerTimesheetSaver
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
@@ -32,10 +40,12 @@ import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.SignPage
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
+import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
@@ -59,6 +69,8 @@ class PayViewModel @Inject constructor(
     private val reviewer: TimesheetEntryReviewer,
     private val amountEditor: TimesheetEntryAmountEditor,
     private val ownSaver: OwnTimesheetSaver,
+    private val managerSaver: ManagerTimesheetSaver,
+    private val bookingRemover: ManagerBookingRemover,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -74,6 +86,11 @@ class PayViewModel @Inject constructor(
 
     /** The Review Timesheet ✓ / ✕ in progress and the last refusal's words (A67). */
     val review: StateFlow<SheetReviewUi> = reviewState.asStateFlow()
+
+    private val removalState = MutableStateFlow(BookingRemovalUi())
+
+    /** ✕ on a labour line of the sheet under review: the open question, or what came of it. */
+    val removal: StateFlow<BookingRemovalUi> = removalState.asStateFlow()
 
     private val signState = MutableStateFlow(SheetSignUi())
 
@@ -97,6 +114,7 @@ class PayViewModel @Inject constructor(
         claimForms.values.forEach { it.close() }
         claimForms.clear()
         reviewState.value = SheetReviewUi()
+        removalState.value = BookingRemovalUi()
         signState.value = SheetSignUi()
         this.engine = shared.engine
         this.session = session
@@ -171,6 +189,7 @@ class PayViewModel @Inject constructor(
      * the next decision.
      */
     fun decide(sheet: SheetDetail, entry: SheetEntry, decision: String) {
+        sheet.manager?.let { return managerSave(it.request, SheetReviewUi.key(entry), ManagerAction.Decide(amountList(entry), entry.id, decision)) }
         val session = session ?: return
         val who = sheet.review?.who ?: return
         // One save at a time, whichever sheet it is on.
@@ -195,6 +214,7 @@ class PayViewModel @Inject constructor(
      * refusal words stay until the next save.
      */
     fun editAmount(sheet: SheetDetail, personId: String, entry: SheetEntry, text: String, onSaved: () -> Unit = {}) {
+        sheet.manager?.let { return managerSave(it.request, SheetReviewUi.key(entry), ManagerAction.Amount(amountList(entry), entry.id, text), onSaved) }
         val session = session ?: return
         val who = sheet.review?.who ?: return
         if (reviewState.value.busy != null) return
@@ -222,6 +242,90 @@ class PayViewModel @Inject constructor(
             if (message == null) onSaved()
         }
     }
+
+    /**
+     * A reviewer's save on the sheet of [request] ([ManagerTimesheetSaver]: signing off, ✓ on a labour line, and ✓ ✕ ⚙ on an
+     * entry or a late extra), online only, one at a time. [key] names what is saving; a refusal's words stay until the next
+     * save, and [onSaved] runs once the server has it.
+     */
+    fun managerSave(request: ManagerSheetRequest, key: String, action: ManagerAction, onSaved: () -> Unit = {}) {
+        val session = session ?: return
+        if (reviewState.value.busy != null) return
+        val signing = action is ManagerAction.SignOff
+        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = key)
+        viewModelScope.launch {
+            val outcome = managerSaver.save(session, request, action)
+            val message = managerWords(
+                outcome,
+                notNow = when (action) {
+                    is ManagerAction.SignOff -> R.string.pay_manager_sign_not_now
+                    is ManagerAction.Amount -> R.string.pay_review_amount_not_now
+                    else -> R.string.pay_review_not_now
+                },
+                unconfirmed = if (signing) R.string.pay_manager_sign_unconfirmed else R.string.pay_manager_save_unconfirmed,
+            )
+            reviewState.value = SheetReviewUi(documentId = request.documentId, message = message, entryKey = key)
+            if (outcome == ManagerSaveOutcome.Saved) onSaved()
+        }
+    }
+
+    /** What the reviewer is told of [outcome]; null: nothing. */
+    private fun managerWords(outcome: ManagerSaveOutcome, notNow: Int, unconfirmed: Int): String? = when (outcome) {
+        ManagerSaveOutcome.Saved, ManagerSaveOutcome.Busy -> null
+        is ManagerSaveOutcome.BookingChanged -> outcome.message
+        is ManagerSaveOutcome.Offline -> outcome.message
+        ManagerSaveOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
+        is ManagerSaveOutcome.NotLoaded -> outcome.message
+        is ManagerSaveOutcome.Refused -> outcome.message
+        is ManagerSaveOutcome.Gone -> outcome.message
+        ManagerSaveOutcome.NotNow -> context.getString(notNow)
+        ManagerSaveOutcome.DecisionsPending -> context.getString(R.string.pay_review_pending_lines)
+        is ManagerSaveOutcome.Failed -> outcome.message
+        ManagerSaveOutcome.Unconfirmed -> context.getString(unconfirmed)
+    }
+
+    /** ✕ on a labour line: the rulebook's question before the booking changes ([ManagerBookingRemover.ask]), or why it cannot. */
+    fun askRemoval(request: ManagerSheetRequest, line: ManagerLabourLine) {
+        val session = session ?: return
+        if (reviewState.value.busy != null) return
+        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(line))
+        viewModelScope.launch {
+            val asked = bookingRemover.ask(session, request, line)
+            reviewState.value = SheetReviewUi(documentId = request.documentId)
+            removalState.value = BookingRemovalUi(
+                documentId = request.documentId, request = request,
+                removal = (asked as? BookingRemovalAsked.Ask)?.removal,
+                notice = (asked as? BookingRemovalAsked.No)?.let { removalWords(it.outcome) },
+            )
+        }
+    }
+
+    /** The reviewer agreed to the open question: the booking changes ([ManagerBookingRemover.remove]). */
+    fun removeBooking() {
+        val session = session ?: return
+        val open = removalState.value
+        val request = open.request ?: return
+        val removal = open.removal ?: return
+        if (reviewState.value.busy != null) return
+        removalState.value = BookingRemovalUi()
+        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(removal.lineId))
+        viewModelScope.launch {
+            val outcome = bookingRemover.remove(session, request, removal)
+            reviewState.value = SheetReviewUi(documentId = request.documentId)
+            removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
+        }
+    }
+
+    /** The question was turned down, or the notice was read. */
+    fun closeRemoval() {
+        removalState.value = BookingRemovalUi()
+    }
+
+    private fun removalWords(outcome: ManagerSaveOutcome): String? =
+        managerWords(outcome, notNow = R.string.pay_manager_booking_not_now, unconfirmed = R.string.pay_manager_booking_unconfirmed)
+
+    private fun amountList(entry: SheetEntry): String =
+        if (entry.kind == TimesheetEntryKinds.PRICE_WORK) TimesheetAmountEditLists.PRICE_WORK else TimesheetAmountEditLists.EXPENSES
 
     /**
      * The person signs the sheet [page] showed them, with [drawing] (base64 PNG): [OwnTimesheetSaver], online only, one
@@ -263,6 +367,17 @@ fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
     PayLoad.Loading -> PageState.Loading
     PayLoad.RulesUnavailable -> PageState.RulesUnavailable
     is PayLoad.Ready -> PageState.Ready(value, offline)
+}
+
+/** ✕ on a labour line of the sheet [documentId]: the question that is open ([removal]), or what to tell the reviewer ([notice]). */
+data class BookingRemovalUi(
+    val documentId: String? = null,
+    val request: ManagerSheetRequest? = null,
+    val removal: BookingRemoval? = null,
+    val notice: String? = null,
+) {
+    /** This state on the page of [sheetId]: empty when it belongs to another sheet. */
+    fun forSheet(sheetId: String): BookingRemovalUi = if (documentId == sheetId) this else BookingRemovalUi()
 }
 
 /**
