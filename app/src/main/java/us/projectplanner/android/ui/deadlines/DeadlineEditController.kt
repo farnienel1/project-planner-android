@@ -502,8 +502,11 @@ class DeadlineEditController(
         return if (form == null && move == null) null else Kept(form, move).asFilled()
     }
 
-    /** [kept] back after Android closed the app, its days in words and what Save would say asked again. An open form or Reschedule stays. */
-    fun bringBack(kept: String) {
+    /**
+     * [kept] back after Android closed the app, its days in words and what Save would say asked again. [unreadable] is said
+     * when the picked file's copy has gone from the phone. An open form or Reschedule stays.
+     */
+    fun bringBack(kept: String, unreadable: String? = null) {
         if (_form.value != null || _reschedule.value != null) return
         val before = readFilled<Kept>(kept) ?: return
         before.form?.run {
@@ -514,6 +517,7 @@ class DeadlineEditController(
                 opened, id, job, fields, trades, people, siteAudit, startText, dueText, filled = filled, overtaken = overtaken?.back(), said = said,
                 picked = source?.let { PickedFile(it, pickedType) }, stored = stored,
             )
+            if (picked != null && source == null) unreadable?.let(::pickFailed)
             change(fields)
         }
         before.move?.run {

@@ -1127,7 +1127,7 @@ class OrgSettingsEditControllerTest {
         assertEquals(c.state.value.logo, back.logo)
         assertNull("the details still follow the server", back.company)
         source.file.delete()
-        assertNull(again(c, base()).first.state.value.logo)
+        assertEquals(null to LogoProblem.Unreadable, again(c, base()).first.state.value.run { logo to logoProblem })
         c.removeLogo()
         assertEquals(CompanyLogoChange.Remove, again(c, base()).first.state.value.logo)
     }

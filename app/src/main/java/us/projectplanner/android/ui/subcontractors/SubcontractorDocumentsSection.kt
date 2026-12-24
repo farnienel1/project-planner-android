@@ -190,7 +190,8 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
 @Composable
 internal fun rememberDocumentPicker(viewModel: SubcontractorsViewModel): (String, String) -> Unit {
     // Files already waiting on the upload sheet when Android closed the app (known issue #810).
-    KeepFilledForm(now = viewModel.docs::filled, reopen = viewModel.docs::reopen)
+    val unreadable = stringResource(R.string.pay_claims_file_unreadable)
+    KeepFilledForm(now = viewModel.docs::filled, reopen = { viewModel.docs.reopen(it, unreadable) })
     // The kind and its label, kept while the picker is open (the activity may be recreated).
     var target by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val launcher = rememberPhonePicker(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

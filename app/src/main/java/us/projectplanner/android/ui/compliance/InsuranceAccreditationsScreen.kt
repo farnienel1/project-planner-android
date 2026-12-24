@@ -26,6 +26,7 @@ import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
@@ -266,14 +267,16 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
         }
     }
     val unreadable = stringResource(R.string.compliance_unreadable)
-    // Only once there is a form to give the file to: Android may have closed the app behind the picker (known issue #810).
-    val picker = controller?.let { c ->
-        KeepFilledForm(now = c::filled, reopen = c::reopen)
+    val page = (state as? SiteState.Ready)?.value
+    val allowed = rememberOnceTrue(page?.allowed == true)
+    // Only once the page is read, is theirs and has a form to give the file to: Android may have closed the app behind the
+    // picker (known issue #810).
+    val picker = controller?.takeIf { allowed }?.let { c ->
+        KeepFilledForm(now = c::filled, reopen = { c.reopen(it, ComplianceProblem.Words(unreadable)) })
         rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { viewModel.pickFrom(it, unreadable) }
         }
     }
-    val page = (state as? SiteState.Ready)?.value
     InsuranceAccreditationsContent(
         state.asPage(),
         message = when (problem) {

@@ -857,7 +857,7 @@ class DeadlineEditControllerTest {
     /** The controller of a new app, given what [before] held. */
     private fun TestScope.again(before: DeadlineEditController): DeadlineEditController {
         val kept = before.kept()
-        return attaching().apply { kept?.let(::bringBack) }
+        return attaching().apply { kept?.let { bringBack(it) } }
     }
 
     /** An edit is saved on the copy it was opened on, with its file, so what somebody else saved since is noticed as before. */
@@ -902,9 +902,11 @@ class DeadlineEditControllerTest {
         runCurrent()
         val kept = c.kept()!!
         plan.file.delete()
-        val back = attaching().apply { bringBack(kept) }
+        val back = attaching().apply { bringBack(kept, "This file could not be read.") }
         runCurrent()
         assertEquals(c.form.value!!.copy(picked = null), back.form.value)
+        assertEquals(DeadlineAlert.Words("This file could not be read."), back.alert.value)
+        back.dismissAlert()
         assertEquals("NEW-1", back.form.value!!.id)
         // Turning the phone: the open form stays.
         back.change(back.form.value!!.fields.copy(title = "Second fix"))

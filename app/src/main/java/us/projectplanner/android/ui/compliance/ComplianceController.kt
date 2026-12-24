@@ -227,8 +227,8 @@ class ComplianceController(
         Filled(mode, docType, docTypeLabel, title, titleTouched, issuer, reference, cover, hasExpiry, expiresOn, file?.let { FilledFile.of(it.source) }).asFilled()
     }
 
-    /** [filled] back after Android closed the app. An open form stays. */
-    fun reopen(filled: String) {
+    /** [filled] back after Android closed the app; [gone] is said when its file's copy has gone from the phone. An open form stays. */
+    fun reopen(filled: String, gone: ComplianceProblem? = null) {
         if (_ui.value.form != null) return
         val before = readFilled<Filled>(filled) ?: return
         open(
@@ -239,6 +239,7 @@ class ComplianceController(
                 )
             },
         )
+        if (gone != null && before.file != null && _ui.value.form?.file == null) setFormProblem(gone)
     }
 
     private fun expiryText(day: String) {

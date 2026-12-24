@@ -287,11 +287,11 @@ class HealthSafetyUploadControllerTest {
         back.save()
         assertEquals("ID-1", (uploads.saved.single().first as HsNewDocument.Other).id)
 
-        // The file is gone from the phone: the rest is still there, to pick it again.
+        // The file is gone from the phone: the page says so, and the rest is still there.
         copy.delete()
         val without = controller()
         without.reopen(kept)
-        assertEquals(c.form.value!!.copy(file = null), without.form.value)
+        assertEquals(c.form.value!!.copy(file = null, problem = HsPickProblem.Unreadable), without.form.value)
     }
 
     @Test fun anOpenFormStaysAndOneBeingSavedIsNotKept() = runTest {

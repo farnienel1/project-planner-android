@@ -189,7 +189,10 @@ class HealthSafetyUploadController(
     fun reopen(filled: String) {
         if (_form.value != null || _saving.value) return
         _form.value = readFilled<Filled>(filled)?.run {
-            HsUploadForm(kind, id, title, trade, category, issuableToClient, purpose, reviewDay, file?.source())
+            val copy = file?.source()
+            // Its copy gone from the phone: said on the page, to pick it again.
+            val gone = HsPickProblem.Unreadable.takeIf { file != null && copy == null }
+            HsUploadForm(kind, id, title, trade, category, issuableToClient, purpose, reviewDay, copy, problem = gone)
         }
     }
 
