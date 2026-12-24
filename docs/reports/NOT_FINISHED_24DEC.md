@@ -54,7 +54,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The small map on a job's Location page: use the Maps button there (171).
 
 ## Jobs and tasks
-- "Create manager" inside the job form: use the iPhone or web app first (149).
+- "Create manager" inside the job form: use Add user; once they accept the invite they can be picked for the job. Yours to decide whether the iPhone should keep it (781).
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
 - Adding or changing a task without a signal: wait for a signal (154).
