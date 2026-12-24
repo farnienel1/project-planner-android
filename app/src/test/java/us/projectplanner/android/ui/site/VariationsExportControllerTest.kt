@@ -35,7 +35,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * The variations Excel export's controller (parity A52, iOS `VariationsListView.exportWorkbook` +
  * `VariationWorkbookBuilder.writeFile`) against canned rulebook answers: what it passes to `variationExportRows` (every
  * variation as read, the organisation zone and currency, `canSeeVariationCosts`), that the file is named by
- * `variationExportFileName`, that the "Generated" line is `variationDateText(now, zone)` (the day only), that money uses
+ * `variationExportFileName`, that the words around the rows are `variationWorkbookText`'s with the moment and the zone, that money uses
  * `currencySymbol`, and that any missing rulebook answer gives "Couldn't load the rules — try again" with Try again,
  * never a guessed file. The real answers: `VariationExportRulesTest` (emulator).
  */
@@ -68,7 +68,13 @@ class VariationsExportControllerTest {
             // Constants come through `batch` with the constant's name (`RulebookEngine.constant`).
             "VARIATION_EXPORT_COST_KEYS" to { _ -> Json.parseToJsonElement("""["customTotal","subcontractorTotal","totalCost","cost","lineTotal"]""") },
             "variationExportFileName" to { a -> JsonPrimitive("${(a[0] as JsonPrimitive).content}-variations.xlsx") },
-            "variationDateText" to { _ -> JsonPrimitive("11 Dec 2026") },
+            "VARIATION_WORKBOOK_TEXT" to { _ -> Json.parseToJsonElement("""{"summarySheet":"Variations","linesSheet":"Line items","company":"Company","job":"Job","generated":"Generated","logo":"Company logo"}""") },
+            "variationWorkbookText" to { _ ->
+                Json.parseToJsonElement(
+                    """{"summaryTitle":"Variations","header":[{"label":"Company","value":"Raccord MEP"},{"label":"Job","value":"P1 · High Street"},
+                        {"label":"Generated","value":"12 Dec 2026, 01:00 by Bo Boss"}],"totalsLabel":"Totals (1)","linesTitle":"Line items","linesSubtitle":"P1 · High Street"}""",
+                )
+            },
             "currencySymbol" to { _ -> JsonPrimitive("€") },
         ),
     )
@@ -92,8 +98,6 @@ class VariationsExportControllerTest {
         }
     }
 
-    private val words = VariationWorkbookWords("Variations", "Company", "Job", "Generated", { "by $it" }, { "Totals ($it)" }, "Line items")
-
     private val variation = Json.parseToJsonElement("""{"id":"v1","voNumber":"VO-001","isDeleted":false,"createdAtMs":1796029200000}""").jsonObject
     private val removed = Json.parseToJsonElement("""{"id":"v9","voNumber":"VO-009","isDeleted":true}""").jsonObject
 
@@ -103,7 +107,7 @@ class VariationsExportControllerTest {
         currency = "EUR",
         companyName = "Raccord MEP",
         jobNumber = "P1",
-        jobLine = "P1 · High Street",
+        jobName = "High Street",
         generatedBy = "Bo Boss",
     )
 
@@ -115,9 +119,8 @@ class VariationsExportControllerTest {
         writer: WorkbookFileWriter = Writer(),
         logos: WorkbookLogoLoader = Logos(WorkbookLogoLoad.Missing),
         logo: Answered<String>? = Answered("https://files.test/logo.png"),
-        words: VariationWorkbookWords = this.words,
         own: CoroutineScope = scope,
-    ) = VariationsExportController(engine, own, logos, writer, "Pacific/Auckland", words, { logo }, { now }, StandardTestDispatcher(scope.testScheduler))
+    ) = VariationsExportController(engine, own, logos, writer, "Pacific/Auckland", { logo }, { now }, StandardTestDispatcher(scope.testScheduler))
 
     private fun text(bytes: ByteArray?) = String(bytes!!)
 
@@ -138,8 +141,11 @@ class VariationsExportControllerTest {
             rowsArgs[1],
         )
         assertEquals(JsonArray(listOf(JsonPrimitive("P1"))), engine.asked.first { it.first == "variationExportFileName" }.second)
-        // The "Generated" day: `variationDateText(now, organisation zone)`.
-        assertEquals(JsonArray(listOf(JsonPrimitive(now.toDouble()), JsonPrimitive("Pacific/Auckland"))), engine.asked.first { it.first == "variationDateText" }.second)
+        // The words around them: the moment, the organisation zone and the rulebook's own count.
+        assertEquals(
+            Json.parseToJsonElement("""[{"companyName":"Raccord MEP","jobNumber":"P1","jobName":"High Street","generatedAtMs":$now,"generatedBy":"Bo Boss","timeZone":"Pacific/Auckland","count":1.0}]"""),
+            engine.asked.first { it.first == "variationWorkbookText" }.second,
+        )
         // The money symbol of the answer's currency.
         assertEquals(JsonArray(listOf(JsonPrimitive("EUR"))), engine.asked.first { it.first == "currencySymbol" }.second)
         assertEquals(listOf("https://files.test/logo.png"), logos.asked)
@@ -147,7 +153,7 @@ class VariationsExportControllerTest {
         assertEquals("P1-variations.xlsx", writer.name)
         val entries = writer.entries!!
         val sheet1 = text(entries["xl/worksheets/sheet1.xml"])
-        assertTrue(sheet1.contains(">11 Dec 2026 by Bo Boss<"))
+        assertTrue(sheet1.contains(">12 Dec 2026, 01:00 by Bo Boss<"))
         assertTrue(sheet1.contains(">Totals (1)<"))
         // `includeCost` false: the cost columns are gone, the others stay.
         assertFalse(sheet1.contains("Total cost"))
@@ -176,7 +182,7 @@ class VariationsExportControllerTest {
     }
 
     @Test fun noRulebookAnswerIsNeverAGuessedFile() = runTest {
-        for (missing in listOf("variationExportRows", "VARIATION_EXPORT_COST_KEYS", "variationExportFileName", "variationDateText", "currencySymbol")) {
+        for (missing in listOf("variationExportRows", "VARIATION_EXPORT_COST_KEYS", "variationExportFileName", "VARIATION_WORKBOOK_TEXT", "variationWorkbookText", "currencySymbol")) {
             val engine = engine().also { it.answers.remove(missing) }
             val writer = Writer()
             val c = controller(this, engine, writer)
@@ -228,10 +234,12 @@ class VariationsExportControllerTest {
     /** Anything unexpected while the file is made ends in the Failed line; the button never stays on "Preparing". */
     @Test fun anUnexpectedErrorSaysFailedAndFreesTheButton() = runTest {
         val throwing = WorkbookFileWriter { _, _ -> throw IllegalStateException("disk gone") }
-        // A sheet name Excel refuses (a wrong app string) throws inside the workbook build.
-        val badWords = words.copy(title = "Variations: all")
-        for ((writer, w) in listOf(throwing to words, Writer() to badWords)) {
-            val c = controller(this, engine(), writer, words = w)
+        // A sheet name Excel refuses throws inside the workbook build.
+        val badName = engine().also {
+            it.answers["VARIATION_WORKBOOK_TEXT"] = { _ -> Json.parseToJsonElement("""{"summarySheet":"Variations: all","linesSheet":"Line items","company":"Company","job":"Job","generated":"Generated","logo":"Company logo"}""") }
+        }
+        for ((writer, engine) in listOf(throwing to engine(), Writer() to badName)) {
+            val c = controller(this, engine, writer)
             c.export(request)
             assertTrue(c.ui.value.preparing)
             advanceUntilIdle()

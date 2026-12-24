@@ -132,7 +132,8 @@ class VariationRulesEmulatorTest {
         val variation = site.variation(first)!!
         assertEquals(by, listOf("VO-001", "Extra lighting", "open", site.job.id), listOf("voNumber", "heading", "status", "parentId").map { variation.text(it) })
         assertEquals(by, listOf(1, 1, 1, 1), listOf("labour", "materials", "customLines", "subcontractorLines").map { variation.rows(it).size })
-        assertEquals("the name the person goes by", site.session.user.text("displayName"), variation.text("createdByName"))
+        assertEquals("the name the person goes by", variationActorName(engine, site.session), variation.text("createdByName"))
+        assertTrue(by, variation.text("createdByName")!!.isNotBlank())
         assertEquals(by, listOf(site.who.uid, "android"), listOf("updatedBy", "updatedFrom").map { variation.text(it) })
         val copy = site.copy(first)!!
         assertEquals(by, "variationItem", copy.text("recordType"))

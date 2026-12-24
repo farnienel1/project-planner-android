@@ -33,7 +33,7 @@ import java.io.File
 import java.util.UUID
 
 /*
- * Picking a file or photo for a deadline or a task (parity A42, A43): the camera, the photo library and the phone's files,
+ * Picking a file or photo for a deadline, a task or a variation (parity A42, A43, A52): the camera, the photo library and the phone's files,
  * each copied into the app's own folder, checked by the rulebook (`uploadAllowed`, `photoPrepareRefusal`) and, for a photo,
  * with where it was taken removed. Nothing is uploaded here.
  */
@@ -107,12 +107,22 @@ private fun pickedFolder(context: Context) = File(context.cacheDir, "attachments
  * and said so), [onPicked] has the app's copy, [onFailed] a file that could not be read, or a phone with no camera app.
  */
 @Composable
-fun rememberAttachmentPicker(before: suspend (String, String?, Long) -> Boolean, onPicked: (UploadSource) -> Unit, onFailed: (String) -> Unit): AttachmentPicker {
+fun rememberAttachmentPicker(
+    before: suspend (String, String?, Long) -> Boolean,
+    onPicked: (UploadSource) -> Unit,
+    onFailed: (String) -> Unit,
+    /** Not null: several can be picked at once. Told how many were, it answers how many are taken. */
+    several: ((Int) -> Int)? = null,
+    /** Files are being copied (true) and are done (false), once each per pick. */
+    onCopying: (Boolean) -> Unit = {},
+): AttachmentPicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val asks by rememberUpdatedState(before)
     val gives by rememberUpdatedState(onPicked)
     val fails by rememberUpdatedState(onFailed)
+    val room by rememberUpdatedState(several)
+    val copying by rememberUpdatedState(onCopying)
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     val cameraName = stringResource(R.string.attach_camera_name)
@@ -137,18 +147,31 @@ fun rememberAttachmentPicker(before: suspend (String, String?, Long) -> Boolean,
             if (file != null) gives(UploadSource(file, cameraName, null, photo = true)) else if (taken) fails(unreadable)
         }
     }
-    fun adopt(uri: Uri?) {
-        if (uri != null) scope.launch {
-            val picked = pickedFacts(context, uri) ?: return@launch fails(unreadable)
-            if (picked.size != null && !asks(picked.name, picked.type, picked.size)) return@launch
-            val copy = copyPicked(context, uri, { pickedFolder(context) }, "attachment", picked.name) ?: return@launch fails(unreadable)
-            gives(UploadSource(copy, picked.name.ifEmpty { copy.name }, picked.type, photo = picked.type?.startsWith("image/") == true))
+    suspend fun take(uri: Uri) {
+        val picked = pickedFacts(context, uri) ?: return fails(unreadable)
+        if (picked.size != null && !asks(picked.name, picked.type, picked.size)) return
+        val copy = copyPicked(context, uri, { pickedFolder(context) }, "attachment", picked.name) ?: return fails(unreadable)
+        gives(UploadSource(copy, picked.name.ifEmpty { copy.name }, picked.type, photo = picked.type?.startsWith("image/") == true))
+    }
+    fun adopt(uris: List<Uri>) {
+        val taken = uris.take(room?.takeIf { uris.isNotEmpty() }?.invoke(uris.size) ?: 1)
+        if (taken.isEmpty()) return
+        copying(true)
+        scope.launch {
+            try {
+                taken.forEach { take(it) }
+            } finally {
+                copying(false)
+            }
         }
     }
-    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adopt(it) }
+    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(listOfNotNull(it)) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adopt(listOfNotNull(it)) }
+    val libraryOfSeveral = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { adopt(it) }
+    val severalFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { adopt(it) }
+    val many = several != null
 
-    return remember(camera, library, files) {
+    return remember(camera, library, files, libraryOfSeveral, severalFiles, many) {
         AttachmentPicker(
             camera = {
                 try {
@@ -160,8 +183,8 @@ fun rememberAttachmentPicker(before: suspend (String, String?, Long) -> Boolean,
                     fails(noCamera)
                 }
             },
-            library = { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            files = { files.launch(arrayOf("image/*", "application/pdf")) },
+            library = { (if (many) libraryOfSeveral else library).launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            files = { (if (many) severalFiles else files).launch(arrayOf("image/*", "application/pdf")) },
         )
     }
 }
