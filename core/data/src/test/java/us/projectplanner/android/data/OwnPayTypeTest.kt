@@ -329,11 +329,21 @@ class OwnPayTypeTest {
         assertEquals(listOf(null, false), pages("mia", store = Store(true, refused = setOf("pia"))).people(known).map { it.paye })
         val copy = pages("mia", store = Store(true, cached = setOf("pia"), gone = setOf("pia")))
         assertEquals("the phone holds Sam's only", listOf(null, false), copy.people(known).map { it.paye })
-        val unread = mutableListOf<PayLoad<List<PersonRow>>>()
-        val config = PlatformConfigSnapshot(null, fromCache = true, failed = true)
-        backgroundScope.launch { pages("mia", config = config).pay.overtimePeople.collect { unread += it } }
-        advanceTimeBy(60_000)
-        assertEquals(listOf("pia" to null, "sam" to null), (unread.last() as PayLoad.Ready).value.map { it.id to it.paye })
+    }
+
+    /** The `privatePay` switch is refused, held by nobody, or never answers: the people are listed at once and stay listed. */
+    @Test fun thePeopleAreListedWhenTheSwitchCannotBeRead() = runTest(UnconfinedTestDispatcher()) {
+        val unread = listOf(true, false).map { flowOf(PlatformConfigSnapshot(null, fromCache = true, failed = it)) } + flow { awaitCancellation() }
+        for (configs in unread) {
+            val people = pages("mia", configs = configs).pay.overtimePeople
+            val seen = mutableListOf<PayLoad<List<PersonRow>>>()
+            // Collected here, not in a launch: this test goes on inside the last answer's delivery, and a launch waits for that.
+            for (ms in listOf(1L, 60_000L)) {
+                seen.clear()
+                withTimeoutOrNull(ms) { people.collect { seen += it } }
+                assertEquals("after $ms ms", listOf("pia" to null, "sam" to null), (seen.last() as PayLoad.Ready).value.map { it.id to it.paye })
+            }
+        }
     }
 
     private fun request(id: String, status: String, atMs: Long, start: String, lines: Int) = StoredDocument(
