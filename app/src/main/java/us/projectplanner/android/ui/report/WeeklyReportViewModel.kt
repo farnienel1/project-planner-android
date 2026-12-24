@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.report
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,6 +42,9 @@ import javax.inject.Inject
 /** Which quick range is picked, if any. */
 enum class QuickRange { ThisWeek, LastWeek, Invoicing, Custom }
 
+/** The page's heading (iOS `brandHeader`): the company's name, and its logo once loaded (null: WEEKLY REPORT stands there). */
+data class ReportHeading(val organizationName: String = "", val logo: Bitmap? = null)
+
 sealed interface WeeklyReportUi {
     data object Loading : WeeklyReportUi
     data object RulesUnavailable : WeeklyReportUi
@@ -60,6 +64,7 @@ sealed interface WeeklyReportUi {
         val payrunLabel: String? = null,
         /** Where Generate Report stands for [selected]. */
         val generate: ReportGenerate = ReportGenerate.Idle,
+        val heading: ReportHeading = ReportHeading(),
     ) : WeeklyReportUi
 }
 
@@ -79,6 +84,7 @@ class WeeklyReportViewModel @Inject constructor(
     private val quick = MutableStateFlow(QuickRange.ThisWeek)
     private val custom = MutableStateFlow<ReportRange?>(null)
     private val payrunLabel = MutableStateFlow<String?>(null)
+    private val heading = MutableStateFlow(ReportHeading())
     private val generation = MutableStateFlow<ReportGeneration?>(null)
     private val visits = PageVisit(viewModelScope)
 
@@ -98,6 +104,7 @@ class WeeklyReportViewModel @Inject constructor(
             // Only the chosen range's report: one for another range (after midnight, "this week") never shows.
             if (ui is WeeklyReportUi.Ready && run != null && run.isFor(ui.selected)) ui.copy(generate = run.step) else ui
         }
+        .combine(heading) { ui, h -> if (ui is WeeklyReportUi.Ready) ui.copy(heading = h) else ui }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WeeklyReportUi.Loading)
 
     private data class Pick(val gate: Gate, val data: WeeklyReportData?, val quick: QuickRange, val custom: ReportRange?, val payrunLabel: String?)
@@ -110,6 +117,7 @@ class WeeklyReportViewModel @Inject constructor(
             quick.value = QuickRange.ThisWeek
             custom.value = null
             payrunLabel.value = null
+            heading.value = ReportHeading(session.organizationName)
             generation.value = null
         }
         if (!started) return
@@ -128,6 +136,8 @@ class WeeklyReportViewModel @Inject constructor(
             val files = CacheWeeklyReportFiles(brand = { logo.brand(it.organizationName) }) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
             generation.value = ReportGeneration(scope, generator(session, shared, sources)::generate, files)
             gate.value = Gate.Open
+            // The iPhone loads the logo at the first Generate, to spare memory; here it comes as soon as the page is open.
+            launch { heading.value = ReportHeading(session.organizationName, logo.heading()) }
             payrunLabel.value = engine.textConstant("PAYRUN_SNAPSHOT_LABEL")
         }
     }
@@ -155,7 +165,12 @@ class WeeklyReportViewModel @Inject constructor(
     }
 
     fun pick(range: QuickRange) {
-        if (range == QuickRange.Custom) return
+        // Custom range starts from the days shown, as iOS `applyQuickRange(.custom)`.
+        if (range == QuickRange.Custom) {
+            val shown = (ui.value as? WeeklyReportUi.Ready)?.takeIf { it.quick != QuickRange.Custom } ?: return
+            pickCustom(shown.selected.startDayKey, shown.selected.endDayKey)
+            return
+        }
         generation.value?.clear()
         quick.value = range
     }

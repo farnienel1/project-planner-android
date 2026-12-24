@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.report
 
 import java.util.UUID
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,10 +9,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.automirrored.rounded.Assignment
@@ -27,17 +28,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
@@ -45,7 +48,6 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
-import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -92,17 +94,11 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
         title = stringResource(R.string.report_title),
         tag = "report",
         onBack = onClose,
-        header = {
-            ready?.let {
-                Text(
-                    it.selected.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White,
-                    modifier = Modifier.padding(top = 12.dp).testTag("report.range"),
-                )
-            }
-        },
+        inlineTitle = true,
+        header = { ready?.let { WeeklyReportHeading(it.heading, it.selected) } },
     ) {
         stateItems(state, "report", loadingText = opening) { r ->
-            item { SectionTitle(stringResource(R.string.report_quick_select), rounded = false) }
+            item { GroupTitle(stringResource(R.string.report_quick_select)) }
             item {
                 PPCard(tag = "report.quick") {
                     QuickRow(Icons.Rounded.CalendarMonth, stringResource(R.string.report_this_week), r.thisWeek.text, r.quick == QuickRange.ThisWeek, "report.thisWeek") { onPick(QuickRange.ThisWeek) }
@@ -110,17 +106,18 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                     QuickRow(Icons.Rounded.History, stringResource(R.string.report_last_week), r.lastWeek.text, r.quick == QuickRange.LastWeek, "report.lastWeek") { onPick(QuickRange.LastWeek) }
                     RowDivider()
                     QuickRow(Icons.AutoMirrored.Rounded.ReceiptLong, stringResource(R.string.report_invoicing_period), r.invoicingPeriod.text, r.quick == QuickRange.Invoicing, "report.invoicing") { onPick(QuickRange.Invoicing) }
-                }
-            }
-            item { SectionTitle(stringResource(R.string.report_custom), rounded = false) }
-            item {
-                PPCard(tag = "report.custom") {
-                    QuickRow(Icons.Rounded.Event, stringResource(R.string.report_start), ScheduleFormat.fullDay(r.selected.startDayKey), false, "report.start") { picking = Picking.Start }
                     RowDivider()
-                    QuickRow(Icons.Rounded.DateRange, stringResource(R.string.report_end), ScheduleFormat.fullDay(r.selected.endDayKey), false, "report.end") { picking = Picking.End }
+                    QuickRow(Icons.Rounded.Event, stringResource(R.string.report_custom), r.selected.text, r.quick == QuickRange.Custom, "report.custom") { onPick(QuickRange.Custom) }
+                    // iOS shows the two days only while Custom range is picked.
+                    if (r.quick == QuickRange.Custom) {
+                        RowDivider()
+                        DayRow(stringResource(R.string.report_start), ScheduleFormat.fullDay(r.selected.startDayKey), "report.start") { picking = Picking.Start }
+                        RowDivider()
+                        DayRow(stringResource(R.string.report_end), ScheduleFormat.fullDay(r.selected.endDayKey), "report.end") { picking = Picking.End }
+                    }
                 }
             }
-            item { SectionTitle(stringResource(R.string.report_invoicing_card), rounded = false) }
+            item { GroupTitle(stringResource(R.string.report_invoicing_card)) }
             item {
                 PPCard(tag = "report.invoicingCard", onClick = { onPick(QuickRange.Invoicing) }) {
                     Column(Modifier.padding(16.dp)) {
@@ -132,7 +129,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
             }
             // RULEBOOK 1.33.0 §7: Payrun Snapshot, under the invoicing period as on iOS (`payrunSnapshotButton`). The page
             // already asked `canOpenWeeklyReport`; the Snapshot asks it again itself.
-            item { SectionTitle(stringResource(R.string.payrun_card), rounded = false) }
+            item { GroupTitle(stringResource(R.string.payrun_card)) }
             item {
                 PPCard(tag = "report.payrunCard") {
                     MenuRow(
@@ -145,6 +142,12 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                         titleWeight = FontWeight.Normal,
                     )
                 }
+            }
+            item {
+                Text(
+                    stringResource(R.string.report_calculated_when), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 8.dp).testTag("report.calculatedWhen"),
+                )
             }
             item { GenerateReportSection(r.selected, r.generate, onGenerate) }
         }
@@ -180,6 +183,21 @@ private fun QuickRow(icon: ImageVector, title: String, detail: String, selected:
             Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.detail"))
         }
         if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.testTag("$tag.selected"))
+    }
+}
+
+/** Start or End of the custom range (iOS `dateRow`): the day in a pill, tapped to choose another. */
+@Composable
+private fun DayRow(title: String, day: String, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(
+            day, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.BlueText,
+            modifier = Modifier.clip(CircleShape).background(PPInk.Page).padding(horizontal = 12.dp, vertical = 5.dp).testTag("$tag.day"),
+        )
     }
 }
 

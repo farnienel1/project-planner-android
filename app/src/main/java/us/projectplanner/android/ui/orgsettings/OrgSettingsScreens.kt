@@ -485,7 +485,7 @@ internal fun OrgSettingsPageContent(
             OrgSection.Currency -> R.string.org_currency
             OrgSection.Hours -> R.string.org_working_hours
             OrgSection.Leave -> R.string.org_annual_leave
-            OrgSection.Schedule -> R.string.org_schedule_options
+            OrgSection.Schedule -> R.string.org_schedule_section
             OrgSection.Warnings -> R.string.org_warnings
             OrgSection.CutOff -> R.string.org_material_cut_off
             OrgSection.PayRuns -> R.string.org_payment_runs

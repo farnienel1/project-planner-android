@@ -465,14 +465,21 @@ class OrgSettingsEditController(
 
     fun newItem(text: String) = mutable.update { it.copy(newItem = text) }
 
-    /** Add: the typed item, switched on, then the list as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated). */
+    /**
+     * Add: the typed item, switched on, then the list as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated;
+     * one already there keeps its own switch). No answer: the page says so, since the pop-up has closed.
+     */
     fun addItem() {
         val now = currentSchedule() ?: return
         val text = mutable.value.newItem
         if (text.isBlank()) return
-        val added = now.copy(customItems = now.customItems + text, customItemEnabled = now.customItemEnabled + (text to true))
+        val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
         scope.launch {
-            val cleaned = saves.cleanedScheduleOptions(added) ?: return@launch
+            val cleaned = saves.cleanedScheduleOptions(added)
+            if (cleaned == null) {
+                mutable.update { it.copy(newItem = "", notes = it.notes + (OrgSettingsSave.Schedule to OrgNote.RulesUnavailable)) }
+                return@launch
+            }
             mutable.update { it.copy(schedule = cleaned, newItem = "", notes = it.notes - OrgSettingsSave.Schedule) }
         }
     }

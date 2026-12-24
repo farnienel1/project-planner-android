@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- The heading and the paragraph above Generate (iOS WeeklyReportView `brandHeader`, `weeklyReportScrollContent`). -->
+    <string name="report_brand_weekly">WEEKLY</string>
+    <string name="report_brand_report">REPORT</string>
+    <string name="report_calculated_when">Period warnings and pay breakdown are calculated when you tap Generate — this is separate from Home Warnings (live ops from today forward). Live bookings from projects, small works and daily overview feed this snapshot until a timesheet is counter-signed (or self-signed when the person has no line manager). Agreed timesheet figures then replace those days, including price work and expenses.</string>
     <!-- Generate Report on the Weekly report (iOS WeeklyReportView `generateSection`, `reportGeneratedSuccessSheet`). What the files say, and every failure, is the rulebook's. -->
     <string name="report_generate_range">"%1$s  →  %2$s"</string>
     <string name="report_generating">Generating Report…</string>

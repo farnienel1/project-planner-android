@@ -83,8 +83,9 @@ class OrgSettingsEditControllerTest {
         }
         var firstDay: String? = "2026-12-25"
         override suspend fun firstScheduleDay(session: Session) = firstDay
+        var scheduleAnswer = true
         override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft) =
-            draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() })
+            draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() }).takeIf { scheduleAnswer }
         override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
         override suspend fun reminderSummary(days: Int) = "$days days before"
         /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
@@ -425,6 +426,27 @@ class OrgSettingsEditControllerTest {
         c.removeItem("Yard")
         assertFalse(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
         assertTrue(saves.calls.isEmpty())
+    }
+
+    /** iOS ignores a name already there: its switch stays as it was. */
+    @Test fun addingANameAlreadyThereLeavesItsSwitchAlone() = scope {
+        val (c, _) = controller()
+        c.newItem("Yard")
+        c.addItem()
+        c.schedule(c.state.value.schedule!!.copy(customItemEnabled = mapOf("Yard" to false)))
+        c.newItem("Yard")
+        c.addItem()
+        assertEquals(listOf("Yard"), c.state.value.schedule!!.customItems)
+        assertEquals(mapOf("Yard" to false), c.state.value.schedule!!.customItemEnabled)
+    }
+
+    @Test fun noAnswerWhileAddingAnItemSaysSo() = scope {
+        val (c, saves) = controller()
+        saves.scheduleAnswer = false
+        c.newItem("Yard")
+        c.addItem()
+        assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.Schedule])
+        assertNull(c.state.value.schedule)
     }
 
     @Test fun payRunsSayWhichPartsChanged() = scope {
