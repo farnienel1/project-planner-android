@@ -19,6 +19,7 @@
     <string name="edit_user_name">Name</string>
     <string name="edit_user_email">Email</string>
     <string name="edit_user_mobile">Mobile number</string>
+    <string name="edit_user_optional">Optional</string>
     <string name="edit_user_app_access">App access</string>
     <string name="edit_user_last_active">Last active</string>
     <string name="edit_user_employment_type">Employment type</string>

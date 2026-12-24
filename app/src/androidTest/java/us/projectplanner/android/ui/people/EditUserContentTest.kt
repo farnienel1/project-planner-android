@@ -311,6 +311,18 @@ class EditUserContentTest {
         }
     }
 
+    /** The mobile is typed by whoever may edit the person, and shown to read by anyone else. */
+    @Test fun theMobileIsAFieldOnlyForWhoeverMayEditThePerson() {
+        var page by mutableStateOf(ui().copy(mobile = "07700 900100"))
+        rule.setContent { EditUserContent(PageState.Ready(page), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.mobile"))
+        rule.onNodeWithTag("editUser.mobile").assertTextContains("07700 900100")
+        page = page.copy(mobile = null)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.detail.mobile").assertExists()
+        rule.onNodeWithTag("editUser.mobile").assertDoesNotExist()
+    }
+
     /** Review of #718: the numbers could not be read, so the page says so in place of both fields. */
     @Test fun billingDetailsThatCouldNotBeReadShowNoFields() {
         rule.showUnderEachCondition(content = {

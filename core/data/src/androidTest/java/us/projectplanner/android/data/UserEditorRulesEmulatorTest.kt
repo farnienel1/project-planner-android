@@ -275,6 +275,28 @@ class UserEditorRulesEmulatorTest {
         }
     }
 
+    /** RULEBOOK §11: a mobile alone, by an admin and by a manager who looks after operatives; cleared, the field goes. */
+    @Test fun anAdminAndAManagerWithOperativesChangeAndClearAMobile() = runBlocking<Unit> {
+        val r = rig()
+        for (who in listOf(admin, manager)) {
+            val older = olderOperative("mob${who.uid.take(3)}", "mobileNumber" to "07700 900100")
+            val id = older.text("id")!!
+            assertEquals(UserEditSave.Saved(), editor(who).save(r.session(who), UserEdit(opened(older), mobile = " 07700 900123 ")))
+            val changed = stored(id)
+            assertEquals("07700 900123", changed.text("mobileNumber"))
+            assertEquals(older.text("email"), changed.text("email"))
+            assertEquals(UserEditSave.Saved(), editor(who).save(r.session(who), UserEdit(opened(JsonObject(changed + ("id" to JsonPrimitive(id)))), mobile = "")))
+            assertNull(stored(id)["mobileNumber"])
+        }
+    }
+
+    @Test fun aManagerWithoutOperativesMayNotChangeAMobile() = runBlocking<Unit> {
+        val older = olderOperative("mobplain", "mobileNumber" to "07700 900100")
+        val out = editor(plain).save(rig().session(plain), UserEdit(opened(older), mobile = "07700 900123"))
+        assertTrue("$out", out is UserEditSave.Failed)
+        assertEquals("07700 900100", stored(older.text("id")!!).text("mobileNumber"))
+    }
+
     @Test fun aManagerWithoutOperativesMayNotChangePay() = runBlocking<Unit> {
         val older = olderOperative("payplain")
         val out = editor(plain).save(rig().session(plain), UserEdit(openedWithPay(older), pay = payChange, checksRate = true))

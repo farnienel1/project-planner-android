@@ -111,7 +111,7 @@ import us.projectplanner.android.ui.theme.PPFamily
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
 // the rulebook's. The name, employment type and day rate are in EditUserPayRows.kt, the photo's change in
-// ProfilePhotoChange.kt (one with My Profile's). Left off for now, as known issue #150 lists: email / mobile edits.
+// ProfilePhotoChange.kt (one with My Profile's). Left off for now, as known issue #150 lists: email edits.
 // Change Super Admin is in SuperAdminChangeParts.kt.
 
 @Composable
@@ -415,7 +415,9 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             RowDivider(start = 60.dp)
             StaticRow(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_email), person.textOrDash("email"), "$tag.detail.email")
             RowDivider(start = 60.dp)
-            StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), person.textOrDash("mobileNumber"), "$tag.detail.mobile")
+            val mobile = ui.mobile
+            if (mobile != null) MobileRow(mobile, ui.draft, enabled = !ui.saving, actions, tag)
+            else StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), person.textOrDash("mobileNumber"), "$tag.detail.mobile")
         } else {
             RowDivider(start = 60.dp)
             StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_app_access), loaded.summary.ghostBadge, "$tag.detail.appAccess")
