@@ -386,6 +386,17 @@ class ManagerSheetTest {
         assertEquals(flag(false), asked.getValue("timesheetCorrectionOption").last()[0].jsonObject["revisionAllowed"])
     }
 
+    /** An older version opened by its id: the pay run goes on in the one after it. */
+    @Test fun aVersionWithALaterOneIsNotRevisedAgain() = runTest {
+        val change = json("""{"changed":true,"exported":true,"reopened":false,"reviewerMessage":"Correct it on the next timesheet."}""")
+        val both = context("timesheet_u1_1" to exportedSheet, "timesheet_u1_1_rev1" to exportedSheet)
+        val sheet = build(exportedSheet, versionRules("signedTimesheetChangeForPeriod" to change), context = both)!!
+        assertTrue("not asked", "canCreateTimesheetRevision" !in asked)
+        assertEquals("the change is not the latest version's", JsonNull, asked.getValue("timesheetRevisionDue").single()[0].jsonObject["change"])
+        assertEquals(listOf("overlap"), sheet.notices.map { it.id })
+        assertTrue("only versions before it", sheet.cards!!.earlier.isEmpty())
+    }
+
     @Test fun nothingAboutRevisionsShowsUntilTheVersionsAreRead() = runTest {
         val change = json("""{"changed":true,"exported":true,"reopened":false,"reviewerMessage":"Correct it on the next timesheet."}""")
         val sheet = build(exportedSheet, versionRules("signedTimesheetChangeForPeriod" to change), context = context(read = false))!!

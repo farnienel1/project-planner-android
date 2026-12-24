@@ -410,8 +410,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             ) ?: return null,
             notices = buildList {
                 val due = versions?.due?.takeIf { it.flag("due") == true }?.text("reviewerMessage")
-                // An exported sheet's change is worded by whether a revision of it is due: not known while the versions are read.
-                val message = if (context != null && versions == null && exportedAtStored) null else standing.message
+                // An exported sheet's change is worded by whether a revision of it is due: not known while the versions are read,
+                // and never of a version that has a later one.
+                val message = if (context != null && versions?.latest != true && exportedAtStored) null else standing.message
                 (due ?: message)?.let { add(SheetNotice("change", it)) }
                 if (standing.revisionBookingsOpen && !standing.canReview && !standing.reopenable) {
                     add(SheetNotice("revedit", engine.textConstant("TIMESHEET_REVISION_REVIEWER_EDIT_NOTE") ?: return null, info = true))
@@ -448,7 +449,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
     internal class Versions(
         /** `timesheetVersionsForPeriod`: this sheet's own chain, the original first. */
         val chain: JsonArray,
-        /** `timesheetRevisionDue(chain, change)`. */
+        /** This sheet is the pay run's latest version: only that one can need a revision or be revised. */
+        val latest: Boolean,
+        /** `timesheetRevisionDue(chain, change)`, whose change is the latest version's. */
         val due: JsonObject,
         /** The label of the revision this reviewer may create now ("REV 1"); null: none. */
         val next: String?,
@@ -465,10 +468,12 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val documents = read.filter { it.id != request.documentId }.map { it.id to it.data } + (request.documentId to stored)
         val chain = (engine.timesheetVersionsForPeriod(documents) ?: return null)
             .firstOrNull { versions -> versions.any { (it as? JsonObject)?.text("documentId") == request.documentId } } ?: JsonArray(emptyList())
-        val check = if (exported) engine.canCreateTimesheetRevision(context.reviewer, chain) ?: return null else null
+        val latest = (chain.lastOrNull() as? JsonObject)?.text("documentId") == request.documentId
+        val check = if (exported && latest) engine.canCreateTimesheetRevision(context.reviewer, chain) ?: return null else null
         return Versions(
             chain = chain,
-            due = engine.timesheetRevisionDue(chain, change) ?: return null,
+            latest = latest,
+            due = engine.timesheetRevisionDue(chain, if (latest) change else JsonNull) ?: return null,
             next = check?.takeIf { it.allowed }?.let { engine.timesheetRevisionLabel(it.nextRevision ?: return null) ?: return null },
         )
     }
