@@ -165,10 +165,9 @@ class WeeklyReportViewModel @Inject constructor(
     }
 
     fun pick(range: QuickRange) {
-        // Custom range starts from the days shown, as iOS `applyQuickRange(.custom)`.
         if (range == QuickRange.Custom) {
-            val shown = (ui.value as? WeeklyReportUi.Ready)?.takeIf { it.quick != QuickRange.Custom } ?: return
-            pickCustom(shown.selected.startDayKey, shown.selected.endDayKey)
+            val (start, end) = customStart(ui.value) ?: return
+            pickCustom(start, end)
             return
         }
         generation.value?.clear()
@@ -203,6 +202,13 @@ class WeeklyReportViewModel @Inject constructor(
          */
         internal fun customRange(startDayKey: String, endDayKey: String): Pair<String, String> =
             startDayKey to (if (endDayKey < startDayKey) startDayKey else endDayKey)
+
+        /**
+         * The days Custom range opens with: the ones [ui] shows, as iOS `applyQuickRange(.custom)`, which leaves the two dates
+         * as they are. Null: nothing to change (a custom range already, or no page yet).
+         */
+        internal fun customStart(ui: WeeklyReportUi): Pair<String, String>? =
+            (ui as? WeeklyReportUi.Ready)?.takeIf { it.quick != QuickRange.Custom }?.selected?.let { it.startDayKey to it.endDayKey }
     }
 
     private fun present(state: WeeklyReportState, q: QuickRange, c: ReportRange?, payrun: String?): WeeklyReportUi = when (state) {

@@ -84,8 +84,12 @@ class OrgSettingsEditControllerTest {
         var firstDay: String? = "2026-12-25"
         override suspend fun firstScheduleDay(session: Session) = firstDay
         var scheduleAnswer = true
-        override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft) =
-            draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() }).takeIf { scheduleAnswer }
+        /** Held until completed, when set: the rulebook still answering. */
+        var scheduleHold: CompletableDeferred<Unit>? = null
+        override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft): ScheduleOptionsDraft? {
+            scheduleHold?.await()
+            return draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() }).takeIf { scheduleAnswer }
+        }
         override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
         override suspend fun reminderSummary(days: Int) = "$days days before"
         /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
@@ -438,6 +442,23 @@ class OrgSettingsEditControllerTest {
         c.addItem()
         assertEquals(listOf("Yard"), c.state.value.schedule!!.customItems)
         assertEquals(mapOf("Yard" to false), c.state.value.schedule!!.customItemEnabled)
+    }
+
+    /** The switch used to go back to where it stood when Add was tapped, and an item removed meanwhile came back. */
+    @Test fun whatIsChangedWhileAnItemIsAddedStays() = scope {
+        val (c, saves) = controller()
+        c.newItem("Yard")
+        c.addItem()
+        saves.scheduleHold = CompletableDeferred()
+        c.newItem("Depot")
+        c.addItem()
+        c.schedule(c.currentSchedule()!!.copy(showOffice = false))
+        c.removeItem("Yard")
+        saves.scheduleHold!!.complete(Unit)
+        val schedule = c.state.value.schedule!!
+        assertFalse(schedule.showOffice)
+        assertEquals(listOf("Depot"), schedule.customItems)
+        assertEquals(mapOf("Depot" to true), schedule.customItemEnabled)
     }
 
     @Test fun noAnswerWhileAddingAnItemSaysSo() = scope {

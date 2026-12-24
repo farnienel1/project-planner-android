@@ -42,7 +42,7 @@ import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.theme.PPColor
 
 /** iOS `WeeklyReportColors.cyan` and `.orange`. */
-private val Cyan = Color(0xFF0EA5E9)
+internal val ReportCyan = Color(0xFF0EA5E9)
 private val Orange = Color(0xFFF97316)
 
 /**
@@ -61,7 +61,7 @@ internal fun WeeklyReportHeading(heading: ReportHeading, range: ReportRange) {
                 buildAnnotatedString {
                     append(stringResource(R.string.brand_project))
                     append(" ")
-                    withStyle(SpanStyle(color = Cyan)) { append(stringResource(R.string.brand_planner)) }
+                    withStyle(SpanStyle(color = ReportCyan)) { append(stringResource(R.string.brand_planner)) }
                 },
                 fontSize = fixed(16.dp), lineHeight = fixed(20.dp), letterSpacing = fixed(1.2.dp), fontWeight = FontWeight.Black, color = Color.White,
                 modifier = Modifier.testTag("report.brand.name"),
@@ -79,14 +79,14 @@ internal fun WeeklyReportHeading(heading: ReportHeading, range: ReportRange) {
             Image(remember(logo) { logo.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.width(56.dp).height(44.dp).testTag("report.brand.logo"))
         } else {
             Column(horizontalAlignment = Alignment.End, modifier = Modifier.testTag("report.brand.words")) {
-                CornerWord(stringResource(R.string.report_brand_weekly), Cyan)
+                CornerWord(stringResource(R.string.report_brand_weekly), ReportCyan)
                 CornerWord(stringResource(R.string.report_brand_report), Color.White.copy(alpha = 0.7f))
             }
         }
     }
     Row(Modifier.padding(top = 14.dp).fillMaxWidth().clip(CircleShape)) {
         Box(Modifier.width(40.dp).height(2.dp).background(Orange))
-        Box(Modifier.weight(1f).height(2.dp).background(Cyan))
+        Box(Modifier.weight(1f).height(2.dp).background(ReportCyan))
     }
     // iOS `PPOnNavyPill`.
     Row(
@@ -116,7 +116,7 @@ private fun BarChart() {
     Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             listOf(9.dp, 18.dp, 13.dp, 8.dp).forEach { height ->
-                Box(Modifier.width(5.dp).height(height).clip(RoundedCornerShape(2.dp)).background(Cyan.copy(alpha = 0.85f)))
+                Box(Modifier.width(5.dp).height(height).clip(RoundedCornerShape(2.dp)).background(ReportCyan.copy(alpha = 0.85f)))
             }
         }
     }

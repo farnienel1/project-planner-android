@@ -3,20 +3,21 @@ package us.projectplanner.android.ui.report
 import java.util.UUID
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.automirrored.rounded.Assignment
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,16 +99,16 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
         header = { ready?.let { WeeklyReportHeading(it.heading, it.selected) } },
     ) {
         stateItems(state, "report", loadingText = opening) { r ->
-            item { GroupTitle(stringResource(R.string.report_quick_select)) }
+            item { GroupTitle(stringResource(R.string.report_quick_select), icon = Icons.Rounded.Bolt, iconTint = ReportCyan) }
             item {
                 PPCard(tag = "report.quick") {
                     QuickRow(Icons.Rounded.CalendarMonth, stringResource(R.string.report_this_week), r.thisWeek.text, r.quick == QuickRange.ThisWeek, "report.thisWeek") { onPick(QuickRange.ThisWeek) }
                     RowDivider()
-                    QuickRow(Icons.Rounded.History, stringResource(R.string.report_last_week), r.lastWeek.text, r.quick == QuickRange.LastWeek, "report.lastWeek") { onPick(QuickRange.LastWeek) }
+                    QuickRow(Icons.Rounded.CalendarMonth, stringResource(R.string.report_last_week), r.lastWeek.text, r.quick == QuickRange.LastWeek, "report.lastWeek") { onPick(QuickRange.LastWeek) }
                     RowDivider()
-                    QuickRow(Icons.AutoMirrored.Rounded.ReceiptLong, stringResource(R.string.report_invoicing_period), r.invoicingPeriod.text, r.quick == QuickRange.Invoicing, "report.invoicing") { onPick(QuickRange.Invoicing) }
+                    QuickRow(Icons.Rounded.CalendarMonth, stringResource(R.string.report_invoicing_period), r.invoicingPeriod.text, r.quick == QuickRange.Invoicing, "report.invoicing") { onPick(QuickRange.Invoicing) }
                     RowDivider()
-                    QuickRow(Icons.Rounded.Event, stringResource(R.string.report_custom), r.selected.text, r.quick == QuickRange.Custom, "report.custom") { onPick(QuickRange.Custom) }
+                    QuickRow(Icons.Rounded.EditCalendar, stringResource(R.string.report_custom), r.selected.text, r.quick == QuickRange.Custom, "report.custom") { onPick(QuickRange.Custom) }
                     // iOS shows the two days only while Custom range is picked.
                     if (r.quick == QuickRange.Custom) {
                         RowDivider()
@@ -117,11 +118,12 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                     }
                 }
             }
-            item { GroupTitle(stringResource(R.string.report_invoicing_card)) }
+            item { GroupTitle(stringResource(R.string.report_invoicing_card), icon = Icons.Rounded.CalendarMonth, iconTint = PPInk.Blue) }
             item {
                 PPCard(tag = "report.invoicingCard", onClick = { onPick(QuickRange.Invoicing) }) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(stringResource(R.string.report_current_invoicing), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+                    // iOS draws the current period on green (`WeeklyReportColors.greenBg`).
+                    Column(Modifier.fillMaxWidth().background(PPInk.GreenTint).padding(16.dp)) {
+                        Text(stringResource(R.string.report_current_invoicing), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.GreenText)
                         Text(r.invoicingPeriod.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(top = 4.dp))
                         Text(stringResource(R.string.report_invoicing_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
                     }
@@ -129,7 +131,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
             }
             // RULEBOOK 1.33.0 §7: Payrun Snapshot, under the invoicing period as on iOS (`payrunSnapshotButton`). The page
             // already asked `canOpenWeeklyReport`; the Snapshot asks it again itself.
-            item { GroupTitle(stringResource(R.string.payrun_card)) }
+            item { GroupTitle(stringResource(R.string.payrun_card), icon = Icons.AutoMirrored.Rounded.Assignment, iconTint = ReportCyan) }
             item {
                 PPCard(tag = "report.payrunCard") {
                     MenuRow(
@@ -182,7 +184,9 @@ private fun QuickRow(icon: ImageVector, title: String, detail: String, selected:
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.detail"))
         }
+        // iOS: a pale circle on the choices that are not picked.
         if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.testTag("$tag.selected"))
+        else Box(Modifier.padding(1.dp).size(22.dp).clip(CircleShape).background(PPInk.Line.copy(alpha = 0.4f)).testTag("$tag.notSelected"))
     }
 }
 

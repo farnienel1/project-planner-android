@@ -46,6 +46,8 @@ class WeeklyReportContentTest {
         rule.onNodeWithText("Weekly Report").assertIsDisplayed()
         rule.onNodeWithTag("report.range").assertIsDisplayed()
         rule.onNodeWithTag("report.thisWeek.selected", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("report.thisWeek.notSelected", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("report.lastWeek.notSelected", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("30 Nov – 6 Dec 2026").assertIsDisplayed()
     }
 

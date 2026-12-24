@@ -619,16 +619,29 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = 
 
 /**
  * A small caps group title ("NAVIGATE", "PERSONAL"): iOS `PPGroupLabel` (`PPMenuComponents.swift:39–50`), footnote (13)
- * semibold, tracking 0.8, secondary.
+ * semibold, tracking 0.8, secondary. [icon] stands before the words, in [iconTint] (iOS `reportSectionCard`).
  */
 @Composable
-fun GroupTitle(text: String, modifier: Modifier = Modifier) {
+fun GroupTitle(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, iconTint: Color = PPInk.Ink2) {
+    val placed = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 8.dp)
+    if (icon == null) {
+        GroupTitleText(text, placed)
+    } else {
+        Row(placed, verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.padding(end = 6.dp).size(16.dp))
+            GroupTitleText(text)
+        }
+    }
+}
+
+@Composable
+private fun GroupTitleText(text: String, modifier: Modifier = Modifier) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp),
         fontWeight = FontWeight.SemiBold,
         color = PPInk.Ink2,
-        modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+        modifier = modifier,
     )
 }
 

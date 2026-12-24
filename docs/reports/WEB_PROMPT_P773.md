@@ -1,18 +1,15 @@
 # Web prompt: P773, the words for the payment runs in the Weekly report
 
-Paste this into a web session (`project-planner-web`). Best done together with P586, which asks for the same kind of lines on the
-payment runs settings page. Android changes nothing on web or the iPhone itself.
+**Answered.** Web has written `paymentRunScheduleRows(settings)`, which answers the whole card as `{ label, text }[]`, in rulebook 1.170.0
+(settings as `parseInvoicing` answers them). It is not merged yet, so there is nothing to paste. The lines of the payment runs settings page
+("At a glance", P586) are `paymentRunGlanceLines(settings)` in 1.169.0.
 
-**What happens today.** The iPhone's Weekly report has an "Invoicing Period" card that lists how the company is paid, above the
-current period. The words are written in Swift, so Android leaves them out (Android known issue #794).
+**What was asked.** The iPhone's Weekly report has an "Invoicing Period" card that lists how the company is paid, above the current
+period. The words are written in Swift (Android known issue #794).
 
-| Run mode | Label | Words | iPhone code |
-|---|---|---|---|
-| Date ranges | "Period 1", "Period 2" … | "1st – 15th of each month", or "26th – 10th of the following month" when it runs over the month end | `InvoicingPeriodResolver.scheduleRows`, `rangeScheduleSummary` |
-| By weekdays | "Schedule" | "In arrears: Monday to Sunday (of the previous week)" | `OrganizationInvoicingSettings.recurringRunDisplaySummary` |
+| Run mode | Label | Words | iPhone code | In rulebook 1.167.0 |
+|---|---|---|---|---|
+| Date ranges | "Period 1", "Period 2" … | "1st – 15th of each month", or "26th – 10th of the following month" when it runs over the month end | `InvoicingPeriodResolver.scheduleRows`, `rangeScheduleSummary` | none |
+| By weekdays | "Schedule" | "In arrears: Monday to Sunday (of the previous week)" | `OrganizationInvoicingSettings.recurringRunDisplaySummary` | `invoicingToFirestore`'s `recurringPaymentRunSummary` |
 
-**Please add** a function in `lib/canonical`, for example `paymentRunScheduleRows(settings)`, that takes the stored invoicing settings
-(as `parseInvoicing` reads them) and answers the list of `{ label, summary }`, in the order of the runs, with a version bump and a
-fixture. If the words should match P586's ("Run 1: work from the 1st – 15th"), choose one wording for both pages.
-
-**Android then:** calls it, shows the rows above the current period, and A35 closes.
+**Android then:** once 1.170.0 is synced, shows the rows above the current period, and A35 closes.
