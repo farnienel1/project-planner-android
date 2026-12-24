@@ -1,0 +1,601 @@
+{
+ "note": "Produced by running the packed canonical-business.js 1.163.0 with node; nothing here is worked out by hand.",
+ "organizationName": "Acme, Build; Ltd",
+ "calendarName": "Acme, Build; Ltd – My Schedule",
+ "stampIso": "2026-12-24T09:30:00Z",
+ "copy": {
+  "button": "Add this week to Calendar",
+  "noBookings": "No bookings this week to add.",
+  "pickerTitle": "Add this week",
+  "pickerSubtitle": "Choose which calendar to add this week’s bookings to.",
+  "cancel": "Cancel",
+  "destinations": {
+   "apple": {
+    "title": "Apple Calendar",
+    "subtitle": "Adds this week’s bookings to the Calendar app on this iPhone."
+   },
+   "google": {
+    "title": "Google Calendar",
+    "subtitle": "Opens Google Calendar, or Gmail if that’s what you use."
+   },
+   "outlook": {
+    "title": "Outlook",
+    "subtitle": "Opens Outlook to add this week’s bookings."
+   }
+  },
+  "file": {
+   "title": "Apple Calendar / default app",
+   "subtitle": "Download .ics — opens on Mac, iPhone, or Windows"
+  },
+  "web": {
+   "googleOne": "Add event in browser",
+   "googleWeek": "Download .ics to import (full week)",
+   "outlookOne": "Add event on outlook.com",
+   "outlookWeek": "Download .ics for Outlook desktop or web"
+  },
+  "accessDenied": "Calendar access is off for Project Planner on this iPhone. Turn it on in iOS Settings > Privacy & Security > Calendars."
+ },
+ "cases": {
+  "week": {
+   "input": {
+    "labour": [
+     {
+      "id": "b1",
+      "dayKey": "2026-12-21",
+      "timeSlot": "FULL DAY",
+      "workStartTime": null,
+      "workEndTime": null,
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     },
+     {
+      "id": "b2",
+      "dayKey": "2026-12-25",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "22:00",
+      "workEndTime": "06:00",
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     }
+    ],
+    "managerSchedule": [
+     {
+      "id": "m1",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "09:00",
+      "workEndTime": "11:30",
+      "isBreakRemoved": false,
+      "locationType": "office",
+      "locationId": null,
+      "customLocationName": null
+     }
+    ],
+    "places": [
+     {
+      "id": "job-1",
+      "jobNumber": "C1",
+      "siteName": "One, High St"
+     }
+    ],
+    "policyState": {
+     "current": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "prior": null,
+     "effectiveFrom": null,
+     "scheduled": null,
+     "history": [],
+     "revision": 0
+    },
+    "timeZone": "Europe/London",
+    "weekDayKey": "2026-12-21"
+   },
+   "events": {
+    "events": [
+     {
+      "id": "b1",
+      "collection": "bookings",
+      "dayKey": "2026-12-21",
+      "title": "C1 One, High St – FULL DAY",
+      "startIso": "2026-12-21T07:30:00.000Z",
+      "endIso": "2026-12-21T16:00:00.000Z",
+      "startLocal": "2026-12-21T07:30",
+      "endLocal": "2026-12-21T16:00",
+      "timeZone": "Europe/London"
+     },
+     {
+      "id": "m1",
+      "collection": "managerSiteBookings",
+      "dayKey": "2026-12-22",
+      "title": "Office – 09:00–11:30",
+      "startIso": "2026-12-22T09:00:00.000Z",
+      "endIso": "2026-12-22T11:30:00.000Z",
+      "startLocal": "2026-12-22T09:00",
+      "endLocal": "2026-12-22T11:30",
+      "timeZone": "Europe/London"
+     },
+     {
+      "id": "b2",
+      "collection": "bookings",
+      "dayKey": "2026-12-25",
+      "title": "C1 One, High St – 22:00–06:00",
+      "startIso": "2026-12-25T22:00:00.000Z",
+      "endIso": "2026-12-26T06:00:00.000Z",
+      "startLocal": "2026-12-25T22:00",
+      "endLocal": "2026-12-26T06:00",
+      "timeZone": "Europe/London"
+     }
+    ],
+    "leftOut": [],
+    "leftOutMessage": ""
+   },
+   "fileName": "my-schedule-2026-12-21.ics",
+   "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Project Planner//My Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Acme\\, Build\\; Ltd – My Schedule\r\nBEGIN:VEVENT\r\nUID:pp-booking-b1@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20261221T073000Z\r\nDTEND:20261221T160000Z\r\nSUMMARY:C1 One\\, High St – FULL DAY\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:pp-booking-m1-manager@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20261222T090000Z\r\nDTEND:20261222T113000Z\r\nSUMMARY:Office – 09:00–11:30\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:pp-booking-b2@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20261225T220000Z\r\nDTEND:20261226T060000Z\r\nSUMMARY:C1 One\\, High St – 22:00–06:00\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+  },
+  "clocksBack": {
+   "input": {
+    "labour": [
+     {
+      "id": "b1",
+      "dayKey": "2026-10-24",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "22:00",
+      "workEndTime": "06:00",
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     },
+     {
+      "id": "b2",
+      "dayKey": "2026-10-25",
+      "timeSlot": "FULL DAY",
+      "workStartTime": null,
+      "workEndTime": null,
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     }
+    ],
+    "managerSchedule": [],
+    "places": [
+     {
+      "id": "job-1",
+      "jobNumber": "C1",
+      "siteName": "One, High St"
+     }
+    ],
+    "policyState": {
+     "current": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "prior": null,
+     "effectiveFrom": null,
+     "scheduled": null,
+     "history": [],
+     "revision": 0
+    },
+    "timeZone": "Europe/London",
+    "weekDayKey": "2026-10-19"
+   },
+   "events": {
+    "events": [
+     {
+      "id": "b1",
+      "collection": "bookings",
+      "dayKey": "2026-10-24",
+      "title": "C1 One, High St – 22:00–06:00",
+      "startIso": "2026-10-24T21:00:00.000Z",
+      "endIso": "2026-10-25T06:00:00.000Z",
+      "startLocal": "2026-10-24T22:00",
+      "endLocal": "2026-10-25T06:00",
+      "timeZone": "Europe/London"
+     },
+     {
+      "id": "b2",
+      "collection": "bookings",
+      "dayKey": "2026-10-25",
+      "title": "C1 One, High St – FULL DAY",
+      "startIso": "2026-10-25T07:30:00.000Z",
+      "endIso": "2026-10-25T16:00:00.000Z",
+      "startLocal": "2026-10-25T07:30",
+      "endLocal": "2026-10-25T16:00",
+      "timeZone": "Europe/London"
+     }
+    ],
+    "leftOut": [],
+    "leftOutMessage": ""
+   },
+   "fileName": "my-schedule-2026-10-19.ics",
+   "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Project Planner//My Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Acme\\, Build\\; Ltd – My Schedule\r\nBEGIN:VEVENT\r\nUID:pp-booking-b1@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20261024T210000Z\r\nDTEND:20261025T060000Z\r\nSUMMARY:C1 One\\, High St – 22:00–06:00\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:pp-booking-b2@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20261025T073000Z\r\nDTEND:20261025T160000Z\r\nSUMMARY:C1 One\\, High St – FULL DAY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+  },
+  "clocksForward": {
+   "input": {
+    "labour": [
+     {
+      "id": "b1",
+      "dayKey": "2026-03-28",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "22:00",
+      "workEndTime": "06:00",
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     },
+     {
+      "id": "b2",
+      "dayKey": "2026-03-29",
+      "timeSlot": "FULL DAY",
+      "workStartTime": null,
+      "workEndTime": null,
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     }
+    ],
+    "managerSchedule": [],
+    "places": [
+     {
+      "id": "job-1",
+      "jobNumber": "C1",
+      "siteName": "One, High St"
+     }
+    ],
+    "policyState": {
+     "current": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "prior": null,
+     "effectiveFrom": null,
+     "scheduled": null,
+     "history": [],
+     "revision": 0
+    },
+    "timeZone": "Europe/London",
+    "weekDayKey": "2026-03-23"
+   },
+   "events": {
+    "events": [
+     {
+      "id": "b1",
+      "collection": "bookings",
+      "dayKey": "2026-03-28",
+      "title": "C1 One, High St – 22:00–06:00",
+      "startIso": "2026-03-28T22:00:00.000Z",
+      "endIso": "2026-03-29T05:00:00.000Z",
+      "startLocal": "2026-03-28T22:00",
+      "endLocal": "2026-03-29T06:00",
+      "timeZone": "Europe/London"
+     },
+     {
+      "id": "b2",
+      "collection": "bookings",
+      "dayKey": "2026-03-29",
+      "title": "C1 One, High St – FULL DAY",
+      "startIso": "2026-03-29T06:30:00.000Z",
+      "endIso": "2026-03-29T15:00:00.000Z",
+      "startLocal": "2026-03-29T07:30",
+      "endLocal": "2026-03-29T16:00",
+      "timeZone": "Europe/London"
+     }
+    ],
+    "leftOut": [],
+    "leftOutMessage": ""
+   },
+   "fileName": "my-schedule-2026-03-23.ics",
+   "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Project Planner//My Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Acme\\, Build\\; Ltd – My Schedule\r\nBEGIN:VEVENT\r\nUID:pp-booking-b1@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20260328T220000Z\r\nDTEND:20260329T050000Z\r\nSUMMARY:C1 One\\, High St – 22:00–06:00\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:pp-booking-b2@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20260329T063000Z\r\nDTEND:20260329T150000Z\r\nSUMMARY:C1 One\\, High St – FULL DAY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+  },
+  "leftOut": {
+   "input": {
+    "labour": [
+     {
+      "id": "b1",
+      "dayKey": "2026-12-21",
+      "timeSlot": "FULL DAY",
+      "workStartTime": null,
+      "workEndTime": null,
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     },
+     {
+      "id": "b2",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "nine",
+      "workEndTime": "11:00",
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     }
+    ],
+    "managerSchedule": [],
+    "places": [
+     {
+      "id": "job-1",
+      "jobNumber": "C1",
+      "siteName": "One, High St"
+     }
+    ],
+    "policyState": {
+     "current": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "prior": null,
+     "effectiveFrom": null,
+     "scheduled": null,
+     "history": [],
+     "revision": 0
+    },
+    "timeZone": "Europe/London",
+    "weekDayKey": "2026-12-21"
+   },
+   "events": {
+    "events": [
+     {
+      "id": "b1",
+      "collection": "bookings",
+      "dayKey": "2026-12-21",
+      "title": "C1 One, High St – FULL DAY",
+      "startIso": "2026-12-21T07:30:00.000Z",
+      "endIso": "2026-12-21T16:00:00.000Z",
+      "startLocal": "2026-12-21T07:30",
+      "endLocal": "2026-12-21T16:00",
+      "timeZone": "Europe/London"
+     }
+    ],
+    "leftOut": [
+     {
+      "id": "b2",
+      "collection": "bookings",
+      "dayKey": "2026-12-22",
+      "place": "C1 One, High St"
+     }
+    ],
+    "leftOutMessage": "1 booking was left out because its day or times cannot be used: Tue 22 Dec, C1 One, High St."
+   },
+   "fileName": "my-schedule-2026-12-21.ics",
+   "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Project Planner//My Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Acme\\, Build\\; Ltd – My Schedule\r\nBEGIN:VEVENT\r\nUID:pp-booking-b1@projectplanner\r\nDTSTAMP:20261224T093000Z\r\nDTSTART:20261221T073000Z\r\nDTEND:20261221T160000Z\r\nSUMMARY:C1 One\\, High St – FULL DAY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+  },
+  "onlyLeftOut": {
+   "input": {
+    "labour": [
+     {
+      "id": "b2",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "nine",
+      "workEndTime": "11:00",
+      "isBreakRemoved": false,
+      "status": "Confirmed",
+      "projectId": "job-1"
+     }
+    ],
+    "managerSchedule": [],
+    "places": [
+     {
+      "id": "job-1",
+      "jobNumber": "C1",
+      "siteName": "One, High St"
+     }
+    ],
+    "policyState": {
+     "current": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "prior": null,
+     "effectiveFrom": null,
+     "scheduled": null,
+     "history": [],
+     "revision": 0
+    },
+    "timeZone": "Europe/London",
+    "weekDayKey": "2026-12-21"
+   },
+   "events": {
+    "events": [],
+    "leftOut": [
+     {
+      "id": "b2",
+      "collection": "bookings",
+      "dayKey": "2026-12-22",
+      "place": "C1 One, High St"
+     }
+    ],
+    "leftOutMessage": "1 booking was left out because its day or times cannot be used: Tue 22 Dec, C1 One, High St."
+   },
+   "fileName": "my-schedule-2026-12-21.ics",
+   "ics": ""
+  },
+  "empty": {
+   "input": {
+    "labour": [],
+    "managerSchedule": [],
+    "places": [
+     {
+      "id": "job-1",
+      "jobNumber": "C1",
+      "siteName": "One, High St"
+     }
+    ],
+    "policyState": {
+     "current": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "prior": null,
+     "effectiveFrom": null,
+     "scheduled": null,
+     "history": [],
+     "revision": 0
+    },
+    "timeZone": "Europe/London",
+    "weekDayKey": "2026-12-21"
+   },
+   "events": {
+    "events": [],
+    "leftOut": [],
+    "leftOutMessage": ""
+   },
+   "fileName": "my-schedule-2026-12-21.ics",
+   "ics": ""
+  }
+ }
+}

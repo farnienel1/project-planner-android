@@ -73,6 +73,13 @@ sealed interface Live {
          * the earlier download still shown while the new one starts.
          */
         val window: DownloadStart.From? = null,
+        /**
+         * [PlannedRows.serverAnswered]: every source has had a server answer since it attached, or failed. False: these
+         * are only the rows this phone has saved. Unlike [fromCache], this phone's own unsent change does not turn it off.
+         * Carried by the lists made by `read` (the booking lists among them); a list built by hand (`users`, `jobs`)
+         * only has the default, which that unsent change does turn off.
+         */
+        val serverAnswered: Boolean = !fromCache,
     ) : Live
 }
 
@@ -174,7 +181,7 @@ class OrganizationData(
                 parse = parse,
             ) { rows, items ->
                 if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
-                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList())
+                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered)
             }
             .distinctUntilChanged()
     }

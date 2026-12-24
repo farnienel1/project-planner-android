@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.schedule
 
+import java.io.File
 import java.util.UUID
+import android.content.Context
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +69,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -77,6 +83,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
@@ -114,10 +121,23 @@ fun MyScheduleScreen(
      * "Book more than one day", else the day shown.
      */
     onAddBooking: (List<String>) -> Unit = {},
+) = MySchedulePage(viewModel, open = { visit -> viewModel.open(session, shared, visit, dayKey) }, session, onClose, onOpenWarnings, onAddBooking)
+
+/** [MyScheduleScreen] with how a visit opens and how a file is shared (tests answer for themselves). */
+@Composable
+internal fun MySchedulePage(
+    viewModel: MyScheduleViewModel,
+    open: (visit: String) -> Unit,
+    session: Session,
+    onClose: () -> Unit,
+    onOpenWarnings: () -> Unit,
+    onAddBooking: (List<String>) -> Unit = {},
+    /** Opens the share sheet; false: none could be opened. */
+    share: (Context, File) -> Boolean = ::shareCalendarFile,
 ) {
     // This visit of the page (kept across rotation and Warnings above it, new when My Schedule is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, visit) { viewModel.open(session, shared, visit, dayKey) }
+    LaunchedEffect(session, visit) { open(visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's day: never show it.
@@ -125,6 +145,19 @@ fun MyScheduleScreen(
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val daysMessage by viewModel.daysMessage.collectAsStateWithLifecycle()
+    val calendar by viewModel.calendarExport.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // The week's file goes to the share sheet once (a rotation does not share it again).
+    LaunchedEffect(calendar.share) {
+        val file = calendar.share ?: return@LaunchedEffect
+        viewModel.calendarShared()
+        if (!share(context, file)) viewModel.calendarPageBack()
+    }
+    // Back from the share sheet: the button can be pressed again. Until then a quick second press opens no second sheet.
+    LifecycleResumeEffect(Unit) {
+        viewModel.calendarPageBack()
+        onPauseOrDispose { }
+    }
     Box(Modifier.fillMaxSize()) {
         // While Edit booking is open the page underneath is hidden from TalkBack (the editor also takes every touch).
         Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
@@ -144,6 +177,10 @@ fun MyScheduleScreen(
                 onClearDays = viewModel::clearDays,
                 daysMessage = daysMessage,
                 onDaysMessageDone = viewModel::daysMessageShown,
+                onAddToCalendar = viewModel::addWeekToCalendar,
+                calendarNotice = calendar.notice,
+                onCalendarNoticeDone = viewModel::calendarNoticeShown,
+                onCalendarShareAnyway = viewModel::calendarShareAnyway,
             )
         }
         // Edit booking over the page (iOS presents it as a sheet); its own back closes it first.
@@ -175,6 +212,12 @@ internal fun MyScheduleContent(
     /** iOS's "Choose days" alert: `WEEKEND_WEEKDAY_MIX_MESSAGE` after a day that would mix weekdays and weekend days. */
     daysMessage: String? = null,
     onDaysMessageDone: () -> Unit = {},
+    /** "Add this week to Calendar" for the week shown (its first day). */
+    onAddToCalendar: (String) -> Unit = {},
+    /** The "Calendar" alert (an empty week, a booking left out, or a failure) until OK. */
+    calendarNotice: WeekCalendarNotice? = null,
+    onCalendarNoticeDone: () -> Unit = {},
+    onCalendarShareAnyway: () -> Unit = {},
 ) {
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
@@ -182,50 +225,57 @@ internal fun MyScheduleContent(
     // The row trash deletes at once, as iOS (`MyScheduleView.swift:333–343`, :1926–1931, :1965–1970; owner decision
     // 14 Dec, Q22: match the iPhone). Edit booking's own trash still asks first, as iOS's (BookingHoursEditSheet.swift:1008–1021).
     val rowActions = RowActions(onEdit = onEdit, onDelete = onDelete)
-    Box(Modifier.fillMaxSize()) {
-        val state: PageState<MyScheduleUi.Ready> = when (ui) {
-            MyScheduleUi.Loading -> PageState.Loading
-            MyScheduleUi.RulesUnavailable -> PageState.RulesUnavailable
-            MyScheduleUi.Locked -> PageState.Ready(MyScheduleUi.Ready(false, "", "", "", "", emptyList(), false))
-            is MyScheduleUi.Ready -> PageState.Ready(ui, ui.offline)
-        }
-        PPPage(
-            title = stringResource(R.string.schedule_title),
-            tag = "schedule",
-            onBack = onClose,
-            header = {
-                when {
-                    ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
-                    ui is MyScheduleUi.Ready -> {
-                        DayNavigator(ui, onShift, onPickDay = { choosingDay = true })
-                        MultiDayPills(ui.multiDays, onToggleMultiDay, onClearDays)
-                        // iOS shows the day strip only while "Book more than one day" is on (`MyScheduleView.swift:1811–1813`).
-                        if (ui.multiDays != null) WeekStrip(ui, onSelect)
-                    }
-                }
-            },
-        ) {
-            if (ui is MyScheduleUi.Locked) {
-                item {
-                    PPCard(tag = "schedule.locked") {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconTile(Icons.Rounded.Lock, PPFamily.System)
-                            Spacer(Modifier.width(12.dp))
-                            Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+    // iOS pins the operative week's calendar button under the scrolling days (`MyScheduleView.swift:3013`).
+    val pinned = (ui as? MyScheduleUi.Ready)?.takeIf { it.operative }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val state: PageState<MyScheduleUi.Ready> = when (ui) {
+                MyScheduleUi.Loading -> PageState.Loading
+                MyScheduleUi.RulesUnavailable -> PageState.RulesUnavailable
+                MyScheduleUi.Locked -> PageState.Ready(MyScheduleUi.Ready(false, "", "", "", "", emptyList(), false))
+                is MyScheduleUi.Ready -> PageState.Ready(ui, ui.offline)
+            }
+            PPPage(
+                title = stringResource(R.string.schedule_title),
+                tag = "schedule",
+                onBack = onClose,
+                header = {
+                    when {
+                        ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
+                        ui is MyScheduleUi.Ready -> {
+                            DayNavigator(ui, onShift, onPickDay = { choosingDay = true })
+                            MultiDayPills(ui.multiDays, onToggleMultiDay, onClearDays)
+                            // iOS shows the day strip only while "Book more than one day" is on (`MyScheduleView.swift:1811–1813`).
+                            if (ui.multiDays != null) WeekStrip(ui, onSelect)
                         }
                     }
+                },
+            ) {
+                if (ui is MyScheduleUi.Locked) {
+                    item {
+                        PPCard(tag = "schedule.locked") {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconTile(Icons.Rounded.Lock, PPFamily.System)
+                                Spacer(Modifier.width(12.dp))
+                                Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                            }
+                        }
+                    }
+                    return@PPPage
                 }
-                return@PPPage
-            }
-            stateItems(state, "schedule") { ready ->
-                // Bank holidays that could not be loaded (Q149's recommended answer; the person calendar's notice).
-                if (ready.holidaysMissing) item(key = "holidaysMissing") {
-                    Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
+                stateItems(state, "schedule") { ready ->
+                    // Bank holidays that could not be loaded (Q149's recommended answer; the person calendar's notice).
+                    if (ready.holidaysMissing) item(key = "holidaysMissing") {
+                        Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
+                    }
+                    if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions, onAddBooking, onAddToCalendar) { marker = it }
                 }
-                if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions, onAddBooking) { marker = it }
             }
+            BookingEditNotice(notice, onNoticeShown, tag = "schedule.notice", modifier = Modifier.align(Alignment.BottomCenter))
         }
-        BookingEditNotice(notice, onNoticeShown, tag = "schedule.notice", modifier = Modifier.align(Alignment.BottomCenter))
+        if (pinned != null) Box(Modifier.background(PPInk.Page).navigationBarsPadding()) {
+            AddToCalendarButton(pinned, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), onAddToCalendar)
+        }
     }
     // Manager view only (iOS `MyScheduleDayNavigatorCard`); it closes as soon as a day is picked (`onDayPicked`).
     val pickable = (ui as? MyScheduleUi.Ready)?.takeUnless { it.operative }
@@ -241,6 +291,34 @@ internal fun MyScheduleContent(
             text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = onDaysMessageDone, modifier = Modifier.testTag("schedule.daysMessage.ok")) { Text(stringResource(R.string.schedule_ok)) }
+            },
+        )
+    }
+    calendarNotice?.let { notice ->
+        // Some bookings may be missing and there is a file: said first, shared only on "Share".
+        val shareable = (notice as? WeekCalendarNotice.MayBeMissing)?.file != null
+        // iOS `.alert("Calendar")` with OK (`MyScheduleView.swift`, `calendarExportMessage`).
+        AlertDialog(
+            onDismissRequest = onCalendarNoticeDone,
+            modifier = Modifier.testTag("schedule.calendar.notice"),
+            title = { Text(stringResource(R.string.schedule_calendar_title)) },
+            text = {
+                Text(when (notice) {
+                    is WeekCalendarNotice.Message -> notice.text
+                    WeekCalendarNotice.RulesUnavailable -> stringResource(R.string.engine_failed)
+                    WeekCalendarNotice.Failed -> stringResource(R.string.schedule_calendar_failed)
+                    is WeekCalendarNotice.MayBeMissing -> listOf(stringResource(R.string.schedule_calendar_may_be_missing), notice.leftOutMessage).filter(String::isNotBlank).joinToString(" ")
+                })
+            },
+            confirmButton = {
+                if (shareable) {
+                    TextButton(onClick = onCalendarShareAnyway, modifier = Modifier.testTag("schedule.calendar.notice.share")) { Text(stringResource(R.string.viewer_share)) }
+                } else {
+                    TextButton(onClick = onCalendarNoticeDone, modifier = Modifier.testTag("schedule.calendar.notice.ok")) { Text(stringResource(R.string.schedule_ok)) }
+                }
+            },
+            dismissButton = if (!shareable) null else {
+                { TextButton(onClick = onCalendarNoticeDone, modifier = Modifier.testTag("schedule.calendar.notice.cancel")) { Text(stringResource(R.string.cancel)) } }
             },
         )
     }
@@ -416,7 +494,7 @@ private val StripGutter = 16.dp
 @Composable
 private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(CircleShape).background(colour).testTag(tag))
 
-private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (List<String>) -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
+private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (List<String>) -> Unit, onAddToCalendar: (String) -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
     if (day.leaveSlot != null) {
         item { SectionTitle(stringResource(R.string.schedule_annual_leave_section)) }
@@ -442,6 +520,42 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
             style = MaterialTheme.typography.bodySmall,
             color = PPInk.Ink2,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp).testTag("schedule.addBookingHint"),
+        )
+    }
+    // iOS `addManagerWeekToCalendarButton`, the last thing on the page (:1961, :2205).
+    item(key = "addToCalendar") { AddToCalendarButton(ui, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), onAddToCalendar) }
+}
+
+/**
+ * iOS "Add this week to Calendar" (`MyScheduleView.swift:2205`, :3270): full width in the brand colour, a calendar icon and
+ * semibold words, 14 above and below, at the row card radius. Its words are the rulebook's; without them the page says
+ * the rules could not be loaded. While the week's bookings are still being downloaded it is greyed and says so (Schedule
+ * booking's "Loading bookings…"): a file made now would miss some of them.
+ */
+@Composable
+private fun AddToCalendarButton(ui: MyScheduleUi.Ready, modifier: Modifier, onClick: (String) -> Unit) {
+    val label = ui.calendarButton
+    if (label == null) {
+        Text(
+            stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center,
+            modifier = modifier.fillMaxWidth().testTag("schedule.addToCalendar.unavailable"),
+        )
+        return
+    }
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (ui.bookingsLoading) PPInk.Card else PPColor.Brand)
+            .clickable(enabled = !ui.bookingsLoading, role = Role.Button) { onClick(ui.weekStartKey) }
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp).testTag("schedule.addToCalendar"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = if (ui.bookingsLoading) PPInk.Ink2 else Color.White
+        if (ui.bookingsLoading) CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp)
+        else Icon(Icons.Rounded.EditCalendar, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (ui.bookingsLoading) stringResource(R.string.schedule_booking_blocked_loading) else label,
+            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = ink, modifier = Modifier.weight(1f, fill = false),
         )
     }
 }

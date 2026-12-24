@@ -1,18 +1,21 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -88,6 +91,11 @@ sealed interface MyScheduleState {
          * booking's leave clash check (`bookingLeaveConflicts`, known issue #56).
          */
         val leave: List<JsonObject> = emptyList(),
+        /** The jobs loaded and the working-hours state ("Add this week to Calendar", [weekCalendar]). */
+        val jobs: List<JsonObject> = emptyList(),
+        val policyState: JsonElement = JsonNull,
+        /** How much of the week's bookings has arrived. A calendar file is made only from [WeekBookings.Arrived] or [WeekBookings.MayBeMissing] rows ([weekCalendar]). */
+        val bookings: WeekBookings = WeekBookings.Loading,
         /**
          * The week's bank holidays: still loading (the leave marks are worked out with those already loaded, then again
          * as each year arrives), loaded, or missing (worked out without them; the page shows the bank holiday notice,
@@ -95,6 +103,36 @@ sealed interface MyScheduleState {
          */
         val bankHolidayStatus: HolidayStatus = HolidayStatus.Loaded,
     ) : MyScheduleState
+}
+
+/** How much of a week's bookings this phone has. Data readiness, not a rule (as [WarningsData.waitForServer]). */
+enum class WeekBookings {
+    /** Still on their way: rows can be missing. The page waits. */
+    Loading,
+
+    /** The server has answered for the whole week and the day before it. */
+    Arrived,
+
+    /** Offline, a failed read, or no server answer in time: only what this phone has, so rows may be missing. */
+    MayBeMissing,
+
+    /** The rulebook had no answer for where the download starts. */
+    RulesUnavailable,
+}
+
+/** My Schedule's weeks as its page reads them: [MyScheduleData] in the app. */
+interface MyScheduleWeeks {
+    /**
+     * The week holding [dayKey], live. [online] is the phone's connection
+     * ([us.projectplanner.android.data.offline.Connectivity.isOnline]); it has no default, as [WarningsData.clashes].
+     */
+    fun week(dayKey: String, online: Flow<Boolean>): Flow<MyScheduleState>
+
+    /** Edit booking's header name; null: no answer. */
+    suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>?
+
+    /** Asks the rulebook again where the booking download starts ([OrganizationData.retryDownloadStart]). */
+    fun retryDownload()
 }
 
 /**
@@ -125,7 +163,7 @@ class MyScheduleData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
     bankHolidays: BankHolidays,
-) {
+) : MyScheduleWeeks {
     private val org = sources.org
     private val session = sources.session
     private val zone get() = sources.zone
@@ -144,16 +182,46 @@ class MyScheduleData(
         holidayYears,
     ).stateIn(sources.scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
-    /** The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before. */
-    fun week(dayKey: String): Flow<MyScheduleState> {
+    /**
+     * The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before.
+     *
+     * Its rows show as they come; [MyScheduleState.Ready.bookings] says how far they can be trusted to be the whole week:
+     * [WeekBookings.Loading] until the server has answered, but, as Warnings, only while the phone is [online] and for
+     * [WarningsData.WAIT_FOR_SERVER_MS] at most; then [WeekBookings.MayBeMissing].
+     */
+    override fun week(dayKey: String, online: Flow<Boolean>): Flow<MyScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.bookings, org.managerBookings,
-            org.leave, org.jobs, org.managers, sources.decisions, sources.midnight, holidays,
+            org.leave, org.jobs, org.managers, sources.decisions, sources.midnight, holidays, org.downloadStartUnanswered,
         )
-        return combine(inputs) { it.toList() }
+        val built = combine(inputs) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
             .distinctUntilChanged()
+        val waited = flow {
+            emit(false)
+            delay(WarningsData.WAIT_FOR_SERVER_MS)
+            emit(true)
+        }
+        return combine(built, online.distinctUntilChanged(), waited) { state, isOnline, timedOut ->
+            if (state is MyScheduleState.Ready && state.bookings == WeekBookings.Loading && (!isOnline || timedOut)) state.copy(bookings = WeekBookings.MayBeMissing) else state
+        }.distinctUntilChanged()
     }
+
+    /**
+     * What the rows say by themselves: [WeekBookings.Loading] until both booking lists come from a download that reaches
+     * the week and the day before it ([bookingsCover]) and have a server answer or have failed ([Live.Rows.serverAnswered];
+     * Firestore gives this phone's saved rows first, even online).
+     */
+    private suspend fun arrived(lists: List<Live.Rows>, dayKeys: List<String>, downloadUnanswered: Boolean): WeekBookings {
+        val covered = bookingsCover(engine, lists.map { it.window }, dayKeys, downloadUnanswered, zone) ?: return WeekBookings.RulesUnavailable
+        return when {
+            !covered || lists.any { !it.serverAnswered } -> WeekBookings.Loading
+            lists.any { it.failedSources > 0 } -> WeekBookings.MayBeMissing
+            else -> WeekBookings.Arrived
+        }
+    }
+
+    override fun retryDownload() = org.retryDownloadStart()
 
     private suspend fun build(dayKey: String, values: List<Any?>): MyScheduleState {
         val viewer = values[0] as ViewerState
@@ -264,6 +332,9 @@ class MyScheduleData(
             users = users.items,
             operatives = operatives.items,
             leave = leave.items,
+            jobs = jobs.items,
+            policyState = settings.getValue(weekStart).policyState(),
+            bookings = arrived(listOf(bookings, managerBookings), dayKeys, values[12] as Boolean),
             bankHolidayStatus = holidaysLoaded.status(years),
         )
     }
@@ -274,7 +345,7 @@ class MyScheduleData(
      * booking's account (`userId`, else the signed-in person when it is theirs), its name, else its email. Null when none
      * is found (the screen then says "Booking"); ids compared with `normalizeDocumentId`. Display only.
      */
-    suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>? {
+    override suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>? {
         fun nameOf(row: JsonObject?, key: String): String? = row?.text(key)?.trim()?.ifEmpty { null }
         if (labour) {
             val id = booking.text("operativeId")
@@ -346,7 +417,7 @@ class MyScheduleData(
             }),
             "people" to people,
             "managerIds" to JsonArray(managerIds.map(::JsonPrimitive)),
-            "day" to (weekSettings["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: weekSettings["payrollPolicy"] ?: JsonNull),
+            "day" to weekSettings.policyState(),
             "decisions" to ((decisions as? DecisionsState.Ready)?.decisions ?: JsonNull),
             "scanDayKeys" to (scan["dayKeys"] ?: JsonArray(emptyList())),
             "canOpenWarnings" to JsonPrimitive(canOpen),
@@ -378,6 +449,9 @@ class MyScheduleData(
         operator fun component6() = f
         operator fun component7() = g
     }
+
+    /** The working-hours state of a day's settings, or that day's one policy without it (iOS passes the same). */
+    private fun JsonObject.policyState(): JsonElement = this["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: this["payrollPolicy"] ?: JsonNull
 
     companion object {
         const val PROJECT_BOOKING = "Project booking"
