@@ -141,6 +141,23 @@ class ScheduleDataTest {
         assertEquals("Office", ready.places["m1"])
     }
 
+    /** "Add this week to Calendar" (parity A27, P430): the week shown, through the real rulebook, to the file's text. */
+    @Test fun aWeekGoesIntoACalendarFile() = runTest(timeout = 120.seconds) {
+        val nowMs = Instant.parse("2026-12-08T10:00:00Z").toEpochMilli()
+        suspend fun file(uid: String): WeekCalendar.File {
+            val state = MyScheduleData(engine, sources(uid), BankHolidays(engine, FakeNagerDate())).week("2026-12-08").first { it !is MyScheduleState.Loading }
+            return weekCalendar(engine, state as MyScheduleState.Ready, "Acme Build", zone, nowMs) as WeekCalendar.File
+        }
+        val ollie = file("ollie")
+        assertEquals("my-schedule-2026-12-07.ics", ollie.name)
+        assertEquals("", ollie.leftOutMessage)
+        // Tuesday's two jobs; Thursday's booking is cancelled.
+        assertEquals(setOf("SUMMARY:C1 One – FULL DAY", "SUMMARY:C2 Two – FULL DAY"), ollie.text.lines().filter { it.startsWith("SUMMARY:") }.toSet())
+        assertTrue(ollie.text, "DTSTART:20261208T073000Z" in ollie.text && "X-WR-CALNAME:Acme Build – My Schedule" in ollie.text)
+        // Mia's office day is a manager schedule booking.
+        assertEquals(listOf("SUMMARY:Office – FULL DAY"), file("mia").text.lines().filter { it.startsWith("SUMMARY:") })
+    }
+
     @Test fun theJobGridHasOneRowPerPerson() = runTest(timeout = 120.seconds) {
         val state = JobScheduleData(engine, sources("ada"), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
         assertTrue("got $state", state is JobScheduleState.Ready)

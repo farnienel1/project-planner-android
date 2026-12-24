@@ -2,7 +2,7 @@
  "note": "Produced by running the packed canonical-business.js 1.163.0 with node; nothing here is worked out by hand.",
  "organizationName": "Acme, Build; Ltd",
  "calendarName": "Acme, Build; Ltd – My Schedule",
- "stampIso": "2026-12-24T09:30:00.000Z",
+ "stampIso": "2026-12-24T09:30:00Z",
  "copy": {
   "button": "Add this week to Calendar",
   "noBookings": "No bookings this week to add.",
