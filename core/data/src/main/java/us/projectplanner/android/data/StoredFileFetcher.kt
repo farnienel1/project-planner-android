@@ -26,8 +26,8 @@ import java.util.UUID
 enum class FetchMode {
     /**
      * The document viewer (iOS `InAppRemoteDocumentViewer` through `StoredFileLink.resolvedURL`): a link
-     * `safeExternalUrl` accepts, or a Storage object (from a `gs://` URL, a bare path or a download URL the file server
-     * refuses, such as one without its token) whose fresh download link `safeExternalUrl` accepts.
+     * `safeExternalUrl` accepts, or a Storage object (from a `gs://` URL, a bare path or a download URL without its
+     * token) whose fresh download link `safeExternalUrl` accepts.
      */
     Document,
 
@@ -117,14 +117,11 @@ class HttpDownloader : Downloader {
  * Storage object's download link comes from [links] (the signed-in member's read rule, as iOS
  * `Storage.reference(withPath:).downloadURL()`), and is opened only when `safeExternalUrl` accepts it.
  *
- * As the rulebook answers: a reference `safeExternalUrl` accepts is opened as that link; otherwise one whose
- * `fileReportStoragePath` names an object `storedFileKind` knows is read through Storage; anything else is no file.
- *
- * A link the file server itself refuses (401 or 403: one saved without its token) is then read through Storage too, when
- * those same two functions name its object. iOS and web send such a link to Storage straight away, by looking for
- * `token=` in app code (`StoredFileTarget`, web `lib/healthSafety/storedFile.ts`). Android does not copy that pattern
- * (AGENTS.md rule 3): the server's own refusal says it. Storage gives the file only to a member its read rule lets have it.
- * Where Storage has nothing either, the server's answer stands (known issue #64).
+ * Strictly as the rulebook answers: a reference `safeExternalUrl` accepts is opened as that link only; otherwise one whose
+ * `fileReportStoragePath` names an object `storedFileKind` knows is read through Storage; anything else is no file. iOS
+ * and web also send a Firebase link without `token=` to Storage, with a pattern in app code (`StoredFileTarget`, web
+ * `lib/healthSafety/storedFile.ts`); Android does not copy it (AGENTS.md rule 3), so such a link the server refuses shows
+ * "Server returned status 403." until the rulebook exports the choice (proposal P78, known issue #64).
  *
  * Writes nothing anywhere but [folder] (the app's cache). The caller deletes the file when the viewer closes.
  */
@@ -138,17 +135,8 @@ class StoredFileFetcher(
 ) {
     suspend fun fetch(ref: String, mode: FetchMode): FetchOutcome {
         val safe = engine.safeExternalUrl(ref) ?: return FetchOutcome.RulesUnavailable
-        val link = safe.value
-        if (mode == FetchMode.Attachment) return if (link == null) FetchOutcome.CannotOpen else download(link)
-        if (link == null) return storedObject(ref)
-        val opened = download(link)
-        if (opened !is FetchOutcome.HttpStatus || opened.code !in LINK_REFUSED) return opened
-        val stored = storedObject(ref)
-        return if (stored == FetchOutcome.CannotOpen) opened else stored
-    }
-
-    /** The Storage object the rulebook reads in [ref], or [FetchOutcome.CannotOpen] when it names none. */
-    private suspend fun storedObject(ref: String): FetchOutcome {
+        safe.value?.let { return download(it) }
+        if (mode == FetchMode.Attachment) return FetchOutcome.CannotOpen
         val path = engine.fileReportStoragePath(ref) ?: return FetchOutcome.RulesUnavailable
         val storagePath = path.value ?: return FetchOutcome.CannotOpen
         val kind = engine.storedFileKind(storagePath) ?: return FetchOutcome.RulesUnavailable
@@ -229,9 +217,6 @@ class StoredFileFetcher(
          * `ViewerFileProvider` (`res/xml/viewer_file_paths.xml`) and swept after an hour ([sweepStale]).
          */
         const val VIEWER_FOLDER = "viewer"
-
-        /** The file server's answers that mean "not with this link" (a missing file, 404, is not one of them). */
-        private val LINK_REFUSED = setOf(401, 403)
 
         const val LINK_TIMEOUT_MS = 15_000L
         const val DOWNLOAD_TIMEOUT_MS = 60_000L
