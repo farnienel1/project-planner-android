@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -23,15 +25,17 @@ data class QualificationDraftRow(
 /**
  * The qualifications form's unsaved presses (iOS `OperativeQualificationsEditorView`'s state). Only what was pressed is
  * kept, never a copy of the row, so the form always shows the newest stored row and a save sends nothing else
- * ([QualificationChanges]). Form plumbing: what is stored is the rulebook's ([QualificationsEditor]).
+ * ([QualificationChanges]). Form plumbing: what is stored is the rulebook's ([QualificationsEditor]). As text it is the
+ * presses alone: the picked files are the page's to keep.
  */
+@Serializable
 data class QualificationsDraft(
     private val added: List<QualificationRecord> = emptyList(),
     private val removed: Set<String> = emptySet(),
     private val expiry: Map<String, String?> = emptyMap(),
     private val removedCertificates: Set<String> = emptySet(),
     /** Certificates picked, by qualification id: uploaded after the rest of the save. */
-    val pending: Map<String, UploadSource> = emptyMap(),
+    @Transient val pending: Map<String, UploadSource> = emptyMap(),
 ) {
     val hasChanges: Boolean get() = !changes.isEmpty || pending.isNotEmpty()
 
