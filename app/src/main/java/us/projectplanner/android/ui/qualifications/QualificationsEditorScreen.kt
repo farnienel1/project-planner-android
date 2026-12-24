@@ -300,7 +300,7 @@ internal fun MyQualificationsContent(
     ) {
         stateItems(ui, tag) { value ->
             when (value) {
-                QualificationsFormUi.NotLinked -> item { NotLinkedCard(mine, tag) }
+                is QualificationsFormUi.NotLinked -> item { NotLinkedCard(value, mine, tag) }
                 is QualificationsFormUi.Listed -> formItems(value.form, mine, tag, actions)
             }
         }
@@ -337,17 +337,17 @@ internal fun QualificationsFilterContent(filter: String, tag: String, onFilter: 
     SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onFilter)
 }
 
+/** iOS "Profile not linked", with the rulebook's reason; only the reason while the Operatives list is still coming. */
 @Composable
-private fun NotLinkedCard(mine: Boolean, tag: String) = if (mine) {
-    UnavailableNotice(Icons.Rounded.PersonSearch, stringResource(R.string.my_qualifications_not_linked_title), "$tag.notLinked", detail = stringResource(R.string.my_qualifications_not_linked_detail))
-} else PPCard(tag = "$tag.notLinked") {
-    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.person_qualifications_not_linked),
-            style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
-        )
+private fun NotLinkedCard(state: QualificationsFormUi.NotLinked, mine: Boolean, tag: String) = when {
+    state.loading -> EmptyCard(state.message, "$tag.listLoading")
+    mine -> UnavailableNotice(Icons.Rounded.PersonSearch, stringResource(R.string.my_qualifications_not_linked_title), "$tag.notLinked", detail = state.message)
+    else -> PPCard(tag = "$tag.notLinked") {
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(state.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+        }
     }
 }
 

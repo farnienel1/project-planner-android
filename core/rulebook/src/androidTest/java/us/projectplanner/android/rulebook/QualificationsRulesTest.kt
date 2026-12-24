@@ -185,4 +185,55 @@ class QualificationsRulesTest {
         assertEquals(listOf("100000", "200000"), listOf("createdAt", "updatedAt").map { renamed.set[it].toString() })
         assertEquals(null, engine.qualificationLibraryWrite("FA", " ", stored, 200_000))
     }
+
+    // MARK: Somebody's own row (1.169.0, P674)
+
+    @Test fun aPersonsRowIsTheirEmailsThenTheirIdsThenANewOne() = runTest {
+        val rows = objsOf("""[{"id":"OP-1","email":"Ann@site.test","updatedAtMs":1},{"id":"u-ben","email":"old@site.test","updatedAtMs":2}]""")
+        suspend fun plan(id: String, email: String, level: String = "admin", loaded: Boolean = true, list: List<JsonObject> = rows) =
+            engine.qualificationRowPlan(objOf("""{"id":"$id","email":"$email"}"""), level, list, loaded)
+        assertEquals(QualificationRowPlan("existing", "OP-1", true, null), plan("u-ann", "ann@site.test "))
+        assertEquals(QualificationRowPlan("existing", "u-ben", true, null), plan("u-ben", "ben@site.test", "manager"))
+        assertEquals(QualificationRowPlan("create", "u-cal", true, null), plan("u-cal", "cal@site.test"))
+        assertEquals(QualificationRowPlan("create", "u-cal", false, null), plan("u-cal", "cal@site.test", "operative"))
+        assertEquals(QualificationRowPlan("wait", null, true, engine.textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE")!!), plan("u-cal", "cal@site.test", loaded = false, list = emptyList()))
+        assertEquals(QualificationRowPlan("none", null, true, engine.textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE")!!), plan("u-cal", ""))
+        // Two rows on the email: the newer of two alike, by the reader's `updatedAtMs`.
+        val twice = objsOf("""[{"id":"a","email":"cal@site.test","updatedAtMs":1000},{"id":"b","email":"cal@site.test","updatedAtMs":2000}]""")
+        assertEquals("b", plan("u-cal", "cal@site.test", list = twice)?.rowId)
+        assertEquals("b", plan("u-cal", "cal@site.test", list = twice.reversed())?.rowId)
+    }
+
+    @Test fun somebodyAlreadyOnTheListIsFoundBeforeARowIsMade() = runTest {
+        val context = objOf(
+            """{"organizationId":"org1","matchUsersByEmail":true,
+                "users":[{"id":"u-cal","data":{"email":"cal@site.test","organizationId":"org1","passwordSet":true}}],
+                "operatives":[{"id":"op1","data":{"email":"","linkedUserId":"u-cal","isActive":true}},{"id":"op2","data":{"email":"ann@site.test","isActive":true}}]}""",
+        )
+        assertEquals(Answered("op1"), engine.operativeRowDuplicateOf(context, "u-cal", "cal@site.test"))
+        assertEquals(Answered("op2"), engine.operativeRowDuplicateOf(context, "u-ann", "ann@site.test"))
+        assertEquals(Answered<String>(null), engine.operativeRowDuplicateOf(context, "u-new", "new@site.test"))
+    }
+
+    @Test fun aNewRowHoldsThePersonAndTheirPayUnlessItIsPrivate() = runTest {
+        val cal = objOf(
+            """{"id":"u-cal","email":"cal@site.test","firstName":"Cal","surname":"Cole","mobileNumber":null,"payBasis":"day","dayRate":180,"hourlyRate":null,
+                "isActive":true,"tradeTypePreset":"Electrician","tradeTypeCustom":null,"createdAtMs":1770112800000,"role":"operative","permissions":{"operativeMode":true}}""",
+        )
+        suspend fun made(privatePay: Boolean) = (engine.qualificationRowCreateDocument(cal, "org-1", "GBP", privatePay, 1_798_102_800_000) as CreateDocumentAnswer.Ok).document
+        val row = made(privatePay = false)
+        assertEquals("u-cal", row.documentId)
+        assertEquals(listOf("startDate", "createdAt", "updatedAt"), row.timestampFields)
+        assertEquals(
+            objOf(
+                """{"id":"u-cal","firstName":"Cal","lastName":"Cole","name":"Cal Cole","email":"cal@site.test","phone":"","startDate":1770112800000,"skills":[],"qualifications":[],
+                    "isActive":true,"currencySymbol":"£","notes":"","payBasis":"day","dayRate":180,"hourlyRate":0,"tradeTypePreset":"Electrician","tradeTypeCustom":"","organizationId":"org-1",
+                    "createdAt":1770112800000,"updatedAt":1798102800000,"qualificationExpiryDates":{},"qualificationCertificateURLs":{}}""",
+            ),
+            row.set,
+        )
+        assertEquals(row.set - setOf("payBasis", "dayRate", "hourlyRate"), made(privatePay = true).set.toMap())
+        val nobody = engine.qualificationRowCreateDocument(objOf("""{"id":"u-cal","email":""}"""), "org-1", "GBP", false, 1_000)
+        assertEquals(CreateDocumentAnswer.Refused(listOf("missing_email")), nobody)
+    }
 }

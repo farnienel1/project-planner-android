@@ -465,8 +465,32 @@ class QualificationsContentTest {
     }
 
     @Test fun aProfileThatIsNotLinked() {
-        rule.setContent { MyQualificationsContent(PageState.Ready(QualificationsFormUi.NotLinked), onBack = {}) }
-        rule.onNodeWithText("Profile not linked").assertIsDisplayed()
+        val words = "No operative record matches this email. Ask an admin to check the account email matches the operative profile."
+        var mine by mutableStateOf(true)
+        var state by mutableStateOf(QualificationsFormUi.NotLinked(words))
+        rule.setContent { MyQualificationsContent(PageState.Ready(state), onBack = {}, mine = mine) }
+        for (own in listOf(true, false)) {
+            mine = own
+            rule.onNodeWithText("Profile not linked").assertIsDisplayed()
+            rule.onNodeWithText(words).assertIsDisplayed()
+        }
+        // Not known yet: the reason alone.
+        state = QualificationsFormUi.NotLinked("The Operatives list is still loading. Wait a moment, then save again.", loading = true)
+        rule.onNodeWithTag("personQualifications.listLoading").assertTextEquals(state.message)
+        rule.onNodeWithText("Profile not linked").assertDoesNotExist()
+    }
+
+    /** Somebody with no row yet: an empty form that can be added to and saved, like anybody's. */
+    @Test fun somebodyWithNoRowYetIsAddedToAndSaved() {
+        val actions = Recorder()
+        var shown by mutableStateOf(form().copy(operativeId = "u-cal"))
+        rule.setContent { MyQualificationsContent(listed(shown), onBack = {}, mine = false, actions = actions) }
+        rule.onNodeWithTag("personQualifications.empty").assertTextEquals("No qualifications assigned yet.")
+        reach("personQualifications", "add").performClick()
+        shown = form(gold).copy(operativeId = "u-cal", hasChanges = true)
+        reach("personQualifications", "row.Q1.expiry").assertTextEquals("Expires 1 Jan 2027")
+        rule.onNodeWithTag("personQualifications.save").performClick()
+        assertEquals(listOf("add", "save"), actions.calls)
     }
 
     @Test fun noRulesSaysSo() {

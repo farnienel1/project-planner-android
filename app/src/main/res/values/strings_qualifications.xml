@@ -24,7 +24,6 @@
     <string name="my_qualifications_no_certificate">No certificate uploaded</string>
     <string name="person_qualifications_section">Current qualifications</string>
     <string name="person_qualifications_empty">No qualifications assigned yet.</string>
-    <string name="person_qualifications_not_linked">Could not find a staff profile for this person, so their qualifications can\'t be changed here. Open them on the iPhone or web app.</string>
     <string name="person_qualifications_row_subtitle">Manage assigned qualifications</string>
     <string name="qualifications_edit_add">Add qualifications</string>
     <string name="qualifications_edit_remove_named">Remove %1$s</string>
@@ -71,5 +70,4 @@
     <string name="qualifications_delete_message">This cannot be undone.</string>
     <string name="qualifications_delete_confirm">Delete</string>
     <string name="my_qualifications_not_linked_title">Profile not linked</string>
-    <string name="my_qualifications_not_linked_detail">Could not find a staff profile for your account. Ask an admin to check your email matches your operative record.</string>
 </resources>

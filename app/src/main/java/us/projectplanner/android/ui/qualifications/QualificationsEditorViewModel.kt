@@ -87,7 +87,8 @@ data class QualificationsForm(
 }
 
 sealed interface QualificationsFormUi {
-    data object NotLinked : QualificationsFormUi
+    /** No row to keep them on, with the rulebook's words why. [loading]: the list of rows is not here yet. */
+    data class NotLinked(val message: String, val loading: Boolean = false) : QualificationsFormUi
     data class Listed(val form: QualificationsForm) : QualificationsFormUi
 }
 
@@ -143,7 +144,7 @@ class QualificationsEditorViewModel @Inject constructor(
             ReadState.RulesUnavailable -> PageState.RulesUnavailable
             is ReadState.Ready -> PageState.Ready(
                 when (val value = state.value) {
-                    MyQualifications.NotLinked -> QualificationsFormUi.NotLinked
+                    is MyQualifications.NotLinked -> QualificationsFormUi.NotLinked(value.message, value.loading)
                     is MyQualifications.Listed -> QualificationsFormUi.Listed(
                         QualificationsForm(
                             engine?.qualificationsFiltered(now.draft.rows(value.items), filter) ?: return@combine PageState.RulesUnavailable,
@@ -294,7 +295,7 @@ class QualificationsEditorViewModel @Inject constructor(
             var skipped: String? = null
             val changes = start.draft.changes
             if (!changes.isEmpty) {
-                val outcome = answered(editor.save(session, row, changes))
+                val outcome = answered(editor.save(session, row, changes, listed.newRowFor))
                 problem = words(outcome)?.let { context.getString(R.string.qualifications_edit_failed, it) }
                 if (outcome is QualificationOutcome.SavedExcept) skipped = takenOff(outcome)
                 if (problem == null) {

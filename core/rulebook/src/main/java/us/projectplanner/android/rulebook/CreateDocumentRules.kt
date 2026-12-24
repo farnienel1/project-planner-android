@@ -48,6 +48,9 @@ object CreateDocumentBuilder {
 
     /** 1.158.0 (Android P562): a new client (`clients/{id}`), its `id` in `set` too. */
     const val CLIENT = "clientCreateDocument"
+
+    /** 1.169.0 (Android P674): the `operatives` row a person's first qualifications save makes ([qualificationRowPlan]). */
+    const val QUALIFICATION_ROW = "qualificationRowCreateDocument"
 }
 
 /**

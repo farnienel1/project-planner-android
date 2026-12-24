@@ -448,6 +448,17 @@ class MaterialsDataTest {
 
     @Test fun someoneWithNoOperativeRowIsNotLinked() = runTest(timeout = 120.seconds) {
         val session = session("nina")
-        assertEquals(MyQualifications.NotLinked, ready(MyQualificationsData(engine, org(session), session).state))
+        val words = engine.textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE")!!
+        assertEquals(MyQualifications.NotLinked(words), ready(MyQualificationsData(engine, org(session), session).state))
+    }
+
+    /** Staff can: an admin's own page, and somebody else's from Edit user, start empty and the first save makes the row (P674). */
+    @Test fun anAdminStartsARowForSomebodyWithNone() = runTest(timeout = 120.seconds) {
+        val session = session("ada")
+        for (who in listOf("ada", "nina")) {
+            val page = ready(MyQualificationsData(engine, org(session), session, who).state) as MyQualifications.Listed
+            assertEquals(listOf(who, who), listOf(page.operativeId, page.newRowFor?.text("id")))
+            assertTrue(page.items.isEmpty())
+        }
     }
 }
