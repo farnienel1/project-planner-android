@@ -12,11 +12,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /*
- * Stand-ins for the booking queue's tests. The canned answers copy what web lib/canonical (bookingTombstones.ts,
- * bookingReplace.ts, offlineReplace.ts, offlinePolicy.ts, offlineSyncResults.ts) answers for the cases used here,
- * checked with node against the packed canonical-business.js. They are simplified in one way: a stored booking's
- * fingerprint is its `fp` field (the real `bookingDeleteFingerprint` reads every editable field). The real rulebook
- * is tested on the emulator (core/rulebook BookingOfflineRulesTest, core/data BookingReplayEngineTest).
+ * Stand-ins for the booking queue's tests and [us.projectplanner.android.data.BookingSaver]'s. The canned answers copy
+ * what web lib/canonical (bookingTombstones.ts, bookingReplace.ts, onlineReplace.ts, offlineReplace.ts, offlinePolicy.ts,
+ * offlineSyncResults.ts) answers for the cases used here, checked with node against the packed canonical-business.js
+ * (`onlineReplaceDecision` was read from web's source). They are simplified in one way: a stored booking's fingerprint is
+ * its `fp` field (the real `bookingDeleteFingerprint` reads every editable field). The real rulebook is tested on the
+ * emulator (core/rulebook BookingOfflineRulesTest, core/data BookingReplayEngineTest).
  */
 
 private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -51,6 +52,15 @@ private fun targetOutcome(queued: JsonObject, live: JsonObject?, newBookingId: S
 internal const val REPLACE_CHANGED = "Changed on another device — not replaced"
 internal const val REPLACE_REFUSED =
     "Not replaced — you can no longer remove the existing booking, so both bookings are as they were"
+
+/** The words of `onlineReplaceDecision`'s refusals (web bookingSaveText.ts `BOOKING_REPLACE_*_MESSAGE`). */
+private val ONLINE_REPLACE_WORDS = mapOf(
+    "refuseUnusable" to "This booking could not replace the existing one. Nothing was saved.",
+    "refuseNotShown" to "The existing booking is no longer on this phone — refresh and try again. Nothing was saved.",
+    "refuseAlreadyGone" to "The existing booking was already removed on another device — not replaced.",
+    "refuseChanged" to "Changed on another device — not replaced.",
+    "refusePermission" to "Not replaced — you can no longer remove the existing booking.",
+)
 
 internal val cannedBookingRules: Map<String, (JsonArray) -> JsonElement> = cannedOfflineRules + mapOf(
     // The 1.124.0 pack's answers (node run, 14 Dec) for these ids.
@@ -134,6 +144,32 @@ internal val cannedBookingRules: Map<String, (JsonArray) -> JsonElement> = canne
                 }
             }
         }
+    },
+    // web onlineReplace.ts for a new booking, in its order (`mayCreate` is never passed; Android edits none with Replace).
+    "onlineReplaceDecision" to { a ->
+        val o = a[0].jsonObject
+        val booking = o["booking"]!!.jsonObject
+        val rows = o["replaced"]!!.jsonArray.map { it.jsonObject }
+        fun gone(row: JsonObject) = row["tombstoned"].flag() == true || row["live"] is JsonNull
+        fun changed(row: JsonObject) = (row["live"] as? JsonObject)?.get("fp").text() != row["fingerprint"].text()
+        val stopped = rows.firstOrNull { gone(it) || changed(it) }
+        val decision = when {
+            rows.isEmpty() || rows.any { it["bookingId"].text().equals(booking["bookingId"].text(), ignoreCase = true) } -> "refuseUnusable"
+            booking["exists"].flag() == true || booking["tombstoned"].flag() == true ->
+                if (rows.all { gone(it) }) "alreadySaved" else "refuseUnusable"
+            booking["exists"].flag() != false -> "refuseUnusable"
+            rows.any { it["fingerprint"].text().isNullOrBlank() } -> "refuseNotShown"
+            stopped != null -> if (gone(stopped)) "refuseAlreadyGone" else "refuseChanged"
+            rows.any { it["mayDelete"].flag() == false } -> "refusePermission"
+            else -> "apply"
+        }
+        val deletes = if (decision != "apply") emptyList<JsonObject>() else
+            rows.map { JsonObject(mapOf("collection" to it["collection"]!!, "bookingId" to it["bookingId"]!!)) }
+        JsonObject(mapOf(
+            "decision" to JsonPrimitive(decision),
+            "deletes" to JsonArray(deletes),
+            "message" to (ONLINE_REPLACE_WORDS[decision]?.let(::JsonPrimitive) ?: JsonNull),
+        ))
     },
     "bookingReplaceWrites" to { a ->
         val o = a[0].jsonObject

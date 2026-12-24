@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -21,12 +23,14 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.schedulablePersonKind
+import java.io.File
 
 /**
  * Who the Schedule booking wizard lists is the rulebook's `schedulablePeople` (RULEBOOK §37, 1.125.0, P193): one entry
  * per person, by name, read into [SchedulablePerson] as given. Every answer is the pack's ([SCHEDULABLE_PEOPLE_ANSWERS],
- * generated with node from rulebook 1.125.0); the rule itself runs on the emulator (core/rulebook
- * BookingWizardRulesTest). Before 1.125.0 Android copied iOS `ScheduleBookablePersonBuilder` step by step (a stopgap).
+ * generated with node from rulebook 1.125.0), or the cross-platform contract's own; the rule itself runs on the emulator
+ * (core/rulebook BookingWizardRulesTest, ScheduleRequestsEngineTest). Before 1.125.0 Android copied iOS
+ * `ScheduleBookablePersonBuilder` step by step (a stopgap).
  */
 class SchedulablePeopleTest {
     private class Canned(answers: Map<String, String>) : RulebookEngine {
@@ -96,7 +100,8 @@ class SchedulablePeopleTest {
     /**
      * The production input: the stored `operatives` and `users` documents each get their document id, and each loaded
      * labour booking goes in as its `operativeId`, `projectId` and `status` only (the pack's recorded call matches it
-     * exactly). A `users` listener that failed with nothing read runs no rule and lists nobody.
+     * exactly, but for the empty list of managers' own bookings beside it, which adds nobody). A `users` listener that
+     * failed with nothing read runs no rule and lists nobody.
      */
     @Test
     fun theWizardsInputIsTheStoredDocumentsWithTheirIds() = runTest {
@@ -107,7 +112,8 @@ class SchedulablePeopleTest {
         }
         val labour = i.getValue("bookings").jsonArray.map { JsonObject(it.jsonObject + ("date" to JsonPrimitive(1L)) + ("notes" to JsonPrimitive("x"))) }
         val users = PlannedRows(stored("users"), fromCache = false, failedSources = 0)
-        val people = ScheduleBookingData.schedulablePeopleOf(engine, users, stored("operatives"), labour, emptyList(), "job-1")
+        val asWizardAsks = Canned(SCHEDULABLE_PEOPLE_ANSWERS.mapKeys { it.key.removeSuffix("}]") + ""","managerSiteBookings":[]}]""" })
+        val people = ScheduleBookingData.schedulablePeopleOf(asWizardAsks, users, stored("operatives"), labour, emptyList(), "job-1")
         assertEquals(people("BASE"), people)
 
         var asked = false
@@ -122,30 +128,48 @@ class SchedulablePeopleTest {
         assertEquals(false, asked)
     }
 
+    /** `schedulablePeople`'s contract cases (`CrossPlatformContract.json`) with managers' own bookings. */
+    private val managerCases by lazy {
+        Json.parseToJsonElement(File("../rulebook/src/androidTest/assets/CrossPlatformContract.json").readText())
+            .jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("schedulablePeople") && "managerSiteBookings" in it.getValue("input").jsonObject }
+    }
+
+    /** A field stored as null and one that is missing are the same to the rule. */
+    private fun withoutNulls(e: JsonElement): JsonElement = when (e) {
+        is JsonObject -> JsonObject(e.filterValues { it !is JsonNull }.mapValues { withoutNulls(it.value) })
+        is JsonArray -> JsonArray(e.map(::withoutNulls))
+        else -> e
+    }
+
     /**
-     * A manager's booking is in `managerSiteBookings`, so "On this job" needs those too: each goes in after the labour
-     * ones as the person it is for (`userId`) and the job `bookingJobId` names, which is asked once per place. Max's
-     * booking on job-1 is given here as a manager schedule booking, and the call is the pack's recorded one.
+     * A manager's booking is in `managerSiteBookings`, so "On this job" needs those too: they go to the rule as stored
+     * (RULEBOOK 1.168.0, P713), beside the labour ones, and which of them are on the job is its answer: not an office
+     * day, a working-from-home day or a cancelled booking, and a former login counts for the person.
      */
     @Test
     fun aManagersBookingCountsForOnThisJob() = runTest {
-        val i = input("BASE")
-        fun stored(key: String) = i.getValue(key).jsonArray.map {
-            val row = it.jsonObject
-            StoredDocument(row.getValue("id").jsonPrimitive.content, JsonObject(row - "id"))
+        assertEquals(2, managerCases.size)
+        for (case in managerCases) {
+            val input = case.getValue("input").jsonObject
+            val rows = { key: String -> input.getValue(key).jsonArray.map { it.jsonObject } }
+            val packed = object : RulebookEngine by engine {
+                override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                    assertEquals("schedulablePeople", function)
+                    assertEquals(withoutNulls(JsonArray(listOf(input))), withoutNulls(args))
+                    return RuleAnswer.Value(case.getValue("expected"))
+                }
+            }
+            val users = PlannedRows(
+                rows("users").map { StoredDocument(it.getValue("id").jsonPrimitive.content, JsonObject(it - "id")) },
+                fromCache = false, failedSources = 0,
+            )
+            val managers = rows("managerSiteBookings").mapIndexed { i, booking -> StoredDocument("M-$i", booking) }
+            val people = ScheduleBookingData.schedulablePeopleOf(packed, users, emptyList(), rows("bookings"), managers, "job-1")!!
+            // Mo and Pip are booked on the job; Nat and Ola are not.
+            assertEquals(listOf("Mo Lee" to true, "Nat Orr" to false, "Ola Pye" to false, "Pip Quin" to true), people.map { it.name to it.onJob })
+            // No answer: nobody is listed on a guess.
+            assertNull(ScheduleBookingData.schedulablePeopleOf(Canned(emptyMap()), users, emptyList(), rows("bookings"), managers, "job-1"))
         }
-        val bookings = i.getValue("bookings").jsonArray.map { it.jsonObject }
-        val max = bookings.last()
-        assertEquals("U-2", max.getValue("operativeId").jsonPrimitive.content)
-        val schedule = listOf(JsonObject(mapOf(
-            "id" to JsonPrimitive("M-1"), "userId" to max.getValue("operativeId"), "locationType" to JsonPrimitive("project"),
-            "locationId" to max.getValue("projectId"), "status" to max.getValue("status"), "timeSlot" to JsonPrimitive("FULL DAY"),
-        )))
-        val users = PlannedRows(stored("users"), fromCache = false, failedSources = 0)
-        val place = """bookingJobId [{"collection":"managerSiteBookings","locationType":"project","locationId":"job-1"}]"""
-        val withPlace = Canned(SCHEDULABLE_PEOPLE_ANSWERS + (place to "\"job-1\""))
-        assertEquals(people("BASE"), ScheduleBookingData.schedulablePeopleOf(withPlace, users, stored("operatives"), bookings.dropLast(1), schedule, "job-1"))
-        // No answer for which job it is on: nobody is listed on a guess.
-        assertNull(ScheduleBookingData.schedulablePeopleOf(engine, users, stored("operatives"), bookings.dropLast(1), schedule, "job-1"))
     }
 }

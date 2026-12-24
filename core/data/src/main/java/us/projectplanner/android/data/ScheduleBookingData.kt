@@ -24,7 +24,6 @@ import us.projectplanner.android.rulebook.SchedulablePersonRow
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
-import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.canDeleteBooking
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
@@ -304,9 +303,9 @@ class ScheduleBookingData(
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable
         holidayYears.update { it + setOf(year, year + 1) }
-        val key = listOf<Any>(stored, storedRows.failedSources > 0, operatives.stored, labour.items, schedule.items, jobId)
+        val key = listOf<Any>(stored, storedRows.failedSources > 0, operatives.stored, labour.items, schedule.stored, jobId)
         val people = peopleCache?.takeIf { it.first == key }?.second
-            ?: (schedulablePeopleOf(engine, storedRows, operatives.stored, labour.items, schedule.items, jobId) ?: return unavailable).also { peopleCache = key to it }
+            ?: (schedulablePeopleOf(engine, storedRows, operatives.stored, labour.items, schedule.stored, jobId) ?: return unavailable).also { peopleCache = key to it }
         return ScheduleBookingState.Ready(ScheduleBookingSnapshot(
             job = job,
             jobCollection = jobCollection,
@@ -440,10 +439,10 @@ class ScheduleBookingData(
 
         /**
          * `schedulablePeople` (RULEBOOK §37, 1.125.0, P193) over the organisation's `operatives` and `users` documents
-         * as stored (each with its id) and the loaded bookings (`operativeId`, `projectId`, `status`, for
-         * `hasBookingOnJob`): the labour ones, then the manager schedule ones, each as the person it is for and the job
-         * `bookingJobId` says it is on, as Book people files a manager's booking there. When the `users` listener failed with nothing read, the rule is not run on an empty roster:
-         * nobody is listed, and the failure shows as the screen's offline state (as the organisation's `users` list).
+         * as stored (each with its id) and the loaded bookings, for `hasBookingOnJob`: the labour ones (`operativeId`,
+         * `projectId`, `status`) and the manager schedule ones as stored (1.168.0, P713; which of them are on the job is
+         * the rule's). When the `users` listener failed with nothing read, the rule is not run on an empty roster: nobody
+         * is listed, and the failure shows as the screen's offline state (as the organisation's `users` list).
          * Null: no answer.
          */
         internal suspend fun schedulablePeopleOf(
@@ -451,21 +450,16 @@ class ScheduleBookingData(
             users: PlannedRows,
             operatives: List<StoredDocument>,
             labour: List<JsonObject>,
-            schedule: List<JsonObject>,
+            schedule: List<StoredDocument>,
             jobId: String,
         ): List<SchedulablePerson>? {
             if (users.documents.isEmpty() && users.failedSources > 0) return emptyList()
             fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-            // Each place is asked once, however many bookings are on it.
-            val jobs = HashMap<JsonObject, String?>()
             val bookings = labour.map { b ->
                 JsonObject(mapOf("operativeId" to (b["operativeId"] ?: JsonNull), "projectId" to (b["projectId"] ?: JsonNull), "status" to (b["status"] ?: JsonNull)))
-            } + schedule.map { b ->
-                val ref = bookingPermissionRef(BookingCollection.MANAGER_SCHEDULE, JsonObject(b - "userId"))
-                val job = jobs.getOrPut(ref) { (engine.bookingJobId(ref) ?: return null).value }
-                JsonObject(mapOf("operativeId" to (b["userId"] ?: JsonNull), "projectId" to JsonPrimitive(job), "status" to (b["status"] ?: JsonNull)))
             }
-            return engine.schedulablePeople(withIds(operatives), withIds(users.documents), jobId, bookings)?.map(SchedulablePerson::of)
+            return engine.schedulablePeople(withIds(operatives), withIds(users.documents), jobId, bookings, schedule.map { it.data })
+                ?.map(SchedulablePerson::of)
         }
     }
 }
