@@ -282,10 +282,10 @@ class ToolboxIssueContentTest {
     // MARK: What a press came to
 
     @Test fun everyOutcomeIsSaid() {
-        var outcome by mutableStateOf<ToolboxIssueOutcome>(ToolboxIssueOutcome.Refused("Choose a toolbox talk."))
-        rule.setContent { ToolboxIssueOutcomeAlert(outcome, onClose = {}) }
-        fun says(next: ToolboxIssueOutcome, words: String) {
-            rule.runOnIdle { outcome = next }
+        var end by mutableStateOf(ToolboxIssueEnd(ToolboxIssueOutcome.Refused("Choose a toolbox talk."), emptyList()))
+        rule.setContent { ToolboxIssueOutcomeAlert(end, onClose = {}) }
+        fun says(next: ToolboxIssueOutcome, words: String, rulebook: List<String> = emptyList()) {
+            rule.runOnIdle { end = ToolboxIssueEnd(next, rulebook) }
             rule.onNodeWithTag("toolboxIssue.outcome").assertTextEquals(words)
         }
         says(ToolboxIssueOutcome.Refused("Choose a toolbox talk."), "Choose a toolbox talk.")
@@ -293,30 +293,11 @@ class ToolboxIssueContentTest {
         says(ToolboxIssueOutcome.RulesUnavailable, "Couldn't load the rules — try again")
         says(ToolboxIssueOutcome.Failed("Missing permission."), "The talk was not sent. Missing permission. Try again.")
         says(ToolboxIssueOutcome.Failed(""), "The talk was not sent. Try again.")
-        says(ToolboxIssueOutcome.NobodyNew, "Everyone you picked already has this talk, so nothing was sent.")
-        says(ToolboxIssueOutcome.AlreadySent("I1", addedNow = false), "This talk had already been sent, so it was not sent again. The page shows who has it.")
-        says(ToolboxIssueOutcome.AlreadySent("I1", addedNow = true), "This talk had already been sent. The people you picked since then now have it too.")
-        says(
-            ToolboxIssueOutcome.Unconfirmed,
-            "We could not confirm that the talk was saved. Check your connection, then press the button again. It will not be sent to anybody twice.",
-        )
-        says(
-            ToolboxIssueOutcome.AlreadySent("I1", addedNow = false, sameTalk = false),
-            "The talk you picked first was saved. The one picked now was not sent. Press the button again to send it too.",
-        )
-        says(
-            ToolboxIssueOutcome.AlreadySent("I1", addedNow = false, scheduled = true),
-            "This talk had already been scheduled, so it was not saved again. The page shows who will get it.",
-        )
-        says(
-            ToolboxIssueOutcome.AlreadySent("I1", addedNow = true, scheduled = true),
-            "This talk had already been scheduled. The people you picked since then will get it too.",
-        )
-        says(ToolboxIssueOutcome.Saved("I1", notTold = 2), "The talk is saved, but 2 people could not be notified. They will still see it to sign in the app.")
-        says(
-            ToolboxIssueOutcome.Saved("I1", notTold = 1, scheduled = true),
-            "The talk is scheduled, but 1 person could not be notified. They will see it to sign in the app once it goes out.",
-        )
+        // The rulebook's own sentences, one under the other; the screen adds none.
+        says(ToolboxIssueOutcome.NobodyNew, "Nobody new.", listOf("Nobody new."))
+        says(ToolboxIssueOutcome.Unconfirmed, "Not confirmed.", listOf("Not confirmed."))
+        says(ToolboxIssueOutcome.Saved("I1", notTold = 2), "Two not told.", listOf("Two not told."))
+        says(ToolboxIssueOutcome.AlreadySent("I1", addedNow = true, notTold = 1), "Already sent.\n\nOne not told.", listOf("Already sent.", "One not told."))
     }
 
     // MARK: Phone conditions

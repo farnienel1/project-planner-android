@@ -97,6 +97,7 @@ import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourLine
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLineRate
+import us.projectplanner.android.data.SheetLeaveLine
 import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
@@ -133,14 +134,14 @@ import us.projectplanner.android.ui.theme.PPSystem
 /** The User Timesheets tabs (iOS `ManagerTimesheetListTab`). */
 enum class UserTimesheetsTab { Awaiting, Signed, Exported }
 
-/**
- * Draws one pay page from its route. Nothing here writes; the overtime lines page ([OvertimeLinesPage], parity A68), the
- * claims pages and Review Timesheet's ✓ / ✕ ([PayViewModel.decide], A67) write through their own controllers.
- */
 /** The first day [page] shows bookings of: an overtime range's, or the person's own timesheet's ([ownPage]); else null. */
 internal fun firstDayToDownload(page: Page, ownPage: Boolean): String? =
     page.arg("start")?.takeIf { it.isNotBlank() && (page.route == Routes.OVERTIME_LINES || (page.route == Routes.TIMESHEET && ownPage)) }
 
+/**
+ * Draws one pay page from its route. Nothing here writes; the overtime lines page ([OvertimeLinesPage], parity A68), the
+ * claims pages and Review Timesheet's ✓ / ✕ ([PayViewModel.decide], A67) write through their own controllers.
+ */
 @Composable
 fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val nav = LocalNavigator.current
@@ -625,6 +626,7 @@ internal fun UserTimesheetsContent(
     export: TimesheetExportActions? = null,
 ) {
     val ready = (state as? PageState.Ready)?.value
+    val exportedUi = rememberExportedListUi()
     TimesheetRebuildQuestion(export)
     PPPage(
         title = stringResource(if (ready?.seesEvery == false) R.string.pay_operative_timesheets else R.string.pay_user_timesheets),
@@ -658,18 +660,18 @@ internal fun UserTimesheetsContent(
                     rounded = false,
                 )
             }
-            if (rows.isEmpty()) item {
+            if (tab == UserTimesheetsTab.Exported) {
+                exportedList(users, exportedUi, timeZone, export) { UserSheetRow(it, timeZone, users.todayKey, onOpen) }
+            } else if (rows.isEmpty()) item {
                 when (tab) {
                     UserTimesheetsTab.Awaiting -> EmptyCard(stringResource(R.string.pay_empty_awaiting_title) + "\n" + stringResource(R.string.pay_empty_awaiting_body), "pay.users.empty")
-                    UserTimesheetsTab.Signed -> EmptyCard(stringResource(R.string.pay_empty_signed), "pay.users.empty")
-                    UserTimesheetsTab.Exported -> EmptyCard(stringResource(R.string.pay_empty_exported_title) + "\n" + stringResource(R.string.pay_empty_exported_body), "pay.users.empty")
+                    else -> EmptyCard(stringResource(R.string.pay_empty_signed), "pay.users.empty")
                 }
             } else item {
                 PPCard(tag = "pay.users.list") {
                     rows.forEachIndexed { i, row ->
                         if (i > 0) RowDivider(66.dp)
                         UserSheetRow(row, timeZone, users.todayKey, onOpen)
-                        if (tab == UserTimesheetsTab.Exported && export != null) ExportedPdfButton(row, export)
                     }
                 }
             }
@@ -686,12 +688,17 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
     // and the spacer gets only what they leave. Neither "REV N" nor the pill has `fixedSize()` on iOS, so when the row
     // is too narrow for both the pill shrinks to one line with "…".
     IosHStack(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
+        // iOS `opensReview`: someone who has left has no page to open; their PDF stays.
+        Modifier.fillMaxWidth().then(if (row.left == null) Modifier.clickable(role = Role.Button) { onOpen(row) } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
         spacing = 12.dp,
     ) {
         Avatar(row.name, size = 40.dp, rounded = true)
         Column(Modifier.testTag("pay.users.row.${row.key}.words")) {
             Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            row.left?.chip?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText, modifier = Modifier.testTag("pay.users.row.${row.key}.former"))
+            }
             val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
             val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
                 stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
@@ -708,7 +715,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
             RowStatusPill(row.bucket, "pay.users.row.${row.key}.status")
         }
-        IosRowChevron()
+        if (row.left == null) IosRowChevron()
     }
 }
 
@@ -766,9 +773,10 @@ internal fun SheetContent(
             val labour = sheet.labour
             if (labour != null) {
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
-                (labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
+                ownSheetTopCards(sheet)
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
-                item { SheetLabourCard(labour) }
+                item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true) }
+                sheet.payRuns?.let { runs -> item { SheetPayRunsCard(runs) } }
             } else {
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
@@ -860,7 +868,7 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
  * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
  */
 @Composable
-internal fun SheetLabourCard(labour: SheetLabour) {
+internal fun SheetLabourCard(labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false) {
     PPCard(tag = "pay.sheet.labourCard") {
         when (labour) {
             is SheetLabour.Waiting -> Text(
@@ -870,7 +878,7 @@ internal fun SheetLabourCard(labour: SheetLabour) {
             )
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
-                if (labour.lines.isEmpty()) {
+                if (labour.lines.isEmpty() && leave.isEmpty()) {
                     Text(
                         stringResource(R.string.pay_no_bookings_period),
                         style = MaterialTheme.typography.bodySmall,
@@ -882,6 +890,8 @@ internal fun SheetLabourCard(labour: SheetLabour) {
                     if (i > 0) RowDivider()
                     SheetLabourLineRow(line)
                 }
+                SheetLeaveRows(leave, divider = labour.lines.isNotEmpty())
+                if (leaveNotLoaded) SheetLeaveNotLoaded(divider = labour.lines.isNotEmpty() || leave.isNotEmpty())
                 SheetLabourTotalsRows(labour.totals)
             }
         }

@@ -15,9 +15,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +51,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.settings.InitialsAvatar
 import us.projectplanner.android.ui.settings.RemotePhoto
+import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
@@ -146,7 +147,7 @@ private fun RulesUnavailableRow(tag: String, onRetry: () -> Unit, retryTag: Stri
 /**
  * iOS `GettingStartedHomeCard`: title with Hide, subtitle, progress bar and "3 of 6 done", then the items (green tick and
  * struck through when done, "· Optional"), each opening its screen, and the last Hide's problem in red. Hide asks first
- * (iOS `confirmationDialog`: the rulebook's question, a destructive Hide and Cancel).
+ * (iOS `confirmationDialog`: the rulebook's question, a destructive Hide and Cancel). As iOS, the card has no line round it.
  */
 @Composable
 private fun GettingStartedCard(
@@ -161,31 +162,33 @@ private fun GettingStartedCard(
     val shape = RoundedCornerShape(14.dp)
     var confirmingHide by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .padding(14.dp).testTag("home.gettingStarted"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 checklist.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = SettingsText.Headline,
                 color = PPInk.Ink,
                 modifier = Modifier.weight(1f).testTag("home.gettingStarted.title"),
             )
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { confirmingHide = true }, modifier = Modifier.testTag("home.gettingStarted.hide")) {
-                Text(hideLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+                Text(hideLabel, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
             }
         }
-        Text(checklist.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        Text(checklist.subtitle, style = SettingsText.Footnote, color = PPInk.Ink2)
         LinearProgressIndicator(
             progress = { checklist.progress.toFloat().coerceIn(0f, 1f) },
             color = PPColor.Brand,
             trackColor = PPInk.Line,
+            // iOS `ProgressView`: one bar, no gap and no dot at its end.
+            gapSize = 0.dp,
+            drawStopIndicator = {},
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = checklist.progressLabel }.testTag("home.gettingStarted.progress"),
         )
-        Text(checklist.progressLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("home.gettingStarted.progressLabel"))
+        Text(checklist.progressLabel, style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("home.gettingStarted.progressLabel"))
         checklist.items.forEach { item -> GettingStartedItem(item, optionalLabel) { onItem(item.destination) } }
         hideProblem?.let { problem ->
             Text(
@@ -195,7 +198,7 @@ private fun GettingStartedCard(
                         HideProblem.RulesUnavailable -> R.string.engine_failed
                     },
                 ),
-                style = MaterialTheme.typography.bodySmall,
+                style = SettingsText.Footnote,
                 color = PPInk.RedText,
                 modifier = Modifier.testTag("home.gettingStarted.hideError"),
             )
@@ -243,12 +246,12 @@ private fun GettingStartedItem(item: OnboardingItem, optionalLabel: String, onCl
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 if (item.optional) stringResource(R.string.home_getting_started_item_optional, item.title, optionalLabel) else item.title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = SettingsText.Subheadline,
                 fontWeight = FontWeight.SemiBold,
                 color = if (item.done) PPInk.Ink2 else PPInk.Ink,
                 textDecoration = if (item.done) TextDecoration.LineThrough else null,
             )
-            Text(item.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Text(item.detail, style = SettingsText.Footnote, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
@@ -261,15 +264,15 @@ private fun InsuranceReminderCard(reminder: OrgComplianceReminder, onClick: () -
     val shape = RoundedCornerShape(14.dp)
     val hint = stringResource(R.string.home_insurance_reminder_hint)
     Row(
-        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .clickable(role = Role.Button, onClickLabel = hint, onClick = onClick).padding(14.dp).testTag("home.orgComplianceReminder"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Orange, modifier = Modifier.size(24.dp))
+        Icon(Icons.Outlined.VerifiedUser, contentDescription = null, tint = Orange, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(reminder.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("home.orgComplianceReminder.title"))
-            Text(reminder.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("home.orgComplianceReminder.detail"))
+            Text(reminder.title, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("home.orgComplianceReminder.title"))
+            Text(reminder.detail, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("home.orgComplianceReminder.detail"))
         }
         Spacer(Modifier.width(8.dp))
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))

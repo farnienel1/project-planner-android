@@ -23,6 +23,7 @@ import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingWheelTimes
 import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.rulebook.EditSlotFields
@@ -155,7 +156,14 @@ class BookingEditorController(
     }
 
     /** The wheels' opening minutes, and the time an untouched wheel saves when the rulebook moved it (else null). */
-    private data class Wheels(val start: Int, val end: Int, val keepStart: String?, val keepEnd: String?) {
+    private data class Wheels(
+        val start: Int,
+        val end: Int,
+        val keepStart: String?,
+        val keepEnd: String?,
+        /** `midnightFinish` (1.166.0): the finish given is 24:00, so the finish wheel offers it. */
+        val midnight: Boolean,
+    ) {
         val minutes: Pair<Int, Int> get() = start to end
     }
 
@@ -364,9 +372,10 @@ class BookingEditorController(
         val w = engine.bookingWheelTimes(start, end) ?: return null
         return Wheels(
             start = minutesOf(w.start) ?: return null,
-            end = minutesOf(w.end) ?: return null,
+            end = finishMinutes(w) ?: return null,
             keepStart = if (w.startMoved) start.trim() else null,
             keepEnd = if (w.endMoved) end.trim() else null,
+            midnight = w.midnightFinish,
         )
     }
 
@@ -550,6 +559,8 @@ class BookingEditorController(
             endText = clock(i.end),
             startMinutes = i.start,
             endMinutes = i.end,
+            // The booking's own finish, or the named slot's shown now: both are the rulebook's answer for those times.
+            midnightFinish = f.openWheels.midnight || i.end == MIDNIGHT,
             glance = glance,
             dayBreakLabel = if (f.breakApplies && i.breakOn) f.breakText?.text("label") else null,
             timeline = timeline,
@@ -876,6 +887,12 @@ class BookingEditorController(
         /** The custom hours word the iOS sheet's probes use (`TimeSlot.customHours`). */
         private const val CUSTOM_HOURS = "CUSTOM_HOURS"
         val QUARTERS = listOf(0, 15, 30, 45)
+
+        /** 24:00 as minutes: the one more choice of a finish wheel that [BookingWheelTimes.midnightFinish] allows it. */
+        const val MIDNIGHT = 24 * 60
+
+        /** Where the finish wheel opens: on 24:00 itself when that is the finish, else on `bookingWheelTimes`' quarter hour. */
+        fun finishMinutes(wheels: BookingWheelTimes): Int? = if (wheels.midnightFinish) MIDNIGHT else minutesOf(wheels.end)
 
         /** "HH:mm" for minutes from midnight (the wheels' text). */
         fun clock(minutes: Int): String = String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)

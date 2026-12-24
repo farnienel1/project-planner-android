@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -24,6 +25,10 @@ import us.projectplanner.android.data.MaterialSendList
 import us.projectplanner.android.data.MaterialSendRecipient
 import us.projectplanner.android.data.MaterialSendResult
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WholesalerContactInput
+import us.projectplanner.android.data.WholesalerEditing
+import us.projectplanner.android.data.WholesalerInput
+import us.projectplanner.android.data.WholesalerSave
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -85,7 +90,11 @@ class MaterialSendListControllerTest {
     private val reviewCalls = Json.parseToJsonElement(javaClass.getResource("/material-send-review-canned.json")!!.readText())
         .jsonObject["calls"]!!.jsonArray.map { it.jsonObject }
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls + reviewCalls, silent)
+    /** One-off addresses and who signs (`material-one-off-canned.json`, the packed rulebook 1.164.0 run with node), on this list's contacts. */
+    private val oneOffCalls = Json.parseToJsonElement(javaClass.getResource("/material-one-off-canned.json")!!.readText())
+        .jsonObject["calls"]!!.jsonArray.map { it.jsonObject }
+
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls + reviewCalls + oneOffCalls, silent)
 
     private fun TestScope.controller(engine: RulebookEngine = engine()) = MaterialSendListController(engine, this, sender).also { it.listReady(list) }
 
@@ -270,7 +279,6 @@ class MaterialSendListControllerTest {
     private class FakeEmail(
         var result: MaterialSendResult = MaterialSendResult.Sent(2, 2),
         var may: Boolean? = true,
-        var typed: Pair<Int, String>? = 3 to "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact.",
         /** What [check] answers: null lets the press go on (who may send, online only, the recipient check). */
         var refusal: MaterialSendResult? = null,
     ) : MaterialEmailSending {
@@ -283,7 +291,6 @@ class MaterialSendListControllerTest {
         override val connection: StateFlow<Boolean> = MutableStateFlow(true)
         override suspend fun maySend(session: Session): Boolean? = may
         override suspend fun offlineAllowed(): Boolean? = false
-        override suspend fun typedRecipients(): Pair<Int, String>? = typed
         override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult {
             sent += input
             return result
@@ -292,7 +299,7 @@ class MaterialSendListControllerTest {
 
     private val session = Session(
         uid = "u1", email = "ada@org.test", organizationId = "org1", organizationName = "TEST Electrical", timeZone = "Europe/London",
-        permissionLevel = "manager", user = JsonObject(mapOf("displayName" to JsonPrimitive("Ada Admin"))), userDocument = JsonObject(emptyMap()),
+        permissionLevel = "manager", user = JsonObject(mapOf("firstName" to JsonPrimitive("Ada"), "surname" to JsonPrimitive("Admin"), "displayName" to JsonPrimitive("Ada A."))), userDocument = JsonObject(emptyMap()),
     )
 
     private var oneOffIds = 0
@@ -312,47 +319,167 @@ class MaterialSendListControllerTest {
         advanceUntilIdle()
         assertFalse(c.email.value.rulesUnavailable)
         assertEquals(true, c.email.value.maySend)
-        assertEquals(3, c.email.value.typedMax)
         assertEquals(false, c.email.value.offlineAllowed)
+    }
+
+    private val tooMany = "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
+
+    private fun TestScope.type(c: MaterialSendListController, name: String, email: String) {
+        c.setOneOffName(name)
+        c.setOneOffEmail(email)
+        advanceUntilIdle()
+    }
+
+    private fun TestScope.add(c: MaterialSendListController, name: String, email: String) {
+        type(c, name, email)
+        c.addOneOff()
+        advanceUntilIdle()
     }
 
     @Test fun aFilledInOneOffCountsWithoutAddAndAddClearsTheFields() = runTest {
         val c = emailController(FakeEmail())
         advanceUntilIdle()
-        c.setOneOffEmail("one@other.test")
-        assertTrue("an email without a name is a hint, not a recipient", c.email.value.needsName)
+        type(c, "", "one@other.test")
+        assertEquals("an email without a name is a hint, not a recipient", "Add a name to include this email.", c.email.value.needsName)
+        assertNull(c.email.value.pending)
         assertEquals(0, c.recipientCount())
-        c.setOneOffName("One Off")
-        assertFalse(c.email.value.needsName)
+        type(c, "One Off", "one@other.test")
+        assertNull(c.email.value.needsName)
         assertEquals(1, c.recipientCount())
         c.addOneOff()
+        advanceUntilIdle()
         assertEquals(listOf(OneOffRecipient("o1", "One Off", "one@other.test")), c.email.value.added)
         assertEquals("", c.email.value.name)
         assertEquals("", c.email.value.email)
+        assertEquals(1, c.recipientCount())
         c.removeOneOff("o1")
+        advanceUntilIdle()
         assertTrue(c.email.value.added.isEmpty())
+        assertEquals(0, c.recipientCount())
     }
 
-    @Test fun noMoreOneOffsThanTheRulebooksMaximum() = runTest {
-        val c = emailController(FakeEmail(typed = 1 to "max one"))
+    /** RULEBOOK §28 (P403): an address typed again replaces its row, so a wrong name can be corrected. */
+    @Test fun anAddressTypedAgainReplacesItsRow() = runTest {
+        val c = emailController(FakeEmail())
         advanceUntilIdle()
-        c.setOneOffName("A")
-        c.setOneOffEmail("a@x.test")
+        add(c, "One Off", "one@other.test")
+        type(c, "Wrong Name", "ONE@other.test")
+        assertEquals("counted once", 1, c.recipientCount())
         c.addOneOff()
-        c.setOneOffName("B")
-        c.setOneOffEmail("b@x.test")
-        assertNull(c.email.value.pending)
-        c.addOneOff()
-        assertEquals(listOf("a@x.test"), c.email.value.added.map { it.email })
+        advanceUntilIdle()
+        assertEquals(listOf(OneOffRecipient("o2", "Wrong Name", "ONE@other.test")), c.email.value.added)
+    }
+
+    /** A fourth typed address is refused in the rulebook's words: neither added nor left out of a send in silence. */
+    @Test fun aFourthOneOffIsRefusedAndNothingIsSent() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        add(c, "One Off", "one@other.test")
+        add(c, "B", "b@x.test")
+        add(c, "C", "c@x.test")
+        add(c, "D", "d@x.test")
+        assertEquals(tooMany, c.email.value.tooMany)
+        assertEquals(listOf("o1", "o2", "o3"), c.email.value.added.map { it.id })
+        assertEquals("what was typed stays", "d@x.test", c.email.value.email)
+        assertEquals(3, c.recipientCount())
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(MaterialSendResult.Refused(tooMany), c.email.value.error)
+        assertTrue(email.sent.isEmpty())
+        // A saved wholesaler contact's address takes none of the three places.
+        add(c, "Sam Again", "sam@supplies.test")
+        assertNull(c.email.value.tooMany)
+        assertEquals(4, c.email.value.added.size)
+    }
+
+    @Test fun withoutTheOneOffRuleNothingIsAddedOrSent() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email, engine(setOf("materialOneOffRecipientsWith")))
+        advanceUntilIdle()
+        add(c, "One Off", "one@other.test")
+        assertTrue(c.email.value.added.isEmpty())
+        assertTrue(c.email.value.rulesUnavailable)
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(MaterialSendResult.RulesUnavailable, c.email.value.error)
+        assertTrue(email.sent.isEmpty())
+    }
+
+    // MARK: - "Save mobile to this contact"
+
+    private class FakeWholesalers(var may: Boolean? = true, vararg answers: WholesalerSave) : WholesalerEditing {
+        private val queue = ArrayDeque(answers.toList())
+        val saved = mutableListOf<Pair<String?, WholesalerInput>>()
+        override val connection = MutableStateFlow(true)
+        override suspend fun mayManage(session: Session): Boolean? = may
+        override suspend fun blocked(): WholesalerSave? = null
+        override suspend fun storedContacts(session: Session, id: String): JsonElement? = null
+        override suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? = null
+        override fun newContactId() = "new"
+        override suspend fun save(session: Session, id: String?, input: WholesalerInput): WholesalerSave {
+            saved += id to input
+            return queue.removeFirst()
+        }
+        override suspend fun delete(session: Session, id: String): WholesalerSave = WholesalerSave.Saved
+        override suspend fun primaryContactId(contacts: List<WholesalerContactInput>): String? = null
+    }
+
+    private fun TestScope.whatsAppController(wholesalers: FakeWholesalers) =
+        MaterialSendListController(engine(), this, sender, FakeEmail(), session, wholesalers).also { it.listReady(list) }
+
+    @Test fun aTypedMobileIsSavedToTheContact() = runTest {
+        val wholesalers = FakeWholesalers(true, WholesalerSave.Failed("Missing or insufficient permissions."), WholesalerSave.Saved)
+        val c = whatsAppController(wholesalers)
+        c.toggleContact("c2")
+        c.beginWhatsApp(list)
+        advanceUntilIdle()
+        assertFalse("no mobile typed", c.whatsApp.value!!.offersSaveMobile)
+        c.setPhone(" 07700 900456 ")
+        advanceUntilIdle()
+        assertTrue(c.whatsApp.value!!.offersSaveMobile)
+        c.saveMobile()
+        assertTrue(c.whatsApp.value!!.savingMobile)
+        advanceUntilIdle()
+        assertEquals(WhatsAppHint.Reason("Missing or insufficient permissions."), c.whatsApp.value!!.hint)
+        assertTrue("still offered", c.whatsApp.value!!.offersSaveMobile)
+        c.saveMobile()
+        advanceUntilIdle()
+        assertEquals(WhatsAppHint.MobileSaved, c.whatsApp.value!!.hint)
+        assertFalse(c.whatsApp.value!!.offersSaveMobile)
+        assertFalse(c.whatsApp.value!!.savingMobile)
+        // The firm as read, with that contact's phone and nothing else changed.
+        val (id, input) = wholesalers.saved.last()
+        val firm = wholesalerInput(list.wholesalers.first())
+        assertEquals("w1", id)
+        assertEquals(firm.copy(contacts = firm.contacts.map { if (it.id == "c2") it.copy(phone = "07700 900456") else it }), input)
+    }
+
+    @Test fun saveMobileIsOnlyForAWholesalersContactAndWhoeverMayChangeIt() = runTest {
+        val refused = whatsAppController(FakeWholesalers(may = false))
+        refused.toggleContact("c2")
+        refused.beginWhatsApp(list)
+        refused.setPhone("07700 900456")
+        advanceUntilIdle()
+        assertFalse(refused.whatsApp.value!!.offersSaveMobile)
+
+        val oneOff = whatsAppController(FakeWholesalers())
+        advanceUntilIdle()
+        add(oneOff, "One Off", "one@other.test")
+        oneOff.beginWhatsApp(list)
+        oneOff.setPhone("07700 900456")
+        advanceUntilIdle()
+        assertTrue(oneOff.whatsApp.value!!.mayManageContacts)
+        assertFalse(oneOff.whatsApp.value!!.offersSaveMobile)
     }
 
     @Test fun oneOffsAreWhatsAppRecipientsWithNoMobile() = runTest {
         val c = emailController(FakeEmail())
         advanceUntilIdle()
         c.toggleContact("c1")
-        c.setOneOffName("One Off")
-        c.setOneOffEmail("one@other.test")
-        c.addOneOff()
+        add(c, "One Off", "one@other.test")
         assertEquals(
             listOf(MaterialWhatsAppRecipient("c1", "Sam", "TEST-Supplies", "07700 900123"), MaterialWhatsAppRecipient("o1", "One Off", null, "")),
             c.recipients(list),

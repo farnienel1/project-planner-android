@@ -211,6 +211,7 @@ sealed interface JobTasksUi {
 class JobTasksViewModel @Inject constructor(
     private val filterStore: TaskFilterStore,
     private val editing: TaskEditor,
+    private val attaching: TaskAttachingFactory,
 ) : ViewModel() {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
 
@@ -242,6 +243,7 @@ class JobTasksViewModel @Inject constructor(
         _controller.value = TaskEditController(
             shared.engine, editing, viewModelScope, session,
             latestTasks = { (board.value as? TaskBoardState.Ready)?.allTasks },
+            attaching = attaching.of(shared.engine, shared.listener, session, shared.organization(session).viewer),
         )
         viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
     }
@@ -348,7 +350,7 @@ sealed interface TaskDetailUi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor) : ViewModel() {
+class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, private val attaching: TaskAttachingFactory) : ViewModel() {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
     private val engine = MutableStateFlow<RulebookEngine?>(null)
 
@@ -378,7 +380,7 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor) :
         if (source.value != null) return
         source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to taskId
         engine.value = shared.engine
-        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session)
+        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session, attaching = attaching.of(shared.engine, shared.listener, session, shared.organization(session).viewer))
     }
 
     /** Try again on the buttons' "Couldn't load the rules — try again". */

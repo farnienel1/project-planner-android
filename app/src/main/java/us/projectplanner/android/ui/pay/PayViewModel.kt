@@ -145,7 +145,7 @@ class PayViewModel @Inject constructor(
         entriesState.value = OwnEntriesUi()
         this.engine = shared.engine
         this.session = session
-        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots)
+        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays)
         audits = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
     }
 

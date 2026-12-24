@@ -25,6 +25,8 @@
     <string name="profile_billing_saved">Billing details saved.</string>
     <string name="profile_billing_not_saved">Could not save billing details: %1$s</string>
     <string name="profile_billing_not_saved_plain">Could not save billing details.</string>
+    <!-- Web My Profile (`SettingsScreen.tsx`, `taxIdsState` "failed"); also in Edit user. -->
+    <string name="profile_billing_not_loaded">Billing details could not be loaded. Try again later.</string>
     <string name="profile_billing_too_long">UTR and VAT number can be up to %1$d characters each.</string>
     <string name="profile_vat_hint">VAT number (if registered)</string>
     <string name="profile_utr_hint">UTR number</string>

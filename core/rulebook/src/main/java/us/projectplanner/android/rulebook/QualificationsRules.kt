@@ -60,3 +60,146 @@ suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferre
         "personQualifications",
         args(JsonObject(mapOf("rows" to JsonArray(rows), "preferredRowId" to (preferredRowId?.let(::JsonPrimitive) ?: JsonNull)))),
     ).valueOrNull().objects()
+
+// MARK: - Changing a person's qualifications (parity A59)
+
+private fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun textMap(values: Map<String, String>) = JsonObject(values.mapValues { JsonPrimitive(it.value) })
+
+private fun JsonElement?.textMap(): Map<String, String>? =
+    (this as? JsonObject)?.let { map -> map.mapValues { it.value.textOrNull() ?: return null } }
+
+/**
+ * What an `operatives` row holds of a person's qualifications, as the write rules read and answer it: the assignment rows
+ * (`{ id, name, hasEndDate, createdAtIso, updatedAtIso, endDateIso? }`), the expiry dates (qualification id to ISO UTC)
+ * and the certificate links (qualification id to link).
+ */
+data class QualificationMaps(
+    val qualifications: List<JsonObject> = emptyList(),
+    val expiryIso: Map<String, String> = emptyMap(),
+    val certificateUrls: Map<String, String> = emptyMap(),
+) {
+    internal fun json(extra: Map<String, JsonElement> = emptyMap()) = JsonObject(
+        mapOf(
+            "qualifications" to JsonArray(qualifications),
+            "qualificationExpiryDates" to textMap(expiryIso),
+            "qualificationCertificateURLs" to textMap(certificateUrls),
+        ) + extra,
+    )
+}
+
+/**
+ * `mergeOperativeQualificationWrite({ previous, next })`: [next] laid over [previous] (an assignment of [previous] that
+ * [next] does not have is kept, so one the person removed is left out of [previous]; the stored date of an assignment in
+ * [next] goes unless [next] has one; the links of [removedCertificateIds] go). iOS:
+ * `CanonicalBusinessEngine.mergeOperativeQualificationWrite`. Null: no answer, so nothing is written.
+ */
+suspend fun RulebookEngine.mergeOperativeQualificationWrite(
+    previous: QualificationMaps,
+    next: QualificationMaps,
+    removedCertificateIds: List<String> = emptyList(),
+): QualificationMaps? {
+    val removed = JsonArray(removedCertificateIds.map(::JsonPrimitive))
+    val input = JsonObject(mapOf("previous" to previous.json(), "next" to next.json(mapOf("removedCertificateIds" to removed))))
+    val answer = call("mergeOperativeQualificationWrite", args(input)).valueOrNull() as? JsonObject ?: return null
+    return QualificationMaps(
+        answer["qualifications"].objects() ?: return null,
+        answer["qualificationExpiryDates"].textMap() ?: return null,
+        answer["qualificationCertificateURLs"].textMap() ?: return null,
+    )
+}
+
+/**
+ * `removedQualificationCertificateIds(previousUrls, nextUrls, assignedIds)`: which of [assignedIds] had a link in
+ * [previousUrls] and have none in [nextUrls]. iOS: `CanonicalBusinessEngine.removedQualificationCertificateIds`.
+ */
+suspend fun RulebookEngine.removedQualificationCertificateIds(
+    previousUrls: Map<String, String>,
+    nextUrls: Map<String, String>,
+    assignedIds: List<String>,
+): List<String>? {
+    val answer = call("removedQualificationCertificateIds", args(textMap(previousUrls), textMap(nextUrls), JsonArray(assignedIds.map(::JsonPrimitive)))).valueOrNull()
+    return (answer as? JsonArray)?.map { it.textOrNull() ?: return null }
+}
+
+/**
+ * `withQualificationExpiry(dates, id, date)`: [dates] with [qualificationId]'s expiry set to [iso], or cleared when null;
+ * every other spelling of the id goes. iOS: `CanonicalBusinessEngine.withQualificationExpiry` (`Rulebook+Qualifications.swift`).
+ */
+suspend fun RulebookEngine.withQualificationExpiry(dates: Map<String, String>, qualificationId: String, iso: String?): Map<String, String>? =
+    call("withQualificationExpiry", args(textMap(dates), JsonPrimitive(qualificationId), iso?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().textMap()
+
+/**
+ * `mergeQualificationCertificateUrls(existing, uploaded, removedIds)`: [existing] with [uploaded] laid over it, less
+ * [removedIds] in any letter case (taken out last). iOS: `CanonicalBusinessEngine.mergeQualificationCertificateUrls`.
+ */
+suspend fun RulebookEngine.mergeQualificationCertificateUrls(
+    existing: Map<String, String>,
+    uploaded: Map<String, String> = emptyMap(),
+    removedIds: List<String> = emptyList(),
+): Map<String, String>? =
+    call("mergeQualificationCertificateUrls", args(textMap(existing), textMap(uploaded), JsonArray(removedIds.map(::JsonPrimitive)))).valueOrNull().textMap()
+
+/**
+ * `qualificationCertificateStoragePath({ organizationId, operativeId, qualificationId, fileName })` with
+ * `storedFileObjectName({ uid, unixMs, extension })` as the file name (RULEBOOK §24: every upload is a new object).
+ * iOS: the same two wrappers, in `FirebaseBackend.uploadQualificationCertificate`. Null: no answer, or no path for these.
+ */
+suspend fun RulebookEngine.newQualificationCertificatePath(
+    organizationId: String,
+    operativeId: String,
+    qualificationId: String,
+    uid: String,
+    unixMs: Long,
+    extension: String,
+): String? {
+    val name = call(
+        "storedFileObjectName",
+        args(JsonObject(mapOf("uid" to JsonPrimitive(uid), "unixMs" to JsonPrimitive(unixMs), "extension" to JsonPrimitive(extension)))),
+    ).valueOrNull().textOrNull() ?: return null
+    return call(
+        "qualificationCertificateStoragePath",
+        args(JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "operativeId" to JsonPrimitive(operativeId),
+            "qualificationId" to JsonPrimitive(qualificationId),
+            "fileName" to JsonPrimitive(name),
+        ))),
+    ).valueOrNull().textOrNull()
+}
+
+/**
+ * `parseQualificationDocument(id, data)`: one library entry, as `{ id, name, hasEndDate, endDateMs, createdAtMs, … }`;
+ * [Answered] null for a document with no name. iOS: `FirebaseBackend.qualifications(fromDocuments:)`.
+ */
+suspend fun RulebookEngine.parseQualificationDocument(id: String, data: JsonObject): Answered<JsonObject>? =
+    when (val answer = call("parseQualificationDocument", args(JsonPrimitive(id), data)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonObject -> Answered(answer)
+        else -> null
+    }
+
+/**
+ * `preferredOperativeRow(a, b)` over [rows] of one person (as `parseOperativeDocument` reads them): the row their
+ * qualifications are kept on (RULEBOOK §11: active, then the most qualifications, then the newest). Null for no rows or
+ * no answer.
+ */
+suspend fun RulebookEngine.preferredOperativeRow(rows: List<JsonObject>): JsonObject? {
+    // The rule reads `updatedAt`; the reader calls it `updatedAtMs`.
+    fun input(row: JsonObject) = JsonObject(row + ("updatedAt" to (row["updatedAtMs"] ?: JsonNull)))
+    var best = rows.firstOrNull() ?: return null
+    for (row in rows.drop(1)) {
+        val id = (call("preferredOperativeRow", args(input(best), input(row))).valueOrNull() as? JsonObject)?.get("id").textOrNull() ?: return null
+        if (id != best["id"].textOrNull()) best = row
+    }
+    return best
+}
+
+/**
+ * `canManageOrganisationQualifications(user)`: may change the company's qualification library. [user] is the signed-in
+ * account's stored users document. iOS: `QualificationsAccessPolicy.canManageOrganisationCatalogue`.
+ */
+suspend fun RulebookEngine.canManageOrganisationQualifications(user: JsonObject): Boolean? =
+    (call("canManageOrganisationQualifications", args(user)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()

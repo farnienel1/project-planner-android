@@ -39,6 +39,7 @@ class WorkCatalogueClientsRefusalTest {
             val id = (c.args.getOrNull(0) as? JsonPrimitive)?.content.orEmpty()
             when (c.function) {
                 "parseClientDocument" -> RuleAnswer.Value(if (id.startsWith("bad")) JsonNull else JsonObject(mapOf("id" to JsonPrimitive(id))))
+                "clientsListOrder" -> RuleAnswer.Value(c.args[0])
                 "isLegacyPlaceholderDocumentId" -> RuleAnswer.Value(JsonPrimitive(false))
                 else -> RuleAnswer.NoAnswer("not canned: ${c.function}")
             }

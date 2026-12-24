@@ -35,6 +35,8 @@ data class SwitchOrganisationUi(
     val switchingId: String? = null,
     /** iOS `errorMessage` under the list. */
     @StringRes val error: Int? = null,
+    /** The rulebook's own words for a refusal (a locked company, a second trial, no subscription); shown as [error] is. */
+    val refusal: String? = null,
     /** The rulebook's online-only message while offline (iOS `.onlineOnly`); rows can't be tapped. */
     val offlineMessage: String? = null,
     /** A pull to refresh is reading the list again (the pull indicator). */
@@ -70,7 +72,7 @@ class SwitchOrganisationViewModel @Inject constructor(
     fun open(uid: String, activeOrganizationId: String?, activeName: String?, excludedOrganizationId: String? = null) {
         // Shown again (a gate's sheet reopened): read the list again, as iOS `.task` does on every appearance.
         if (this.uid != null) {
-            state.value = state.value.copy(switchingId = null, error = null)
+            state.value = state.value.copy(switchingId = null, error = null, refusal = null)
             return reload(paintKnown = false)
         }
         this.uid = uid
@@ -101,7 +103,7 @@ class SwitchOrganisationViewModel @Inject constructor(
         // A reload that replaces a pulled one still ends the indicator when it finishes.
         if (pulled) state.value = state.value.copy(refreshing = true)
         loading = viewModelScope.launch {
-            state.value = state.value.copy(error = null)
+            state.value = state.value.copy(error = null, refusal = null)
             if (paintKnown) {
                 (memberships.known(uid, active, openName) as? MembershipList.Ready)?.let { known ->
                     excluding(known.rows).takeIf { it.isNotEmpty() }
@@ -126,13 +128,14 @@ class SwitchOrganisationViewModel @Inject constructor(
         val uid = uid ?: return
         val s = state.value
         if (s.switchingId != null || s.offlineMessage != null || !online || !row.canBeChosen()) return
-        state.value = s.copy(switchingId = row.id, error = null)
+        state.value = s.copy(switchingId = row.id, error = null, refusal = null)
         viewModelScope.launch {
             val check = switcher.request(uid, row.id)
             state.value = state.value.copy(
                 // Allowed: the app root reopens the session and this page leaves the screen; the spinner stays.
                 switchingId = if (check is SwitchCheck.Allowed) row.id else null,
                 error = errorFor(check),
+                refusal = (check as? SwitchCheck.Refused)?.message,
             )
         }
     }
@@ -143,7 +146,7 @@ class SwitchOrganisationViewModel @Inject constructor(
 
         @StringRes
         fun errorFor(check: SwitchCheck): Int? = when (check) {
-            is SwitchCheck.Allowed -> null
+            is SwitchCheck.Allowed, is SwitchCheck.Refused -> null
             SwitchCheck.NotFound -> R.string.switch_org_not_found
             SwitchCheck.NotAMember -> R.string.switch_org_not_a_member
             SwitchCheck.Unreadable -> R.string.account_unreadable

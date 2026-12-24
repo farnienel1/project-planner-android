@@ -431,7 +431,7 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
             }
             Text(stringResource(R.string.ot_cog_hours_and_rate).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
             Picker(stringResource(R.string.ot_cog_start), start, clockChoices(start), { it }, "overtime.cog.start") { start = it }
-            Picker(stringResource(R.string.ot_cog_finish), end, clockChoices(end), { it }, "overtime.cog.finish") { end = it }
+            Picker(stringResource(R.string.ot_cog_finish), end, clockChoices(end, target.start.midnightFinish), { it }, "overtime.cog.finish") { end = it }
             val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
             Picker(
                 stringResource(R.string.ot_cog_rate),
@@ -458,10 +458,18 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
     }
 }
 
-/** Quarter hours 00:00–23:45, with the booking's own time first when it is not one (iOS `clockChoices`). */
 private val QUARTER_HOURS: List<String> = (0 until 96).map { String.format(Locale.UK, "%02d:%02d", it / 4, (it % 4) * 15) }
 
-private fun clockChoices(including: String): List<String> = if (including in QUARTER_HOURS) QUARTER_HOURS else listOf(including) + QUARTER_HOURS
+private const val MIDNIGHT = "24:00"
+
+/**
+ * Quarter hours 00:00–23:45, with the booking's own time first when it is not one (iOS `clockChoices`). [offersMidnight]
+ * (the rulebook's `midnightFinish`): 24:00 is the last choice instead, also after another time is picked.
+ */
+internal fun clockChoices(including: String, offersMidnight: Boolean = false): List<String> {
+    val offered = if (offersMidnight) QUARTER_HOURS + MIDNIGHT else QUARTER_HOURS
+    return if (including in offered) offered else listOf(including) + offered
+}
 
 /** A rate step as iOS `ScheduleCoverageFormat.hours` writes it: up to two decimals, no trailing zeros. */
 private fun rateText(rate: Double): String = String.format(Locale.UK, "%.2f", rate).trimEnd('0').trimEnd('.')

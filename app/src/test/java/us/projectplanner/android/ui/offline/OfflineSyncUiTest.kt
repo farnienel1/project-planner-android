@@ -5,16 +5,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.data.offline.QueuedBookingChange
+import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.booking.PendingChangeUi
+import us.projectplanner.android.ui.booking.pendingChange
 
 /** The counts are iOS `OfflineOutboxStore.pendingCount` (every entry) and `failedCount` (a last error is set). */
 class OfflineSyncUiTest {
@@ -86,5 +92,41 @@ class OfflineSyncUiTest {
         val engine = StampEngine()
         assertNull(engine.withQueuedTexts(waiting, null).single().detail)
         assertTrue("never the phone's zone", engine.asked.isEmpty())
+    }
+
+    // MARK: - Which booking a change is about (known issue #53)
+
+    /** Answers `offlineSyncBookingText` with the day and place it was given. */
+    private class BookingTextEngine : RulebookEngine {
+        val asked = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            asked += function
+            val b = args[0].jsonObject
+            return if (function != "offlineSyncBookingText") RuleAnswer.NoAnswer("other")
+            else RuleAnswer.Value(JsonPrimitive(listOfNotNull(b["dayKey"], b["place"]).joinToString(" · ") { it.jsonPrimitive.content }))
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    @Test fun aQueuedBookingNamesItselfInTheRulebooksWords() = runTest {
+        val engine = BookingTextEngine()
+        val booking = change("b").copy(booking = SyncSummaryBooking(dayKey = "2026-11-24", place = "J-1042"))
+        val changes = engine.withBookingTexts(listOf(booking, change("p"), change("empty").copy(booking = SyncSummaryBooking())))
+        assertEquals(listOf("2026-11-24 · J-1042", null, null), changes.map { it.bookingText })
+        assertEquals("a change without a booking is not asked for", 2, engine.asked.size)
+    }
+
+    @Test fun aPendingRowSaysWhatItsChangeWillDo() = runTest {
+        val engine = BookingTextEngine()
+        val booking = SyncSummaryBooking(dayKey = "2026-11-24", place = "J-1042")
+        assertEquals(PendingChangeUi(QueuedBookingChange.Kind.EDIT, "2026-11-24 · J-1042"), engine.pendingChange(QueuedBookingChange(QueuedBookingChange.Kind.EDIT, booking)))
+        assertEquals(PendingChangeUi(QueuedBookingChange.Kind.REPLACE, "2026-11-24 · J-1042"), engine.pendingChange(QueuedBookingChange(QueuedBookingChange.Kind.REPLACE, booking)))
+        assertEquals(PendingChangeUi(QueuedBookingChange.Kind.DELETE), engine.pendingChange(QueuedBookingChange(QueuedBookingChange.Kind.DELETE, null)))
+        // Queued without its booking, no words for it, or nothing queued: the mark alone, never a guess.
+        assertNull(engine.pendingChange(QueuedBookingChange(QueuedBookingChange.Kind.EDIT, null)))
+        assertNull(StampEngine(answers = false).pendingChange(QueuedBookingChange(QueuedBookingChange.Kind.EDIT, booking)))
+        assertNull(engine.pendingChange(null))
     }
 }

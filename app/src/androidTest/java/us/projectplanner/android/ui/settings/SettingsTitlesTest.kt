@@ -19,6 +19,9 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.notifications.MyNotificationsContent
 import us.projectplanner.android.ui.profile.MyProfileContent
 import us.projectplanner.android.ui.showUnderEachCondition
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.PhoneCondition
 
 /**
  * Parity A18, A19, A21, A22, A25: the Settings pages' bar titles are iOS's. My Profile, My notifications, Sign-in &
@@ -70,5 +73,16 @@ class SettingsTitlesTest {
         val summary = DataParitySummary("ok", "Data check: all lists match (checked 14:05)", emptyList())
         titleStaysWhole("dataHealth", "Data health") { DataHealthContent(AccountLoad.Ready(DataHealth(true, summary)), onBack = {}) }
         rule.onNodeWithTag("dataHealth.systemBar").assertExists()
+    }
+
+    @Test fun dataHealthsCheckStaysUsable() {
+        val summary = DataParitySummary("warning", "Data check: 1 list does not match the server (checked 14:05)", listOf("Projects: server 7, this device 6"))
+        var checks = 0
+        rule.showUnderEachCondition(content = { DataHealthContent(AccountLoad.Ready(DataHealth(true, summary)), onBack = {}, onCheckNow = { checks++ }) }) {
+            rule.onNodeWithTag("dataHealth.dataCheck.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("dataHealth.dataCheck.line.0").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("dataCheck.checkNow").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, checks)
     }
 }

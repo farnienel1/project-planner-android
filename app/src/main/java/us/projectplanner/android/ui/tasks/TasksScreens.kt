@@ -498,7 +498,7 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     }
     if (c != null && completing != null) {
         BackHandler(onBack = c::closeComplete)
-        TaskCompleteContent(completing, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask)
+        TaskCompleteHost(c, completing)
         return
     }
     if (c != null) {

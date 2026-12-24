@@ -89,13 +89,24 @@ class BookingWizardHoursRulesTest {
         for ((time, opens) in listOf("07:07" to "07:00", "07:08" to "07:15", "00:00" to "00:00", "23:59" to "23:45", "24:00" to "23:45", "nonsense" to "08:00")) {
             assertEquals(time, opens, engine.bookingWheelTimes(time, "16:00")?.start)
         }
-        assertEquals(BookingWheelTimes("07:15", "16:00", startMoved = true, endMoved = false), engine.bookingWheelTimes("07:20", "16:00"))
-        assertEquals(BookingWheelTimes("09:15", "17:15", startMoved = true, endMoved = true), engine.bookingWheelTimes("09:10", "17:20"))
+        assertEquals(BookingWheelTimes("07:15", "16:00", startMoved = true, endMoved = false, midnightFinish = false), engine.bookingWheelTimes("07:20", "16:00"))
+        assertEquals(BookingWheelTimes("09:15", "17:15", startMoved = true, endMoved = true, midnightFinish = false), engine.bookingWheelTimes("09:10", "17:20"))
         // No time: BOOKING_WHEEL_FALLBACK, not moved (nothing stored to keep).
-        assertEquals(BookingWheelTimes("08:00", "16:30", startMoved = false, endMoved = false), engine.bookingWheelTimes(null, null))
+        assertEquals(BookingWheelTimes("08:00", "16:30", startMoved = false, endMoved = false, midnightFinish = false), engine.bookingWheelTimes(null, null))
         // On a quarter hour: as given (the JVM tests' other inputs).
         for ((start, end) in listOf("07:30" to "16:00", "07:30" to "12:00", "12:30" to "16:00", "08:00" to "16:30", "07:30" to "13:00", "07:00" to "16:00")) {
-            assertEquals(BookingWheelTimes(start, end, startMoved = false, endMoved = false), engine.bookingWheelTimes(start, end))
+            assertEquals(BookingWheelTimes(start, end, startMoved = false, endMoved = false, midnightFinish = false), engine.bookingWheelTimes(start, end))
         }
+    }
+
+    /** 1.166.0 (owner, 24 Dec): 24:00 is offered only for a finish of exactly 24:00, and it can be saved (web `launchR4.test`). */
+    @Test fun midnightIsOfferedOnlyForAFinishOfMidnight() = runTest {
+        assertEquals(BookingWheelTimes("16:00", "23:45", startMoved = false, endMoved = true, midnightFinish = true), engine.bookingWheelTimes("16:00", "24:00"))
+        for ((start, end) in listOf("16:00" to "23:45", "16:00" to "23:59", "24:00" to "16:00", "16:00" to "00:00", "07:30" to "16:00", null to null)) {
+            assertEquals("$start $end", false, engine.bookingWheelTimes(start, end)?.midnightFinish)
+        }
+        val fields = engine.customHoursBookingFields("16:00", "24:00", false, null, null) as CustomHoursFields.Ok
+        assertEquals("24:00", fields.workEndTime)
+        assertEquals("8h on site", engine.bookingOnSiteHours("16:00", "24:00")?.value?.text)
     }
 }

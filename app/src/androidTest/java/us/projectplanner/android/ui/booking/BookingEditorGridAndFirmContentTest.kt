@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.booking
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -82,6 +85,17 @@ class BookingEditorGridAndFirmContentTest {
         rule.onNodeWithTag("bookingEditor.end.minute.45").performScrollTo().performClick()
         // 08:00 → 08:15 (495); 16:30 → 16:45 (1005).
         assertEquals(listOf("start:495", "end:1005"), presses)
+    }
+
+    /** Only FINISH has 24:00, and only for a finish that is 24:00 already (`midnightFinish`). */
+    @Test fun theGridsFinishWheelOffersMidnightOnlyWhenItIsTheFinish() {
+        var ui by mutableStateOf(grid)
+        rule.setContent { BookingHoursEditorContent(ui, actions) }
+        rule.onNodeWithTag("bookingEditor.end.hour.24").assertDoesNotExist()
+        ui = grid.copy(endText = "24:00", endMinutes = 24 * 60, midnightFinish = true)
+        rule.onNodeWithTag("bookingEditor.end.hour.24").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.start.hour.24").assertDoesNotExist()
+        assertEquals(listOf("end:1440"), presses)
     }
 
     @Test fun theFirmsEditorHasAPlainSaveAndNoLegendRateOrBreak() {

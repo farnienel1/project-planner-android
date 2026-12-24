@@ -59,6 +59,9 @@ sealed interface IssueRemoveOutcome {
     /** The stored document no longer has the issue (removed elsewhere): nothing written. */
     data object NothingToRemove : IssueRemoveOutcome
 
+    /** Taking one person off ([ToolboxRecipientRemover]): the talk has gone out, or they have signed it. Nothing written. */
+    data object TooLate : IssueRemoveOutcome
+
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : IssueRemoveOutcome
 

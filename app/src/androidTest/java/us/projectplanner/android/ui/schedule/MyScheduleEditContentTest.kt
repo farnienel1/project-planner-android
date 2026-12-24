@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,9 +16,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.QueuedBookingChange
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.PendingChangeUi
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -165,6 +169,21 @@ class MyScheduleEditContentTest {
         show(pending(operative = true))
         scrollTo("schedule.booking.b1")
         rule.onNodeWithTag("schedule.booking.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Known issue #53: a booking a queued Replace takes away says what replaces it, under each phone condition. */
+    @Test fun aRowWithAQueuedChangeSaysWhatWillHappen() {
+        val base = pending(operative = false)
+        val ui = base.copy(days = base.days.map { d ->
+            d.copy(onSite = d.onSite.map { it.copy(pendingChange = PendingChangeUi(QueuedBookingChange.Kind.REPLACE, "Tue 8 Dec · C2 Two · 07:30–16:00")) })
+        })
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { _ ->
+            scrollTo("schedule.booking.b1")
+            rule.onNodeWithTag("schedule.booking.b1.pendingSync.change", useUnmergedTree = true)
+                .assertTextEquals("Replaced by: Tue 8 Dec · C2 Two · 07:30–16:00").assertTextNotCut()
+        }
     }
 
     // MARK: - "+ Add booking" (iOS `dashedAddBookingButton`, Book yourself in)

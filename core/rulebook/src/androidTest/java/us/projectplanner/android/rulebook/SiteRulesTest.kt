@@ -2,7 +2,11 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -16,6 +20,21 @@ class SiteRulesTest {
         assertEquals("Only you can see your personal site audits.", engine.personalSiteAuditPrivateNote())
         assertEquals("Personal", engine.personalSiteAuditSectionLabel())
         assertEquals(listOf("talks", "issues", "signatures", "ramsDocuments", "otherDocuments"), engine.healthSafetyArrayFields())
+    }
+
+    /** Which audits somebody may see (§29): the contract's operative (under a former id) and manager. */
+    @Test fun everyVisibleAuditsSampleAnswersAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == "siteAuditsVisibleToViewer" }
+        assertTrue(samples.size >= 2)
+        for (sample in samples) {
+            val args = sample.getValue("args").jsonArray
+            val viewer = args[1].jsonObject
+            assertEquals(
+                sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonArray.map { it.jsonObject },
+                engine.siteAuditsVisibleToViewer(args[0].jsonArray.map { it.jsonObject }, viewer.flag("operativeMode")!!, viewer.getValue("viewerIds").jsonArray.map { it.jsonPrimitive.content }),
+            )
+        }
     }
 
     @Test fun personalAuditsAreTheOwnersNewestFirstWithTheirTitles() = runTest {

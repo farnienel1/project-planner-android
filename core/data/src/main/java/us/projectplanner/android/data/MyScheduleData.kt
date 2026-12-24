@@ -259,7 +259,7 @@ class MyScheduleData(
         val labour = sources.onDays(bookings.items, dayBefore, weekEnd) ?: return unavailable
         val mineLabour = labour.filter { row ->
             val occupies = engine.bookingOccupiesDay(row["status"]) ?: return unavailable
-            occupies && (sources.idIn(row.text("operativeId"), read.ownBookingIds) ?: return unavailable)
+            occupies && (sources.idIn(row.text("operativeId"), read.allOwnBookingIds) ?: return unavailable)
         }
         val schedule = sources.onDays(managerBookings.items, dayBefore, weekEnd) ?: return unavailable
         val mineSchedule = schedule.filter { row -> sources.idIn(row.text("userId"), viewerIds) ?: return unavailable }
@@ -422,7 +422,7 @@ class MyScheduleData(
             "scanDayKeys" to (scan["dayKeys"] ?: JsonArray(emptyList())),
             "canOpenWarnings" to JsonPrimitive(canOpen),
             "scope" to scope,
-            "viewerIds" to JsonArray((viewerIds + read.ownBookingIds).distinct().map(::JsonPrimitive)),
+            "viewerIds" to JsonArray((viewerIds + read.allOwnBookingIds).distinct().map(::JsonPrimitive)),
             "viewerEmail" to (read.email?.let(::JsonPrimitive) ?: JsonNull),
         ))
         val markers = engine.myScheduleClashMarkers(input) ?: return null

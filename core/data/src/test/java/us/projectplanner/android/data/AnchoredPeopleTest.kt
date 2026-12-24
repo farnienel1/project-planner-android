@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.StoredDocument
 
 /** RULEBOOK §1 "Anchored people": who is read by id, what is kept, and what a failed read comes to ([AnchoredPeople]). */
 class AnchoredPeopleTest {
@@ -54,6 +55,14 @@ class AnchoredPeopleTest {
         assertEquals(reads.documents["users/wes"], (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data)
     }
 
+    /** A document that stores no company is this company's, as on web and iPhone: its own level and toggles stay. */
+    @Test fun somebodyWithNoCompanyStoredIsAtHomeHere() = runTest {
+        reads.documents["users/wes"] = JsonObject(stored("wes") - "organizationId")
+        assertEquals(reads.documents["users/wes"], (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data)
+        assertEquals(PersonHere(StoredDocument("wes", reads.documents.getValue("users/wes")), visiting = false), engine.personHere("org-1", StoredDocument("wes", reads.documents.getValue("users/wes")), "operative", "ada"))
+        assertEquals(true, engine.personHere("org-1", StoredDocument("vi", stored("vi")), "operative", "ada")?.visiting)
+    }
+
     /** One of several not read, for want of an answer in time or for another reason: the page stops, and Try again asks for that one only. */
     @Test fun aFailedReadIsNotAMissingPerson() = runTest {
         val both = organization("vi" to "manager", "wes" to "operative")
@@ -84,7 +93,7 @@ class AnchoredPeopleTest {
     }
 
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
-        for (function in listOf("rosterMembersForOrganization", "organizationLevelFor", "effectivePermissions")) {
+        for (function in listOf("rosterMembersForOrganization", "organizationLineManagerFields", "organizationLevelFor", "effectivePermissions")) {
             val broken = ReportEngine(*rosterAnswers).apply { answers -= function }
             assertEquals(function, AnchoredPeopleRead.RulesUnavailable, AnchoredPeople(broken, reads, "org-1").read(listOf(ada), organization("vi" to "manager"), "ada"))
         }

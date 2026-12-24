@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,6 +62,25 @@ class BookingPersonPayTest {
     private suspend fun ask(booking: EditableBooking, dayKey: String = "2026-11-17", viewer: String = "ada"): Boolean? {
         val users = engine.parseUsers(stored, null, zone)!!
         return BookingPersonPay(engine, reader).isPaye("orgA", users.first { it.text("id") == viewer }, booking, dayKey, users, operatives, zone)
+    }
+
+    /** The security rules hide an old login's pay profile: none there. Their own refused, or no connection, is not known. */
+    @Test fun aRefusedOldLoginHasNoPayProfileButTheirOwnRefusedIsNotKnown() = runTest(timeout = 60.seconds) {
+        val refused = DocumentRead.Failed(FirebaseFirestoreException("no", FirebaseFirestoreException.Code.PERMISSION_DENIED))
+        val offline = DocumentRead.Failed(FirebaseFirestoreException("no", FirebaseFirestoreException.Code.UNAVAILABLE))
+        config = found("privatePayOrganizationIds" to listOf("orgA"))
+        val ann = engine.parseUsers(stored, null, zone)!!.first { it.text("id") == "ann" }
+        suspend fun pay() = storedPay(engine, reader, "orgA", ann)
+
+        profiles["old-ann"] = refused
+        assertEquals("none under either login", StoredPay.OnTheirRow, pay())
+        profiles["ann"] = found("employmentType" to "paye")
+        assertTrue(pay() is StoredPay.Profile)
+        profiles["ann"] = refused
+        assertEquals("their own", StoredPay.Unreadable, pay())
+        profiles.remove("ann")
+        profiles["old-ann"] = offline
+        assertEquals("no connection", StoredPay.Unreadable, pay())
     }
 
     @Test fun thePersonIsFoundByAnyIdAndReadOnTheBookingsDay() = runTest(timeout = 60.seconds) {

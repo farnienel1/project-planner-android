@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -53,7 +54,7 @@ private val run = PayrunPeriod("paymentRun", "2026-12-07", "2026-12-13", "Paymen
 private const val PAYE_MESSAGE = "Ask an admin to set the PAYE payday"
 private const val RUN_MESSAGE = "Payment runs are not set up yet. Set them in Settings → Payment runs and timesheets."
 
-private fun snapshot(periods: PayrunPeriods) = PayrunSnapshot(texts, periods, "2026-12-08", JsonObject(emptyMap()))
+private fun snapshot(periods: PayrunPeriods) = PayrunSnapshot(texts, periods, "2026-12-08", JsonObject(emptyMap()), bookingsFrom = "")
 
 class PayrunSnapshotPresentTest {
     @Test fun thePayePeriodComesFirstThenThePaymentRunThenCustom() {
@@ -85,6 +86,45 @@ class PayrunSnapshotPresentTest {
         assertEquals("custom", ui.kind)
         assertEquals(texts.customInvalidMessage, ui.note)
         assertFalse(ui.hasPeriod)
+    }
+
+    /**
+     * The pay run's bookings are not all here yet: the rows wait (known issue #70 (1)), so a sheet whose bookings changed
+     * never first says Signed. The page says which day it needs, and the periods stay to be chosen.
+     */
+    @Test fun theRowsWaitForThePayRunsBookings() = runTest {
+        val runs = JsonArray(listOf(JsonObject(mapOf("startDayKey" to JsonPrimitive("2026-11-23"), "endDayKey" to JsonPrimitive("2026-11-29")))))
+        val engine = Canned(mapOf("payRunsOverlapping" to runs, "payrunSnapshotRows" to JsonArray(emptyList())))
+        val builder = PayrunSnapshotBuilder(engine, "Europe/London")
+        val periods = PayrunPeriods(paye, null, run, null)
+        val waiting = PayrunSnapshotPresent.present(engine, builder, snapshot(periods).copy(bookingsFrom = "2026-12-08"), "paye", null)!!
+        assertTrue(waiting.waitsForBookings)
+        assertEquals("2026-11-23", waiting.bookingsNeededFrom)
+        assertTrue(waiting.hasPeriod)
+        assertEquals(3, waiting.options.size)
+        val here = PayrunSnapshotPresent.present(engine, builder, snapshot(periods).copy(bookingsFrom = "2026-11-23"), "paye", null)!!
+        assertFalse(here.waitsForBookings)
+        // The bookings saved on this phone come first; until the server has answered the rows still wait.
+        assertTrue(PayrunSnapshotPresent.present(engine, builder, snapshot(periods).copy(bookingsFrom = "2026-11-23", bookingsAnswered = false), "paye", null)!!.waitsForBookings)
+        // The rulebook cannot say where the download starts: "Couldn't load the rules", never the stored sign-off.
+        assertNull(PayrunSnapshotPresent.present(engine, builder, snapshot(periods).copy(bookingsFrom = "2026-12-08", downloadUnanswered = true), "paye", null))
+        // No answer for the pay runs is no page, never a guess.
+        assertNull(PayrunSnapshotPresent.present(Canned(emptyMap()), PayrunSnapshotBuilder(Canned(emptyMap()), "Europe/London"), snapshot(periods), "paye", null))
+    }
+
+    /** RULEBOOK §7: "when the rows themselves fail the page says" its message, and another period can still be chosen. */
+    @Test fun rowsThatCannotBeWorkedOutSaySo() = runTest {
+        val message = "The snapshot could not be worked out for this period. Nothing has been changed. Try another period, or reload the page."
+        val answers = mapOf<String, JsonElement>("payRunsOverlapping" to JsonArray(emptyList()), "PAYRUN_SNAPSHOT_ROWS_FAILED_MESSAGE" to JsonPrimitive(message))
+        val periods = PayrunPeriods(paye, null, run, null)
+        suspend fun page(engine: RulebookEngine) = PayrunSnapshotPresent.present(engine, PayrunSnapshotBuilder(engine, "Europe/London"), snapshot(periods), "paye", null)
+        val failed = page(Canned(answers))!!
+        assertEquals(message, failed.rowsFailedMessage)
+        assertTrue(failed.rows.isEmpty())
+        assertEquals(listOf(true, true, true), failed.options.map { it.enabled })
+        assertNull(page(Canned(answers + ("payrunSnapshotRows" to JsonArray(emptyList()))))!!.rowsFailedMessage)
+        // A rulebook that cannot even say that is not there: "Couldn't load the rules".
+        assertNull(page(Canned(answers - "PAYRUN_SNAPSHOT_ROWS_FAILED_MESSAGE")))
     }
 
     @Test fun noAnswerFromTheRulebookIsNoPage() = runTest {

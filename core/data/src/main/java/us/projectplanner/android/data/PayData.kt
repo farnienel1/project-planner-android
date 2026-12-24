@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.activePaymentRunSummary
+import us.projectplanner.android.rulebook.bookingPersonIdHint
 import us.projectplanner.android.rulebook.bookingQueryPlan
 import us.projectplanner.android.rulebook.canOpenUserTimesheets
 import us.projectplanner.android.rulebook.canEditPayeClaims
@@ -46,6 +47,8 @@ import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatPayePayrunDay
+import us.projectplanner.android.rulebook.formerPersonForId
+import us.projectplanner.android.rulebook.formerPersonLabel
 import us.projectplanner.android.rulebook.isPayeAccount
 import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.isTimesheetOperativeSigned
@@ -71,6 +74,7 @@ import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parseTimesheetEntries
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.lineManagerIds
+import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
@@ -116,6 +120,7 @@ import us.projectplanner.android.rulebook.timesheetStoredDayKeys
 import us.projectplanner.android.rulebook.userTimesheetQueue
 import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
 import us.projectplanner.android.rulebook.rateHistoryQueryPlan
+import us.projectplanner.android.rulebook.timesheetPaymentRunPeriodsFromWindow
 
 /** A pay page's data: waiting, no rules ("Couldn't load the rules — try again"), or ready. */
 sealed interface PayLoad<out T> {
@@ -177,7 +182,18 @@ data class SheetRow(
     val lineManager: String? = null,
     /** `parseTimesheetStatusFields.exportedAtMs` on the Exported list. */
     val exportedAtMs: Double? = null,
+    /** The Exported list: every version of this pay run up to this one, oldest first ([ExportedTimesheets]); empty when there is only one. */
+    val versions: List<ExportedVersion> = emptyList(),
+    /** Set when nobody in the organisation is this person any more: the row opens no page (iOS `opensReview` false). */
+    val left: LeftPerson? = null,
+    /** What the Exported list is searched and sorted by ([exportedRowsShown]). */
+    val firstName: String = "",
+    val surname: String = "",
+    val email: String = "",
 )
+
+/** Someone whose exported sheet stays listed after they have left. [chip]: "Former person" when their record names them, else null. */
+data class LeftPerson(val chip: String?)
 
 /** User / Operative Timesheets (iOS `OperativeTimesheetsView`). */
 data class UserTimesheets(
@@ -187,6 +203,8 @@ data class UserTimesheets(
     val awaiting: List<SheetRow>,
     val signed: List<SheetRow>,
     val exported: List<SheetRow>,
+    /** The payment runs the Exported list may be narrowed to. */
+    val exportedRuns: List<RunChoice> = emptyList(),
 )
 
 /**
@@ -319,6 +337,12 @@ data class SheetDetail(
     val entryTitles: TimesheetEntryListTitles? = null,
     /** Adding, changing and deleting price work, expenses and late extras ([OwnSheetEntriesBuilder]); null where [signing] is. */
     val ownEntries: OwnSheetEntries? = null,
+    /** What the cards of the person's own sheet are worked out from; null on anyone else's. */
+    val cardsInput: OwnCardsInput? = null,
+    /** The status, changes, versions and leave cards; null until they are read, or on anyone else's sheet. */
+    val cards: OwnSheetCards? = null,
+    /** "Payment Runs and Payouts" on the person's own sheet. */
+    val payRuns: SheetPayRuns? = null,
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -459,6 +483,8 @@ class PayData(
      * that decides on a pay type says the pay details could not be loaded.
      */
     private val platformConfig: Flow<PlatformConfigSnapshot>? = null,
+    /** The region's bank holidays, for the leave lines on the person's own sheet ([OwnSheetCards]). */
+    private val bankHolidays: BankHolidays? = null,
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
@@ -497,6 +523,8 @@ class PayData(
         /** The signed-in person's `bookingQueryPlan` ([siteBookings]); null when the rulebook gave no answer. */
         val bookingPlan: List<PlannedQuery>?,
         val offline: Boolean,
+        /** [users] are the server's, not this phone's copy of them. */
+        val rosterLoaded: Boolean = false,
     ) {
         fun user(id: String): JsonObject? = users.firstOrNull { it.text("id") == id }
         fun member(id: String): JsonObject? = members.firstOrNull { it.text("id") == id }
@@ -554,7 +582,7 @@ class PayData(
         val bookingPlan = viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads) }
         val offline = orgTimedOut || listOf(users, operatives, orgDoc).any { it.failedSources > 0 }
         return PayLoad.Ready(
-            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline),
+            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline, rosterLoaded = !users.fromCache && users.failedSources == 0),
             offline = offline,
         )
     }
@@ -782,7 +810,11 @@ class PayData(
     /** The latest version of each stored pay run among [documents], with its day keys (`timesheetStoredStartDayKey`). */
     private suspend fun sheets(documents: List<StoredDocument>, base: Base): List<Sheet>? {
         // Documents that are not timesheets are left out by the rulebook (`timesheetVersionsForPeriod`).
-        val versions = engine.latestTimesheetVersions(documents) ?: return null
+        return sheetsOf(engine.latestTimesheetVersions(documents) ?: return null, base)
+    }
+
+    /** The versions the rulebook gave (`timesheetVersionsForPeriod`), each with its pay run's days. */
+    private suspend fun sheetsOf(versions: List<JsonObject>, base: Base): List<Sheet>? {
         val datas = versions.map { it["data"] as? JsonObject ?: JsonObject(emptyMap()) }
         val starts = engine.timesheetStoredDayKeys(datas.map { it["weekStart"] }, zone) ?: return null
         val ends = engine.timesheetStoredDayKeys(datas.map { it["weekEnd"] }, zone) ?: return null
@@ -814,8 +846,9 @@ class PayData(
 
     /**
      * User Timesheets: `userTimesheetQueue` over the stored sheets of everyone `exportedTimesheetHistorySubjects` lists
-     * (it holds every `userTimesheetSubjects` person), read by `userId in` their `personIdSet` ids, as iOS
-     * `listTimesheetStates(organizationId:userIds:)`. The Exported list is the exported versions of those people.
+     * (it holds every `userTimesheetSubjects` person), read under their `personIdSet` ids, for an admin also by recent pay
+     * run, and every exported sheet of the company ([TeamTimesheetReads]). The Exported list is the exported versions of
+     * those people and, for an admin, of people who have left ("Former: …", "Unknown person · …").
      */
     val userTimesheets: Flow<PayLoad<UserTimesheets>> = base.then { b ->
         val input = JsonObject(mapOf("viewer" to b.timesheetViewer, "members" to JsonArray(b.members)))
@@ -827,19 +860,69 @@ class PayData(
         subjectRows.forEachIndexed { i, row -> (idSets[i] + listOfNotNull(row.text("id"))).forEach { id -> owner.putIfAbsent(id.lowercase(), row.text("id")!!) } }
         val seesEvery = engine.seesEveryUserTimesheet(b.role) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val ids = (idSets.flatten() + subjectRows.mapNotNull { it.text("id") }).distinct()
-        listener.listen(orgId, live("settings", "userId", ids, op = "in"))
+        val admin = b.role.flag("isAdmin") == true
+        val recent = if (!admin) emptyList() else {
+            val earlier = TeamTimesheetReads.earlierRuns(engine) ?: return@then flowOf(PayLoad.RulesUnavailable)
+            engine.timesheetPaymentRunPeriodsFromWindow(b.invoicing, b.today, earlier, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        }
+        combine(listener.listen(orgId, TeamTimesheetReads.queries(ids, recent.map { it.first })), if (admin) formerPeople() else flowOf(null)) { rows, former -> rows to former }
             .distinctUntilChanged()
-            .settled({ listOf(it) }) { rows, offline -> buildQueue(rows, b, input, owner, seesEvery, offline) }
+            .settled({ listOf(it.first) }) { (rows, former), offline -> buildQueue(rows, former, b, input, owner, seesEvery, offline) }
     }.distinctUntilChanged()
 
-    private suspend fun buildQueue(rows: PlannedRows, b: Base, input: JsonObject, owner: Map<String, String>, seesEvery: Boolean, offline: Boolean): PayLoad<UserTimesheets> {
+    /**
+     * The organisation's deleted people (`parseFormerPersonDocument`), for the names of their old sheets. Refused, failed
+     * or slow, it is an empty list and those rows read "Unknown person · …", as web and iOS.
+     */
+    private fun formerPeople(): Flow<List<JsonObject>> = flow {
+        val collection = engine.textConstant("DELETED_PEOPLE_COLLECTION")
+        if (collection == null) { emit(emptyList()); return@flow }
+        val read = listener.listen(orgId, listOf(PlannedQuery.All(collection))).map<PlannedRows, PlannedRows?> { it }.onStart { emit(null) }
+        emitAll(combine(read, waited()) { rows, waited ->
+            if (rows == null || cacheOnlyEmpty(rows)) { if (waited) emptyList() else null } else engine.parseFormerPeople(rows.documents).orEmpty()
+        }.filterNotNull())
+    }.distinctUntilChanged()
+
+    /** Someone who has left, as the Exported list names them. */
+    private data class Leaver(val name: String, val left: LeftPerson)
+
+    /**
+     * [former]: the deleted people's records when the viewer is an admin, who also sees the exported sheets of people
+     * nobody in the organisation goes by any more; null for everyone else.
+     */
+    private suspend fun buildQueue(
+        rows: PlannedRows, former: List<JsonObject>?, b: Base, input: JsonObject, owner: Map<String, String>, seesEvery: Boolean, offline: Boolean,
+    ): PayLoad<UserTimesheets> {
         val unavailable = PayLoad.RulesUnavailable
-        val sheets = sheets(rows.documents, b) ?: return unavailable
+        // Whose each sheet is: the id it is stored under, or with none the one its document id names, in any letter case.
+        // The company-wide reads bring sheets of people who are not on this viewer's list: those are left out here.
+        suspend fun storedUnder(sheet: Sheet) = sheet.userId.trim().ifEmpty { engine.timesheetDocumentSubjectId(sheet.documentId).orEmpty() }
+        val sheets = (sheets(rows.documents, b) ?: return unavailable).mapNotNull { sheet ->
+            val under = storedUnder(sheet)
+            if (under.lowercase() in owner) sheet.copy(userId = under) else null
+        }
         val queue = engine.userTimesheetQueue(JsonObject(input + mapOf("sheets" to JsonArray(sheets.map(::sheetJson)), "timeZone" to JsonPrimitive(zone))))
             ?: return unavailable
+        val exportedList = ExportedTimesheets(engine)
+        val chains = exportedList.chains(rows.documents) ?: return unavailable
+        // Per pay run its latest exported version, with whose it is. A sheet of nobody on the list is left out, but an
+        // admin also sees one whose person nobody in the organisation goes by any more.
+        val leavers = HashMap<String, Leaver>()
+        var everyId: Set<String>? = null
+        val exportedSheets = (sheetsOf(chains.map { it.shown }, b) ?: return unavailable).mapNotNull { sheet ->
+            val under = storedUnder(sheet)
+            owner[under.lowercase()]?.let { return@mapNotNull sheet to it }
+            // Nobody is called unknown before the whole roster has arrived.
+            if (former == null || !b.rosterLoaded || under.isEmpty()) return@mapNotNull null
+            val known = everyId ?: (engine.personIdSets(b.users, b.users) ?: return unavailable).flatten().plus(b.users.mapNotNull { it.text("id") })
+                .map(String::lowercase).toSet().also { everyId = it }
+            if (under.lowercase() in known) return@mapNotNull null
+            if (under !in leavers) leavers[under] = leaver(under, former) ?: return unavailable
+            sheet to under
+        }
         val labels = HashMap<String, String>()
         if (seesEvery) {
-            val people = queue.mapNotNull { it.text("personId") }.distinct()
+            val people = (queue.mapNotNull { it.text("personId") } + exportedSheets.map { it.second }).distinct() - leavers.keys
             val found = engine.lineManagerLabels(people.map { b.user(it) ?: JsonObject(mapOf("id" to JsonPrimitive(it))) }, b.users) ?: return unavailable
             people.forEachIndexed { i, id -> labels[id] = found[i] }
         }
@@ -859,26 +942,51 @@ class PayData(
                 lineManager = labels[person],
             )
         }
-        val exported = sheets.filter { it.exported }.mapNotNull { sheet ->
-            val subject = (sheet.userId.takeIf(String::isNotBlank) ?: engine.timesheetDocumentSubjectId(sheet.documentId) ?: return unavailable).lowercase()
-            val person = owner[subject] ?: return@mapNotNull null
+        // The versions' totals only where the viewer may see the person's pay, as on the sheet itself.
+        val paid = exportedSheets.map { it.second }.distinct().filter { id ->
+            engine.canViewPersonPay(session.user, b.user(id) ?: JsonObject(mapOf("id" to JsonPrimitive(id))), b.users, "timesheetReview") ?: return unavailable
+        }.toSet()
+        val shownIds = exportedSheets.filter { it.second in paid }.map { it.first.documentId }.toSet()
+        val versions = b.currency?.let { currency ->
+            exportedList.versions(chains.filter { it.shown.text("documentId") in shownIds }, currency) ?: return unavailable
+        }.orEmpty()
+        val exported = exportedSheets.map { (sheet, person) ->
             val fields = engine.parseTimesheetStatusFields(sheet.data) ?: return unavailable
+            val row = b.user(person)
             SheetRow(
                 key = sheet.documentId,
                 documentId = sheet.documentId,
                 personId = person,
-                name = name(b.user(person), person),
+                name = leavers[person]?.name ?: name(row, person),
                 startDayKey = sheet.start,
                 endDayKey = sheet.end,
                 bucket = "exported",
                 revisionLabel = engine.timesheetRevisionLabel(sheet.revision) ?: return unavailable,
+                // iOS: "Line manager: —" for someone who has left.
+                lineManager = if (seesEvery && person in leavers) "—" else labels[person],
                 exportedAtMs = (fields["exportedAtMs"] as? JsonPrimitive)?.doubleOrNull,
+                versions = versions[sheet.documentId].orEmpty(),
+                left = leavers[person]?.left,
+                // iOS and web name a stand-in by its first name, so a search for "Former" finds it.
+                firstName = leavers[person]?.name ?: row?.text("firstName").orEmpty(),
+                surname = row?.text("surname").orEmpty(),
+                email = row?.text("email").orEmpty(),
             )
-        }.sortedByDescending { it.startDayKey } // Display order only: newest pay run first.
+        }.sortedByDescending { it.exportedAtMs ?: Double.NEGATIVE_INFINITY } // Display order only: newest export first, as iOS.
+        val runs = exportedList.runs(b.invoicing, exported, b.today, zone) ?: return unavailable
         return PayLoad.Ready(
-            UserTimesheets(b.today, seesEvery, listed.filter { it.bucket == "awaiting" }, listed.filter { it.bucket == "signed" }, exported),
+            UserTimesheets(b.today, seesEvery, listed.filter { it.bucket == "awaiting" }, listed.filter { it.bucket == "signed" }, exported, runs),
             offline = b.offline || offline,
         )
+    }
+
+    /** `formerPersonForId` over the deleted people: "Former: Jane Smith", else "Unknown person · 6A9632BA" (iOS `PersonTimesheetLookup.unresolvedPerson`). */
+    private suspend fun leaver(id: String, former: List<JsonObject>): Leaver? {
+        val record = (engine.formerPersonForId(id, former) ?: return null).value
+        if (record != null) return Leaver(engine.formerPersonLabel(record.text("displayName").orEmpty()) ?: return null, LeftPerson(engine.textConstant("FORMER_PERSON_CHIP") ?: return null))
+        val unknown = engine.textConstant("UNKNOWN_BOOKING_PERSON_LABEL") ?: return null
+        val hint = engine.bookingPersonIdHint(id) ?: return null
+        return Leaver(if (hint.isEmpty()) unknown else "$unknown · $hint", LeftPerson(chip = null))
     }
 
     /** The Timesheets landing: the current run, which tiles show (`showsMyTimesheets`, `canOpenUserTimesheets`, `overtimeHubAccess`) and the counts. */
@@ -988,7 +1096,7 @@ class PayData(
             reviewer && b.user(personId) != null -> ownLabourReads(b, person, startDayKey, endDayKey, reviewing = true)
             else -> flowOf(null)
         }
-        combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
+        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()
             .settled({ listOf(it.first) }) { (rows, read), offline ->
                 buildSheet(
@@ -999,6 +1107,8 @@ class PayData(
                     reviewRead = read.takeIf { !own }, person = person,
                 )
             }
+        if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
+            .with(page, myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 
     /** The reads behind the person's own labour lines, or what stops them. */
@@ -1344,10 +1454,22 @@ class PayData(
                 manager = manager,
                 entryTitles = entryTitles,
                 ownEntries = ownEntries,
+                cardsInput = cardsInput(data, documentId, revisionLabel, sheetStart, sheetEnd, who, signerIds, labourRead, labour, b),
+                payRuns = if (labourRead == null) null else SheetPayRuns(b.run.label, b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank)),
             ),
             offline = b.offline || offline || labourOffline,
         )
     }
+
+    /** What [OwnSheetCards] is worked out from: the signed-in person's own sheet with its labour worked out, else null. */
+    private fun cardsInput(
+        data: JsonObject, documentId: String, revisionLabel: String, start: String?, end: String?, who: SheetReviewer, signerIds: List<String>?,
+        labourRead: OwnLabourRead?, labour: SheetLabour?, b: Base,
+    ): OwnCardsInput? = OwnCardsInput(
+        data, documentId, start ?: return null, end ?: return null, revisionLabel, who.subjectSelfSigned, signerIds ?: return null,
+        (labourRead as? OwnLabourRead.Ready)?.inputs ?: return null, labour as? SheetLabour.Ready ?: return null, b.currency ?: return null,
+        Instant.parse(b.nowIso).toEpochMilli(),
+    )
 
     // MARK: - Overtime
 

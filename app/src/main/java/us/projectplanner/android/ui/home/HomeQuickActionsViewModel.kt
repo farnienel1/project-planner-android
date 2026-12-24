@@ -41,7 +41,7 @@ sealed interface HomeQuickActionsState {
     data object RulesUnavailable : HomeQuickActionsState
 
     data class Ready(
-        /** `homeQuickActionLayout`, in order, the tiles whose page Android has ([HomeQuickActionsViewModel.UNBUILT]). */
+        /** `homeQuickActionLayout`, in order. */
         val tiles: List<HomeQuickTile>,
         /** Customise's "+" sheet: `homeQuickActionChoices` not shown yet, sorted as the rulebook sorts them. */
         val addable: List<HomeQuickTile>,
@@ -239,12 +239,6 @@ class HomeQuickActionsViewModel @Inject constructor(
 
     companion object {
         /**
-         * Tiles whose page Android does not have yet (Clients and Job types show "coming later"): left out of the grid and
-         * the "+" sheet until the page is built (known issue #205). The rulebook says nothing about them.
-         */
-        val UNBUILT = setOf("staff-clients", "staff-job-types")
-
-        /**
          * The grid for [saved] (null: nothing saved) from the rulebook: the layout, the choices, the removable tiles and
          * the words. Null answers are [HomeQuickActionsState.RulesUnavailable].
          */
@@ -253,12 +247,11 @@ class HomeQuickActionsViewModel @Inject constructor(
             val words = engine.homeQuickActionTiles()?.associate { it.id to it.title } ?: return no
             val layout = engine.homeQuickActionLayout(saved, user, options) ?: return no
             val choices = engine.homeQuickActionChoices(user, options) ?: return no
-            val shown = layout.filter { it !in UNBUILT }
-            val removable = shown.filter { id -> engine.homeQuickActionRemovable(id, user, options) ?: return no }.toSet()
+            val removable = layout.filter { id -> engine.homeQuickActionRemovable(id, user, options) ?: return no }.toSet()
             fun tile(id: String): HomeQuickTile? = words[id]?.let { HomeQuickTile(id, it) }
             return HomeQuickActionsState.Ready(
-                tiles = shown.map { tile(it) ?: return no },
-                addable = choices.filter { it !in UNBUILT && it !in layout }.map { tile(it) ?: return no },
+                tiles = layout.map { tile(it) ?: return no },
+                addable = choices.filter { it !in layout }.map { tile(it) ?: return no },
                 removable = removable,
             )
         }

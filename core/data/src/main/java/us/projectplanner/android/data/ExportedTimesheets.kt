@@ -1,0 +1,135 @@
+package us.projectplanner.android.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.documentInstantsMs
+import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.timesheetEarlierVersionsEach
+import us.projectplanner.android.rulebook.timesheetExportedTotals
+import us.projectplanner.android.rulebook.timesheetRevisionCopies
+import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
+
+/**
+ * One version of an exported pay run ("Original", "REV 1"), each at its own signed copy, never priced again (web
+ * `exportedVersionRows`, iOS `TimesheetExportedVersionsList`). Money is formatted.
+ */
+data class ExportedVersion(
+    val documentId: String,
+    val label: String,
+    /** The version the row above shows. */
+    val latest: Boolean,
+    /** `timesheetRevisionCopy.invoiceNumber`, '' when there is none. */
+    val invoiceNumber: String,
+    /** The line manager's signature, else the person's (`documentInstantMs`). */
+    val signedAtMs: Double?,
+    /** Null: exported without a signed copy, so its total is not known (`timesheetExportedTotal`'s null). */
+    val total: String?,
+    /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original. */
+    val difference: String?,
+    /** `timesheetRevisionLabel`: "REV 1", '' for the original. */
+    val revisionLabel: String = "",
+)
+
+/** A payment run the Exported list may be narrowed to (`selectableTimesheetPaymentRunPeriods`). */
+data class RunChoice(val startDayKey: String, val endDayKey: String) {
+    val key: String get() = "$startDayKey|$endDayKey"
+}
+
+/** One pay run's stored versions, as `timesheetVersionsForPeriod` gives them (oldest first), up to the exported one shown. */
+internal class ExportedChain(val versions: List<JsonObject>) {
+    val shown: JsonObject get() = versions.last()
+}
+
+/**
+ * The Exported list of User timesheets (parity A66; iOS `PersonTimesheetLookup.exportedPlan`, web
+ * `exportedVersionRows`): per pay run its latest **exported** version, with the versions before it. A revision started
+ * since and not exported yet does not take the pay run off this list. Null means no rulebook answer.
+ */
+internal class ExportedTimesheets(private val engine: RulebookEngine) {
+
+    suspend fun chains(documents: List<StoredDocument>): List<ExportedChain>? {
+        val chains = engine.timesheetVersionsForPeriod(documents.map { it.id to it.data }) ?: return null
+        return chains.mapNotNull { chain ->
+            val versions = chain.map { it as? JsonObject ?: return null }
+            val last = versions.indexOfLast { (it["exported"] as? JsonPrimitive)?.booleanOrNull == true }
+            if (last < 0) null else ExportedChain(versions.take(last + 1))
+        }
+    }
+
+    /**
+     * The versions of every pay run in [chains] that has more than one, oldest first, by the shown version's document id.
+     * The caller passes only the pay runs whose money the viewer may see (`canViewPersonPay`).
+     */
+    suspend fun versions(chains: List<ExportedChain>, currency: String): Map<String, List<ExportedVersion>>? {
+        val many = chains.filter { it.versions.size > 1 }
+        if (many.isEmpty()) return emptyMap()
+        val earlier = engine.timesheetEarlierVersionsEach(many.map { JsonArray(it.versions) }) ?: return null
+        // The rulebook lists the earlier ones newest first; the list reads oldest first (iOS, web).
+        val rows = many.flatMapIndexed { i, chain -> (earlier[i].reversed() + chain.shown).map { chain to it } }
+        val datas = rows.map { (_, version) -> version["data"] as? JsonObject ?: JsonObject(emptyMap()) }
+        val totals = engine.timesheetExportedTotals(datas) ?: return null
+        val copies = engine.timesheetRevisionCopies(rows.mapIndexed { i, (chain, version) ->
+            JsonObject(mapOf(
+                "documentId" to (version["documentId"] ?: return null),
+                "chain" to JsonArray(chain.versions),
+                "total" to JsonPrimitive(totals[i].value),
+                "currency" to JsonPrimitive(currency),
+            ))
+        }) ?: return null
+        val signed = engine.documentInstantsMs(datas.flatMap { listOf(it["managerSignedAt"], it["operativeSignedAt"]) }) ?: return null
+        val money = engine.formatMoneyEach(totals.mapNotNull { it.value }, currency)?.iterator() ?: return null
+        val original = engine.textConstant("TIMESHEET_ORIGINAL_VERSION_LABEL") ?: return null
+        return rows.mapIndexed { i, (chain, version) ->
+            val shownId = chain.shown.text("documentId") ?: return null
+            val id = version.text("documentId") ?: return null
+            val revision = copies[i].text("label").orEmpty()
+            shownId to ExportedVersion(
+                documentId = id,
+                label = revision.ifBlank { original },
+                latest = id == shownId,
+                invoiceNumber = copies[i].text("invoiceNumber").orEmpty(),
+                signedAtMs = (signed[2 * i].value ?: signed[2 * i + 1].value)?.toDouble(),
+                total = if (totals[i].value == null) null else money.next(),
+                difference = copies[i].text("differenceText"),
+                revisionLabel = revision,
+            )
+        }.groupBy({ it.first }, { it.second })
+    }
+
+    /** The payment runs the list may be narrowed to: the organisation's runs, and those of the sheets listed. */
+    suspend fun runs(invoicing: JsonObject, listed: List<SheetRow>, today: String, timeZone: String): List<RunChoice>? =
+        engine.selectableTimesheetPaymentRunPeriods(invoicing, listed.map { it.startDayKey to it.endDayKey }.distinct(), today, timeZone)
+            ?.map { RunChoice(it.text("startDayKey") ?: return null, it.text("endDayKey") ?: return null) }
+}
+
+/** How the Exported list is ordered (iOS / web: the four "Sort" choices, newest export first to begin with). */
+enum class ExportedSort { FirstName, LastName, DateNewest, DateOldest }
+
+/** What the viewer typed and picked above the Exported list. [run] is a [RunChoice.key], or null for every payment run. */
+data class ExportedFilter(val search: String = "", val sort: ExportedSort = ExportedSort.DateNewest, val run: String? = null)
+
+/**
+ * The rows of [rows] that match [filter], in its order. Display only, as iOS `filteredExportedHistory` and web do it on
+ * the rows the rulebook gave (known issue #697, P703): it narrows and orders what is already listed, and decides nothing
+ * about who may see a row. [runTitle] is how the page writes a row's payment run.
+ */
+fun exportedRowsShown(rows: List<SheetRow>, filter: ExportedFilter, runTitle: (SheetRow) -> String): List<SheetRow> {
+    val typed = filter.search.trim()
+    val matching = rows.filter { row ->
+        (filter.run == null || filter.run == RunChoice(row.startDayKey, row.endDayKey).key) &&
+            (typed.isEmpty() || "${row.firstName} ${row.surname} ${row.email}".contains(typed, ignoreCase = true) || runTitle(row).contains(typed, ignoreCase = true))
+    }
+    return when (filter.sort) {
+        ExportedSort.FirstName -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.firstName })
+        ExportedSort.LastName -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.surname })
+        ExportedSort.DateNewest -> matching.sortedByDescending { it.exportedAtMs ?: Double.NEGATIVE_INFINITY }
+        ExportedSort.DateOldest -> matching.sortedBy { it.exportedAtMs ?: Double.NEGATIVE_INFINITY }
+    }
+}

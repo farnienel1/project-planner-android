@@ -3,21 +3,29 @@ package us.projectplanner.android.ui.feedback
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ClashApprovalResult
+import us.projectplanner.android.data.ClientSave
 import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.SiteAuditSubmit
+import us.projectplanner.android.data.SubcontractorFirmSave
 import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxIssueOutcome
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.data.TrackerChange
+import us.projectplanner.android.data.TrackerUnlockResult
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.WholesalerSave
 
@@ -75,6 +83,12 @@ object FeedbackOutcomes {
         else -> refused
     }
 
+    /** A new site audit on a job is kept on the phone first (iOS `Feedback.saved(true, pendingSync: true)`), then sent. */
+    fun siteAudit(result: SiteAuditSubmit): SaveFeedback = when (result) {
+        SiteAuditSubmit.Kept -> offline
+        else -> refused
+    }
+
     fun fileReport(result: FileReportOutcome): SaveFeedback = when (result) {
         FileReportOutcome.Sent -> saved
         FileReportOutcome.PendingSync, is FileReportOutcome.WaitingForServer -> offline
@@ -112,12 +126,46 @@ object FeedbackOutcomes {
         is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, is WholesalerSave.Incomplete -> refused
     }
 
+    /** New, Edit and Delete Client (iOS `CreateClientView` / `EditClientView`: `Feedback.saved(true)`). */
+    fun client(result: ClientSave): SaveFeedback? = when (result) {
+        is ClientSave.Saved -> saved
+        is ClientSave.WaitingForServer -> offline
+        ClientSave.NothingToSave -> null
+        is ClientSave.OnlineOnly, ClientSave.RulesUnavailable, is ClientSave.Failed -> refused
+    }
+
+    /** A job type added or removed (iOS `Feedback.saved(true)`); adding one that is there already is refused. */
+    fun jobType(result: JobTypeSave, adding: Boolean): SaveFeedback? = when (result) {
+        JobTypeSave.Saved -> saved
+        JobTypeSave.NothingToSave -> if (adding) refused else null
+        is JobTypeSave.OnlineOnly, JobTypeSave.RulesUnavailable, is JobTypeSave.Failed -> refused
+    }
+
+    /** A sub contractor firm or its operative saved (iOS `SubcontractorFirmEditorView.save`, `SubcontractorFirmDetailView.save`). */
+    fun subcontractorFirm(result: SubcontractorFirmSave): SaveFeedback? = when (result) {
+        SubcontractorFirmSave.Saved -> saved
+        SubcontractorFirmSave.PendingSync, is SubcontractorFirmSave.WaitingForServer -> offline
+        SubcontractorFirmSave.NothingToSave -> null
+        is SubcontractorFirmSave.OnlineOnly, SubcontractorFirmSave.RulesUnavailable, is SubcontractorFirmSave.Failed -> refused
+    }
+
     /** Add, edit and status of a variation (iOS `VariationEditorSheet.save`, `VariationDetailView.applyStatus`). */
     fun variation(result: VariationSave): SaveFeedback? = when (result) {
         is VariationSave.Saved -> saved
         VariationSave.Unchanged -> null
         is VariationSave.Offline, is VariationSave.Refused, VariationSave.NoName, VariationSave.RulesUnavailable, is VariationSave.Failed -> refused
     }
+
+    /** A new order, a changed number and Reopen on the Tracker (iOS `VariationTrackerView`); a question is not an outcome yet. */
+    fun variationTracker(result: TrackerChange): SaveFeedback? = when (result) {
+        is TrackerChange.Saved -> saved
+        is TrackerChange.Ask, TrackerChange.Unchanged -> null
+        is TrackerChange.NotSaved, TrackerChange.NoName, TrackerChange.RulesUnavailable -> refused
+    }
+
+    /** Unlock order (iOS `VariationTrackerView.unlockOrder`). */
+    fun variationTracker(result: TrackerUnlockResult): SaveFeedback =
+        if (result is TrackerUnlockResult.Unlocked) saved else refused
 
     /**
      * Signing a toolbox talk or RAMS (parity A54): iOS `Feedback.saved(signed, pendingSync: queued)` after `signTalk`.
@@ -139,11 +187,25 @@ object FeedbackOutcomes {
         ToolboxIssueOutcome.Unconfirmed -> refused
     }
 
+    /** "Remind pending" on an issued talk (parity A54): iOS `if reminded > 0 { Feedback.saved(reminder.saved) }`. */
+    fun toolboxRemind(result: ToolboxRemindOutcome): SaveFeedback? = when (result) {
+        // Nobody's notification was written: no reminder went out.
+        is ToolboxRemindOutcome.Sent -> if (result.notTold < result.people) saved else refused
+        ToolboxRemindOutcome.NobodyPending -> null
+        ToolboxRemindOutcome.Gone, is ToolboxRemindOutcome.Offline, ToolboxRemindOutcome.RulesUnavailable, is ToolboxRemindOutcome.Failed -> refused
+    }
+
     /** Removing an issued toolbox talk or RAMS (parity A54): iOS `Feedback.saved(removed)` after `removeIssue`. */
     fun issueRemove(result: IssueRemoveOutcome): SaveFeedback? = when (result) {
         IssueRemoveOutcome.Saved -> saved
         IssueRemoveOutcome.NothingToRemove -> null
-        IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
+        IssueRemoveOutcome.TooLate, IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
+    }
+
+    /** A new RAMS, H&S document or company talk (parity A54): iOS `Feedback.saved(saved)` after `addRams` and the others. */
+    fun healthSafetyUpload(result: HsUploadOutcome): SaveFeedback = when (result) {
+        HsUploadOutcome.Saved, HsUploadOutcome.AlreadySaved -> saved
+        else -> refused
     }
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */

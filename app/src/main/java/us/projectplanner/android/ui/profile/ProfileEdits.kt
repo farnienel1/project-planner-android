@@ -94,8 +94,11 @@ data class ProfileEdit(
 
     fun utrMasked(p: MyProfile): String = queued.utrMasked ?: p.utr
 
-    /** Only when the rulebook lets the person see their billing details (`canViewSensitiveProfile`). */
-    fun billingDirty(p: MyProfile): Boolean = p.billingVisible && (vat.isDirty(vatSaved(p)) || utr.isDirty(utrSaved(p)))
+    /**
+     * Only when the rulebook lets the person see their billing details (`canViewSensitiveProfile`), and only once they
+     * have been read ([MyProfile.billingLoaded]; web `taxIdsChanged`): a save sends both numbers, never one it could not read.
+     */
+    fun billingDirty(p: MyProfile): Boolean = p.billingVisible && p.billingLoaded && (vat.isDirty(vatSaved(p)) || utr.isDirty(utrSaved(p)))
 
     fun dirty(p: MyProfile): Boolean = mobileDirty(p) || billingDirty(p)
 

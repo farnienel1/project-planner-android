@@ -63,6 +63,8 @@ import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
+import us.projectplanner.android.ui.booking.PendingChangeUi
+import us.projectplanner.android.ui.booking.pendingChange
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
 data class ClashMarkerUi(val approved: Boolean, val title: String, val message: String, val actionLabel: String?)
@@ -92,6 +94,8 @@ data class ScheduleBookingUi(
      * `MyScheduleBookingStripeRow`'s `PendingSyncIndicator(entityId:)`, in both views).
      */
     val pendingSync: Boolean = false,
+    /** What that change will do (known issue #53); null shows the mark alone. */
+    val pendingChange: PendingChangeUi? = null,
 )
 
 data class ScheduleDayUi(
@@ -356,7 +360,7 @@ class MyScheduleViewModel @Inject constructor(
         }
     }
 
-    private fun row(priced: PricedBooking, kind: String, state: MyScheduleState.Ready, allowed: Allowed?, queued: BookingPendingSync): ScheduleBookingUi {
+    private suspend fun row(priced: PricedBooking, kind: String, state: MyScheduleState.Ready, allowed: Allowed?, queued: BookingPendingSync): ScheduleBookingUi {
         val id = idOf(priced)
         return ScheduleBookingUi(
             id = id,
@@ -370,6 +374,7 @@ class MyScheduleViewModel @Inject constructor(
             canEdit = allowed?.edit == true,
             canDelete = allowed?.delete == true,
             pendingSync = queued.queued(id),
+            pendingChange = engine.pendingChange(queued.change(id)),
         )
     }
 
@@ -497,7 +502,7 @@ class MyScheduleViewModel @Inject constructor(
     private suspend fun open(bookingId: String, labour: Boolean) {
         val (data, state) = shown ?: return
         val session = session ?: return
-        val edit = editRow(state, bookingId, labour) ?: return
+        val edit = editRow(state, bookingId, labour)?.let { it.copy(booking = bookingEditor.withUnsentEdits(session, it.booking)) } ?: return
         val dayKey = edit.priced.dayKey
         // No answer for the day's rules: the screen says so rather than opening an editor that would guess.
         val policy = state.policies[dayKey]

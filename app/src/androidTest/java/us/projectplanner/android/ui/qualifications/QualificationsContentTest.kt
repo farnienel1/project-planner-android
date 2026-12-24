@@ -1,19 +1,37 @@
 package us.projectplanner.android.ui.qualifications
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.QualificationChip
+import us.projectplanner.android.data.QualificationDraftRow
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.pressBack
+import us.projectplanner.android.ui.showUnderEachCondition
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class QualificationsContentTest {
@@ -47,33 +65,206 @@ class QualificationsContentTest {
         rule.onNodeWithTag("qualifications.noMatch").assertTextEquals("No qualifications match that search.")
     }
 
-    @Test fun myQualificationsShowExpiryAndCertificate() {
-        val ui = PageState.Ready(MyQualificationsUi.Listed(listOf(
-            MyQualificationUi("Q2", "CSCS", null, hasCertificate = true),
-            MyQualificationUi("Q1", "ECS Gold Card", "1 Jan 2027", hasCertificate = false),
-        )))
-        rule.setContent { MyQualificationsContent(ui, onBack = {}) }
+    // MARK: - Deleting from the library
+
+    @Test fun whoeverKeepsTheLibraryDeletesAfterAQuestion() {
+        var delete by mutableStateOf(LibraryDeleteUi(allowed = true, enabled = true))
+        var deleted = 0
+        rule.setContent {
+            QualificationLibraryContent(library(), "", onBack = {}, onSearch = {}, onChip = {}, delete, onAskDelete = { delete = delete.copy(asking = it) }, onDelete = { deleted++ })
+        }
+        rule.onNodeWithTag("qualifications.row.Q1.delete").performClick()
+        rule.onNodeWithText("Delete “ECS Gold Card”?").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.delete.cancel").performClick()
+        rule.onNodeWithTag("qualifications.delete").assertDoesNotExist()
+        assertEquals(0, deleted)
+        rule.onNodeWithTag("qualifications.row.Q1.delete").performClick()
+        rule.onNodeWithTag("qualifications.delete.confirm").performClick()
+        assertEquals(1, deleted)
+    }
+
+    @Test fun nobodyElseSeesTheBinAndOfflineItIsOffWithTheReason() {
+        var delete by mutableStateOf(LibraryDeleteUi())
+        rule.setContent { QualificationLibraryContent(library(), "", onBack = {}, onSearch = {}, onChip = {}, delete) }
+        rule.onNodeWithTag("qualifications.row.Q1.delete").assertDoesNotExist()
+        delete = LibraryDeleteUi(allowed = true, enabled = false, message = "Connect to the internet to change this")
+        rule.onNodeWithTag("qualifications.row.Q1.delete").assertIsNotEnabled()
+        rule.onNodeWithTag("qualifications.message").assertTextEquals("Connect to the internet to change this")
+    }
+
+    // MARK: - The form
+
+    private class Recorder : QualificationsFormActions {
+        val calls = mutableListOf<String>()
+        override fun add() { calls += "add" }
+        override fun remove(id: String) { calls += "remove $id" }
+        override fun setExpires(id: String, on: Boolean) { calls += "expires $id $on" }
+        override fun setExpiryDay(id: String, day: String) { calls += "day $id $day" }
+        override fun upload(id: String) { calls += "upload $id" }
+        override fun view(url: String) { calls += "view $url" }
+        override fun removeCertificate(id: String) { calls += "removeCertificate $id" }
+        override fun save() { calls += "save" }
+        override fun cancel() { calls += "cancel" }
+    }
+
+    private val ipaf = QualificationDraftRow("Q2", "IPAF", null, "https://files.test/ipaf.pdf", null)
+    private val gold = QualificationDraftRow("Q1", "ECS Gold Card", "2027-01-01", null, null)
+    private val hint = "Photo (JPEG, PNG, HEIC or WebP) or PDF, up to 10 MB."
+    /** The node, brought into view: its part of the list is composed first, then scrolled to. */
+    private fun reach(page: String, tag: String) = rule.onNodeWithTag("$page.page").performScrollToNode(hasTestTag("$page.$tag"))
+        .let { rule.onNodeWithTag("$page.$tag").performScrollTo() }
+
+    private fun listed(form: QualificationsForm) = PageState.Ready(QualificationsFormUi.Listed(form))
+    private fun form(vararg rows: QualificationDraftRow) = QualificationsForm(rows.toList(), hint = hint)
+
+    @Test fun myQualificationsShowExpiryAndCertificateAndEveryPressIsHeard() {
+        val actions = Recorder()
+        rule.setContent { MyQualificationsContent(listed(form(gold, ipaf)), onBack = {}, actions = actions) }
         rule.onNodeWithTag("myQualifications.title").assertTextEquals("My Qualifications")
         // GroupTitle upper-cases its text.
         rule.onNodeWithText("MY QUALIFICATIONS").assertIsDisplayed()
         rule.onNodeWithTag("myQualifications.row.Q1.expiry").assertTextEquals("Expires 1 Jan 2027")
         rule.onNodeWithTag("myQualifications.row.Q1.certificate").assertTextEquals("No certificate uploaded")
-        rule.onNodeWithTag("myQualifications.row.Q2.expiry").assertTextEquals("No expiry")
+        rule.onNodeWithTag("myQualifications.row.Q2.expiry").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.row.Q2.expires.no").assertIsSelected()
         rule.onNodeWithTag("myQualifications.row.Q2.certificate").assertTextEquals("Certificate uploaded")
+        // Nothing to save yet: no Save and no Cancel.
+        rule.onNodeWithTag("myQualifications.save").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.cancel").assertDoesNotExist()
+        for (tag in listOf("row.Q1.expires.no", "row.Q1.expires.yes", "row.Q1.upload", "row.Q2.expires.yes", "row.Q2.view", "row.Q2.removeCertificate", "row.Q2.remove", "add")) {
+            reach("myQualifications", tag).performClick()
+        }
+        rule.onNodeWithTag("myQualifications.barAdd").performClick()
+        assertEquals(
+            listOf("expires Q1 false", "upload Q1", "expires Q2 true", "view https://files.test/ipaf.pdf", "removeCertificate Q2", "remove Q2", "add", "add"),
+            actions.calls,
+        )
+    }
+
+    @Test fun theDayIsPickedOnTheOrganisationsCalendar() {
+        val actions = Recorder()
+        rule.setContent { MyQualificationsContent(listed(form(gold)), onBack = {}, actions = actions) }
+        rule.onNodeWithTag("myQualifications.row.Q1.expiry").performClick()
+        rule.onNodeWithTag("myQualifications.row.Q1.day.ok").performClick()
+        assertEquals(listOf("day Q1 2027-01-01"), actions.calls)
+    }
+
+    @Test fun unsavedChangesAreSavedPutBackOrAskedAboutOnTheWayOut() {
+        val actions = Recorder()
+        var left = 0
+        val picked = gold.copy(pending = UploadSource(File("card.pdf"), "card.pdf", "application/pdf", photo = false))
+        rule.setContent { MyQualificationsContent(listed(form(picked).copy(hasChanges = true)), onBack = { left++ }, actions = actions) }
+        reach("myQualifications", "row.Q1.ready").assertTextEquals("Ready to upload: card.pdf")
+        rule.onNodeWithText("Tap Save to store this certificate on your qualifications.").assertIsDisplayed()
+        rule.onNodeWithTag("myQualifications.save").performClick()
+        rule.onNodeWithTag("myQualifications.cancel").performClick()
+        assertEquals(listOf("save", "cancel"), actions.calls)
+        rule.pressBack()
+        rule.onNodeWithTag("myQualifications.discard.keep").performClick()
+        assertEquals(0, left)
+        rule.pressBack()
+        rule.onNodeWithTag("myQualifications.discard.confirm").performClick()
+        assertEquals(1, left)
+    }
+
+    @Test fun whileItSavesAndOfflineNothingCanBePressed() {
+        var shown by mutableStateOf(form(gold).copy(hasChanges = true, saving = true))
+        rule.setContent { MyQualificationsContent(listed(shown), onBack = {}) }
+        rule.onNodeWithText("Saving…").assertIsDisplayed()
+        rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
+        for (tag in listOf("row.Q1.remove", "row.Q1.upload", "add")) reach("myQualifications", tag).assertIsNotEnabled()
+        rule.onNodeWithTag("myQualifications.page").performScrollToIndex(0)
+        // A slow server: said, and still nothing to press twice.
+        shown = shown.copy(waiting = true)
+        rule.onNodeWithText("Saving…").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.waiting").assertIsDisplayed()
+        rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
+        shown = form(gold).copy(gate = ActionGate.Disabled("Connect to the internet to change this"), problem = "Upload failed for one of the certificates: This file is empty.")
+        rule.onNodeWithTag("myQualifications.offline").assertTextEquals("Connect to the internet to change this")
+        rule.onNodeWithTag("myQualifications.problem").assertTextEquals("Upload failed for one of the certificates: This file is empty.")
+        for (tag in listOf("row.Q1.remove", "row.Q1.upload", "add")) reach("myQualifications", tag).assertIsNotEnabled()
+        rule.onNodeWithTag("myQualifications.page").performScrollToIndex(0)
+        shown = form(gold).copy(gate = ActionGate.RulesUnavailable)
+        rule.onNodeWithTag("myQualifications.gate").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    @Test fun fromEditUserItIsThePersonsAndCancelLeaves() {
+        var left = 0
+        rule.setContent { MyQualificationsContent(listed(form()), onBack = { left++ }, mine = false) }
+        rule.onNodeWithText("CURRENT QUALIFICATIONS").assertIsDisplayed()
+        rule.onNodeWithTag("personQualifications.empty").assertTextEquals("No qualifications assigned yet.")
+        rule.onNodeWithTag("personQualifications.save").assertIsNotEnabled()
+        rule.onNodeWithTag("personQualifications.cancel").performClick()
+        assertEquals(1, left)
     }
 
     @Test fun noQualificationsYet() {
-        rule.setContent { MyQualificationsContent(PageState.Ready(MyQualificationsUi.Listed(emptyList())), onBack = {}) }
-        rule.onNodeWithTag("myQualifications.empty").assertTextEquals("You have not added any qualifications yet.")
+        var shown by mutableStateOf(form())
+        rule.setContent { MyQualificationsContent(listed(shown), onBack = {}) }
+        rule.onNodeWithTag("myQualifications.empty").assertTextEquals("You have not added any qualifications yet. Tap Add qualifications to pick from your organisation list, then set expiry dates and certificates below.")
+        shown = form().copy(libraryEmpty = true)
+        rule.onNodeWithTag("myQualifications.empty").assertTextEquals("No qualifications have been set up for your organisation yet. Ask a manager or admin to add qualification templates.")
     }
 
     @Test fun aProfileThatIsNotLinked() {
-        rule.setContent { MyQualificationsContent(PageState.Ready(MyQualificationsUi.NotLinked), onBack = {}) }
+        rule.setContent { MyQualificationsContent(PageState.Ready(QualificationsFormUi.NotLinked), onBack = {}) }
         rule.onNodeWithText("Profile not linked").assertIsDisplayed()
     }
 
     @Test fun noRulesSaysSo() {
         rule.setContent { MyQualificationsContent(PageState.RulesUnavailable, onBack = {}) }
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    // MARK: - The picker
+
+    @Test fun thePickerAddsAndTakesBackThenDone() {
+        val calls = mutableListOf<String>()
+        var ui by mutableStateOf(QualificationPickerUi(library(), emptySet(), ""))
+        rule.setContent { QualificationPickerContent(ui, onSearch = { calls += "search $it" }, onChip = { calls += "chip $it" }, onToggle = { calls += "toggle $it" }, onDone = { calls += "done" }) }
+        rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsNotSelected().performClick()
+        ui = ui.copy(picked = setOf("Q1"))
+        rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsSelected()
+        rule.onNodeWithTag("qualificationPicker.chip.Electrical").performClick()
+        rule.onNodeWithTag("qualificationPicker.search").performTextInput("gold")
+        rule.onNodeWithTag("qualificationPicker.done").performClick()
+        assertEquals(listOf("toggle Q1", "chip Electrical", "search gold", "done"), calls)
+        ui = QualificationPickerUi(library(rows = emptyList()), emptySet(), "")
+        rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals("Every organisation qualification is already on this profile.")
+        ui = QualificationPickerUi(library(rows = emptyList(), total = 0), emptySet(), "")
+        rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals("No qualification templates yet. Ask someone who can manage qualifications to add them.")
+    }
+
+    // MARK: - Every phone
+
+    @Test fun theFormFitsEveryPhone() {
+        var mine by mutableStateOf(false)
+        rule.showUnderEachCondition(content = {
+            MyQualificationsContent(listed(form(gold, ipaf).copy(hasChanges = true, problem = "Could not save qualifications. Please try again.")), onBack = {}, mine = mine)
+        }) { _ ->
+            for ((page, bar) in listOf("personQualifications" to listOf("save", "cancel"), "myQualifications" to listOf("save", "cancel", "barAdd"))) {
+                mine = page == "myQualifications"
+                rule.waitForIdle()
+                for (tag in listOf("problem", "row.Q1.expires.yes", "row.Q1.expiry", "row.Q1.upload", "row.Q2.view", "row.Q2.removeCertificate", "add")) reach(page, tag).assertUsable()
+                // The bar scrolls with the page, as on every page: back up to it.
+                for (tag in bar) reach(page, tag).assertUsable()
+            }
+        }
+    }
+
+    @Test fun thePickerAndTheLibraryFitEveryPhone() {
+        var picker by mutableStateOf(true)
+        rule.showUnderEachCondition(content = {
+            if (picker) QualificationPickerContent(QualificationPickerUi(library(), setOf("Q1"), ""), {}, {}, {}, {})
+            else QualificationLibraryContent(library(), "", {}, {}, {}, LibraryDeleteUi(allowed = true, enabled = true))
+        }) { _ ->
+            picker = true
+            rule.waitForIdle()
+            for (tag in listOf("hint", "search", "row.Q1")) reach("qualificationPicker", tag).assertUsable()
+            rule.onNodeWithTag("qualificationPicker.done").assertUsable()
+            picker = false
+            rule.waitForIdle()
+            reach("qualifications", "row.Q1.delete").assertUsable()
+        }
     }
 }

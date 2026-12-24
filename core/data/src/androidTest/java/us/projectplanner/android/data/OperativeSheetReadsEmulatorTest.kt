@@ -58,6 +58,9 @@ class OperativeSheetReadsEmulatorTest {
 
         /** PAYE, with a second users document on the same email that nothing links to this one. */
         private lateinit var tom: WriterRulesRig.Person
+
+        /** As Tom, but self-employed, so she signs timesheets. */
+        private lateinit var bea: WriterRulesRig.Person
         private val documents = mutableMapOf<String, JsonObject>()
 
         private fun seconds(day: String) = JsonObject(mapOf("__seconds" to JsonPrimitive(Instant.parse("${day}T00:00:00Z").epochSecond)))
@@ -72,11 +75,12 @@ class OperativeSheetReadsEmulatorTest {
                 sam = r.person("sam", "operative")
                 pia = r.person("pia", "operative")
                 tom = r.person("tom", "operative")
+                bea = r.person("bea", "operative")
                 val org = "organizations/${r.org}"
-                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye")) {
+                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye", bea to "self_employed")) {
                     val managed = who != mia
                     val document = JsonObject(who.document + rigObj(
-                        "employmentType" to type, "payBasis" to "day", "dayRate" to 255, "formerUserIds" to if (who == tom) emptyList() else listOf("old-${who.uid}"),
+                        "employmentType" to type, "payBasis" to "day", "dayRate" to 255, "formerUserIds" to if (who == tom || who == bea) emptyList() else listOf("old-${who.uid}"),
                         "assignedManagerUserId" to if (managed) mia.uid else null, "assignedManagerUserIds" to if (managed) listOf(mia.uid) else emptyList<String>(),
                     ))
                     documents[who.uid] = document
@@ -84,7 +88,7 @@ class OperativeSheetReadsEmulatorTest {
                     // Where the pay is once `privatePay` is on.
                     r.seed("$org/payProfiles", who.uid, rigObj("userId" to who.uid, "employmentType" to type, "payBasis" to "day", "dayRate" to 255))
                 }
-                r.seed("users", "second-${tom.uid}", tom.document)
+                for (who in listOf(tom, bea)) r.seed("users", "second-${who.uid}", who.document)
                 r.seed("$org/projects", "p1", rigObj("jobNumber" to "J-1", "siteName" to "Station Rd", "isLive" to true))
                 for (who in listOf(sam, pia)) {
                     // Bookings under their login, the login they had before and their row on the Operatives page: all theirs.
@@ -95,6 +99,10 @@ class OperativeSheetReadsEmulatorTest {
                 }
                 // A job that was deleted since: the server says so, and it must not keep him from signing.
                 r.seed("$org/bookings", "b4-${sam.uid}", JsonObject(labour(sam.uid, "2026-12-05") + ("projectId" to JsonPrimitive("gone"))))
+                r.seed("$org/operatives", "row-${bea.uid}", rigObj("name" to "bea tester", "email" to bea.email))
+                r.seed("$org/bookings", "b1-${bea.uid}", labour(bea.uid, "2026-12-02"))
+                r.seed("$org/bookings", "b2-${bea.uid}", labour("second-${bea.uid}", "2026-12-03"))
+                r.seed("$org/bookings", "b3-${bea.uid}", labour("row-${bea.uid}", "2026-12-04"))
                 r.seed("$org/bookings", "nov-${sam.uid}", labour(sam.uid, "2026-11-27"))
                 r.seed("$org/managerSiteBookings", "office", rigObj("userId" to mia.uid, "date" to seconds("2026-12-02"), "timeSlot" to "FULL DAY", "locationType" to "office"))
                 r.seed("$org/overtimeRequests", "request", rigObj("userId" to pia.uid, "rangeStart" to FROM, "rangeEnd" to TO, "status" to "withdrawn", "lines" to emptyList<String>()))
@@ -185,6 +193,16 @@ class OperativeSheetReadsEmulatorTest {
     @Test fun anOperativeSignsTheirTimesheetWithTheSwitchOff() = runBlocking<Unit> {
         rig()
         signs(sam, enforced = false, "2026-11-26", "2026-11-28", listOf("nov-${sam.uid}"))
+    }
+
+    /**
+     * A second users document on the same email that nothing links to theirs (known issue #722): the rules refuse its
+     * bookings, and asking for them refused all of them, so nothing could be signed. Their own and their Operatives row's
+     * are read and signed for; the second document's (`b2`) are left out, as on web.
+     */
+    @Test fun anOperativeWithAnUnlinkedSecondLoginSignsTheirOwnBookings() = runBlocking<Unit> {
+        rig()
+        signs(bea, enforced = true, "2026-12-01", "2026-12-15", listOf("b1-${bea.uid}", "b3-${bea.uid}"))
     }
 
     @Test fun aManagersTimesheetHasTheirSiteBookingsWithTheSwitchOn() = runBlocking<Unit> {

@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -92,12 +95,14 @@ data class UserEdit(
     val sensitive: Pair<String, String>? = null,
     /** The trade, when it was changed (only where `editUserAccess(...).sections.trade`, 1.146.0 P303). */
     val trade: TradePick? = null,
+    /** The person's own leave figures that changed (parity A64; only where `editUserAccess(...).sections.allowance`). */
+    val leave: LeaveEntitlementChange? = null,
     /** The last save left the person's own roster row behind ([UserEditSave.SavedRowNotUpdated]): copy it again. */
     val retryRow: Boolean = false,
 ) {
     val hasChanges: Boolean
         get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
-            trade != null || retryRow || loaded.repairLevel != null
+            trade != null || leave != null || retryRow || loaded.repairLevel != null
 }
 
 /** Edit user's view of [UserEditor], so its controller is tested with a fake. */
@@ -116,8 +121,10 @@ interface UserEditing {
  *    `lineManagerRequiredError` on the person as saved, as iOS checks them first.
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
- *    `next` holds `permissionsWriteMap(draft, level)` (the map and each top-level toggle), `annualLeaveEnabled`, the
- *    trade (`tradeTypePreset` / `tradeTypeCustom`, null when cleared; checked first with `editUserTradeError`) and, in
+ *    `next` holds only the toggles that changed (`permissionsWriteMap` of the stored person against the draft; each as
+ *    `{key}` and `permissions.{key}`, iOS `patchChangedUserPermissions`), `annualLeaveEnabled`, the
+ *    trade (`tradeTypePreset` / `tradeTypeCustom`, null when cleared; checked first with `editUserTradeError`), the
+ *    person's own leave figures and start date ([leaveEntitlementFields], checked first; only what changed) and, in
  *    the person's home organisation (`orgLineManagerEditTarget` "users"), the line manager fields
  *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
@@ -127,7 +134,8 @@ interface UserEditing {
  *    actor `staff`; RULEBOOK §11, web `syncLinkedOperative`). One that does not go through (or is not confirmed) never
  *    stops what follows; the save ends [UserEditSave.SavedRowNotUpdated], or a later failure says the row was left.
  * 4c. A deactivated person comes off their jobs (`jobManagerRemovalWrites`), after the row copy.
- * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`.
+ * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`, then the old copies on the
+ *    person's `users/{uid}` removed ([TaxIdsSave]).
  *
  * Each later step runs only once the one before it is confirmed, as web `sequenceProfileSave`.
  */
@@ -139,7 +147,10 @@ class UserEditor(
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
     /** The copy onto the person's own roster row after a save (RULEBOOK §11); null: the row is never copied, and says so. */
     private val rowCopier: LinkedRowCopier? = null,
+    /** Where a VAT / UTR save the server confirms late removes the old copies; it outlives the page. */
+    lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : UserEditing, ManagedJobsRemoval {
+    private val taxIds = TaxIdsSave(engine, writer, lateScope)
 
     /** A deleted person's jobs ([UserDeleter] step 4): `jobManagerRemovalWrites`, as after a deactivation. */
     override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave =
@@ -172,6 +183,14 @@ class UserEditor(
             ) ?: return UserEditSave.RulesUnavailable
             error.value?.let { return UserEditSave.Refused(it) }
         }
+        val leaveFields = edit.leave?.let { change ->
+            val current = loaded.entitlement ?: return UserEditSave.RulesUnavailable
+            when (val fields = leaveEntitlementFields(engine, current, change)) {
+                null -> return UserEditSave.RulesUnavailable
+                is LeaveEntitlementFields.Refused -> return UserEditSave.Refused(fields.message)
+                is LeaveEntitlementFields.Fields -> fields.next
+            }
+        }.orEmpty()
         if (edit.active == false) {
             val block = engine.lineManagerChangeBlock(loaded.stored, loaded.storedRoster, personAccessChange(DEACTIVATE))
                 ?: return UserEditSave.RulesUnavailable
@@ -194,7 +213,7 @@ class UserEditor(
         }
 
         // 3. The profile batch.
-        val profile = profileOps(session, loaded, edit, lineManagerRecord) ?: return stopped(failedRules(partly))
+        val profile = profileOps(session, loaded, edit, lineManagerRecord, leaveFields) ?: return stopped(failedRules(partly))
         when (profile) {
             is ProfileOps.Refused -> return stopped(if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message))
             is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {
@@ -256,16 +275,16 @@ class UserEditor(
         }
     }
 
-    /** VAT and UTR (`sensitiveProfileWriteFields` to `sensitiveProfileDocPath`). Null: saved. */
+    /** VAT and UTR (`sensitiveProfileWriteFields` to `sensitiveProfileDocPath`), then the old copies off. Null: saved. */
     private suspend fun sensitiveStep(session: Session, loaded: EditUserState.Ready, vat: String, utr: String, partly: Boolean): UserEditSave? {
-        val path = engine.sensitiveProfileDocPath(loaded.stored.text("id").orEmpty()) ?: return failedRules(partly)
+        val personId = loaded.stored.text("id").orEmpty()
+        val path = engine.sensitiveProfileDocPath(personId) ?: return failedRules(partly)
         val fields = when (val built = engine.sensitiveProfileWriteFields(utr, vat, session.uid)) {
             null -> return failedRules(partly)
             is SensitiveProfileWrite.Refused -> return UserEditSave.Failed(built.error, partly)
             is SensitiveProfileWrite.Fields -> built.fields
         }
-        val result = writer.setDocument(path, fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-        return when (val out = outcome(result, partly)) {
+        return when (val out = outcome(taxIds.save(personId, path, fields, session.uid), partly)) {
             is UserEditSave.Saved, UserEditSave.PendingSync -> null
             else -> out
         }
@@ -351,18 +370,26 @@ class UserEditor(
     }
 
     /** The profile batch's writes (null: no rulebook answer). */
-    private suspend fun profileOps(session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?): ProfileOps? {
+    private suspend fun profileOps(
+        session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?, leave: Map<String, JsonElement>,
+    ): ProfileOps? {
         val id = loaded.stored.text("id").orEmpty()
         val next = LinkedHashMap<String, JsonElement>()
         val ops = mutableListOf<BatchWrite>()
         edit.toggles?.let { toggles ->
-            val draft = withToggles(loaded.stored, toggles)
-            val map = engine.permissionsWriteMap(draft, loaded.level) ?: return null
-            next["permissions"] = map
-            map.forEach { (key, value) -> next[key] = value }
+            // Only the toggles whose rulebook value changed, never one the stored document merely lacks: `firestore.rules`
+            // lets a manager with Operatives change a fixed list of an operative's keys, and one key outside it refuses
+            // the whole save (known issue #717). Dotted, so another device's change to another toggle stays.
+            val before = engine.permissionsWriteMap(loaded.stored, loaded.level) ?: return null
+            val after = engine.permissionsWriteMap(withToggles(loaded.stored, toggles), loaded.level) ?: return null
+            after.filter { (key, value) -> before[key] != value }.forEach { (key, value) ->
+                next[key] = value
+                next["permissions.$key"] = value
+            }
         }
         edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
         edit.trade?.let { next.putAll(tradeFields(it)) }
+        next.putAll(leave)
         if (edit.lineManagers != null) {
             val record = lineManagerRecord ?: return null
             val target = engine.orgLineManagerEditTarget(session.organizationId, loaded.stored["organizationId"]) ?: return null

@@ -22,6 +22,7 @@ import us.projectplanner.android.data.PersonalAuditItemView
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.SiteAuditItemView
+import us.projectplanner.android.data.SiteAuditJob
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
 import us.projectplanner.android.data.SiteJob
@@ -76,21 +77,21 @@ class SiteAuditContentTest {
     @Test fun theHubBrowsesAndOpensPersonal() {
         val browsed = mutableListOf<String>()
         var personal = 0
-        rule.setContent { SiteAuditHubScreen(onBack = {}, onBrowse = { browsed += it }, onPersonal = { personal++ }) }
+        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = { browsed += it }, onPersonal = { personal++ }, timeZone = "Europe/London") }
         rule.onNodeWithTag("siteAudit.smallWorks").performClick()
         rule.onNodeWithTag("siteAudit.personal").performClick()
         assertEquals(listOf("smallWorks"), browsed)
         assertEquals(1, personal)
     }
 
-    /** An operative's audits have no rule yet: the two lists that could only fail are not offered (known issue #25). */
-    @Test fun anOperativeIsOfferedOnlyTheirOwnAudits() {
-        var personal = 0
-        rule.setContent { SiteAuditHubScreen(onBack = {}, onBrowse = {}, onPersonal = { personal++ }, browse = false) }
-        rule.onNodeWithTag("siteAudit.projects").assertDoesNotExist()
-        rule.onNodeWithTag("siteAudit.smallWorks").assertDoesNotExist()
-        rule.onNodeWithTag("siteAudit.personal").performClick()
-        assertEquals(1, personal)
+    /** The reference its report prints (`siteAuditReferenceCode`), each photo's day (`siteAuditItemTakenMs`) and its annotations. */
+    @Test fun theDetailShowsTheReferenceAndWhenEachPhotoWasTaken() {
+        val dated = audit.copy(reference = "SA-P1-1796634000", items = listOf(audit.items.first().copy(takenText = "7 Dec 2026", annotations = "Left of the door")))
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page.copy(audits = listOf(dated))), "a1", onBack = {}, onOpenPhoto = {}) }
+        rule.onNodeWithText("SA-P1-1796634000").assertExists()
+        rule.onNodeWithTag("siteAuditDetail.item.i1.taken", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Taken 7 Dec 2026").assertExists()
+        rule.onNodeWithText("Left of the door").assertExists()
     }
 
     @Test fun personalAuditsWithTheRulebooksNote() {
@@ -106,7 +107,7 @@ class SiteAuditContentTest {
 
     @Test fun jobsBrowser() {
         val opened = mutableListOf<String>()
-        rule.setContent { SiteAuditJobsContent(PageState.Ready(listOf(AuditJobRow("p1", "P1", "High Street", "1 High St"))), "projects", onBack = {}, onOpen = { opened += it }) }
+        rule.setContent { SiteAuditJobsContent(PageState.Ready(listOf(SiteAuditJob("p1", "projects", "P1", "High Street", "1 High St"))), "projects", onBack = {}, onOpen = { opened += it }) }
         rule.onNodeWithTag("siteAuditJobs.row.p1").performClick()
         assertEquals(listOf("p1"), opened)
     }

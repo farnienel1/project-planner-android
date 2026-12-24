@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.job
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -55,6 +59,23 @@ class JobDetailContentTest {
     private var locations = 0
 
     private fun show(ui: JobUi) = rule.setContent { JobDetailContent(ui, onBack = {}, onOpenTile = { opened += it }, onOpenLocation = { locations++ }) }
+
+    /** A notice's section (iOS `applyCatalogueDeepLinkFocus`): opened once the job shows, once, and only a tile this person has. */
+    @Test fun aNoticesSectionOpensOnceTheJobShows() {
+        var ui by mutableStateOf<JobUi>(JobUi.Loading)
+        var tile by mutableStateOf(JobTile.Deadlines)
+        rule.setContent { key(tile) { OpenStartTile(ui, tile) { opened += it } } }
+        rule.waitForIdle()
+        assertEquals("not before the job shows", emptyList<JobTile>(), opened)
+        ui = ready()
+        rule.waitForIdle()
+        ui = ready(daysLeft = 11)
+        rule.waitForIdle()
+        assertEquals(listOf(JobTile.Deadlines), opened)
+        tile = JobTile.Variations
+        rule.waitForIdle()
+        assertEquals("no Variations tile: the job stays", listOf(JobTile.Deadlines), opened)
+    }
 
     @Test fun theHeroAndTiles() {
         show(ready())
@@ -128,6 +149,24 @@ class JobDetailContentTest {
         rule.setContent { JobLocationContent(ready(location = null, mapsUrl = null), onBack = {}) }
         rule.onNodeWithTag("jobLocation.address").assertTextEquals("Site Location not available")
         rule.onNodeWithTag("jobLocation.maps").assertDoesNotExist()
+    }
+
+    /** Known issue #491 (7): the small button for whoever has the Active users tile, and nobody else. */
+    @Test fun theLocationPageOpensActiveUsers() {
+        var opens = 0
+        val withTile = ready().let { it.copy(tiles = it.tiles + JobTileUi(JobTile.ActiveUsers, 3, danger = false)) }
+        rule.showUnderEachCondition(content = { JobLocationContent(withTile, onBack = {}, onOpenActiveUsers = { opens++ }) }) { condition ->
+            rule.onNodeWithTag("jobLocation.activeUsers").assertUsable()
+            rule.textOf("jobLocation.activeUsers").assertTextNotCut()
+            if (condition.dark) rule.textOf("jobLocation.activeUsers").assertStandsOutInDark()
+        }
+        rule.onNodeWithTag("jobLocation.activeUsers").performClick()
+        assertEquals(1, opens)
+    }
+
+    @Test fun withoutTheActiveUsersTileTheLocationPageHasNoButton() {
+        rule.setContent { JobLocationContent(ready(), onBack = {}) }
+        rule.onNodeWithTag("jobLocation.activeUsers").assertDoesNotExist()
     }
 
     @Test fun theLocationPageHandsTheRulebooksLinkToMaps() {

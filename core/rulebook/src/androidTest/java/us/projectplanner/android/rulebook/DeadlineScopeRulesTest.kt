@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,7 +18,8 @@ import org.junit.runner.RunWith
 
 /**
  * Who sees which deadline and when it was added (DeadlineRules.kt, 1.148.0, Android P21 / P26, known issue #17) answer
- * from the real packed rulebook with the contract's own samples (`ruleCalls` "scopedDeadlines" / "deadlineCreatedAt").
+ * from the real packed rulebook with the contract's own samples (`ruleCalls` "scopedDeadlines" / "deadlineCreatedAt"),
+ * and so does who may change one ("canManageDeadlines", 1.166.0).
  * iOS main cd9b924 still decides both in Swift (`DLStore.scopedItems`, `DLModels.createdAt`).
  */
 @RunWith(AndroidJUnit4::class)
@@ -48,6 +50,19 @@ class DeadlineScopeRulesTest {
         val items = listOf(JsonObject(mapOf("id" to JsonPrimitive("D-1"), "assigneeUserIds" to JsonArray(listOf(JsonPrimitive("u-x"))))))
         assertEquals(items, engine.scopedDeadlines(items, null, emptyList()))
         assertEquals(emptyList<JsonObject>(), engine.scopedDeadlines(emptyList(), null, emptyList()))
+    }
+
+    /** Who may add and change a deadline (1.166.0, P630): the contract's six people. */
+    @Test fun everyCanManageDeadlinesSampleAnswersAsTheContract() = runTest {
+        val all = samples("canManageDeadlines")
+        assertTrue("the contract has samples", all.size >= 6)
+        all.forEach { sample ->
+            assertEquals(
+                sample.getValue("name").jsonPrimitive.content,
+                sample.getValue("expected").jsonPrimitive.boolean,
+                engine.canManageDeadlines(sample.getValue("args").jsonArray.single().jsonObject),
+            )
+        }
     }
 
     @Test fun everyCreatedAtSampleAnswersAsTheContract() = runTest {

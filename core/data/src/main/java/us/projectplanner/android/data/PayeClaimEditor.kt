@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.claimEvidenceRemoved
 import us.projectplanner.android.rulebook.expenseUpdateWriteFields
 import us.projectplanner.android.rulebook.expenseValidationError
 import us.projectplanner.android.rulebook.expenseWriteFields
+import us.projectplanner.android.rulebook.parseOrganizationName
 import us.projectplanner.android.rulebook.parsePayeClaimReports
 import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.payeClaimReportSnapshot
@@ -367,12 +368,16 @@ class PayeClaimEditor(
         val unavailable = ClaimReportOutcome.NotSaved(ClaimOutcome.RulesUnavailable)
         val collection = engine.textConstant("PAYE_CLAIM_REPORTS_COLLECTION") ?: return unavailable
         val userName = personName(subject) ?: return unavailable
+        // The company's name as its record holds it now, else the one this session opened with (web `orgDoc?.name ??
+        // organization.name`): the saved report is a frozen copy, so an old name would stay on it.
+        val companyName = (reader.serverThenCache("organizations/${session.organizationId}") as? DocumentRead.Found)
+            ?.let { engine.parseOrganizationName(FirestoreJson.document(it.data)) }?.takeIf(String::isNotBlank) ?: session.organizationName
         val input = JsonObject(
             mapOf(
                 "kind" to JsonPrimitive(kind),
                 "userId" to JsonPrimitive(subject.text("id").orEmpty()),
                 "userName" to JsonPrimitive(userName),
-                "companyName" to JsonPrimitive(session.organizationName),
+                "companyName" to JsonPrimitive(companyName),
                 "currency" to JsonPrimitive(currency),
                 "rangeStart" to JsonPrimitive(rangeStart),
                 "rangeEnd" to JsonPrimitive(rangeEnd),

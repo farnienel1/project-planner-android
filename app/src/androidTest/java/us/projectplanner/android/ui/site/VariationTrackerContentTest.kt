@@ -1,24 +1,38 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.VariationJob
 import us.projectplanner.android.data.VariationTracker
+import us.projectplanner.android.data.VariationTrackerBase
+import us.projectplanner.android.data.VariationTrackerLabels
 import us.projectplanner.android.data.VariationTrackerRow
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
@@ -29,12 +43,12 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 
-/** The variation Tracker page (A52, iOS `VariationTrackerView`): its read side and Unlock order. */
+/** The variation Tracker page (A52, iOS `VariationTrackerView`): the rows, ↑ ↓, drag, Change number, Reopen and Unlock order. */
 @RunWith(AndroidJUnit4::class)
 class VariationTrackerContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val pinnedText = "VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved."
+    private val pinnedText = "VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved. To move it, reopen it: change its status back to Open."
     private val lockedMessage = "The order is locked. Unlock it in the tracker to move or renumber variations."
     private val note = "New variations and drags never reuse a number, and the others do not close a gap. An admin or the job's manager can give an open variation any number no live variation has, and is asked first if another variation had that number before."
 
@@ -51,6 +65,19 @@ class VariationTrackerContentTest {
         ),
         count = 3, hours = 7.5, materials = 2, evidence = 1,
         lockedMessage = lockedMessage, unlockLabel = "Unlock order", numberNote = note,
+        base = VariationTrackerBase(VariationJob("p1", "projects", "P1 · High Street"), emptyList(), JsonObject(emptyMap()), managesJob = true),
+        labels = VariationTrackerLabels("Reopen", "Change number", "Use it again"),
+    )
+
+    /** The order can be changed: v2, v3 and v5 are open, v1 and v4 keep their places. */
+    private val movable = tracker.copy(
+        orderLocked = false, lockedByName = "", lockedOn = "",
+        rows = listOf(
+            tracker.rows[0], tracker.rows[1],
+            VariationTrackerRow("v3", "VO-003", pinned = false, status = "open", heading = "Paint the hall", pinnedText = null),
+            tracker.rows[2],
+            VariationTrackerRow("v5", "VO-005", pinned = false, status = "open", heading = "Handrail to the rear stair and the landing", pinnedText = null),
+        ),
     )
 
     private fun page(t: VariationTracker? = tracker) = PageState.Ready(
@@ -60,8 +87,14 @@ class VariationTrackerContentTest {
         ),
     )
 
+    private val dragWords = "Drag an open variation to change the order. The numbers follow; Submitted and Closed keep theirs."
+
     private val unlocks = mutableListOf<Unit>()
-    private val pinned = mutableListOf<String>()
+    private val pinned = mutableListOf<Pair<String, Boolean>>()
+    private val moved = mutableListOf<Pair<String, Int>>()
+    private val dropped = mutableListOf<Pair<String, Int>>()
+    private val numbers = mutableListOf<String>()
+    private val reopened = mutableListOf<String>()
     private var dismissed = 0
 
     private fun content(
@@ -69,10 +102,15 @@ class VariationTrackerContentTest {
         gate: ActionGate? = ActionGate.Enabled,
         busy: Boolean = false,
         message: TrackerMessage? = null,
+        moving: List<VariationTrackerRow>? = null,
     ) = @androidx.compose.runtime.Composable {
         VariationTrackerContent(
             state, gate, busy, message,
-            onBack = {}, onUnlock = { unlocks += Unit }, onPinned = { pinned += it.id }, onDismiss = { dismissed++ },
+            onBack = {}, moving = moving,
+            calls = VariationTrackerCalls(
+                onUnlock = { unlocks += Unit }, onPinned = { row, mayReopen -> pinned += row.id to mayReopen }, onDismiss = { dismissed++ }, onReopen = { reopened += it.id },
+                onMoveBy = { id, by -> moved += id to by }, onMoveTo = { id, place -> dropped += id to place }, onNumber = { numbers += it.id },
+            ),
         )
     }
 
@@ -80,7 +118,7 @@ class VariationTrackerContentTest {
         rule.setContent(content())
         rule.onNodeWithText("P1 · High Street", substring = true, ignoreCase = true).assertExists()
         rule.onNodeWithText("7.5 hrs · 2 materials · 1 evidence").assertExists()
-        rule.onNodeWithText("Read-only tracker. The order and numbering can be managed on the web app.").assertExists()
+        rule.onNodeWithText(dragWords).assertExists()
         rule.onNodeWithTag("variationTracker.numberNote").assertExists()
         rule.onNodeWithText("Locked by Sam Site · 15 Nov 2026. $lockedMessage").assertExists()
         rule.onNodeWithTag("variationTracker.number.v1", useUnmergedTree = true).assertExists()
@@ -113,14 +151,16 @@ class VariationTrackerContentTest {
     }
 
     @Test fun someoneWhoMayNotReorderSeesItReadOnly() {
-        val readOnly = tracker.copy(canReorder = false, rows = tracker.rows.map { it.copy(pinnedText = null) })
+        val readOnly = movable.copy(canReorder = false, base = null, orderLocked = true, rows = tracker.rows.map { it.copy(pinnedText = null) })
         rule.setContent(content(page(readOnly)))
         rule.onNodeWithText("Admins and this job's managers change the order of the variations.").assertExists()
         rule.onNodeWithTag("variationTracker.numberNote").assertDoesNotExist()
         rule.onNodeWithTag("variationTracker.locked").assertExists()
         rule.onNodeWithTag("variationTracker.unlockOrder").assertDoesNotExist()
         rule.onNodeWithTag("variationTracker.row.v1").performClick()
-        assertTrue(pinned.isEmpty())
+        rule.onNodeWithTag("variationTracker.row.v2").performClick()
+        assertTrue(pinned.isEmpty() && numbers.isEmpty())
+        rule.onNodeWithTag("variationTracker.up.v3").assertDoesNotExist()
     }
 
     @Test fun anUnlockedOrderHasNoLockLine() {
@@ -133,7 +173,156 @@ class VariationTrackerContentTest {
         rule.setContent(content())
         rule.onNodeWithTag("variationTracker.row.v1").performClick()
         rule.onNodeWithTag("variationTracker.row.v2").performClick()
-        assertEquals(listOf("v1"), pinned)
+        // The order is locked here: the words alone, and no open row takes a new number.
+        assertEquals(listOf("v1" to false), pinned)
+        assertTrue(numbers.isEmpty())
+        rule.onNodeWithTag("variationTracker.up.v2").assertDoesNotExist()
+    }
+
+    /** Lazy items below the screen are composed before they are placed: scroll the list to each one first. */
+    private fun reach(tag: String): SemanticsNodeInteraction {
+        rule.onNodeWithTag("variationTracker.page").performScrollToNode(hasTestTag(tag))
+        return rule.onNodeWithTag(tag).performScrollTo()
+    }
+
+    @Test fun theArrowsMoveOnlyOpenVariations() {
+        rule.setContent(content(page(movable)))
+        rule.onNodeWithTag("variationTracker.tapNote").assertExists()
+        reach("variationTracker.up.v2").assertIsNotEnabled()
+        reach("variationTracker.down.v5").assertIsNotEnabled()
+        for (pinned in listOf("v1", "v4")) rule.onNodeWithTag("variationTracker.up.$pinned").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Move VO-003 up").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Move VO-003 down").performScrollTo().performClick()
+        assertEquals(listOf("v3" to -1, "v3" to 1), moved)
+        assertTrue("the row itself was not tapped", numbers.isEmpty())
+    }
+
+    @Test fun aLongPressAndDragDropsAnOpenVariationAmongTheOpenOnes() {
+        rule.setContent(content(page(movable)))
+        reach("variationTracker.row.v5")
+        val from = rule.onNodeWithTag("variationTracker.row.v5").fetchSemanticsNode().boundsInRoot
+        val to = rule.onNodeWithTag("variationTracker.row.v3").fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithTag("variationTracker.row.v5").performTouchInput {
+            down(Offset(from.width / 4, from.height / 2))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveBy(Offset(0f, -10f))
+            moveBy(Offset(0f, to.center.y - from.center.y - 5f))
+            up()
+        }
+        // Above v3 and below v2, past the closed one in between.
+        assertEquals(listOf("v5" to 1), dropped)
+        assertTrue("a drag is not a tap", numbers.isEmpty())
+    }
+
+    @Test fun aDragOnALongTrackerCountsTheRowsBelowTheScreenAsBelow() {
+        val many = (1..30).map { VariationTrackerRow("n$it", "VO-0" + "$it".padStart(2, '0'), pinned = false, status = "open", heading = "Work $it", pinnedText = null) }
+        rule.setContent(content(page(movable.copy(rows = many, count = 30))))
+        reach("variationTracker.row.n3")
+        val height = rule.onNodeWithTag("variationTracker.row.n1").fetchSemanticsNode().size.height
+        rule.onNodeWithTag("variationTracker.row.n3").performTouchInput {
+            down(Offset(width / 4f, height / 2f))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveBy(Offset(0f, -10f))
+            moveBy(Offset(0f, -1.25f * height))
+            up()
+        }
+        assertEquals(listOf("n3" to 1), dropped)
+    }
+
+    @Test fun tappingAnOpenVariationChangesItsNumber() {
+        rule.setContent(content(page(movable)))
+        reach("variationTracker.row.v3").performTouchInput { click(Offset(width / 4f, height / 2f)) }
+        reach("variationTracker.row.v1").performClick()
+        assertEquals(listOf("v3"), numbers)
+        assertEquals("Reopen may be offered", listOf("v1" to true), pinned)
+    }
+
+    @Test fun whileAChangeSavesItsOrderShowsAndNothingElseStarts() {
+        val moving = listOf(movable.rows[0], movable.rows[2].copy(number = "VO-002"), movable.rows[1].copy(number = "VO-003"), movable.rows[3], movable.rows[4])
+        rule.setContent(content(page(movable), busy = true, moving = moving))
+        reach("variationTracker.up.v2").assertIsNotEnabled()
+        rule.onNodeWithTag("variationTracker.number.v3", useUnmergedTree = true).assertTextEquals("VO-002")
+        rule.onNodeWithTag("variationTracker.number.v2", useUnmergedTree = true).assertTextEquals("VO-003")
+        reach("variationTracker.row.v3").performTouchInput { click(Offset(width / 4f, height / 2f)) }
+        assertTrue(numbers.isEmpty())
+    }
+
+    @Test fun offlineNothingMoves() {
+        rule.setContent(content(page(movable), gate = ActionGate.Disabled("Connect to the internet to change this")))
+        rule.onNodeWithText("Connect to the internet to change this").assertExists()
+        rule.onNodeWithTag("variationTracker.up.v3").assertDoesNotExist()
+        rule.onNodeWithTag("variationTracker.tapNote").assertDoesNotExist()
+        reach("variationTracker.row.v1").performClick()
+        assertEquals(listOf("v1" to false), pinned)
+    }
+
+    @Test fun reopenIsBesideThePinnedWords() {
+        rule.setContent(content(page(movable), message = TrackerMessage(pinnedText, TrackerMessage.Tone.Locked, reopen = movable.rows[0])))
+        reach("variationTracker.message.reopen").assertIsEnabled().performClick()
+        assertEquals(listOf("v1"), reopened)
+    }
+
+    @Test fun aMessageWithoutARowToReopenHasNoReopen() {
+        rule.setContent(content(page(movable), message = TrackerMessage("Order saved. No numbers changed.", TrackerMessage.Tone.Ok)))
+        rule.onNodeWithTag("variationTracker.message.reopen").assertDoesNotExist()
+    }
+
+    // MARK: - Change number
+
+    private val saves = mutableListOf<Boolean>()
+    private var typed = ""
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    private fun number(ui: NumberChangeUi) = @androidx.compose.runtime.Composable {
+        // As in the sheet, whose window a screen test cannot draw into.
+        Surface(color = BottomSheetDefaults.ContainerColor) {
+            VariationNumberBody(ui, movable.labels, onType = { typed = it }, onCancel = { dismissed++ }, onSave = { saves += it })
+        }
+    }
+
+    @Test fun theNumberIsTypedOverAndSaved() {
+        rule.setContent(number(NumberChangeUi(movable.rows[1], typed = "VO-002")))
+        rule.onNodeWithTag("variationNumberChange.title").assertTextEquals("Change number")
+        rule.onNodeWithTag("variationNumberChange.field").performTextReplacement("9")
+        assertEquals("9", typed)
+        rule.onNodeWithTag("variationNumberChange.error").assertDoesNotExist()
+        rule.onNodeWithTag("variationNumberChange.save").performClick()
+        rule.onNodeWithTag("variationNumberChange.cancel").performClick()
+        assertEquals(listOf(false) to 1, saves to dismissed)
+    }
+
+    @Test fun whileTheNumberSavesTheSheetWaits() {
+        rule.setContent(number(NumberChangeUi(movable.rows[1], typed = "9", saving = true)))
+        for (control in listOf("field", "save", "cancel")) rule.onNodeWithTag("variationNumberChange.$control").assertIsNotEnabled()
+    }
+
+    @Test fun usingANumberAgainIsAQuestion() {
+        var kept = 0
+        rule.setContent { VariationReuseDialog("Use VO-009 again for this variation?", movable.labels, onUse = { saves += true }, onKeep = { kept++ }) }
+        rule.onNodeWithText("Use VO-009 again for this variation?").assertIsDisplayed()
+        rule.onNodeWithText("Use it again").performClick()
+        rule.onNodeWithTag("variationNumberChange.keep").performClick()
+        assertEquals(listOf(true) to 1, saves to kept)
+    }
+
+    @Test fun changeNumberIsUsableUnderEachCondition() {
+        val refused = TrackerMessage("VO-001 is already used on this job. Pick another number.", TrackerMessage.Tone.Warn)
+        rule.showUnderEachCondition(content = number(NumberChangeUi(movable.rows[1], typed = "1", error = refused))) { _ ->
+            for (tag in listOf("title", "error")) rule.onNodeWithTag("variationNumberChange.$tag").performScrollTo().assertUsable().assertTextNotCut()
+            for (tag in listOf("cancel", "save", "field")) rule.onNodeWithTag("variationNumberChange.$tag").performScrollTo().assertUsable()
+        }
+    }
+
+    @Test fun movingIsUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = content(page(movable), message = TrackerMessage(pinnedText, TrackerMessage.Tone.Locked, reopen = movable.rows[0]))) { _ ->
+            reach("variationTracker.tapNote").assertUsable().assertTextNotCut()
+            reach("variationTracker.message.reopen").assertUsable()
+            movable.rows.forEach { row ->
+                reach("variationTracker.row.${row.id}").assertUsable()
+                rule.onNodeWithTag("variationTracker.number.${row.id}", useUnmergedTree = true).assertTextNotCut()
+                if (!row.pinned) for (arrow in listOf("up", "down")) reach("variationTracker.$arrow.${row.id}").assertUsable()
+            }
+        }
     }
 
     @Test fun theBannerShowsTheMessageAndCloses() {
@@ -149,7 +338,7 @@ class VariationTrackerContentTest {
     }
 
     @Test fun withoutTheJobTheTrackerSaysItIsReadOnly() {
-        rule.setContent(content(page(tracker.copy(jobLoaded = false, canReorder = false))))
+        rule.setContent(content(page(tracker.copy(jobLoaded = false, canReorder = false, base = null))))
         rule.onNodeWithText("Read-only tracker. The order and numbering can be managed on the web app.").assertExists()
     }
 

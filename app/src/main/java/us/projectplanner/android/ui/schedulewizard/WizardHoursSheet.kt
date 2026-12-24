@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.payrollMultipliedHoursEach
 import us.projectplanner.android.rulebook.saveHoursLabel
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
+import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.clock
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.minutesOf
 import us.projectplanner.android.ui.booking.BookingEditorUi
@@ -134,6 +135,8 @@ class WizardHoursSheet(
         /** The time the sheet opened on where `bookingWheelTimes` moved the wheel off it; else null. */
         val keepStart: String? = null,
         val keepEnd: String? = null,
+        /** `midnightFinish`: the sheet opened on a 24:00 finish, so its End wheel offers 24:00. */
+        val midnight: Boolean = false,
         val breakOn: Boolean = true,
         val rate: Double? = null,
         val openField: TimeField? = null,
@@ -188,7 +191,7 @@ class WizardHoursSheet(
             val times = if (start != null && end != null) start to end else input.opening
             val wheels = engine.bookingWheelTimes(times.first, times.second)
             val startMinutes = minutesOf(wheels?.start)
-            val endMinutes = minutesOf(wheels?.end)
+            val endMinutes = wheels?.let(BookingEditorController::finishMinutes)
             if (wheels == null || startMinutes == null || endMinutes == null) {
                 load.value = Load.Failed
                 return@launch
@@ -198,6 +201,7 @@ class WizardHoursSheet(
                 end = endMinutes,
                 keepStart = times.first.trim().takeIf { wheels.startMoved },
                 keepEnd = times.second.trim().takeIf { wheels.endMoved },
+                midnight = wheels.midnightFinish,
                 // iOS `initialBreakIncluded`: on for new hours, else the hours' own switch.
                 breakOn = !(initial?.breakRemoved ?: false),
                 rate = initial?.rate,
@@ -400,6 +404,7 @@ class WizardHoursSheet(
             endText = clock(i.end),
             startMinutes = i.start,
             endMinutes = i.end,
+            midnightFinish = i.midnight,
             glance = glance,
             dayBreakLabel = if (showsBreak) f.breakText?.text("label") else null,
             timeline = timeline,

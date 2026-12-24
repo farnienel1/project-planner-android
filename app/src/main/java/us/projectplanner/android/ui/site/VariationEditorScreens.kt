@@ -786,7 +786,7 @@ internal fun VariationTradesContent(trades: List<String>, onChoose: (String) -> 
 
 // MARK: - The list's and the detail page's parts
 
-/** iOS "Add variation" at the foot of the list, greyed out with the reason when the job shows no name ([VariationEditorController.canAdd]). */
+/** iOS "Add variation" at the foot of the list, greyed out with the reason while the job's details are not loaded ([VariationEditorController.canAdd]). */
 @Composable
 internal fun AddVariationBar(enabled: Boolean, onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(PPInk.Page).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
