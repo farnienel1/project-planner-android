@@ -149,8 +149,8 @@ sealed interface EditUserState {
         /** The organisation's `creatorUserId` (`userDeleteRefusal`'s `creatorUserId`), null when it names none. */
         val creatorUserId: String? = null,
         /**
-         * iOS Edit user's "Delete user" button: the viewer may edit the person (`editUserAccess(...).canEdit`), the person
-         * is not the Super Admin (`editUserAccess(...).targetIsSuperAdmin`), and `userDeleteRefusal` is null (`canDeleteUser`).
+         * iOS Edit user's "Delete user" button: the person is not the Super Admin (`editUserAccess(...).targetIsSuperAdmin`)
+         * and `userDeleteRefusal` is null (`canDeleteUser`). Somebody the viewer may not edit can still be theirs to delete.
          */
         val canDelete: Boolean = false,
         /**
@@ -344,8 +344,9 @@ class EditUserData(
             val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
             UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives) ?: return unavailable
         }
-        // Edit user's own gate is unchanged here (known issue #462).
-        val canDelete = access.canEdit && !superAdmin && deleteRefusal.value == null
+        // As the iPhone's button (`canDeleteUser`, never on the Super Admin's page): whoever the rule lets delete has it on
+        // the read only page too, as on their row in Manage users (known issue #462).
+        val canDelete = !superAdmin && deleteRefusal.value == null
 
         // The trade (1.146.0, P303): the picker's list only where `sections.trade` lets the viewer change it.
         val tradeTypes = if (access.sections.trade) engine.staffTradeTypes() ?: return unavailable else emptyList()
