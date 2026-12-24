@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
+import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.ui.components.PPInk
 
 /**
