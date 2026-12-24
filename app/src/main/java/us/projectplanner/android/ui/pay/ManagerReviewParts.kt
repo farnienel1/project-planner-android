@@ -117,6 +117,23 @@ internal fun lateKey(entry: SheetEntry) = "late:${entry.id}"
 internal const val SIGN_KEY = "sign"
 internal const val CANCEL_KEY = "cancelChanges"
 internal const val REVISION_KEY = "revision"
+internal const val REBUILD_KEY = "rebuildSignedCopy"
+
+/**
+ * A signed copy frozen with no labour lines is saved built again once per visit to the sheet [doc] (web `rebuildTried`, iOS
+ * `snapshotRebuildTried`): [rebuild] runs once [needed], as soon as the page is [idle], so never under an open box or save.
+ */
+@Composable
+internal fun RebuildSignedCopyOnce(doc: String, needed: Boolean, idle: Boolean, rebuild: () -> Unit) {
+    var tried by rememberSaveable(doc) { mutableStateOf(false) }
+    val due = needed && idle && !tried
+    LaunchedEffect(doc, due) {
+        if (due) {
+            tried = true
+            rebuild()
+        }
+    }
+}
 
 /**
  * Review Timesheet once the pay run's bookings and pay are read (parity A67; iOS `OperativeTimesheetReviewView`,

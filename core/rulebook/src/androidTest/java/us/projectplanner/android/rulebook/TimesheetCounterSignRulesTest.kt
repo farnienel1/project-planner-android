@@ -142,6 +142,37 @@ class TimesheetCounterSignRulesTest {
         assertEquals(listOf("E1", "L1"), counted(exported = null, of = signedOff(""","exportedAt":{"seconds":1797300000,"nanoseconds":0}""")))
     }
 
+    /**
+     * Known issue #885. The contract has no case of `timesheetSnapshotNeedsRebuild`; these are web's own (`canonical.test.ts` 1.43.0,
+     * `timesheet154.test.ts`), with the live lines read by `timesheetSignedLiveLines` from `timesheetPayrollLines`' as the app does.
+     */
+    @Test fun aSignedCopyWithoutItsLabourIsBuiltAgainOnlyWhenTheBookingsWereThere() = runTest {
+        val approved = 1794301200000 // 10 Nov 2026, 09:00 UTC
+        val created = 1793692800000 // 3 Nov, 08:00
+        val updated = 1793779200000 // 4 Nov, 08:00
+        val later = 1794384000000 // 11 Nov, 08:00
+        fun line(created: Long?, updated: Long?, paye: Boolean = false, place: Boolean = false) =
+            """{"id":"op-b1-normal","amount":255,"isPayeDay":$paye,"scheduleOptionPlace":$place,"bookingCreatedAtMs":$created,"bookingUpdatedAtMs":$updated}"""
+        suspend fun asked(sheet: String, vararg lines: String): Boolean? =
+            engine.timesheetSnapshotNeedsRebuild(json(sheet), engine.timesheetSignedLiveLines(list(lines.joinToString(",", "[", "]")))!!)
+        val empty = """{"weeklyReportOverride":{"lines":[],"approvedAt":{"seconds":${approved / 1000},"nanoseconds":0}},"exportedAt":null,"managerSignedAt":null}"""
+        val there = line(created, updated)
+        assertEquals("the booking was there when it was signed", true, asked(empty, there))
+        assertEquals("when it was signed, from the sheet", true, asked("""{"weeklyReportOverride":{"lines":[]},"exportedAt":null,"managerSignedAt":$approved}""", there))
+        assertEquals("a job's booking beside an office day", true, asked(empty, line(created, updated, place = true), there))
+        for ((why, answer) in listOf(
+            "booked since" to asked(empty, line(later, later)),
+            "moved into the pay run since" to asked(empty, line(created, later)),
+            "its times are not known" to asked(empty, line(created, null), line(null, updated)),
+            "a PAYE day" to asked(empty, line(created, updated, paye = true)),
+            "an office day alone" to asked(empty, line(created, updated, place = true)),
+            "no labour" to asked(empty),
+            "nobody signed" to asked("""{"weeklyReportOverride":{"lines":[]},"exportedAt":null,"managerSignedAt":null}""", there),
+            "the copy has its labour" to asked("""{"weeklyReportOverride":{"lines":[{"id":"op-b1-normal"}],"approvedAt":$approved},"exportedAt":null,"managerSignedAt":$approved}""", there),
+            "exported" to asked("""{"weeklyReportOverride":{"lines":[],"approvedAt":$approved},"exportedAt":$later,"managerSignedAt":$approved}""", there),
+        )) assertEquals(why, false, answer)
+    }
+
     /** RULEBOOK §13: the person, and nobody when they signed it themselves. */
     @Test fun theSignedNoticeGoesToThePerson() = runTest {
         val sam = json("""{"id":"u1","firstName":"Sam","surname":"Self","email":"sam@example.test","role":"operative","operativeMode":true,"isActive":true}""")

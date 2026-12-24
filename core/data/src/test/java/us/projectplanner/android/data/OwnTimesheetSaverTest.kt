@@ -16,6 +16,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
@@ -267,6 +269,77 @@ class OwnTimesheetSaverTest {
         val plan = input("timesheetSavePlan")
         assertEquals(copy, plan["next"]!!.jsonObject["weeklyReportOverride"])
         assertEquals(JsonPrimitive(false), plan["subjectHasLineManager"])
+    }
+
+    /** Signed before the bookings loaded by somebody who signs their own: the signed copy has no labour lines (known issue #885). */
+    private val frozen = json("""{"operativeSignedAt":"2026-12-01T09:00:00.000Z","weeklyReportOverride":{"lines":[],"expenses":[{"id":"e1","amount":12.5}]}}""")
+    private val rebuilt = json("""{"approvedAtMs":1,"lines":[{"id":"op-b9-normal","amount":255}]}""")
+    private fun rebuilding(vararg changes: Pair<String, JsonElement>) = answers(
+        "timesheetSelfSigned" to JsonPrimitive(true),
+        "timesheetSnapshotStep" to json("""{"collectLines":true,"rebuildSnapshot":false,"refreshSignedMoney":false}"""),
+        "timesheetSignedSnapshot" to JsonObject(mapOf("unchanged" to JsonPrimitive(false), "signedCopy" to rebuilt)),
+        "timesheetSavePlan" to json("""{"action":"update","update":{"weeklyReportOverride":$rebuilt},"deleteKeys":[],"timestampFields":[],"serverTimestampFields":["updatedAt"],
+            "withWriteMetadata":true,"refusal":null,"signatureRemoved":false,"entryReviews":null}"""),
+        "parseTimesheetStatusFields" to json("""{"exportedAtMs":null,"managerSignedAtMs":null}"""),
+        "timesheetSnapshotNeedsRebuild" to JsonPrimitive(true),
+        *changes,
+    )
+
+    /** RULEBOOK §8 1.43.0 (web `TimesheetPeriodPage` on one's own sheet, iOS `MyTimesheetView`): their own visit saves it built again. */
+    @Test fun aSelfSignedPersonsCopyWithoutItsLabourIsBuiltAgain() = runTest {
+        val r = rig(rebuilding(), stored = frozen)
+        assertNull(r.saver.rebuildSignedCopy(session, request()))
+        assertEquals(json("""{"weeklyReportOverride":${frozen["weeklyReportOverride"]},"exportedAt":null,"managerSignedAt":null}"""), asked.getValue("timesheetSnapshotNeedsRebuild")[0])
+        assertEquals(liveLines, asked.getValue("timesheetSnapshotNeedsRebuild")[1])
+        assertEquals("no signature", JsonPrimitive("save"), input("timesheetSnapshotStep")["action"])
+        assertEquals("the rule's own lines, whole", lines, input("timesheetSignedSnapshot")["lines"])
+        val plan = input("timesheetSavePlan")
+        assertEquals(listOf(frozen, loaded(frozen), JsonObject(loaded(frozen) + ("weeklyReportOverride" to rebuilt))), listOf("stored", "loaded", "next").map(plan::get))
+        assertEquals(listOf(JsonPrimitive(false), JsonPrimitive(false)), listOf("writerIsReviewer", "subjectHasLineManager").map(plan::get))
+        assertFalse("nobody signs", "bookingsShown" in plan)
+        assertFalse("nobody signs", "timesheetOwnerSignNext" in asked)
+        assertEquals(setOf("weeklyReportOverride", "updatedAt", "updatedBy", "updatedFrom"), r.sink.committedUpdates.single().second.keys)
+        assertTrue(r.told.sheets.isEmpty())
+    }
+
+    /** The rule makes no signed copy of a sheet that is no longer fully signed: the empty one goes, and nothing else changes. */
+    @Test fun aCopyTheRuleNoLongerMakesIsCleared() = runTest {
+        val r = rig(rebuilding(
+            "timesheetSignedSnapshot" to JsonNull,
+            "timesheetSavePlan" to json("""{"action":"update","update":{"weeklyReportOverride":null},"deleteKeys":[],"timestampFields":[],"serverTimestampFields":["updatedAt"],
+                "withWriteMetadata":true,"refusal":null,"signatureRemoved":false,"entryReviews":null}"""),
+        ), stored = frozen)
+        assertNull(r.saver.rebuildSignedCopy(session, request()))
+        assertEquals(JsonNull, input("timesheetSavePlan")["next"]!!.jsonObject["weeklyReportOverride"])
+        val written = r.sink.committedUpdates.single().second
+        assertEquals(setOf("weeklyReportOverride", "updatedAt", "updatedBy", "updatedFrom"), written.keys)
+        assertNull("cleared", written["weeklyReportOverride"])
+        assertTrue(r.told.sheets.isEmpty())
+    }
+
+    @Test fun aCopyThatIsNotTheirsToBuildAgainIsLeftAlone() = runTest {
+        for ((why, rules) in listOf(
+            "their line manager's visit saves it" to rebuilding("timesheetSelfSigned" to JsonPrimitive(false)),
+            "it has its labour, or is exported" to rebuilding("timesheetSnapshotNeedsRebuild" to JsonPrimitive(false)),
+        )) {
+            val r = rig(rules, stored = frozen)
+            assertNull(why, r.saver.rebuildSignedCopy(session, request()))
+            assertFalse(why, "timesheetSavePlan" in asked)
+            r.nothingHappened()
+            asked.clear()
+        }
+        for (stored in listOf(null, json("""{"managerNote":"x"}"""))) rig(rebuilding(), stored = stored).let { r ->
+            assertNull(r.saver.rebuildSignedCopy(session, request()))
+            r.nothingHappened()
+        }
+        for (rule in listOf("timesheetSnapshotNeedsRebuild", "timesheetSnapshotStep", "timesheetSignedSnapshot", "timesheetSavePlan")) {
+            val silent = rig(rebuilding() - rule, stored = frozen)
+            assertEquals(rule, SignOutcome.RulesUnavailable, silent.saver.rebuildSignedCopy(session, request()))
+            silent.nothingHappened()
+        }
+        val refused = rig(rebuilding("timesheetSavePlan" to json("""{"action":"refused","update":{},"deleteKeys":[],"timestampFields":[],"serverTimestampFields":[],"withWriteMetadata":false,"refusal":"Not saved."}""")), stored = frozen)
+        assertEquals(SignOutcome.Refused("Not saved."), refused.saver.rebuildSignedCopy(session, request()))
+        refused.nothingHappened()
     }
 
     @Test fun aCopyIsClearedOrKeptAsTheRuleSays() = runTest {

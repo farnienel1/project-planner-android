@@ -192,6 +192,27 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.review.heldForBookingCheck").assertDoesNotExist()
     }
 
+    /** A signed copy without its labour is saved built again once per visit (web and iOS), never under an open box or another save. */
+    @Test fun aFrozenSignedCopyIsBuiltAgainOncePerVisit() {
+        val asked = mutableListOf<String>()
+        var doc by mutableStateOf("timesheet_ollie_1")
+        var needed by mutableStateOf(false)
+        var idle by mutableStateOf(false)
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent { RebuildSignedCopyOnce(doc, needed, idle) { asked += doc } }
+        rule.runOnIdle { needed = true }
+        rule.runOnIdle { assertEquals("something is open", emptyList<String>(), asked) }
+        rule.runOnIdle { idle = true }
+        rule.runOnIdle { assertEquals(listOf("timesheet_ollie_1"), asked) }
+        // Its own save makes the page busy and idle again; then the phone is turned.
+        rule.runOnIdle { idle = false }
+        rule.runOnIdle { idle = true }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { assertEquals("once per visit", listOf("timesheet_ollie_1"), asked) }
+        rule.runOnIdle { doc = "timesheet_ollie_2" }
+        rule.runOnIdle { assertEquals(listOf("timesheet_ollie_1", "timesheet_ollie_2"), asked) }
+    }
+
     @Test fun aTickApprovesThatLine() {
         show(sheet())
         onSheet("pay.manager.line.op-b1-normal.approve").assertIsEnabled().performClick()
