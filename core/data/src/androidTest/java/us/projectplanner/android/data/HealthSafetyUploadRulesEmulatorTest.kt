@@ -89,7 +89,7 @@ class HealthSafetyUploadRulesEmulatorTest {
 
     private fun pdf(): UploadSource {
         val folder = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
-        val file = File.createTempFile("hs", ".pdf", folder).apply { writeBytes("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF".toByteArray()) }
+        val file = File.createTempFile("hs-upload", ".pdf", folder).apply { writeBytes("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF".toByteArray()) }
         return UploadSource(file, "Roof.pdf", "application/pdf", photo = false)
     }
 
