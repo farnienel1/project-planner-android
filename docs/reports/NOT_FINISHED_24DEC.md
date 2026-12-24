@@ -73,9 +73,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Company details: the map keeps its old centre after a change of country or address: make that change on the iPhone or web app (73).
 
 ## The phone itself
-- The reminder to submit your timesheet: only the iPhone app sends it (156). The material cut-off, a qualification about to run
-  out and deadlines now remind on an Android phone too, once each person has opened the app there; they may come a few minutes
-  late, and a deadline's reminder is not listed in Notifications (665, 666, 667, 668).
+- Reminders come on an Android phone once each person has opened the app there; they may be a few minutes late, and a deadline's
+  reminder is not listed in Notifications (665, 666, 667, 668).
 - The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
 - The app's real icon is still to come from you, before testers get the build (6).
 

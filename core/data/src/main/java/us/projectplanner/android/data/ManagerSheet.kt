@@ -69,6 +69,8 @@ data class ReviewStanding(
     val managerSigned: Boolean,
     /** Signed off before, and changed since: the line manager signs again. */
     val waitingForLineManager: Boolean,
+    /** `signedTimesheetActions(…).personMaySignAgain`: signed, and changed since, so it is back with the person to sign again. */
+    val waitingForPerson: Boolean,
     /** Only late extras wait: each decision is saved by itself, with no new signature. */
     val lateExtrasOnly: Boolean,
     val reopened: Boolean,
@@ -109,6 +111,7 @@ suspend fun RulebookEngine.reviewStanding(stored: JsonObject, change: JsonElemen
         canReview = canReview,
         managerSigned = managerSigned,
         waitingForLineManager = forLineManager,
+        waitingForPerson = actions.personMaySignAgain,
         lateExtrasOnly = lateOnly,
         reopened = reopened,
         bookingsReopened = actions.rebuildSnapshot && bookingsChanged != false,
@@ -221,6 +224,8 @@ data class ManagerSheet(
     /** The organisation's currency (`resolveOrganizationCurrency`). */
     val currency: String,
     val request: ManagerSheetRequest,
+    /** [ReviewStanding.waitingForPerson]; false until the bookings are in. */
+    val waitingForPerson: Boolean = false,
 )
 
 /**
@@ -306,6 +311,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             signerName = signerName,
             currency = currency,
             request = request,
+            waitingForPerson = standing.waitingForPerson,
         )
     }
 

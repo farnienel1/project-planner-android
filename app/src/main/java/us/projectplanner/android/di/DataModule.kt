@@ -612,6 +612,7 @@ object DataModule {
         store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
         alsoClear = siteAudits::clearOnSignOut,
+        others = siteAudits,
     )
 
     /** New site audits on jobs (parity A53): drafts under `files/site-audit-drafts`, sent on the app's scope. */
@@ -631,6 +632,7 @@ object DataModule {
         store = SiteAuditDraftStore({ File(context.filesDir, "site-audit-drafts") }),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedIn = { auth.currentUid },
+        retryDelayMs = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
