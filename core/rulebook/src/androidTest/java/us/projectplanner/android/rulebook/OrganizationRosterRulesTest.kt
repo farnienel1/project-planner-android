@@ -101,4 +101,12 @@ class OrganizationRosterRulesTest {
         assertEquals(JsonArray(emptyList()), here[1].data["assignedManagerUserIds"])
         assertEquals(people[2], here[2])
     }
+
+    /** Somebody whose document stores no company is at home where they are listed; one that names another company is not. */
+    @Test fun aDocumentThatNamesNoCompanyCountsHere() = runTest {
+        assertEquals(true, engine.ownDocumentCountsIn("ORG", null))
+        assertEquals(true, engine.ownDocumentCountsIn("ORG", JsonPrimitive("")))
+        assertEquals(true, engine.ownDocumentCountsIn("ORG", JsonPrimitive("organizations/ORG")))
+        assertEquals(false, engine.ownDocumentCountsIn("ORG", JsonPrimitive("OTHER")))
+    }
 }

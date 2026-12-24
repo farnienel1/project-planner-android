@@ -133,6 +133,9 @@ internal fun MaterialLineEditorContent(
                         Field(stringResource(R.string.material_line_item_name), form.name, required = true, placeholder = stringResource(R.string.material_line_item_name_placeholder), tag = "materialLine.itemName") { onChange(form.copy(name = it)) }
                     }
                     Field(stringResource(R.string.material_line_category), form.category, required = true, placeholder = stringResource(R.string.material_line_category_placeholder), tag = "materialLine.category") { onChange(form.copy(category = it)) }
+                    if (ui.categoryChips.isNotEmpty()) {
+                        CategoryChips(ui.categoryChips, "materialLine.chips", Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { onChange(form.copy(category = it)) }
+                    }
                     Field(null, form.brand, placeholder = stringResource(R.string.material_line_manufacturer), tag = "materialLine.manufacturer") { onChange(form.copy(brand = it)) }
                     Field(null, form.productCode, placeholder = stringResource(R.string.material_line_code_optional), tag = "materialLine.code") { onChange(form.copy(productCode = it)) }
                     Field(null, form.size, placeholder = stringResource(R.string.material_line_size_optional), tag = "materialLine.size") { onChange(form.copy(size = it)) }
@@ -457,8 +460,9 @@ private fun Field(
 
 /** iOS "Could not save" / "Could Not Delete Material" (OK), or "Couldn't load the rules — try again". */
 @Composable
-internal fun MaterialLineAlertDialog(alert: MaterialLineAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+internal fun MaterialLineAlertDialog(alert: MaterialLineAlert, onDismiss: () -> Unit, onRetry: () -> Unit, onAddAnyway: () -> Unit = {}) {
     when (alert) {
+        is MaterialLineAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is MaterialLineAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("materialLine.alert.rulesUnavailable")) },

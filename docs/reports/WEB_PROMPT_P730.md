@@ -23,4 +23,14 @@ Android does not open Edit user for such a member until this is answered (known 
 company and the field group, and answers `users`, this company's own record (with its path and fields), or refused with its
 message. `firestore.rules` must allow the same.
 
+**A small second one:** somebody whose users document stores no company is treated as at home wherever they are listed, by web
+(`fetchOrganisationRoster`) and the iPhone (`fieldMissing`) each in its own code, while `isHomeOrganization` answers no.
+Android asks `organizationLineManagerFields` (source `users`), the only export that says so. Please export one answer to
+"whose document is this here" for the roster, the level and the line manager.
+
 **Contract samples:** at home; away with an admin of this company only; away with an admin of both; no home company stored.
+
+**A question about the level (found in review).** RULEBOOK §1 gives somebody with no company stored the level in the
+company's `members` list. Web, the iPhone and Android all keep the flags on their own account instead. Please say which one
+is meant, and make the one export above give it. `firestore.rules` (`userUpdateAllowed`) also refuses an admin's save on an
+account with no `organizationId`: should an admin be able to save it?

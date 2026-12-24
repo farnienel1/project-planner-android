@@ -48,7 +48,6 @@ import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.sensitiveExportOptionLabel
-import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.rulebook.settingsHeaderText
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -111,6 +110,11 @@ data class MyProfile(
     /** `resolveSensitiveProfile(...)`'s values, unmasked, for the billing editors (iOS `SensitiveFieldDraft.saved`). */
     val vatSaved: String = "",
     val utrSaved: String = "",
+    /**
+     * False: the billing details could not be read ([TaxIdsRead.NotRead]), so [vat], [utr] and their saved values say
+     * nothing. The page shows "Billing details could not be loaded." instead of the fields and saves none.
+     */
+    val billingLoaded: Boolean = true,
     /** The live `users/{uid}` document as stored: the `before` of `userProfileWriteFields` when the mobile is saved. */
     val storedUser: JsonObject = JsonObject(emptyMap()),
     /**
@@ -125,7 +129,7 @@ data class MyProfile(
         "MyProfile(displayName=$displayName, email=$email, mobile=$mobile, photoUrl=$photoUrl, " +
             "organizationName=$organizationName, rateBasis=$rateBasis, rate=$rate, employment=$employment, " +
             "qualifications=$qualifications, billingVisible=$billingVisible, vat=$vat, utr=$utr, " +
-            "exportOptionLabel=$exportOptionLabel, mobileSaved=$mobileSaved, vatSaved=$MASKED, utrSaved=$MASKED, " +
+            "exportOptionLabel=$exportOptionLabel, mobileSaved=$mobileSaved, vatSaved=$MASKED, utrSaved=$MASKED, billingLoaded=$billingLoaded, " +
             "storedUser=$storedUser)"
 
     private companion object {
@@ -273,9 +277,7 @@ class AccountData(
         data class On(val profile: JsonObject?, val fromCache: Boolean) : PayProfileRead
     }
 
-    private val billingDocument: Flow<PlannedRows?> = flowOf(Unit)
-        .mapLatest { engine.sensitiveProfileDocPath(session.uid) }
-        .flatMapLatest { path -> if (path == null) flowOf(null) else listener.listenDocument(path) }
+    private val billingDocument: Flow<TaxIdsRead> = taxIdsRead(engine, listener, session.uid)
 
     val profile: Flow<AccountLoad<MyProfile>> = combine(
         listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, storedUser, org.users, config),
@@ -289,13 +291,13 @@ class AccountData(
         val viewer = values[1] as ViewerState
         val operatives = values[2] as Live
         val pay = values[3] as PayProfileRead
-        val billing = values[4] as PlannedRows?
+        val billing = values[4] as TaxIdsRead
         val live = values[5] as JsonObject
         val roster = values[6] as Live
         val cfg = values[7] as JsonObject?
         if (viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
-        if (billing == null) return unavailable
+        if (billing is TaxIdsRead.RulesUnavailable) return unavailable
         val orgDoc = doc.items.firstOrNull()
         // The organisation's leave defaults go to the users reader, as iOS `parseAppUserDocument` sends them (#119).
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(orgDoc)
@@ -337,9 +339,10 @@ class AccountData(
 
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val billingVisible = engine.canViewSensitiveProfile(session.uid, session.uid, role) ?: return unavailable
-        val sensitive = engine.resolveSensitiveProfile(billing.documents.firstOrNull()?.data, live) ?: return unavailable
-        val vatSaved = sensitive.text("vatNumber").orEmpty()
-        val utrSaved = sensitive.text("utrNumber").orEmpty()
+        // Not read is not "none saved": nothing is resolved, not even the old copies on `users/{uid}`.
+        val sensitive = (billing as? TaxIdsRead.Read)?.let { engine.resolveSensitiveProfile(it.document, live) ?: return unavailable }
+        val vatSaved = sensitive?.text("vatNumber").orEmpty()
+        val utrSaved = sensitive?.text("utrNumber").orEmpty()
         val vat = vatSaved.let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
         val utr = utrSaved.let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
         val exportLabel = engine.sensitiveExportOptionLabel() ?: return unavailable
@@ -370,10 +373,11 @@ class AccountData(
                 mobileSaved = user.text("mobileNumber")?.trim().orEmpty(),
                 vatSaved = vatSaved,
                 utrSaved = utrSaved,
+                billingLoaded = billing is TaxIdsRead.Read,
                 storedUser = live,
                 linkedRow = linkedRow,
             ),
-            offline = doc.failedSources > 0 || billing.failedSources > 0,
+            offline = doc.failedSources > 0 || (billing as? TaxIdsRead.NotRead)?.failed == true,
         )
     }
 

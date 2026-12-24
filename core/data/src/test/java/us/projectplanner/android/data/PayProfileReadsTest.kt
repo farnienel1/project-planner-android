@@ -102,14 +102,15 @@ class PayProfileReadsTest {
         assertEquals(listOf(SensitiveRead.NotAsked), sensitiveRead(engine, listener, viewer("manager"), "ann").toList())
         assertEquals("nothing was read", emptyList<String>(), listener.asked)
 
-        assertEquals(listOf(SensitiveRead.Unread, SensitiveRead.Read(null)), sensitiveRead(engine, listener, viewer("admin"), "ann").toList())
-        assertEquals(listOf("taxIds"), listener.asked)
+        val answered = Listener(answers = mapOf("taxIds" to none.copy(serverAnswered = true)))
+        assertEquals(listOf(SensitiveRead.Unread, SensitiveRead.Answered(TaxIdsRead.Read(null))), sensitiveRead(engine, answered, viewer("admin"), "ann").toList())
+        assertEquals(listOf("taxIds"), answered.asked)
     }
 
     @Test fun withNoAnswerFromTheRulebookTaxIdsAreNotAskedForEither() = runTest {
         for (missing in listOf("taskViewerRole", "canViewSensitiveProfile", "sensitiveProfileDocPath")) {
             val listener = Listener()
-            assertEquals(missing, listOf(SensitiveRead.RulesUnavailable), sensitiveRead(CannedEngine(engine.answers - missing), listener, viewer("admin"), "ann").toList())
+            assertEquals(missing, SensitiveRead.Answered(TaxIdsRead.RulesUnavailable), sensitiveRead(CannedEngine(engine.answers - missing), listener, viewer("admin"), "ann").toList().last())
             assertEquals(emptyList<String>(), listener.asked)
         }
     }

@@ -776,29 +776,39 @@ private fun ProfilePage(
                 item { GroupTitle(stringResource(R.string.profile_section_billing)) }
                 item {
                     SettingsCard {
-                        SensitiveEditor(
-                            label = stringResource(R.string.profile_vat),
-                            placeholder = stringResource(R.string.profile_vat_hint),
-                            saved = edit.vatSaved(p),
-                            masked = edit.vatMasked(p),
-                            draft = edit.vat,
-                            enabled = !edit.saving,
-                            tag = "settingsProfileDetail.vatNumber",
-                            onType = actions.onVat,
-                            onRemoved = actions.onVatRemoved,
-                        )
-                        CardDivider()
-                        SensitiveEditor(
-                            label = stringResource(R.string.profile_utr),
-                            placeholder = stringResource(R.string.profile_utr_hint),
-                            saved = edit.utrSaved(p),
-                            masked = edit.utrMasked(p),
-                            draft = edit.utr,
-                            enabled = !edit.saving,
-                            tag = "settingsProfileDetail.utrNumber",
-                            onType = actions.onUtr,
-                            onRemoved = actions.onUtrRemoved,
-                        )
+                        // Web My Profile's words and rule: not read is not "none saved", so there is nothing to type over.
+                        if (!p.billingLoaded) {
+                            Text(
+                                stringResource(R.string.profile_billing_not_loaded),
+                                style = SettingsText.Caption,
+                                color = PPInk.Ink2,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("settingsProfileDetail.billingNotLoaded"),
+                            )
+                        } else {
+                            SensitiveEditor(
+                                label = stringResource(R.string.profile_vat),
+                                placeholder = stringResource(R.string.profile_vat_hint),
+                                saved = edit.vatSaved(p),
+                                masked = edit.vatMasked(p),
+                                draft = edit.vat,
+                                enabled = !edit.saving,
+                                tag = "settingsProfileDetail.vatNumber",
+                                onType = actions.onVat,
+                                onRemoved = actions.onVatRemoved,
+                            )
+                            CardDivider()
+                            SensitiveEditor(
+                                label = stringResource(R.string.profile_utr),
+                                placeholder = stringResource(R.string.profile_utr_hint),
+                                saved = edit.utrSaved(p),
+                                masked = edit.utrMasked(p),
+                                draft = edit.utr,
+                                enabled = !edit.saving,
+                                tag = "settingsProfileDetail.utrNumber",
+                                onType = actions.onUtr,
+                                onRemoved = actions.onUtrRemoved,
+                            )
+                        }
                         edit.billingNote?.let { NoteLine(it, mobile = false, tag = "settingsProfileDetail.billingMessage") }
                     }
                 }

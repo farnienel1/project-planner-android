@@ -96,6 +96,12 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
         if (input.getValue("user").jsonObject["organizationId"] == input["organizationId"]) figuresObj("level" to "admin", "isSuperAdmin" to false, "source" to "users")
         else figuresObj("level" to input.getValue("membersRole"), "isSuperAdmin" to false, "source" to "members")
     },
+    // "users" at home here, and for a document that stores no company.
+    "organizationLineManagerFields" to { args ->
+        val input = args[0].jsonObject
+        val home = (input.getValue("user").jsonObject["organizationId"] as? JsonPrimitive)?.takeIf { it.isString }
+        figuresObj("source" to if (home == null || home == input["organizationId"]) "users" else "none")
+    },
     "effectivePermissions" to { args ->
         val role = (args[0].jsonObject.getValue("role") as JsonPrimitive).content
         figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to false)

@@ -131,6 +131,17 @@ class OperativeSheetReadsTest {
         "personSignatureName" to { a -> JsonPrimitive(a[0].id()) },
         "timesheetBookingDocuments" to { a -> JsonArray(a[0].jsonArray + a[1].jsonArray) },
         "timesheetReviewerChangesForPerson" to { json("""{"heading":"","summary":"","rows":[],"collapsedCount":0,"showAllLabel":null}""") },
+        // Price work and expenses on the person's own page.
+        "timesheetEntryListTitles" to { json("""{"priceWork":"Price work","expenses":"Expenses"}""") },
+        "timesheetOwnerCanAddExtras" to { json("""{"allowed":true,"message":null}""") },
+        "timesheetOwnerCanAddLateExtras" to { json("""{"allowed":false,"message":null}""") },
+        "canEditTimesheetEntry" to { json("""{"allowed":true,"message":null}""") },
+        "timesheetEntryChangeWarning" to { JsonNull },
+        "TIMESHEET_LATE_EXTRA_ADD_CONFIRM_MESSAGE" to { JsonPrimitive("Add it late?") },
+        "TIMESHEET_ENTRY_DELETE_CONFIRM_MESSAGE" to { JsonPrimitive("Delete it?") },
+        "TIMESHEET_ENTRY_EDIT_LABEL" to { JsonPrimitive("Edit") },
+        "TIMESHEET_ENTRY_DELETE_LABEL" to { JsonPrimitive("Delete") },
+        "CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE" to { JsonPrimitive("Only a receipt name") },
         // The PAYE pages.
         "overtimeHubAccess" to { a -> obj("mine" to JsonPrimitive(a[0].jsonObject.getValue("viewer").jsonObject["employmentType"] == JsonPrimitive("paye"))) },
         "overtimeUserSubjects" to { a -> list(if (a[0].id() == "mia") listOf("sam", "pia") else emptyList()) },

@@ -20,8 +20,11 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /** My Profile's editors (A18, wave 3 slice 1) for fixed states. */
 @RunWith(AndroidJUnit4::class)
@@ -70,6 +73,20 @@ class MyProfileEditContentTest {
     @Test fun noBillingEditorsWhenTheRulebookHidesThem() {
         rule.setContent { MyProfileContent(AccountLoad.Ready(profile(billing = false)), onBack = {}) }
         rule.onNodeWithTag("sensitiveField.settingsProfileDetail.vatNumber.input").assertDoesNotExist()
+    }
+
+    // Web My Profile, `taxIdsState` "failed": its words in place of both fields (review of #718).
+    @Test fun billingDetailsThatCouldNotBeReadShowNoFields() {
+        rule.showUnderEachCondition(content = {
+            MyProfileContent(AccountLoad.Ready(profile().copy(vat = "", vatSaved = "", billingLoaded = false)), onBack = {})
+        }) { condition ->
+            rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.billingNotLoaded"))
+            rule.onNodeWithTag("settingsProfileDetail.billingNotLoaded").assertIsDisplayed()
+                .assertTextEquals("Billing details could not be loaded. Try again later.").assertTextNotCut()
+            rule.onNodeWithTag("sensitiveField.settingsProfileDetail.vatNumber.input").assertDoesNotExist()
+            rule.onNodeWithTag("sensitiveField.settingsProfileDetail.utrNumber.input").assertDoesNotExist()
+            if (condition.dark) rule.textOf("settingsProfileDetail.billingNotLoaded").assertStandsOutInDark()
+        }
     }
 
     @Test fun aRefusedSaveSaysWhy() {

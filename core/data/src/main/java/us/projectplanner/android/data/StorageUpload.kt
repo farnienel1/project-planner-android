@@ -25,6 +25,9 @@ import kotlin.coroutines.cancellation.CancellationException
 interface ObjectStore {
     suspend fun put(path: String, file: File, contentType: String)
 
+    /** As [put], telling [onSent] how many bytes have gone up each time more do (a store that can't say just uploads). */
+    suspend fun put(path: String, file: File, contentType: String, onSent: (Long) -> Unit) = put(path, file, contentType)
+
     suspend fun delete(path: String)
 }
 
@@ -185,12 +188,13 @@ class StorageUploader(
      * [onStarting] hears the path just before the bytes are sent, so a caller that cleans up after a failed or
      * cancelled save always tries that path too: an upload that completes at the moment Cancel lands can lose its
      * success answer (iOS `putPayeClaimData` has the same race), yet the object is in Storage. Deleting a path that was
-     * never written fails and is ignored ([deleteEach]).
+     * never written fails and is ignored ([deleteEach]). [onSent] hears how many bytes have gone up.
      */
     suspend fun upload(
         kind: String,
         source: UploadSource,
         onStarting: (path: String) -> Unit = {},
+        onSent: (Long) -> Unit = {},
         pathFor: suspend (extension: String) -> String?,
     ): UploadOutcome {
         val type = when (val checked = check(kind, source)) {
@@ -202,7 +206,7 @@ class StorageUploader(
         val path = pathFor(extension) ?: return UploadOutcome.RulesUnavailable
         onStarting(path)
         return try {
-            store.put(path, source.file, type)
+            store.put(path, source.file, type, onSent)
             UploadOutcome.Uploaded(path, type)
         } catch (e: CancellationException) {
             throw e

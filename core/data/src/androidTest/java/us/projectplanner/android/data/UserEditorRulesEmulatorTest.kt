@@ -54,6 +54,7 @@ class UserEditorRulesEmulatorTest {
             runBlocking {
                 val r = WriterRulesRig("edit")
                 r.organisation()
+                r.securitySwitchesOn()
                 admin = r.person("ada", "admin")
                 manager = r.person("mia", "manager", extra = rigObj("operatives" to true))
                 plain = r.person("pip", "manager")

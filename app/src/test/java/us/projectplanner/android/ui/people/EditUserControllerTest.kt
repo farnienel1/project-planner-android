@@ -197,6 +197,21 @@ class EditUserControllerTest {
         assertEquals("GB1" to "999", run.editing.saves.single().sensitive)
     }
 
+    /** Review of #718: numbers that could not be read are never saved, whatever was typed before the read failed. */
+    @Test
+    fun billingDetailsThatCouldNotBeReadAreNotSaved() = runTest {
+        val run = start()
+        run.controller.setVat(SensitiveDraft(typed = "GB9"))
+        run.state.value = ready(sensitive = SensitiveFields.NotLoaded)
+        runCurrent()
+        assertFalse(run.ui.hasChanges)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertNull(run.editing.saves.single().sensitive)
+    }
+
     @Test
     fun aPartlySavedTypeIsAChangeOnItsOwn() = runTest {
         val run = start(state = ready(repairLevel = "manager"))

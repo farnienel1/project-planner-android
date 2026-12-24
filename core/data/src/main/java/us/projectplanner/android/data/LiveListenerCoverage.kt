@@ -12,7 +12,7 @@ object LiveListenerCoverage {
     /** Collection id → the class that listens. */
     val listeners: Map<String, String> = mapOf(
         "organization" to "ScheduleSources.organizationDocument, OrganisationSettingsData, PeopleData (listenOrganization)",
-        "users" to "OrganizationData.rosterDocuments (listenUsers, and visiting members by id); the signed-in person's own document: AccountData.storedUser",
+        "users" to "OrganizationData.users (listenUsers, and visiting members by id); the signed-in person's own document: AccountData.storedUser",
         "bookings" to "OrganizationData.bookings (from bookingLoadStart)",
         "managerSiteBookings" to "OrganizationData.managerBookings (from bookingLoadStart)",
         "subcontractorBookings" to "OrganizationData.subcontractorBookings",
@@ -48,7 +48,7 @@ object LiveListenerCoverage {
         "personalSiteAudits" to "PersonalSiteAuditData (ownerUserId ==), while its page is open",
         "annualLeaveAdjustments" to "LeaveBalanceSource (one userId == query each), while a leave page is open",
         "memberNames" to "OrganizationData.users (laid over the roster)",
-        "memberLineManagers" to "OrganizationData.rosterDocuments (laid over visiting members)",
+        "memberLineManagers" to "OrganizationData.users (laid over visiting members)",
         "orgCompliance" to "ComplianceData, while its page or the Home reminder is shown",
     )
 

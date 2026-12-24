@@ -250,12 +250,12 @@ internal fun LazyListScope.timesheetExportSection(rows: List<SheetRow>, export: 
 
 /** An exported row's "PDF" (iOS `downloadPDFButton`). */
 @Composable
-internal fun ExportedPdfButton(row: SheetRow, export: TimesheetExportActions) {
+internal fun ExportedPdfButton(row: SheetRow, export: TimesheetExportActions, modifier: Modifier = Modifier.fillMaxWidth()) {
     val run = PayFormat.compactRun(row.startDayKey, row.endDayKey)
     val label = if (row.revisionLabel.isBlank()) stringResource(R.string.timesheet_export_pdf_label, row.name, run)
     else stringResource(R.string.timesheet_export_pdf_label_revision, row.name, run, row.revisionLabel)
     val enabled = export.options?.gate == ActionGate.Enabled && !export.ui.busy
-    Box(Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 4.dp), contentAlignment = Alignment.CenterEnd) {
+    Box(modifier.padding(end = 6.dp, bottom = 4.dp), contentAlignment = Alignment.CenterEnd) {
         TextButton(
             onClick = { export.onDownload(row) }, enabled = enabled,
             modifier = Modifier.heightIn(min = 48.dp).testTag("pay.users.row.${row.key}.pdf").semantics { contentDescription = label },

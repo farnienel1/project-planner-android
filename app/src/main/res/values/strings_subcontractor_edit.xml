@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The sub contractor firm and operative editors, and the firms list's search (parity A46; words as iOS). -->
+    <string name="subcontractors_search">Search firms or trades…</string>
+    <string name="subcontractors_empty_add">Add your first sub contractor to start booking them to projects and small works.</string>
+    <string name="firm_new_title">New sub contractor</string>
+    <string name="firm_edit_title">Edit sub contractor</string>
+    <string name="firm_add">Add</string>
+    <string name="firm_details_section">Firm details</string>
+    <string name="firm_field_name">Sub Contractor Name *</string>
+    <string name="firm_field_name_hint">Enter sub contractor name</string>
+    <string name="firm_field_trade">Trade *</string>
+    <string name="firm_field_trade_hint">Enter trade type here</string>
+    <string name="firm_field_website">Website · optional</string>
+    <string name="firm_field_website_hint">Firm website</string>
+    <string name="firm_field_address">Address · optional</string>
+    <string name="firm_field_address_hint">Firm address</string>
+    <string name="firm_operatives">Operatives</string>
+    <string name="firm_operatives_note">Names only · no logins</string>
+    <string name="firm_add_operative">Add operative</string>
+    <string name="firm_edit_operative">Edit operative</string>
+    <string name="firm_remove_operative">Remove %1$s</string>
+    <string name="firm_roster_note">Adding to this firm\'s roster</string>
+    <string name="firm_operative_name_section">Name</string>
+    <string name="firm_operative_first_name">First name *</string>
+    <string name="firm_operative_last_name">Last name *</string>
+    <string name="firm_operative_contact_section">Contact · optional</string>
+    <string name="firm_operative_email">Email</string>
+    <string name="firm_operative_phone">Phone</string>
+    <string name="firm_operative_trade_section">Trade type</string>
+    <string name="firm_operative_trade_suggestions">Trade type suggestions</string>
+    <string name="firm_not_saved_title">Not saved</string>
+    <string name="firm_not_saved_person">%1$s was not saved. %2$s Try again.</string>
+</resources>
