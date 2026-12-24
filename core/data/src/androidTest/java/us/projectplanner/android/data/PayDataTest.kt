@@ -207,6 +207,10 @@ class PayDataTest {
         val opened = ready(pay.sheet(row.documentId, row.personId, row.startDayKey, row.endDayKey))
         assertNotNull(opened.signing)
         assertEquals(false, opened.signElsewhere)
+        // Price work and expenses go on that login's sheet too, for either of the person's ids.
+        val entries = opened.ownEntries!!
+        assertEquals(listOf(id, "ollie", setOf("ollie", "old-ollie")), entries.request.let { listOf(it.documentId, it.personId, it.ownerUserIds.toSet()) })
+        assertEquals(listOf(true, false, true), listOf(entries.mayAdd, entries.mayAddLate, entries.mayEdit))
     }
 
     @Test fun payeClaimsAreTheRulebooksRowsAndTotal() = runTest(timeout = 120.seconds) {

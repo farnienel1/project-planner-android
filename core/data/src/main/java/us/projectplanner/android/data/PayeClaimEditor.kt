@@ -29,12 +29,8 @@ import us.projectplanner.android.rulebook.expenseValidationError
 import us.projectplanner.android.rulebook.expenseWriteFields
 import us.projectplanner.android.rulebook.parsePayeClaimReports
 import us.projectplanner.android.rulebook.parsePayeClaims
-import us.projectplanner.android.rulebook.payeClaimEvidencePath
-import us.projectplanner.android.rulebook.payeClaimEvidenceToDelete
-import us.projectplanner.android.rulebook.payeClaimEvidenceWriteFields
 import us.projectplanner.android.rulebook.payeClaimReportSnapshot
 import us.projectplanner.android.rulebook.personSignatureName
-import us.projectplanner.android.rulebook.personalSiteAuditEvidence
 import us.projectplanner.android.rulebook.priceWorkUpdateWriteFields
 import us.projectplanner.android.rulebook.priceWorkValidationError
 import us.projectplanner.android.rulebook.priceWorkWriteFields
@@ -122,10 +118,10 @@ class PayeClaimEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val reader: DocumentReader,
-    private val uploader: StorageUploader,
+    uploader: StorageUploader,
     private val gate: OfflineGate,
     val online: StateFlow<Boolean>,
-    private val nowMs: () -> Long = System::currentTimeMillis,
+    nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /**
      * App-wide: follows a held claim's late answer (known issue #128) even when the form is closed, or its view model
@@ -136,20 +132,22 @@ class PayeClaimEditor(
      * Who is signed in now (Firebase Auth's uid), read before a late answer's file clean-up: it runs only for the person
      * who saved (known issue #128). Null: not checked (JVM tests).
      */
-    private val signedInUid: (() -> String?)? = null,
+    signedInUid: (() -> String?)? = null,
 ) {
+    private val files = ClaimEvidenceFiles(engine, uploader, nowMs, signedInUid)
+
     /** Whether [action] (a [PayeClaimActions] id) may be pressed now. */
     suspend fun gate(action: String): ActionGate = gate.gate(action, online.value)
 
     /** The pick-time check of one evidence file (`uploadAllowed` for `paye_claim_evidence`, `photoPrepareRefusal`). */
-    suspend fun checkEvidence(source: UploadSource): UploadCheckResult = uploader.check(PAYE_CLAIM_EVIDENCE_KIND, source)
+    suspend fun checkEvidence(source: UploadSource): UploadCheckResult = files.check(source)
 
     /**
      * Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes, so a file over the
      * 10 MB cap is refused before it is copied. Null: go on and copy it.
      */
     suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(PAYE_CLAIM_EVIDENCE_KIND, fileName, declaredType, sizeBytes)
+        files.checkBeforeCopy(fileName, declaredType, sizeBytes)
 
     /**
      * The rulebook's shape check before upload, as iOS `AddPayeClaimSheet.draftError`: price work without evidence;
@@ -184,8 +182,6 @@ class PayeClaimEditor(
         onUpload: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): ClaimOutcome {
         gateOutcome(PayeClaimActions.SAVE)?.let { return it }
-        val org = session.organizationId
-        val uid = session.uid
         val collection = collection(kind) ?: return ClaimOutcome.RulesUnavailable
         // Every object this save may have put in Storage, recorded before its upload starts (an upload that finishes
         // as Cancel lands can lose its success answer, so recording on success could leave a file behind).
@@ -202,9 +198,9 @@ class PayeClaimEditor(
             val uploaded = mutableListOf<JsonObject>()
             for ((i, piece) in pending.withIndex()) {
                 onUpload(i, pending.size)
-                when (val step = upload(org, uid, piece, stored)) {
-                    is Step.Done -> uploaded += step.entry
-                    is Step.Stop -> return step.outcome
+                when (val step = files.upload(session, piece, stored)) {
+                    is ClaimEvidenceFiles.Step.Done -> uploaded += step.entry
+                    is ClaimEvidenceFiles.Step.Stop -> return step.outcome
                 }
             }
             val (latestDraft, latestKept) = afterUploads?.invoke() ?: (draft to kept)
@@ -238,7 +234,7 @@ class PayeClaimEditor(
             // also when the person pressed Cancel mid-upload.
             if (!keep && !sent && stored.isNotEmpty()) {
                 withContext(NonCancellable) {
-                    discard(session, stored.map { JsonObject(mapOf("path" to JsonPrimitive(it))) })
+                    files.discardUploads(session, stored)
                 }
             }
             // Cancelled (form closed) after the claim was sent: Firestore still holds it, so its late answer is followed
@@ -266,12 +262,12 @@ class PayeClaimEditor(
         uploads: List<String>,
         saved: Boolean,
     ) {
-        if (!stillSignedIn(session)) return
+        if (!files.stillSignedIn(session)) return
         if (saved) return afterSaved(session, editing, after)
         if (uploads.isEmpty()) return
         val entries = uploads.map { JsonObject(mapOf("path" to JsonPrimitive(it))) }
         val gone = if (editing == null) entries else stillUnreferenced(session, kind, collection, editing, entries) ?: return
-        discard(session, gone)
+        files.discard(session, gone)
     }
 
     /**
@@ -300,14 +296,11 @@ class PayeClaimEditor(
         }
     }
 
-    /** The person who saved is still the one signed in (or the check is off). */
-    private fun stillSignedIn(session: Session): Boolean = signedInUid?.let { it() == session.uid } ?: true
-
     /** After a saved edit: the evidence the edit removed goes (best effort, `claimEvidenceRemoved`). */
     private suspend fun afterSaved(session: Session, editing: JsonObject?, after: List<JsonObject>) {
         if (editing == null) return
         val before = (editing["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-        engine.claimEvidenceRemoved(before, after)?.let { discard(session, it) }
+        engine.claimEvidenceRemoved(before, after)?.let { files.discard(session, it) }
     }
 
     /** Delete: the person's own item (`canWritePayeClaim`); its evidence goes too while Storage allows it (best effort). */
@@ -325,7 +318,7 @@ class PayeClaimEditor(
             TransactionResult.NotAllowed -> return ClaimOutcome.Failed(null)
             is TransactionResult.Failed -> return ClaimOutcome.Failed(result.message)
         }
-        discard(session, (item["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty())
+        files.discard(session, (item["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty())
         return ClaimOutcome.Saved
     }
 
@@ -423,42 +416,6 @@ class PayeClaimEditor(
 
     // MARK: - Plumbing
 
-    private sealed interface Step {
-        data class Done(val entry: JsonObject) : Step
-        data class Stop(val outcome: ClaimOutcome) : Step
-    }
-
-    /**
-     * Uploads one piece; its path is added to [stored] just before the upload starts (for the clean-up of a failed or
-     * cancelled save, which then also tries a path whose upload never landed: that delete fails and is ignored).
-     */
-    private suspend fun upload(org: String, uid: String, piece: PendingClaimEvidence, stored: MutableList<String>): Step {
-        val unavailable = Step.Stop(ClaimOutcome.RulesUnavailable)
-        val outcome = uploader.upload(PAYE_CLAIM_EVIDENCE_KIND, piece.source, onStarting = { stored += it }) { extension ->
-            engine.payeClaimEvidencePath(org, uid, nowMs(), extension)?.value
-        }
-        val (path, type) = when (outcome) {
-            is UploadOutcome.Uploaded -> outcome.path to outcome.contentType
-            is UploadOutcome.Refused -> return Step.Stop(ClaimOutcome.Refused(outcome.message))
-            UploadOutcome.RulesUnavailable -> return unavailable
-            is UploadOutcome.Failed -> return Step.Stop(ClaimOutcome.Failed(outcome.message))
-        }
-        val entry = if (piece.audit != null) {
-            engine.personalSiteAuditEvidence(piece.audit, path)?.value
-        } else {
-            engine.payeClaimEvidenceWriteFields(
-                JsonObject(
-                    mapOf(
-                        "path" to JsonPrimitive(path), "name" to JsonPrimitive(piece.label),
-                        "kind" to JsonPrimitive(piece.kind), "contentType" to JsonPrimitive(type),
-                    ),
-                ),
-            )
-        }
-        if (entry == null) return unavailable
-        return Step.Done(entry)
-    }
-
     private suspend fun write(
         session: Session,
         kind: String,
@@ -516,15 +473,6 @@ class PayeClaimEditor(
     private fun outcomeOf(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): ClaimOutcome =
         if (result != WriteResult.PendingSync) outcomeOf(result)
         else ClaimOutcome.WaitingForServer(ServerConfirmation { late.await()?.let { outcomeOf(writer.outcomeOf(it, isCreate)) } ?: ClaimOutcome.Saved })
-
-    /** Best effort, as iOS `discardPayeClaimEvidence`: only the paths `payeClaimEvidenceToDelete` gives. */
-    private suspend fun discard(session: Session, evidence: List<JsonObject>) {
-        if (evidence.isEmpty()) return
-        val paths = engine.payeClaimEvidenceToDelete(evidence, session.organizationId, session.uid, nowMs()) ?: return
-        // Checked again just before each delete: a late clean-up may have read the claim for seconds, and someone else
-        // may sign in between two files (known issue #128).
-        uploader.deleteEach(paths) { stillSignedIn(session) }
-    }
 
     private suspend fun collection(kind: String): String? =
         engine.textConstant(if (kind == PayeClaimKinds.EXPENSE) "EXPENSE_ITEMS_COLLECTION" else "PRICE_WORK_ITEMS_COLLECTION")
