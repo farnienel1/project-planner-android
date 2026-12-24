@@ -160,4 +160,29 @@ class QualificationsRulesTest {
         assertEquals(false, may("""{"id":"u1","role":"manager","manager":true,"permissions":{"qualifications":false}}"""))
         assertEquals(false, may("""{"id":"u1","role":"operative","permissions":{"operativeMode":true,"qualifications":true}}"""))
     }
+
+    @Test fun aLibraryNameIsCheckedAgainstTheOtherEntries() = runTest {
+        val library = listOf("Q1" to "CSCS", "Q2" to "IPAF")
+        val taken = engine.textConstant("QUALIFICATION_NAME_TAKEN_MESSAGE")
+        assertEquals(false, engine.qualificationNameCheck("  ", library, null)?.canSave)
+        assertEquals(QualificationNameCheck(true, null), engine.qualificationNameCheck("First aid", library, null))
+        assertEquals(QualificationNameCheck(true, taken), engine.qualificationNameCheck(" ipaf ", library, null))
+        assertEquals("nothing changed", false, engine.qualificationNameCheck("CSCS", library, "Q1")?.canSave)
+        assertEquals("its own name", QualificationNameCheck(true, null), engine.qualificationNameCheck("cscs", library, "Q1"))
+        assertEquals(QualificationNameCheck(true, taken), engine.qualificationNameCheck("IPAF", library, "Q1"))
+    }
+
+    /** What the app writes is what the app reads back, and a rename keeps the rest of the entry. */
+    @Test fun aLibraryEntryIsAddedAndRenamedWithoutLosingTheRest() = runTest {
+        val added = engine.qualificationLibraryWrite("NEW-1", " First aid ", null, 1_000)!!
+        assertEquals("NEW-1", added.documentId)
+        assertEquals(listOf("createdAt", "updatedAt"), added.timestampFields)
+        assertEquals(objOf("""{"name":"First aid","hasEndDate":false,"createdAt":1000,"updatedAt":1000}"""), added.set)
+
+        val stored = engine.parseQualificationDocument("FA", objOf("""{"name":"First aid","createdAt":{"seconds":100,"nanoseconds":0},"code":"FA","section":"Health","awardingBody":"HSE"}"""))!!.value!!
+        val renamed = engine.qualificationLibraryWrite("FA", "First aid at work", stored, 200_000)!!
+        assertEquals(listOf("First aid at work", "FA", "Health", "HSE"), listOf("name", "code", "section", "awardingBody").map(renamed.set::text))
+        assertEquals(listOf("100000", "200000"), listOf("createdAt", "updatedAt").map { renamed.set[it].toString() })
+        assertEquals(null, engine.qualificationLibraryWrite("FA", " ", stored, 200_000))
+    }
 }

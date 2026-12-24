@@ -82,6 +82,30 @@ class OrgHubPeopleContentTest {
         rule.onAllNodesWithTag("organisationSettingsHub.since").assertCountEquals(0)
     }
 
+    private val countsRow = "organisationSettingsHub.person3Fill"
+
+    /** Under "Roles & permissions": the rulebook's words; nothing while the roster loads, and said when the rules don't answer. */
+    @Test fun theRolesRowCountsThePeople() {
+        var counts by mutableStateOf<AccountLoad<String>>(AccountLoad.Loading)
+        rule.setContent { Hub(people.copy(roleCounts = counts)) }
+        rule.onNodeWithTag(page).performScrollToNode(hasTestTag(countsRow))
+        rule.onNodeWithTag(countsRow).assertTextEquals("Roles & permissions")
+        counts = AccountLoad.Ready("1 admin · 3 managers · 12 ops")
+        rule.onNodeWithTag(countsRow).assertTextEquals("Roles & permissions", "1 admin · 3 managers · 12 ops")
+        counts = AccountLoad.RulesUnavailable
+        rule.onNodeWithTag(countsRow).assertTextEquals("Roles & permissions", "Couldn't load the rules — try again")
+    }
+
+    @Test fun theRoleCountsAreWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val text = "12 admin · 134 managers · 1208 ops"
+        rule.showUnderEachCondition(content = { Hub(people.copy(roleCounts = AccountLoad.Ready(text))) }) { condition ->
+            rule.onNodeWithTag(page).performScrollToNode(hasTestTag(countsRow))
+            val line = rule.onNodeWithText(text, useUnmergedTree = true)
+            line.performScrollTo().assertIsDisplayed().assertTextNotCut()
+            if (condition.dark) line.assertStandsOutInDark()
+        }
+    }
+
     /** The second name has a surname wider than the line at the largest text: drawn smaller, never split mid-word (#471 (6)). */
     @Test fun theOwnerLineIsWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
         var name by mutableStateOf("Alexandra Papadopoulos Montgomery")

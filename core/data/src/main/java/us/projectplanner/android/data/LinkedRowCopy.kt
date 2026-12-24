@@ -26,14 +26,25 @@ sealed interface StoredRowRead {
     data class Failed(val message: String) : StoredRowRead
 }
 
+/** What the read of the email claims came to ([LinkedRowReads.emailClaims]). */
+sealed interface LinkedRowClaims {
+    /**
+     * `email → userId`. A claim that can't be read is left out; null when none could be read (the rulebook then reads the
+     * claim from the users documents).
+     */
+    data class Read(val claims: Map<String, String>?) : LinkedRowClaims
+
+    /** The rulebook did not say where a claim is or whose it is: nothing is copied. */
+    data object RulesUnavailable : LinkedRowClaims
+}
+
 /** The two Firestore reads the copy needs (iOS `LinkedRowCopyIO.emailClaims` / `.storedRow`); tests pass fakes. */
 interface LinkedRowReads {
     /**
      * iOS `FirebaseBackend.linkedRowEmailClaims` / web `linkedRowEmailClaims`: `organizations/{orgId}/userEmails/{email}`'s
-     * `userId` for each email. A claim that can't be read is left out; null when none could be read (the rulebook then
-     * reads the claim from the users documents).
+     * `userId` for each email.
      */
-    suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>?
+    suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims
 
     /** iOS `FirebaseBackend.storedOperativeRow`: `organizations/{orgId}/operatives/{rowId}` as stored. */
     suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead
@@ -44,8 +55,8 @@ interface LinkedRowReads {
  * only: the claim's `userId` text is read as iOS and web read it (the rulebook has no reader for `userEmails`, proposal P61).
  */
 class FirestoreLinkedRowReads(private val reader: DocumentReader) : LinkedRowReads {
-    override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? {
-        if (organizationId.isBlank() || emails.isEmpty()) return null
+    override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims {
+        if (organizationId.isBlank() || emails.isEmpty()) return LinkedRowClaims.Read(null)
         val claims = LinkedHashMap<String, String>()
         var readAny = false
         for (email in emails) {
@@ -60,7 +71,7 @@ class FirestoreLinkedRowReads(private val reader: DocumentReader) : LinkedRowRea
                 is DocumentRead.Failed -> Unit
             }
         }
-        return if (readAny) claims else null
+        return LinkedRowClaims.Read(claims.takeIf { readAny })
     }
 
     override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead {
@@ -200,7 +211,10 @@ class LinkedRowCopier(
             )))
         }
 
-        val claims = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL))))
+        val claims = when (val read = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL))))) {
+            is LinkedRowClaims.Read -> read.claims
+            LinkedRowClaims.RulesUnavailable -> return LinkedRowCopyResult.RulesUnavailable
+        }
         val rowId = when (val answer = engine.linkedRosterRowFor(
             organizationId = organizationId,
             user = profile,

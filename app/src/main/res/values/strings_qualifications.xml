@@ -8,7 +8,7 @@
     <string name="qualifications_search">Search qualifications</string>
     <string name="qualifications_chip">%1$s · %2$d</string>
     <string name="qualifications_empty_title">No Qualifications Added Yet</string>
-    <string name="qualifications_empty_detail">Organisation qualification templates show here once they are added on the iPhone or web app. Staff can then assign them on My Qualifications, with their own expiry dates and certificates.</string>
+    <string name="qualifications_empty_detail">Add organisation qualification templates. Staff can then assign them on My Qualifications, with their own expiry dates and certificates.</string>
     <string name="qualifications_no_match">No qualifications match that search.</string>
     <string name="qualifications_none_in_list">No qualifications in this list.</string>
     <string name="my_qualifications_title">My Qualifications</string>
@@ -50,11 +50,20 @@
     <!-- iOS AssignQualificationsPickerView. -->
     <string name="qualifications_pick_done">Done</string>
     <string name="qualifications_pick_hint">Search or filter, tap + to choose a qualification, then Done. Set expiry dates and certificates on the cards after you return.</string>
-    <!-- For whoever keeps the library: on the iPhone "Tap Add…", which Android does not have yet (known issue #657). -->
-    <string name="qualifications_keeper_no_templates">No qualification templates yet. To create one for the organisation, use the iPhone or web app.</string>
+    <!-- For whoever keeps the library: on the iPhone "Tap Add…" in the picker, which Android does not have yet (known issue #657). -->
+    <string name="qualifications_keeper_no_templates">No qualification templates yet. To create one for the organisation, tap Add in Organisation Qualifications.</string>
     <string name="qualifications_pick_none">No qualification templates yet. Ask someone who can manage qualifications to add them.</string>
     <string name="qualifications_pick_all_held">Every organisation qualification is already on this profile.</string>
-    <!-- iOS EditOrganisationQualificationView, its delete only. -->
+    <!-- iOS AddQualificationView and EditOrganisationQualificationView. -->
+    <string name="qualifications_add">Add</string>
+    <string name="qualifications_create_new">Create New Qualification</string>
+    <string name="qualifications_add_title">Add Qualification</string>
+    <string name="qualifications_add_section">Qualification Details</string>
+    <string name="qualifications_add_name">Qualification Name</string>
+    <string name="qualifications_add_note">Expiration dates and certificates are set when someone assigns this qualification on My Qualifications.</string>
+    <string name="qualifications_edit_title">Edit Qualification</string>
+    <string name="qualifications_edit_section">Qualification</string>
+    <string name="qualifications_edit_name">Name</string>
     <string name="qualifications_delete">Delete Qualification</string>
     <string name="qualifications_delete_note">Deleting removes this template from the organisation list. Existing assignments on staff profiles are not automatically removed.</string>
     <string name="qualifications_delete_title">Delete “%1$s”?</string>

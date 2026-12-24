@@ -76,7 +76,7 @@ class ProfilePhotoCropContentTest {
         val file = File(folder, "crop-test.png")
         try {
             file.outputStream().use { picture().compress(Bitmap.CompressFormat.PNG, 100, it) }
-            val sent = ProfilePhotoJpeg.prepare(file, maxBytes = 2_000_000, square = PhotoSquare(0.5f, 0f, 1f)) as ProfilePhotoFit.Result.Fits
+            val sent = ProfilePhotoJpeg.prepare(file, maxBytes = 2_000_000, numbers = OTHER_PHOTO_REDRAW, square = PhotoSquare(0.5f, 0f, 1f)) as ProfilePhotoFit.Result.Fits
             val drawn = BitmapFactory.decodeByteArray(sent.bytes, 0, sent.bytes.size)
             assertEquals(200 to 200, drawn.width to drawn.height)
             val middle = drawn.getPixel(100, 100)

@@ -156,7 +156,7 @@ class OrgSettingsViewModel @Inject constructor(
 
     private val hubData = MutableStateFlow<OrganisationHubData?>(null)
 
-    /** The hub's owner line and "Since" pill ([OrganisationHubData]); read only while the hub shows. */
+    /** The hub's owner line, "Since" pill and role counts ([OrganisationHubData]); read only while the hub shows. */
     val hubPeople: StateFlow<OrganisationHubPeople> = hubData
         .flatMapLatest { it?.people ?: flowOf(OrganisationHubPeople()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrganisationHubPeople())
@@ -247,7 +247,7 @@ fun OrgSettingsHubScreen(session: Session, shared: SessionDataViewModel, viewMod
 /**
  * iOS `OrganisationSettingsHubView` for one state (tests). [compliance] is the Compliance row's page (null hides the
  * group: still loading, no rules, or not an admin), as iOS shows it only to whoever `canManageOrganizationCompliance`
- * allows. [people]: the owner line and the "Since" pill ([OrganisationHubData]).
+ * allows. [people]: the owner line, the "Since" pill and the role counts ([OrganisationHubData]).
  */
 @Composable
 internal fun OrgSettingsHubContent(
@@ -344,7 +344,7 @@ internal fun OrgSettingsHubContent(
             item { GroupTitle(stringResource(R.string.org_section_team)) }
             item {
                 SettingsCard {
-                    FamilyMenuRow(stringResource(R.string.org_roles), Icons.Rounded.Groups, PPFamily.People, "organisationSettingsHub.person3Fill", { onOpen(MANAGE_USERS_ROUTE, emptyMap()) })
+                    FamilyMenuRow(stringResource(R.string.org_roles), Icons.Rounded.Groups, PPFamily.People, "organisationSettingsHub.person3Fill", { onOpen(MANAGE_USERS_ROUTE, emptyMap()) }, roleCountsSubtitle(people))
                 }
             }
             item { GroupTitle(stringResource(R.string.org_section_danger)) }

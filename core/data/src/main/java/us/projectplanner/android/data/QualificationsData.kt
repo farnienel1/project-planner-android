@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
@@ -83,6 +84,9 @@ class QualificationLibraryData(
             (chip["count"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return null,
         )
     }
+
+    /** Every entry, for the name check and the edit form; null while the library has not been read or the rules gave no answer. */
+    val entries: Flow<List<QualificationRecord>?> = loaded.map { (it as? ReadState.Ready)?.value?.rows }
 
     /**
      * The library searched for [query] in chip [section] (null: "All"). [without]: the ids left out of the rows, the
