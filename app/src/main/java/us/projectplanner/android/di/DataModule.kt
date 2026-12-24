@@ -119,7 +119,9 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
+import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -978,6 +980,27 @@ object DataModule {
     @Provides @Singleton
     fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryAmountEditor =
         TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * Signing your own timesheet (parity A65; iOS `MyTimesheetView.markTimesheetSigned`): the rulebook's signing steps and
+     * `timesheetSavePlan` in one transaction, online only, then "Timesheet needs sign-off" to the line manager
+     * ([TimesheetSubmittedNotifier]) through the notice writer every other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideOwnTimesheetSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): OwnTimesheetSaver {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return OwnTimesheetSaver(engine, writer, gate, connectivity.isOnline, scope, TimesheetSubmittedNotifier(engine, rosters, notices, scope))
+    }
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):

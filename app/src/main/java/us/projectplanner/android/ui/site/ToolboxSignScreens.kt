@@ -443,7 +443,26 @@ internal object SignaturePng {
     val INK = Color(0xFF16202E)
     const val STROKE_DP = 3f
 
-    fun encode(strokes: List<List<Offset>>, density: Float): String? {
+    /** The sharpest iPhone screen (`UIScreen.main.scale`), and what one drawing may take of a document's 1 MiB. */
+    private const val MAX_SCALE = 3f
+    private const val MAX_LENGTH = 200_000
+
+    /**
+     * [encode] at the screen's own scale, as iOS `TimesheetSignaturePad` saves it (`image(from:scale: UIScreen.main.scale)`).
+     * A drawing too long for its share of the document is saved at half the scale, down to one pixel a dp.
+     */
+    fun encodeAtScreenScale(strokes: List<List<Offset>>, density: Float): String? {
+        var scale = density.coerceIn(1f, MAX_SCALE)
+        var png = encode(strokes, density, scale)
+        while (png != null && png.length > MAX_LENGTH && scale > 1f) {
+            scale = (scale / 2f).coerceAtLeast(1f)
+            png = encode(strokes, density, scale)
+        }
+        return png
+    }
+
+    /** The drawing at [scale] pixels a dp. */
+    fun encode(strokes: List<List<Offset>>, density: Float, scale: Float = 1f): String? {
         val points = strokes.flatten()
         if (points.isEmpty() || density <= 0f) return null
         val half = STROKE_DP / 2f
@@ -451,10 +470,10 @@ internal object SignaturePng {
         val minY = points.minOf { it.y } / density - half
         val maxX = points.maxOf { it.x } / density + half
         val maxY = points.maxOf { it.y } / density + half
-        val width = ceil(maxX - minX).toInt().coerceAtLeast(1)
-        val height = ceil(maxY - minY).toInt().coerceAtLeast(1)
+        val width = ceil((maxX - minX) * scale).toInt().coerceAtLeast(1)
+        val height = ceil((maxY - minY) * scale).toInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bitmap)
+        val canvas = android.graphics.Canvas(bitmap).apply { scale(scale, scale) }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK.toArgb()
             strokeWidth = STROKE_DP

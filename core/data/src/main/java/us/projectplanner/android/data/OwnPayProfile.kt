@@ -1,0 +1,59 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.parsePayProfileDocument
+import us.projectplanner.android.rulebook.payProfilePath
+import us.projectplanner.android.rulebook.personPayProfile
+import us.projectplanner.android.rulebook.personPayProfileIds
+import us.projectplanner.android.rulebook.text
+
+/** The pay profile that counts for the person, if they have one. Not [loaded]: it may hold pay nobody has read yet, so nothing is priced. */
+internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean)
+
+/**
+ * The person's own private pay, live, wherever it is stored (RULEBOOK §8, P495; web `profileFrom`, iOS's overlay): under
+ * their own id, else under a login id they had before. `personPayProfileIds` names the ids and `personPayProfile` picks.
+ * The ids the roster's read ([RosterPayProfiles.Read]) did not give are read one by one, only when the answer needs them.
+ *
+ * A former id the server refuses has no profile here, as on web (`readOwnPayProfile`) and the iPhone (`ownPayRecord`):
+ * its users document is gone, so the security rules hide it from the person. Any other id the server did not answer for
+ * (their own id refused, or only the phone's copy) is never read as "no profile": the rule is asked with a blank profile
+ * in its place, and when it picks that one the pay counts as not loaded.
+ */
+internal class OwnPayProfile(private val engine: RulebookEngine, private val listener: PlannedListener, private val organizationId: String) {
+
+    /** Null in the flow: no rulebook answer. */
+    suspend fun read(person: JsonObject, roster: RosterPayProfiles): Flow<OwnPay?> {
+        val known = when (roster) {
+            RosterPayProfiles.Off -> return flowOf(OwnPay(null, loaded = true))
+            RosterPayProfiles.RulesUnavailable -> return flowOf(null)
+            RosterPayProfiles.Loading, is RosterPayProfiles.Unavailable -> return flowOf(OwnPay(null, loaded = false))
+            is RosterPayProfiles.Read -> roster.bySubject
+        }
+        val ids = engine.personPayProfileIds(person) ?: return flowOf(null)
+        val others = ids.filterNot(known::containsKey)
+        val first = pick(person, known.values, others) ?: return flowOf(null)
+        if (first.loaded) return flowOf(first)
+        val reads = others.map { id -> listener.listenDocument(engine.payProfilePath(organizationId, id) ?: return flowOf(null)) }
+        return combine(reads) { rows ->
+            // A refusal is asked first: the listener reports it as "from the phone's copy" too.
+            val answered = rows.mapIndexed { i, row -> if (row.failedSources > 0) others[i] != person.text("id") else !row.fromCache }
+            val found = rows.filter { it.failedSources == 0 && !it.fromCache }.flatMap { it.documents }
+                .map { engine.parsePayProfileDocument(it.id, it.data) ?: return@combine null }
+            pick(person, known.values + found, others.filterIndexed { i, _ -> !answered[i] })
+        }.onStart { emit(OwnPay(null, loaded = false)) }.distinctUntilChanged()
+    }
+
+    private suspend fun pick(person: JsonObject, read: Collection<JsonObject>, unread: List<String>): OwnPay? {
+        val blanks = unread.map { JsonObject(mapOf("subjectId" to JsonPrimitive(it), "fields" to JsonObject(emptyMap()))) }
+        val chosen = (engine.personPayProfile(person, read + blanks) ?: return null).value
+        return if (chosen != null && chosen.text("subjectId") in unread) OwnPay(null, loaded = false) else OwnPay(chosen, loaded = true)
+    }
+}

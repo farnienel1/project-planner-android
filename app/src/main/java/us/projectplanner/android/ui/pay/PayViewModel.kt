@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
+import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.PayeClaimEditor
@@ -27,6 +28,8 @@ import us.projectplanner.android.data.EntryReviewOutcome
 import us.projectplanner.android.data.AmountEditOutcome
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SignOutcome
+import us.projectplanner.android.data.SignPage
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.SiteState
@@ -55,6 +58,7 @@ class PayViewModel @Inject constructor(
     private val editor: PayeClaimEditor,
     private val reviewer: TimesheetEntryReviewer,
     private val amountEditor: TimesheetEntryAmountEditor,
+    private val ownSaver: OwnTimesheetSaver,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -70,6 +74,11 @@ class PayViewModel @Inject constructor(
 
     /** The Review Timesheet ✓ / ✕ in progress and the last refusal's words (A67). */
     val review: StateFlow<SheetReviewUi> = reviewState.asStateFlow()
+
+    private val signState = MutableStateFlow(SheetSignUi())
+
+    /** Signing your own timesheet: the save in progress and the last refusal's words (A65). */
+    val signing: StateFlow<SheetSignUi> = signState.asStateFlow()
 
     init {
         // Claim picks left by a process that was killed mid-form (a day old or more).
@@ -88,6 +97,7 @@ class PayViewModel @Inject constructor(
         claimForms.values.forEach { it.close() }
         claimForms.clear()
         reviewState.value = SheetReviewUi()
+        signState.value = SheetSignUi()
         this.engine = shared.engine
         this.session = session
         data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots)
@@ -210,6 +220,32 @@ class PayViewModel @Inject constructor(
             }
             reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message, entryKey = SheetReviewUi.key(entry))
             if (message == null) onSaved()
+        }
+    }
+
+    /**
+     * The person signs the sheet [page] showed them, with [drawing] (base64 PNG): [OwnTimesheetSaver], online only, one
+     * press at a time; the save and its notice finish in the app's scope when the page goes. [onSigned] runs once the server has it; a refusal's words stay until the next press.
+     */
+    fun sign(page: SignPage, drawing: String, onSigned: () -> Unit) {
+        val session = session ?: return
+        if (signState.value.saving) return
+        val sheetId = page.request.documentId
+        signState.value = SheetSignUi(documentId = sheetId, saving = true)
+        viewModelScope.launch {
+            val outcome = ownSaver.sign(session, page.request, drawing)
+            val message = when (outcome) {
+                SignOutcome.Signed, SignOutcome.AlreadySigning -> null
+                is SignOutcome.Offline -> outcome.message
+                SignOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
+                is SignOutcome.NotLoaded -> outcome.message
+                is SignOutcome.Refused -> outcome.message
+                SignOutcome.NotNow -> context.getString(R.string.pay_sign_not_now)
+                is SignOutcome.Failed -> outcome.message
+                SignOutcome.Unconfirmed -> context.getString(R.string.pay_sign_unconfirmed)
+            }
+            signState.value = SheetSignUi(documentId = sheetId, message = message, untilSigned = outcome == SignOutcome.Unconfirmed)
+            if (outcome == SignOutcome.Signed) onSigned()
         }
     }
 
