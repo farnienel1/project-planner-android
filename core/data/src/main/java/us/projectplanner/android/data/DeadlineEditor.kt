@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.canManageDeadlines
 import us.projectplanner.android.rulebook.deadlineCompleted
 import us.projectplanner.android.rulebook.deadlineFormSave
 import us.projectplanner.android.rulebook.deadlineListSavePlan
@@ -139,12 +140,11 @@ interface DeadlineEditing {
 }
 
 /**
- * May this person add and change deadlines? Admins and managers (RULEBOOK §23). The level is the rulebook's answer
- * (`permissionLevelOf`, [Session.permissionLevel]); it has no yes-or-no of its own for this yet (web proposal P630). An
- * operative sees theirs, with nothing to change. The security rules do not check it: they let any member of the company
- * write a job's deadlines (web proposal P635).
+ * May this person add and change deadlines? The rulebook's own answer (`canManageDeadlines`, 1.166.0, §23); null when it
+ * has none. An operative sees theirs, with nothing to change. The security rules do not check it: they let any member of
+ * the company write a job's deadlines (web proposal P635).
  */
-fun mayManageDeadlines(session: Session): Boolean = session.permissionLevel == "admin" || session.permissionLevel == "manager"
+suspend fun mayManageDeadlines(engine: RulebookEngine, session: Session): Boolean? = engine.canManageDeadlines(signedInPerson(session))
 
 /**
  * Changing a job's deadlines (parity A43, RULEBOOK §23 1.157.0 P241; iOS `DLStore` and `ProjectDeadlinesView.persistDeadlines`
@@ -223,7 +223,7 @@ class DeadlineEditor(
     }
 
     override suspend fun blocked(session: Session): DeadlineSave? {
-        if (!mayManageDeadlines(session)) return DeadlineSave.NotAllowed
+        if (!(mayManageDeadlines(engine, session) ?: return DeadlineSave.RulesUnavailable)) return DeadlineSave.NotAllowed
         val availability = engine.offlineAvailability(OFFLINE_ACTION) ?: return DeadlineSave.RulesUnavailable
         if (online.value || availability == OfflineAvailability.ALLOWED_OFFLINE) return null
         return DeadlineSave.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return DeadlineSave.RulesUnavailable)

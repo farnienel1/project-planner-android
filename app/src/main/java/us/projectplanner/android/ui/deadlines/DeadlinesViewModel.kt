@@ -23,7 +23,6 @@ import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.data.mayManageDeadlines
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -138,7 +137,9 @@ sealed interface DeadlinesUi {
 class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor) : ViewModel() {
     private val data = MutableStateFlow<DeadlinesData?>(null)
     private var latest: DeadlinesState.Ready? = null
-    private var manages = false
+
+    /** Makes the form's controller, once the rulebook says this person may change deadlines (`canManageDeadlines`). */
+    private var makeController: (() -> DeadlineEditController)? = null
 
     /** Null: as the list opens (`DEADLINE_NO_FILTERS`, the first tab, grouping and sort). */
     private val choices = MutableStateFlow<DeadlineListChoices?>(null)
@@ -149,17 +150,21 @@ class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor)
     val ui: StateFlow<DeadlinesUi> = data
         .flatMapLatest { source ->
             if (source == null) flowOf(DeadlinesUi.Loading)
-            else combine(source.state.onEach { latest = it as? DeadlinesState.Ready }, choices) { state, chosen -> state to chosen }
-                .mapLatest { (state, chosen) -> present(state, chosen, manages, source::list) }
+            else combine(source.state.onEach(::shown), choices) { state, chosen -> state to chosen }
+                .mapLatest { (state, chosen) -> present(state, chosen, source::list) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DeadlinesUi.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         val source = DeadlinesData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
-        manages = mayManageDeadlines(session)
-        if (manages) _controller.value = DeadlineEditController(shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices)
+        makeController = { DeadlineEditController(shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices) }
         data.value = source
+    }
+
+    private fun shown(state: DeadlinesState) {
+        latest = state as? DeadlinesState.Ready
+        if (latest?.canManage == true && _controller.value == null) _controller.value = makeController?.invoke()
     }
 
     /** What the person chose: a tab, a filter, the search, the grouping or the order. */
@@ -174,7 +179,6 @@ class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor)
         internal suspend fun present(
             state: DeadlinesState,
             chosen: DeadlineListChoices?,
-            canManage: Boolean,
             ask: suspend (DeadlinesState.Ready, DeadlineListChoices) -> JsonObject?,
         ): DeadlinesUi = when (state) {
             DeadlinesState.Loading -> DeadlinesUi.Loading
@@ -189,7 +193,7 @@ class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor)
                     words = state.words.copy,
                     all = state.rows.map(DeadlineCardUi::from),
                     reopenLabel = state.reopenLabel,
-                    canManage = canManage,
+                    canManage = state.canManage,
                     offline = state.failedSources > 0,
                 )
             }

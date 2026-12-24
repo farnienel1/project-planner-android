@@ -43,8 +43,12 @@ class DeadlineEditorTest {
     private val recorded: Map<Pair<String, JsonArray>, JsonElement> = canned.getValue("calls").jsonArray.map { it.jsonObject }
         .associate { (it.getValue("function").jsonPrimitive.content to it.getValue("args").jsonArray) to it.getValue("answer") }
     private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + recorded.keys.map { it.first }.distinct().associateWith { name ->
-        { args -> recorded[name to args] ?: error("$name was not recorded for $args") }
-    }
+        { args: JsonArray -> recorded[name to args] ?: error("$name was not recorded for $args") }
+    } + ("canManageDeadlines" to { args: JsonArray ->
+        // The signed-in person's own document, with their id. The answer is the contract's for that level.
+        assertEquals(JsonPrimitive("u-mia"), args.single().jsonObject["id"])
+        JsonPrimitive(args.single().jsonObject["role"] != JsonPrimitive("operative"))
+    })
     private fun said(name: String) = canned.getValue("said").jsonObject.getValue(name).jsonPrimitive.content
     private fun list(name: String) = canned.getValue("stored").jsonObject.getValue(name).jsonArray
 
@@ -67,7 +71,7 @@ class DeadlineEditorTest {
     )
     private fun session(level: String = "manager") = Session(
         uid = "u-mia", email = null, organizationId = "org1", organizationName = "Test", timeZone = "Europe/London", permissionLevel = level,
-        user = JsonObject(emptyMap()), userDocument = canned.getValue("me").jsonObject,
+        user = JsonObject(emptyMap()), userDocument = JsonObject(canned.getValue("me").jsonObject + ("role" to JsonPrimitive(level))),
     )
 
     /** The job's list as stored now; the people on its deadlines too, unless this is their first. */
@@ -296,7 +300,7 @@ class DeadlineEditorTest {
     /** Whichever answer is missing, nothing is written and the page says the rules did not load. */
     @Test fun withoutTheRulebooksAnswerNothingIsSaved() = runTest {
         store("two")
-        for (missing in listOf("offlineAvailability", "deadlinesDocumentId", "personSignatureName", "deadlineCompleted", "deadlineListSavePlan", "syncWriteAllowed", "writeMetadataFields")) {
+        for (missing in listOf("canManageDeadlines", "offlineAvailability", "deadlinesDocumentId", "personSignatureName", "deadlineCompleted", "deadlineListSavePlan", "syncWriteAllowed", "writeMetadataFields")) {
             made = 0
             assertEquals(missing, DeadlineSave.RulesUnavailable, editor(engine(without = setOf(missing))).complete(session(), job, opened()))
         }
