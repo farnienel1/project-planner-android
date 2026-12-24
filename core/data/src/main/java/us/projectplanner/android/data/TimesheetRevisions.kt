@@ -35,11 +35,14 @@ import us.projectplanner.android.rulebook.timesheetRevisionToSignRecipients
 
 /** What creating, sending or cancelling a revision came to. */
 sealed interface RevisionOutcome {
-    /** The page shows [documentId] now: the new draft, or the version before a cancelled one. [message]: what the reviewer is told. */
-    data class Open(val documentId: String, val message: String? = null) : RevisionOutcome
+    /**
+     * The page shows [documentId] now: the new draft, or the version before a cancelled one. [message]: what the reviewer is
+     * told. [alreadyOpen]: the draft was there before this press, which made nothing.
+     */
+    data class Open(val documentId: String, val message: String? = null, val alreadyOpen: Boolean = false) : RevisionOutcome
 
-    /** The page stays, and says [message]. */
-    data class Told(val message: String) : RevisionOutcome
+    /** The page stays, and says [message]. [kept]: a draft that was not cancelled, as something in it could not go back. */
+    data class Told(val message: String, val kept: Boolean = false) : RevisionOutcome
 
     /** Nothing came of it, and why. */
     data class Stopped(val outcome: ManagerSaveOutcome) : RevisionOutcome
@@ -83,15 +86,19 @@ class TimesheetRevisions(
             is ReviewLinesRead.Not -> return@once RevisionOutcome.Stopped(read.outcome)
             is ReviewLinesRead.Ready -> read.lines.lines
         }
+        var created = false
         val result = writer.transaction<Step>(session.uid, SyncWriteTrigger.USER_ACTION) {
             val previous = read(path(session, request.documentId)) ?: return@transaction Step.Gone
             val made = (engine.timesheetRevisionCreateFields(request.documentId, previous, session.uid, lines) ?: noAnswer()).value ?: return@transaction Step.NotNow
             val target = path(session, made.documentId)
             // Made meanwhile, by another reviewer or by this press when its answer was lost: that one is opened.
-            if (read(target) == null) createAgain(target, made.fields, made.serverTimeFields)
+            if (read(target) == null) {
+                createAgain(target, made.fields, made.serverTimeFields)
+                created = true
+            }
             Step.Done(made.documentId)
         }
-        ended(result) { RevisionOutcome.Open(it.documentId) }
+        ended(result) { RevisionOutcome.Open(it.documentId, alreadyOpen = !created) }
     }
 
     /** [ManagerSaveOutcome.NotNow] when it is no longer a draft: sent, or cancelled, on another device. */
@@ -124,7 +131,7 @@ class TimesheetRevisions(
             is ReviewerUndoOutcome.Done -> undo.refused
         }
         val outcome = engine.timesheetRevisionCancelOutcome(undone.size) ?: return@once RevisionOutcome.Stopped(ManagerSaveOutcome.RulesUnavailable)
-        if (!outcome.deleteDraft) return@once RevisionOutcome.Told((listOf(outcome.message) + undone).joinToString(" "))
+        if (!outcome.deleteDraft) return@once RevisionOutcome.Told((listOf(outcome.message) + undone).joinToString(" "), kept = true)
         var deleted = false
         val result = writer.transaction<Step>(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(path(session, request.documentId)) ?: return@transaction if (deleted) Step.Done(previousId) else Step.Gone
