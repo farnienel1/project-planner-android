@@ -49,6 +49,7 @@ class OrganizationJobsOnceTest {
         "effectivePermissions" to { json("{}") },
         "personIdSet" to { JsonArray(listOf(JsonPrimitive("ann"))) },
         "bookingIdsForAccount" to { JsonArray(listOf(JsonPrimitive("ann"))) },
+        "ownReadIdsForAccount" to { JsonArray(listOf(JsonPrimitive("ann"))) },
         "bookingLoadStart" to { JsonObject(mapOf("startDayKey" to JsonNull, "reload" to JsonPrimitive(false))) },
         "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
         "jobQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"projects"},{"kind":"all","collection":"smallWorks"}]}""") },

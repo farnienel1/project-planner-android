@@ -90,7 +90,7 @@ class MyScheduleBookingsCoverTest {
             "parseUserDocument", "parseOperativeDocument", "parseManagerDocument" -> JsonObject(a[1].jsonObject + ("id" to a[0]))
             "taskViewerRole" -> obj("isOperativeMode" to true)
             "effectivePermissions" -> obj("projects" to true, "smallWorks" to true)
-            "personIdSet", "bookingIdsForAccount" -> json(listOf("u1"))
+            "personIdSet", "bookingIdsForAccount", "ownReadIdsForAccount" -> json(listOf("u1"))
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
             "bookingQueryPlan" -> obj("queries" to listOf(obj("collection" to "bookings", "kind" to "all"), obj("collection" to "managerSiteBookings", "kind" to "all")))
             "jobQueryPlan" -> obj("queries" to listOf(obj("collection" to "projects", "kind" to "all"), obj("collection" to "smallWorks", "kind" to "all")))
