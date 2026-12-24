@@ -164,7 +164,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
-            EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
+            EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back, onLeaveReport = { nav.open(Routes.LEAVE_REPORT, "id" to it) })
         }
         // Clients, a client and Job types stay "not built yet". Who may open them is the rulebook's now
         // (`canOpenClients`, `canOpenJobTypes`, 1.141.0; ClientsScreens.kt asks before it reads anything), but each page

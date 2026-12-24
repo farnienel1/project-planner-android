@@ -1,9 +1,14 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +23,7 @@ import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.LeaveDefaults
+import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.rulebook.DuplicateNameWords
 import us.projectplanner.android.rulebook.GhostWords
 import us.projectplanner.android.rulebook.LineManagerCandidate
@@ -100,6 +106,9 @@ class AddUserContentTest {
         override fun back() { calls += "back" }
         override fun create(nameConfirmed: Boolean) { calls += "create $nameConfirmed" }
         override fun dismissSameName() { calls += "dismiss" }
+        override fun sendEmailAgain() { calls += "send again" }
+        val updates = mutableListOf<(AddUserForm) -> AddUserForm>()
+        override fun update(change: (AddUserForm) -> AddUserForm) { updates += change }
     }
 
     @Test fun stepOneChoosesTheTypeAndTheGhostToggle() {
@@ -163,9 +172,41 @@ class AddUserContentTest {
             AddUserContent(PageState.Ready(ui(filled.copy(step = 4, created = AddUserResult.Created("The email service did not answer")))), NoAddUserActions, onClose = { closed = true })
         }
         rule.onNodeWithTag("addUser.success.emailNotSent").assertUsable()
+        rule.onNodeWithTag("addUser.success.sendAgain").assertDoesNotExist()
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.done"))
         rule.onNodeWithTag("addUser.done").performClick()
         assertEquals(true, closed)
+    }
+
+    @Test fun aSetupEmailThatDidNotGoIsSentAgainFromTheSuccessPage() {
+        val failed = AddUserResult.Created("no connection", unsent = UnsentInvite("org1", "mia@x.test", "inv1"))
+        var form by mutableStateOf(filled.copy(step = 4, created = failed))
+        val actions = Recorder()
+        rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.success.sendAgain").assertUsable().performClick()
+        assertEquals(listOf("send again"), actions.calls)
+        form = form.copy(resending = true)
+        rule.onNodeWithTag("addUser.success.sendAgain").assertIsNotEnabled()
+        form = form.copy(resending = false, created = AddUserResult.Created(null))
+        rule.onNodeWithTag("addUser.success.sendAgain").assertDoesNotExist()
+        rule.onNodeWithTag("addUser.success.emailNotSent").assertDoesNotExist()
+    }
+
+    /** iOS `reviewRow("Trade")` (known issue #151): where the picker showed, a ghost's empty one included. */
+    @Test fun reviewNamesTheTrade() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 4)).copy(tradeReview = "Roofer")), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasText("Roofer"))
+        rule.onNodeWithText("Trade").assertIsDisplayed()
+    }
+
+    /** iOS `TradeTypeInventory.suggestions`: six at most, and a tap fills the box. */
+    @Test fun typingAnOtherTradeOffersTheOnesThatMatch() {
+        val actions = Recorder()
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(tradePreset = "Other", tradeCustom = "engin")).copy(tradeShown = true, tradeCustomShown = true)), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.tradeCustom.suggestions"))
+        rule.onNodeWithTag("addUser.tradeCustom.suggestion.Gas Engineer").assertUsable().performClick()
+        assertEquals("Gas Engineer", actions.updates.last()(filled).tradeCustom)
+        rule.onNodeWithTag("addUser.tradeCustom.suggestion.Plumber").assertDoesNotExist()
     }
 
     @Test fun theRateIsHiddenFromAnAdderWhoMayNotSetPay() {

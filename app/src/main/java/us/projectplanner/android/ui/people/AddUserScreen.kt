@@ -115,7 +115,7 @@ internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, o
         stateItems(ui, TAG) { value ->
             val created = value.form.created
             if (created != null) {
-                item { Success(value, created, onClose) }
+                item { Success(value, created, actions::sendEmailAgain, onClose) }
                 return@stateItems
             }
             item {
@@ -520,6 +520,7 @@ private fun ReviewStep(ui: AddUserUi) {
                 val operative = ui.operativeOnly || f.level == AddUserData.OPERATIVE
                 val rate = if (hourly) f.ghostHourly else if (operative) f.operativeRate else f.managerRate
                 if (rate.isNotBlank() && (ui.ghostMode || ui.maySetPay)) ReviewRow(stringResource(if (hourly) R.string.add_user_review_hourly_rate else R.string.add_user_review_day_rate), rate)
+                ui.tradeReview?.let { ReviewRow(stringResource(R.string.add_user_review_trade), it) }
                 val leave = if (f.leaveEnabled) {
                     listOf(
                         stringResource(R.string.add_user_review_leave_days, f.leaveDays),
@@ -619,7 +620,7 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
 }
 
 @Composable
-private fun Success(ui: AddUserUi, created: AddUserResult.Created, onClose: () -> Unit) {
+private fun Success(ui: AddUserUi, created: AddUserResult.Created, onSendAgain: () -> Unit, onClose: () -> Unit) {
     val f = ui.form
     val emailProblem = created.emailProblem
     val name = "${f.firstName} ${f.surname}".trim()
@@ -634,6 +635,11 @@ private fun Success(ui: AddUserUi, created: AddUserResult.Created, onClose: () -
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("$TAG.success.emailNotSent"),
             )
             else -> Text(stringResource(R.string.add_user_success_invite, f.email.trim().lowercase()), fontSize = 14.sp, color = PPInk.Ink2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        if (created.unsent != null) {
+            TextButton(onClick = onSendAgain, enabled = !f.resending && ui.online, modifier = Modifier.heightIn(min = 48.dp).testTag("$TAG.success.sendAgain")) {
+                Text(stringResource(if (f.resending) R.string.add_user_success_sending else R.string.add_user_success_send_again), fontWeight = FontWeight.SemiBold)
+            }
         }
         created.notSaved?.let {
             Text(
@@ -766,6 +772,7 @@ private fun TradePicker(ui: AddUserUi, actions: AddUserActions) {
         }
         if (ui.tradeCustomShown) {
             Input(f.tradeCustom, stringResource(R.string.add_user_trade_custom_hint), "$TAG.tradeCustom") { v -> actions.update { it.copy(tradeCustom = v) } }
+            TradeSuggestions(f.tradeCustom, "$TAG.tradeCustom") { v -> actions.update { it.copy(tradeCustom = v) } }
         }
         Text(
             stringResource(if (ui.ghostMode) R.string.add_user_trade_optional_note else R.string.add_user_trade_required_note),

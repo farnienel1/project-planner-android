@@ -13,10 +13,17 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.TextUtils
 import androidx.core.content.FileProvider
 import us.projectplanner.android.R
 import java.io.File
+
+/**
+ * One text as drawn (for tests): the words that can be read on the page, its box (left, top, width, height) and size.
+ * [shown] is taken from the laid out lines, so a cut text would read short here.
+ */
+data class OvertimeReportPdfText(
+    val page: Int, val shown: String, val x: Float, val y: Float, val width: Float, val height: Float, val size: Float,
+)
 
 /**
  * The overtime report PDF's own FileProvider (manifest authority `{applicationId}.overtimefiles`), reading only
@@ -28,7 +35,9 @@ class OvertimeReportFileProvider : FileProvider(R.xml.overtime_file_paths)
  * Draws the overtime report with Android's [PdfDocument] (owner Q33), the twin of iOS `OvertimeReportPDFBuilder`
  * (`OvertimeReportPDFLayout.swift`): navy title, rule, the company / person / generated / period values, a navy table
  * header repeated after each page break, hairline rows, the navy total box, the footer and page numbers. Every text is
- * the rulebook's `overtimeReportRows`; no date, job, figure or total is worked out here. Not drawn (known issue #72,
+ * the rulebook's `overtimeReportRows`; no date, job, figure or total is worked out here. Every text is whole, never cut
+ * with "…" (coordinator, 24 Dec): a table cell wraps and its row grows, and a text with a box of its own (company, name,
+ * period, total…) wraps inside it and is drawn smaller until it fits. Not drawn (known issue #72,
  * P97): the company logo, the "Project Planner" line and the "COMPANY / NAME / GENERATED / PERIOD" captions, which iOS
  * writes in Swift.
  */
@@ -64,7 +73,12 @@ object OvertimeReportPdf {
         val file = File(dir, fileName)
         val document = PdfDocument()
         try {
-            draw(document, content)
+            var page: PdfDocument.Page? = null
+            drawPages(content) { number ->
+                page?.let(document::finishPage)
+                document.startPage(PdfDocument.PageInfo.Builder(OvertimeReportLayout.PAGE_WIDTH, OvertimeReportLayout.PAGE_HEIGHT, number).create()).also { page = it }.canvas
+            }
+            page?.let(document::finishPage)
             file.outputStream().use(document::writeTo)
         } finally {
             document.close()
@@ -96,88 +110,14 @@ object OvertimeReportPdf {
         }
     }
 
-    private fun draw(document: PdfDocument, content: OvertimeReportContent) {
-        val layout = OvertimeReportLayout
-        val margin = layout.MARGIN
-        val width = layout.contentWidth
-        val banner = if (content.outOfDateNote.isEmpty()) 0f else layout.OUT_OF_DATE_BANNER_HEIGHT
-        val headerBottom = TITLE_BLOCK_HEIGHT + margin + 14 + banner
-        val heights = content.rows.map(::rowHeight)
-        val pagination = layout.paginate(heights, headerBottom, layout.continuationTableTop, layout.contentBottom)
-        pagination.pages.forEachIndexed { pageIndex, rowIndices ->
-            val page = document.startPage(PdfDocument.PageInfo.Builder(OvertimeReportLayout.PAGE_WIDTH, OvertimeReportLayout.PAGE_HEIGHT, pageIndex + 1).create())
-            val canvas = page.canvas
-            var y: Float
-            if (pageIndex == 0) {
-                drawTitleBlock(canvas, content, margin, margin, width)
-                if (content.outOfDateNote.isNotEmpty()) drawOutOfDate(canvas, content.outOfDateNote, headerBottom - banner - 6, margin, width)
-                y = headerBottom
-            } else {
-                val heading = listOf(content.title, content.personName, content.period).filter(String::isNotEmpty).joinToString(" · ")
-                text(canvas, heading, margin, margin, width, paint(10f, true, SLATE), lines = 1)
-                y = layout.continuationTableTop
-            }
-            if (pageIndex == 0 || rowIndices.isNotEmpty()) {
-                drawTableHeader(canvas, content.columns, y, margin, width)
-                y += layout.TABLE_HEADER_HEIGHT
-            }
-            if (pageIndex == 0 && content.rows.isEmpty()) {
-                text(canvas, content.emptyMessage, margin + 10, y + 8, width - 20, paint(11f, false, DARK_GREY))
-                y += layout.EMPTY_STATE_HEIGHT
-            }
-            for (index in rowIndices) {
-                drawRow(canvas, content.rows[index], y, margin, heights[index])
-                y += heights[index]
-            }
-            if (pageIndex == pagination.totalsPage) {
-                if (rowIndices.isNotEmpty() || pageIndex == 0) fill(canvas, RectF(margin, y, margin + width, y + 0.8f), HAIRLINE)
-                val top = if (rowIndices.isEmpty() && pageIndex > 0) y else y + layout.TOTALS_GAP
-                drawTotal(canvas, content, RectF(margin, top, margin + width, top + layout.TOTALS_HEIGHT))
-            }
-            drawFooter(canvas, content, pageIndex, pagination.pageCount, width)
-            document.finishPage(page)
-        }
-    }
+    /** Draws [content] on the canvases [page] gives for page 1, 2, … and returns every text drawn. */
+    internal fun drawPages(content: OvertimeReportContent, page: (number: Int) -> Canvas): List<OvertimeReportPdfText> =
+        Drawer(page).apply { draw(content) }.texts
 
     // Title 56 + rule + two value rows (40 each) + spacing, as iOS `titleBlockHeight`.
     private const val TITLE_BLOCK_HEIGHT = 56f + 12f + 80f
-
-    private fun drawTitleBlock(canvas: Canvas, content: OvertimeReportContent, x: Float, y: Float, width: Float) {
-        val brandWidth = width / 2
-        if (content.companyName.isNotEmpty()) {
-            text(canvas, content.companyName, x + width - brandWidth, y + 8, brandWidth, paint(12f, true, NAVY), Layout.Alignment.ALIGN_OPPOSITE, lines = 1)
-        }
-        text(canvas, content.title, x, y, width - brandWidth - 16, paint(31f, true, NAVY), lines = 1)
-        val lineY = y + 56
-        fill(canvas, RectF(x, lineY, x + width, lineY + 1.6f), NAVY)
-        val top = lineY + 12
-        val column = (width - 14) / 2
-        val right = x + column + 14
-        val value = paint(12.5f, true, NAVY)
-        fun meta(shown: String, left: Float, at: Float) = text(canvas, shown.ifEmpty { "—" }, left, at + 12, column, value, lines = 1)
-        meta(content.companyName, x, top)
-        meta(content.personName, right, top)
-        meta(content.generated, x, top + 40)
-        meta(content.period, right, top + 40)
-    }
-
-    private fun drawOutOfDate(canvas: Canvas, note: String, y: Float, x: Float, width: Float) {
-        val rect = RectF(x, y, x + width, y + OvertimeReportLayout.OUT_OF_DATE_BANNER_HEIGHT - 6)
-        canvas.drawRoundRect(rect, 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BANNER })
-        text(canvas, note, rect.left + 10, rect.top + 5, rect.width() - 20, notePaint, lines = 1)
-    }
-
-    private fun drawTableHeader(canvas: Canvas, columns: List<String>, y: Float, x: Float, width: Float) {
-        fill(canvas, RectF(x, y, x + width, y + OvertimeReportLayout.TABLE_HEADER_HEIGHT), NAVY)
-        val header = paint(9.5f, true, 0xFFFFFFFF.toInt())
-        var left = x
-        OvertimeReportLayout.columnWidths.forEachIndexed { i, columnWidth ->
-            if (i >= columns.size) return
-            val align = if (i == columns.size - 1) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
-            text(canvas, columns[i], left + OvertimeReportLayout.CELL_PADDING, y + 7, columnWidth - OvertimeReportLayout.CELL_PADDING * 2, header, align, lines = 1)
-            left += columnWidth
-        }
-    }
+    private const val BRAND_HEIGHT = 40f
+    private const val VALUE_HEIGHT = 27f
 
     private fun cellWidth(column: Int): Float = OvertimeReportLayout.columnWidths[column] - OvertimeReportLayout.CELL_PADDING * 2
 
@@ -193,65 +133,163 @@ object OvertimeReportPdf {
         return maxOf(30f, content + ROW_PADDING * 2)
     }
 
-    private fun drawRow(canvas: Canvas, row: OvertimeReportTableRow, y: Float, x: Float, height: Float) {
-        fill(canvas, RectF(x, y, x + OvertimeReportLayout.contentWidth, y + 0.8f), HAIRLINE)
-        val pad = OvertimeReportLayout.CELL_PADDING
-        val top = y + ROW_PADDING
-        val lefts = OvertimeReportLayout.columnWidths.runningFold(x) { acc, w -> acc + w }
-        text(canvas, row.day, lefts[0] + pad, top, cellWidth(0), dayPaint)
-        val job = row.job.ifEmpty { "—" }
-        text(canvas, job, lefts[1] + pad, top, cellWidth(1), jobPaint)
-        if (row.note.isNotEmpty()) text(canvas, row.note, lefts[1] + pad, top + height(job, jobPaint, cellWidth(1)) + 2, cellWidth(1), notePaint)
-        text(canvas, row.time.ifEmpty { "—" }, lefts[2] + pad, top, cellWidth(2), timePaint)
-        val overtime = if (row.declined) paint(10.5f, true, DECLINED) else overtimePaint
-        text(canvas, row.overtime, lefts[3] + pad, top, cellWidth(3), overtime, Layout.Alignment.ALIGN_OPPOSITE)
-    }
-
-    private fun drawTotal(canvas: Canvas, content: OvertimeReportContent, rect: RectF) {
-        val box = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(rect.left, rect.centerY(), rect.right, rect.centerY(), 0xFF12263E.toInt(), 0xFF0A1527.toInt(), Shader.TileMode.CLAMP)
-        }
-        canvas.drawRoundRect(rect, 12f, 12f, box)
-        text(canvas, content.totalLabel, rect.left + 14, rect.top + 16, rect.width() * 0.6f, paint(11f, false, TOTAL_LABEL), lines = 1)
-        text(canvas, content.totalValue, rect.left + rect.width() * 0.4f, rect.top + 11, rect.width() * 0.6f - 14, paint(20f, true, 0xFFFFFFFF.toInt()), Layout.Alignment.ALIGN_OPPOSITE, lines = 1)
-    }
-
-    private fun drawFooter(canvas: Canvas, content: OvertimeReportContent, page: Int, count: Int, width: Float) {
-        val margin = OvertimeReportLayout.MARGIN
-        val y = OvertimeReportLayout.PAGE_HEIGHT - margin - 12
-        fill(canvas, RectF(margin, y - 6, margin + width, y - 5.2f), HAIRLINE)
-        text(canvas, content.footer, margin, y, width * 0.7f, paint(8.5f, false, GREY), lines = 1)
-        text(canvas, OvertimeReportLayout.pageLabel(page, count), margin + width * 0.7f, y, width * 0.3f, paint(8.5f, true, GREY), Layout.Alignment.ALIGN_OPPOSITE, lines = 1)
-    }
-
-    // MARK: - Text
-
-    private fun fill(canvas: Canvas, rect: RectF, colour: Int) = canvas.drawRect(rect, Paint().apply { color = colour })
-
-    private fun build(text: String, paint: TextPaint, width: Float, align: Layout.Alignment, lines: Int): StaticLayout =
+    private fun build(text: String, paint: TextPaint, width: Float, align: Layout.Alignment): StaticLayout =
         StaticLayout.Builder.obtain(text, 0, text.length, paint, maxOf(width.toInt(), 1))
             .setAlignment(align)
             .setIncludePad(false)
-            .apply { if (lines > 0) setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END) }
             .build()
 
     private fun height(text: String, paint: TextPaint, width: Float): Float =
-        build(text.ifEmpty { " " }, paint, width, Layout.Alignment.ALIGN_NORMAL, 0).height.toFloat()
+        build(text.ifEmpty { " " }, paint, width, Layout.Alignment.ALIGN_NORMAL).height.toFloat()
 
-    private fun text(
-        canvas: Canvas,
-        text: String,
-        x: Float,
-        y: Float,
-        width: Float,
-        paint: TextPaint,
-        align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL,
-        lines: Int = 0,
-    ) {
-        if (text.isEmpty()) return
-        canvas.save()
-        canvas.translate(x, y)
-        build(text, paint, width, align, lines).draw(canvas)
-        canvas.restore()
+    /**
+     * [paint], drawn smaller until [text] fits a box of [width] × [height] on as many lines as that takes, with no word
+     * broken across two lines (a long name or a large total is whole, never cut).
+     */
+    private fun fitted(text: String, paint: TextPaint, width: Float, height: Float): TextPaint {
+        var fit = paint
+        fun holds() = text.split(' ', '\n').maxOf { fit.measureText(it) } <= width.toInt() && height(text, fit, width) <= height
+        while (fit.textSize > 1f && !holds()) fit = TextPaint(fit).apply { textSize = fit.textSize * 0.96f }
+        return fit
     }
+
+    private class Drawer(private val newPage: (Int) -> Canvas) {
+        val texts = mutableListOf<OvertimeReportPdfText>()
+        private var page = 0
+        private lateinit var canvas: Canvas
+
+        fun draw(content: OvertimeReportContent) {
+            val layout = OvertimeReportLayout
+            val margin = layout.MARGIN
+            val width = layout.contentWidth
+            val banner = if (content.outOfDateNote.isEmpty()) 0f else layout.OUT_OF_DATE_BANNER_HEIGHT
+            val headerBottom = TITLE_BLOCK_HEIGHT + margin + 14 + banner
+            val heights = content.rows.map(::rowHeight)
+            val pagination = layout.paginate(heights, headerBottom, layout.continuationTableTop, layout.contentBottom)
+            pagination.pages.forEachIndexed { pageIndex, rowIndices ->
+                page = pageIndex + 1
+                canvas = newPage(page)
+                var y: Float
+                if (pageIndex == 0) {
+                    drawTitleBlock(content, margin, margin, width)
+                    if (content.outOfDateNote.isNotEmpty()) drawOutOfDate(content.outOfDateNote, headerBottom - banner - 6, margin, width)
+                    y = headerBottom
+                } else {
+                    val heading = listOf(content.title, content.personName, content.period).filter(String::isNotEmpty).joinToString(" · ")
+                    boxed(heading, margin, margin, width, layout.continuationTableTop - margin - 4, paint(10f, true, SLATE))
+                    y = layout.continuationTableTop
+                }
+                if (pageIndex == 0 || rowIndices.isNotEmpty()) {
+                    drawTableHeader(content.columns, y, margin, width)
+                    y += layout.TABLE_HEADER_HEIGHT
+                }
+                if (pageIndex == 0 && content.rows.isEmpty()) {
+                    text(content.emptyMessage, margin + 10, y + 8, width - 20, paint(11f, false, DARK_GREY))
+                    y += layout.EMPTY_STATE_HEIGHT
+                }
+                for (index in rowIndices) {
+                    drawRow(content.rows[index], y, margin)
+                    y += heights[index]
+                }
+                if (pageIndex == pagination.totalsPage) {
+                    if (rowIndices.isNotEmpty() || pageIndex == 0) fill(RectF(margin, y, margin + width, y + 0.8f), HAIRLINE)
+                    val top = if (rowIndices.isEmpty() && pageIndex > 0) y else y + layout.TOTALS_GAP
+                    drawTotal(content, RectF(margin, top, margin + width, top + layout.TOTALS_HEIGHT))
+                }
+                drawFooter(content, pageIndex, pagination.pageCount, width)
+            }
+        }
+
+        private fun drawTitleBlock(content: OvertimeReportContent, x: Float, y: Float, width: Float) {
+            val brandWidth = width / 2
+            boxed(content.companyName, x + width - brandWidth, y + 8, brandWidth, BRAND_HEIGHT, paint(12f, true, NAVY), Layout.Alignment.ALIGN_OPPOSITE)
+            boxed(content.title, x, y, width - brandWidth - 16, 48f, paint(31f, true, NAVY))
+            val lineY = y + 56
+            fill(RectF(x, lineY, x + width, lineY + 1.6f), NAVY)
+            val top = lineY + 12
+            val column = (width - 14) / 2
+            val right = x + column + 14
+            val value = paint(12.5f, true, NAVY)
+            fun meta(shown: String, left: Float, at: Float) = boxed(shown.ifEmpty { "—" }, left, at + 12, column, VALUE_HEIGHT, value)
+            meta(content.companyName, x, top)
+            meta(content.personName, right, top)
+            meta(content.generated, x, top + 40)
+            meta(content.period, right, top + 40)
+        }
+
+        private fun drawOutOfDate(note: String, y: Float, x: Float, width: Float) {
+            val rect = RectF(x, y, x + width, y + OvertimeReportLayout.OUT_OF_DATE_BANNER_HEIGHT - 6)
+            canvas.drawRoundRect(rect, 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BANNER })
+            boxed(note, rect.left + 10, rect.top + 5, rect.width() - 20, rect.height() - 8, notePaint)
+        }
+
+        private fun drawTableHeader(columns: List<String>, y: Float, x: Float, width: Float) {
+            fill(RectF(x, y, x + width, y + OvertimeReportLayout.TABLE_HEADER_HEIGHT), NAVY)
+            val header = paint(9.5f, true, 0xFFFFFFFF.toInt())
+            var left = x
+            OvertimeReportLayout.columnWidths.forEachIndexed { i, columnWidth ->
+                if (i >= columns.size) return
+                val align = if (i == columns.size - 1) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                boxed(columns[i], left + OvertimeReportLayout.CELL_PADDING, y + 7, cellWidth(i), OvertimeReportLayout.TABLE_HEADER_HEIGHT - 9, header, align)
+                left += columnWidth
+            }
+        }
+
+        private fun drawRow(row: OvertimeReportTableRow, y: Float, x: Float) {
+            fill(RectF(x, y, x + OvertimeReportLayout.contentWidth, y + 0.8f), HAIRLINE)
+            val pad = OvertimeReportLayout.CELL_PADDING
+            val top = y + ROW_PADDING
+            val lefts = OvertimeReportLayout.columnWidths.runningFold(x) { acc, w -> acc + w }
+            text(row.day, lefts[0] + pad, top, cellWidth(0), dayPaint)
+            val job = row.job.ifEmpty { "—" }
+            text(job, lefts[1] + pad, top, cellWidth(1), jobPaint)
+            if (row.note.isNotEmpty()) text(row.note, lefts[1] + pad, top + height(job, jobPaint, cellWidth(1)) + 2, cellWidth(1), notePaint)
+            text(row.time.ifEmpty { "—" }, lefts[2] + pad, top, cellWidth(2), timePaint)
+            val overtime = if (row.declined) paint(10.5f, true, DECLINED) else overtimePaint
+            text(row.overtime, lefts[3] + pad, top, cellWidth(3), overtime, Layout.Alignment.ALIGN_OPPOSITE)
+        }
+
+        private fun drawTotal(content: OvertimeReportContent, rect: RectF) {
+            val box = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(rect.left, rect.centerY(), rect.right, rect.centerY(), 0xFF12263E.toInt(), 0xFF0A1527.toInt(), Shader.TileMode.CLAMP)
+            }
+            canvas.drawRoundRect(rect, 12f, 12f, box)
+            // The label takes the left of the box and the total the rest, so neither runs into the other.
+            val split = rect.width() * 0.4f
+            boxed(content.totalLabel, rect.left + 14, rect.top + 16, split - 14, rect.height() - 20, paint(11f, false, TOTAL_LABEL))
+            boxed(content.totalValue, rect.left + split + 8, rect.top + 11, rect.width() - split - 22, rect.height() - 16, paint(20f, true, 0xFFFFFFFF.toInt()), Layout.Alignment.ALIGN_OPPOSITE)
+        }
+
+        private fun drawFooter(content: OvertimeReportContent, page: Int, count: Int, width: Float) {
+            val margin = OvertimeReportLayout.MARGIN
+            val y = OvertimeReportLayout.PAGE_HEIGHT - margin - 12
+            fill(RectF(margin, y - 6, margin + width, y - 5.2f), HAIRLINE)
+            boxed(content.footer, margin, y, width * 0.7f, FOOTER_HEIGHT, paint(8.5f, false, GREY))
+            boxed(OvertimeReportLayout.pageLabel(page, count), margin + width * 0.7f, y, width * 0.3f, FOOTER_HEIGHT, paint(8.5f, true, GREY), Layout.Alignment.ALIGN_OPPOSITE)
+        }
+
+        private fun fill(rect: RectF, colour: Int) = canvas.drawRect(rect, Paint().apply { color = colour })
+
+        /** [text] whole inside a box: it wraps, and is drawn smaller until it fits ([fitted]). */
+        private fun boxed(text: String, x: Float, y: Float, width: Float, height: Float, paint: TextPaint, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL) =
+            text(text, x, y, width, fitted(text, paint, width, height), align)
+
+        /** [text] whole, on as many lines as it needs. */
+        private fun text(text: String, x: Float, y: Float, width: Float, paint: TextPaint, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL) {
+            if (text.isEmpty()) return
+            val layout = build(text, paint, width, align)
+            canvas.save()
+            canvas.translate(x, y)
+            layout.draw(canvas)
+            canvas.restore()
+            val shown = (0 until layout.lineCount).joinToString("") { line ->
+                val start = layout.getLineStart(line)
+                val cut = layout.getEllipsisCount(line)
+                if (cut > 0) text.substring(start, start + layout.getEllipsisStart(line)) + "…" else text.substring(start, layout.getLineEnd(line))
+            }
+            texts += OvertimeReportPdfText(page, shown, x, y, width, layout.height.toFloat(), paint.textSize)
+        }
+    }
+
+    private const val FOOTER_HEIGHT = 22f
 }

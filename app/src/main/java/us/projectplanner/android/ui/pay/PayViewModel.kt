@@ -39,11 +39,11 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
+import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimReportPdf
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
@@ -126,10 +126,13 @@ class PayViewModel @Inject constructor(
      */
     fun claimForm(key: String, kind: String, claims: PayeClaims): ClaimFormController =
         claimForms.getOrPut(key) {
+            val engine = engine ?: error("PayViewModel.open first")
+            val session = session ?: error("PayViewModel.open first")
+            val photos = ClaimEvidencePhotoMaker(engine, editor::checkEvidence, session.timeZone, ::claimFolder, context.getString(R.string.pay_claims_photo_unreadable))
             ClaimFormController(
-                engine ?: error("PayViewModel.open first"), editor, session ?: error("PayViewModel.open first"), viewModelScope, kind, claims,
-                stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
-                locationRefused = context.getString(R.string.pay_claims_location_not_removed),
+                engine, editor, session, viewModelScope, kind, claims,
+                prepare = photos::prepare,
+                photoName = { context.getString(R.string.pay_claims_photo_name, it) },
                 fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
             )
         }.also { it.claims = claims }

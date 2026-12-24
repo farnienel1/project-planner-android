@@ -12,17 +12,24 @@ import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.bookingHoursChangedNotice
+import us.projectplanner.android.rulebook.bookingHoursChangedRecipients
 import us.projectplanner.android.rulebook.bookingTombstonePath
+import us.projectplanner.android.rulebook.jobManagerIds
 import us.projectplanner.android.rulebook.notificationCreateFields
 import us.projectplanner.android.rulebook.notificationRelatedId
 import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
+import us.projectplanner.android.rulebook.overtimeBookingChangedLabel
 import us.projectplanner.android.rulebook.overtimeDeciderIsLineManager
+import us.projectplanner.android.rulebook.overtimeDirectWrites
+import us.projectplanner.android.rulebook.overtimeLinesStale
 import us.projectplanner.android.rulebook.overtimeNoticeType
 import us.projectplanner.android.rulebook.overtimeReportRows
 import us.projectplanner.android.rulebook.overtimeReportSnapshot
@@ -92,8 +99,9 @@ sealed interface OvertimeWriteResult {
  * Names: the two notices' `requesterName` and `deciderName` are `rosterPersonName`, else the email; the report's
  * `userName` is `personSignatureName` (P79 (a)).
  *
- * Not here: the PAYE admin's or manager's own direct ✓ ✕ ⚙ changes (`overtimeDirectWrites`, iOS `applyDirectOvertime`),
- * whose notice iOS words in Swift ("Hours changed"): they wait for P87 (owner Q38). A `direct` line is read only.
+ * - **A direct ✓ ✕ ⚙** ([direct], a person `canEditOwnBookingOvertime` answers `direct` for): `overtimeDirectWrites` in ONE
+ *   transaction (the booking's change, or its delete with the tombstone, and the review), then
+ *   `booking_hours_changed_by_owner` to `bookingHoursChangedRecipients`, words `bookingHoursChangedNotice`.
  */
 class OvertimeActions(
     private val engine: RulebookEngine,
@@ -213,9 +221,6 @@ class OvertimeActions(
                 }
             }
         }
-        val jobs = page.bookings.map { b ->
-            JsonObject(mapOf("id" to (b["jobId"] ?: JsonNull), "jobNumber" to (b["jobNumber"] ?: JsonNull), "siteName" to (b["jobName"] ?: JsonNull)))
-        }
         val requestPath = path(REQUESTS, id)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(requestPath) ?: return@transaction ReturnAnswer.Refused(notPending)
@@ -229,13 +234,8 @@ class OvertimeActions(
                 val collection = line.text("collection") ?: continue
                 val data = read(path(collection, bookingId)) ?: continue
                 storedCopies[bookingId] = data
-                val docs = listOf(StoredDocument(bookingId, data))
-                val parsed = (if (collection == MANAGER_SITE_BOOKINGS) engine.parseManagerSiteBookings(docs, zone)?.let { emptyList<JsonObject>() to it }
-                    else engine.parseBookings(docs, zone)?.let { it to emptyList() }) ?: noAnswer()
                 // No rulebook answer ends the transaction (nothing written); only a booking the readers drop is left out.
-                val inputs = overtimeBookingInputs(engine, parsed.first, parsed.second, jobs, zone) ?: noAnswer()
-                val input = inputs.firstOrNull() ?: continue
-                live[bookingId] = input
+                live[bookingId] = liveBooking(page, collection, bookingId, data) ?: continue
             }
             val plan = engine.overtimeReturnWrites(JsonObject(mapOf(
                 "request" to request,
@@ -297,6 +297,81 @@ class OvertimeActions(
             TransactionResult.NotAllowed -> OvertimeWriteResult.NotAllowed
             is TransactionResult.Failed -> OvertimeWriteResult.Failed(result.message, result.code)
         }
+    }
+
+    // MARK: - A direct change
+
+    /**
+     * One ✓ ✕ ⚙ on the person's own [item] at once (iOS `applyDirectOvertime`, web `lib/overtime/overtimeData.ts`):
+     * [decision] is `{ action: 'approve' | 'strike' }` or `{ action: 'edit', start, end, multiplier }`. The booking is read
+     * again in the same transaction: gone (`EDIT_OF_MISSING_DOCUMENT_MESSAGE`) or no longer the one on screen
+     * (`overtimeLineIsStale`), nothing is written. The notices go out once the server has the change.
+     * [OvertimeWriteResult.NotAllowed]: the rulebook does not allow it on this booking.
+     */
+    suspend fun direct(page: OvertimePage, item: OvertimeLineItem, decision: JsonObject): OvertimeWriteResult {
+        val booking = item.booking
+        if (!page.mine || !page.visible || item.mode != OvertimeWork.DIRECT || booking == null) return OvertimeWriteResult.NotAllowed
+        // The same write as a decision (the booking and its review), so the same online-only action.
+        blocked(OvertimeOfflineAction.DECIDE)?.let { return it }
+        val rules = OvertimeWriteResult.RulesUnavailable
+        val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return rules
+        val changed = engine.overtimeBookingChangedLabel() ?: return rules
+        val plan = (engine.overtimeDirectWrites(booking, decision, session.uid, page.organization, zone) ?: return rules).value
+            ?: return OvertimeWriteResult.NotAllowed
+        val collection = item.line.text("collection") ?: return rules
+        val bookingId = booking.text("id") ?: return rules
+        val removed = plan["bookingDelete"] as? JsonObject
+        val review = plan["reviewWrite"] as? JsonObject ?: return rules
+        val reviewFields = review["fields"] as? JsonObject ?: return rules
+        val reviewPath = path(REVIEWS, review.text("docId") ?: return rules)
+        val tombstonePath = if (removed == null) null else engine.bookingTombstonePath(orgId, bookingId)?.value ?: return rules
+        // Firestore runs a transaction again when its answer was lost: the stored copy an earlier run wrote over tells
+        // this change's own write from another device's.
+        var before: JsonObject? = null
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path(collection, bookingId))
+            if (stored == null) {
+                val ours = before != null && tombstonePath != null && read(tombstonePath)?.text("deletedBy") == session.uid
+                return@transaction if (ours) DirectAnswer.Done(before) else DirectAnswer.Refused(gone)
+            }
+            val live = liveBooking(page, collection, bookingId, stored) ?: return@transaction DirectAnswer.Refused(changed)
+            val (stale, notOurs) = engine.overtimeLinesStale(
+                listOf(item.line.text("fingerprint").orEmpty() to live, reviewFields.text("fingerprint").orEmpty() to live),
+            ) ?: noAnswer()
+            if (stale) return@transaction if (before != null && !notOurs) DirectAnswer.Done(null) else DirectAnswer.Refused(changed)
+            before = stored
+            (plan["bookingWrite"] as? JsonObject)?.let { write ->
+                update(path(collection, bookingId), RulebookWrite(write["set"] as? JsonObject ?: JsonObject(emptyMap()), texts(write["remove"])), withMetadata = true)
+            }
+            if (removed != null && tombstonePath != null) {
+                delete(path(collection, bookingId))
+                create(tombstonePath, removed["tombstone"] as? JsonObject ?: noAnswer(), withMetadata = false, serverTimeFields = listOf(DELETED_AT))
+            }
+            set(reviewPath, reviewFields, withMetadata = true, serverTimeFields = listOf(REVIEWED_AT))
+            DirectAnswer.Done(stored.takeIf { removed != null })
+        }
+        return when (result) {
+            is TransactionResult.Committed -> when (val answer = result.value) {
+                is DirectAnswer.Refused -> OvertimeWriteResult.Refused(answer.message)
+                is DirectAnswer.Done -> {
+                    val told = if ((plan["hoursChanged"] as? JsonPrimitive)?.content == "true") notifyHoursChanged(page, booking, answer.removed != null) else emptyList()
+                    // RULEBOOK §13: whoever booked it is told too, but not twice (`alreadyNotifiedUserIds`).
+                    answer.removed?.let {
+                        cancelled.bookingCancelled(CancelledBooking(orgId, session.uid, collection, bookingId, it, zone, alreadyNotifiedUserIds = told))
+                    }
+                    OvertimeWriteResult.Saved()
+                }
+            }
+            TransactionResult.RulesUnavailable -> rules
+            TransactionResult.NotAllowed -> OvertimeWriteResult.NotAllowed
+            is TransactionResult.Failed -> OvertimeWriteResult.Failed(result.message, result.code)
+        }
+    }
+
+    private sealed interface DirectAnswer {
+        /** [removed]: the stored booking, when it was deleted. */
+        data class Done(val removed: JsonObject?) : DirectAnswer
+        data class Refused(val message: String) : DirectAnswer
     }
 
     private sealed interface ReturnAnswer {
@@ -378,6 +453,10 @@ class OvertimeActions(
      */
     private suspend fun saveNotice(type: String, notice: JsonObject, userId: String, requestId: String, deepLinkUserId: String?, dayKey: String?) {
         val related = engine.notificationRelatedId(type, JsonObject(mapOf("overtimeRequestId" to JsonPrimitive(requestId)))) ?: return
+        saveRow(type, notice, userId, related.value, deepLinkUserId, dayKey)
+    }
+
+    private suspend fun saveRow(type: String, notice: JsonObject, userId: String, relatedId: String?, deepLinkUserId: String?, dayKey: String?) {
         val input = LinkedHashMap<String, JsonElement>()
         input["organizationId"] = JsonPrimitive(orgId)
         input["type"] = JsonPrimitive(type)
@@ -385,7 +464,7 @@ class OvertimeActions(
         input["message"] = notice["message"] ?: return
         input["userId"] = JsonPrimitive(userId)
         input["actorUserId"] = JsonPrimitive(session.uid)
-        input["relatedId"] = related.value?.let(::JsonPrimitive) ?: JsonNull
+        input["relatedId"] = relatedId?.let(::JsonPrimitive) ?: JsonNull
         deepLinkUserId?.let { input["deepLinkUserId"] = JsonPrimitive(it) }
         dayKey?.let { input["dayKey"] = JsonPrimitive(it) }
         input["createdAt"] = JsonPrimitive(DailyOverviewInput.iso(nowMs()))
@@ -396,7 +475,33 @@ class OvertimeActions(
         writer.create(path(NOTIFICATIONS, newNoticeId()), set, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = serverTime)
     }
 
+    /** `booking_hours_changed_by_owner` to `bookingHoursChangedRecipients` (iOS `notifyBookingHoursChangedByOwner`). Best effort; who was told. */
+    private suspend fun notifyHoursChanged(page: OvertimePage, booking: JsonObject, removed: Boolean): List<String> {
+        val job = booking.text("jobId")?.let { id -> page.jobs.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
+        val managers = if (job == null) emptyList() else engine.jobManagerIds(job) ?: return emptyList()
+        val recipients = engine.bookingHoursChangedRecipients(page.person, managers, page.roster) ?: return emptyList()
+        val notice = engine.bookingHoursChangedNotice(page.person, booking, removed) ?: return emptyList()
+        for (userId in recipients) {
+            saveRow(notice.text("type") ?: return emptyList(), notice, userId, notice.text("relatedId"), deepLinkUserId = null, dayKey = notice.text("dayKey"))
+        }
+        return recipients
+    }
+
     // MARK: - Helpers
+
+    /**
+     * The stored booking as the overtime rules read it, with its job's name from the page. Null: the reader drops it.
+     * No rulebook answer ends the transaction with nothing written.
+     */
+    private suspend fun TransactionWriter.liveBooking(page: OvertimePage, collection: String, bookingId: String, stored: JsonObject): JsonObject? {
+        val jobs = page.bookings.map { b ->
+            JsonObject(mapOf("id" to (b["jobId"] ?: JsonNull), "jobNumber" to (b["jobNumber"] ?: JsonNull), "siteName" to (b["jobName"] ?: JsonNull)))
+        }
+        val docs = listOf(StoredDocument(bookingId, stored))
+        val parsed = (if (collection == MANAGER_SITE_BOOKINGS) engine.parseManagerSiteBookings(docs, zone)?.let { emptyList<JsonObject>() to it }
+            else engine.parseBookings(docs, zone)?.let { it to emptyList() }) ?: noAnswer()
+        return (overtimeBookingInputs(engine, parsed.first, parsed.second, jobs, zone) ?: noAnswer()).firstOrNull()
+    }
 
     private fun outcome(result: WriteResult, documentId: String?): OvertimeWriteResult = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> OvertimeWriteResult.Saved(documentId = documentId)

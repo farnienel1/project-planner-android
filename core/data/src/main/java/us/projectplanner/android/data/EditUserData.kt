@@ -175,7 +175,7 @@ class EditUserData(
     private val org: OrganizationData,
 ) {
     fun state(id: String): Flow<EditUserState> {
-        val stored: Flow<List<JsonObject>?> = listener.listenUsers(session.organizationId)
+        val stored: Flow<List<JsonObject>?> = listener.listenRoster(engine, session)
             .map<PlannedRows, List<JsonObject>?> { rows -> rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) } }
             .onStart { emit(null) }
             .distinctUntilChanged()

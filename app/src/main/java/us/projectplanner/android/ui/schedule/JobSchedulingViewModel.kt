@@ -125,7 +125,7 @@ data class GridChooserUi(
  */
 data class GridChoiceUi(val key: String, val collection: String, val start: String?, val end: String?, val hours: String, val editable: Boolean)
 
-data class GridRowUi(val key: String, val name: String, val unresolved: Boolean, val tiles: List<GridTileUi>)
+data class GridRowUi(val key: String, val name: String, val unresolved: Boolean, val tiles: List<GridTileUi>, /** [GridRow.chip]. */ val chip: String? = null)
 
 sealed interface JobSchedulingUi {
     data object Loading : JobSchedulingUi
@@ -737,6 +737,7 @@ class JobSchedulingViewModel @Inject constructor(
             key = row.key,
             name = row.name,
             unresolved = row.unresolved,
+            chip = row.chip,
             tiles = row.cells.map { c ->
                 GridTileUi(
                     dayKey = c.dayKey,

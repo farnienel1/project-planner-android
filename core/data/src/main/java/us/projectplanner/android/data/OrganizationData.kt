@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onStart
@@ -28,6 +29,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.bookingQueryPlan
+import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
@@ -37,6 +39,7 @@ import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseClients
+import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
@@ -49,6 +52,7 @@ import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 
 /** A live list read through a rulebook reader. */
 sealed interface Live {
@@ -221,14 +225,16 @@ class OrganizationData(
         .distinctUntilChanged()
 
     /**
-     * Top-level `users` where `organizationId == org` (iOS `UserStore` roster), each read by `parseUserDocument` with the
+     * Top-level `users` where `organizationId == org` and everyone else the organisation anchors to its roster
+     * ([listenRoster], RULEBOOK §1 "Anchored people"; iOS `UserStore` roster), each read by `parseUserDocument` with the
      * organisation's leave defaults ([leaveDefaults]). When the defaults change the roster is read again, as iOS reads
      * its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People documents that arrived
      * but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount` is every roster
      * document (no placeholder rule for people).
      */
     val users: Flow<Live> = combine(
-        parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }.distinctUntilChanged(),
+        // The data check counts the listed people; the anchored ones (RULEBOOK §1) are added after it.
+        listener.listenRoster(engine, session, parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }.distinctUntilChanged()),
         leaveDefaults,
     ) { rows, defaults -> rows to defaults.map }
         .readLiveOf(
@@ -241,6 +247,25 @@ class OrganizationData(
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
+
+    /**
+     * The names kept of deleted people (`deletedPeople`, RULEBOOK §11 "Former people on old bookings"), for the pages that
+     * name who was booked: "Former: Jane Smith" instead of "Unknown person". Read as web's `useFormerPeople`: only for
+     * staff (`canScheduleOperatives`, web `canBookWork`; the security rules refuse anyone else), none until they are here,
+     * and none when they cannot be read, so no page waits for them or stops without them. Null: the rulebook could not
+     * read them.
+     */
+    val formerPeople: Flow<List<JsonObject>?> = flow {
+        val collection = if (engine.canScheduleOperatives(session.userDocument) == true) engine.textConstant("DELETED_PEOPLE_COLLECTION") else null
+        if (collection == null) emit(emptyList())
+        else emitAll(
+            listener.listen(org, listOf(PlannedQuery.All(collection)))
+                .map { it.documents }
+                .distinctUntilChanged()
+                .map { engine.parseFormerPeople(it) }
+                .onStart { emit(emptyList()) },
+        )
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
     // MARK: The viewer (iOS JobAccessContext)
 
