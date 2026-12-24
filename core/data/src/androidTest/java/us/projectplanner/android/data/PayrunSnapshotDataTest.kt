@@ -129,6 +129,8 @@ class PayrunSnapshotDataTest {
         config: JsonObject? = null,
         raw: JsonObject = stored.getValue("users").first { it.id == uid }.data,
         server: Server = Server(listener.stored),
+        neededDays: Flow<List<String>> = flowOf(emptyList()),
+        needDays: (List<String>) -> Unit = {},
     ): PayrunSnapshotData {
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -136,10 +138,10 @@ class PayrunSnapshotDataTest {
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
-        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), neededDays, scope, nowMs = now)
         val pay = PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
         // [config] null: no platform switch stored, so privatePay is off.
-        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, waitMs = 200)
+        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, needDays, waitMs = 200)
     }
 
     private suspend fun ready(data: PayrunSnapshotData): PayrunSnapshotLoad.Ready {
@@ -160,7 +162,7 @@ class PayrunSnapshotDataTest {
         assertEquals("PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec", snapshot.periods.paye?.label)
         assertEquals(PayrunPeriod("paymentRun", "2026-12-07", "2026-12-13", "Payment run: Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec"), snapshot.periods.paymentRun)
         assertEquals("2026-12-08", snapshot.todayKey)
-        // Every input iOS passes is there; bookings changes wait for P84 (known issue #70).
+        // Every input iOS passes is there.
         for (key in listOf("roster", "organization", "timeZone", "sheets", "overtimeRequests", "overtimeReviews", "overtimeReports", "payeClaimReports", "priceWork", "expenses", "bookings", "operatives", "viewer", "timesheetSubjectIds")) {
             assertTrue(key, snapshot.input.containsKey(key))
         }
@@ -263,6 +265,42 @@ class PayrunSnapshotDataTest {
                 snapshot("ada", Listener(docs), privatePay, server = server).load.first { it !is PayrunSnapshotLoad.Loading },
             )
         }
+    }
+
+    /**
+     * RULEBOOK §7 (P84, known issue #70 (1)): Ollie signed last week, then his Tuesday moved to Wednesday.
+     * The page first holds bookings from today only, so his row waits and the page asks for the week's; once they are
+     * here the cell says he must sign again. Bookings from this phone's copy never say so: the stored sign-off stays.
+     */
+    @Test fun aSignedSheetWhoseBookingsChangedSaysAwaitingReSign() = runTest(timeout = 120.seconds) {
+        fun booking(id: String, day: String) = doc(id, "operativeId" to s("ollie"), "projectId" to s("job-1"), "date" to at("${day}T00:00:00Z"), "status" to s("Confirmed"), "timeSlot" to s("FULL DAY"))
+        fun signed(id: String, day: String) = JsonObject(mapOf(
+            "bookingId" to s(id), "collection" to s("bookings"), "fingerprint" to s("$day|FULL DAY|||||confirmed"), "personId" to s("ollie"), "place" to s("job|job-1"),
+        ))
+        val sheet = stored.getValue("settings").single().let { StoredDocument(it.id, JsonObject(it.data - "expenseEntries" + mapOf(
+            "operativeSignedBookings" to JsonArray(listOf(signed("b1", "2026-11-30"), signed("b2", "2026-12-01"))),
+            "operativeSignedBookingsSignedAt" to at("2026-12-07T09:00:00Z"), "operativeSignedBookingsAt" to at("2026-12-07T09:00:00Z"),
+        ))) }
+        fun docs(tuesday: String) = stored + mapOf(
+            "settings" to listOf(sheet), "bookings" to listOf(booking("b1", "2026-11-30"), booking("b2", tuesday)),
+            "projects" to listOf(doc("job-1", "jobNumber" to s("C1"), "siteName" to s("One"))),
+        )
+        val period = PayrunPeriod("custom", "2026-11-30", "2026-12-06", "")
+        suspend fun cell(listener: Listener): List<Any?> {
+            val days = MutableStateFlow(emptyList<String>())
+            val data = snapshot("ada", listener, neededDays = days, needDays = { days.value = it })
+            val first = ready(data).snapshot
+            val needed = data.builder.bookingsNeededFrom(first.input, period)!!
+            assertEquals("2026-11-30", needed)
+            assertTrue(data.builder.waitsForBookings(first, needed))
+            data.need(needed)
+            assertEquals(listOf("2026-11-30"), days.value)
+            val loaded = data.load.first { it is PayrunSnapshotLoad.Ready && !data.builder.waitsForBookings(it.snapshot, needed) } as PayrunSnapshotLoad.Ready
+            return cells(data.builder.rows(loaded.snapshot.input, period, loaded.snapshot.unreadPersonIds)!!.first { it.row.personId == "ollie" })[0].take(2)
+        }
+        assertEquals(listOf("submitted", "Submitted"), cell(Listener(docs("2026-12-01"))))
+        assertEquals(listOf("notStarted", "Awaiting re-sign"), cell(Listener(docs("2026-12-02"))))
+        assertEquals(listOf("submitted", "Submitted"), cell(Listener(docs("2026-12-02"), cached = setOf("bookings"))))
     }
 
     @Test fun anOperativeIsTurnedAway() = runTest(timeout = 120.seconds) {

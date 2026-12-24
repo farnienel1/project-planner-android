@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -88,6 +89,30 @@ class PayrunSnapshotContentTest {
         rule.onNodeWithTag("payrunSnapshot.cell.timesheet", useUnmergedTree = true).performClick()
         assertEquals(Routes.TIMESHEET, opened.single().route)
         assertEquals("timesheet_ollie_1796601600", opened.single().args.toMap()["doc"])
+    }
+
+    /** Ollie signed, then his bookings changed (known issue #70 (1)); a second sheet of his could not be checked. */
+    private val changed = ollie.copy(
+        row = ollie.row.copy(timesheet = PayrunCell("notStarted", "Awaiting re-sign", "neutral", link("timesheet"))),
+        unreadNote = "One timesheet could not be checked for booking changes, so its stored sign-off is shown.",
+    )
+
+    @Test fun aChangedSheetSaysAwaitingReSignAndAnUncheckedOneSaysSo() {
+        rule.showUnderEachCondition(content = {
+            PayrunSnapshotContent(PayrunSnapshotUiState.Ready(ui(rows = listOf(changed)), offline = false), onClose = {}, onRetry = {}, onPick = {}, onCustom = { _, _ -> }, onOpen = { opened += it })
+        }) {
+            rule.onNodeWithTag("payrunSnapshot.page").performScrollToNode(hasTestTag("payrunSnapshot.row.ollie"))
+            rule.onNodeWithTag("payrunSnapshot.row.ollie.unread", useUnmergedTree = true).assertTextEquals(changed.unreadNote!!).assertTextNotCut()
+            rule.onNodeWithTag("payrunSnapshot.cell.timesheet.label", useUnmergedTree = true).performScrollTo().assertTextEquals("Awaiting re-sign").assertTextNotCut()
+            rule.onNodeWithTag("payrunSnapshot.cell.timesheet", useUnmergedTree = true).performClick()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { Routes.TIMESHEET }, opened.map { it.route })
+    }
+
+    @Test fun whileThePayRunsBookingsComeTheRowsWait() {
+        show(PayrunSnapshotUiState.Ready(ui(rows = emptyList()).copy(waitsForBookings = true), offline = false))
+        rule.onNodeWithTag("payrunSnapshot.page").performScrollToNode(hasTestTag("payrunSnapshot.rows.loading"))
+        rule.onNodeWithTag("payrunSnapshot.empty").assertDoesNotExist()
     }
 
     @Test fun nobodyToShowSaysSo() {

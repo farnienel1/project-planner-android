@@ -31,6 +31,10 @@ data class PayrunSnapshotUi(
     val emptyMessage: String,
     /** `PAYRUN_SNAPSHOT_COLUMNS`. */
     val columns: List<String>,
+    /** The first day whose bookings the period's rows need ([PayrunSnapshotBuilder.bookingsNeededFrom]); null with no period. */
+    val bookingsNeededFrom: String? = null,
+    /** Those bookings are still coming: the rows wait, so a changed sheet never first says Signed. */
+    val waitsForBookings: Boolean = false,
 )
 
 sealed interface PayrunSnapshotUiState {
@@ -87,7 +91,9 @@ internal object PayrunSnapshotPresent {
             chosen == "paymentRun" -> periods.paymentRunMessage.orEmpty()
             else -> texts.customInvalidMessage
         }
-        val rows = if (period == null) emptyList() else builder.rows(snapshot.input, period) ?: return null
+        val neededFrom = if (period == null) null else builder.bookingsNeededFrom(snapshot.input, period) ?: return null
+        val waits = neededFrom != null && builder.waitsForBookings(snapshot, neededFrom)
+        val rows = if (period == null || waits) emptyList() else builder.rows(snapshot.input, period, snapshot.unreadPersonIds) ?: return null
         fun title(id: String) = texts.periodLabels[id].orEmpty()
         return PayrunSnapshotUi(
             label = texts.label,
@@ -104,6 +110,8 @@ internal object PayrunSnapshotPresent {
             rows = rows,
             emptyMessage = texts.emptyMessage,
             columns = texts.columns,
+            bookingsNeededFrom = neededFrom,
+            waitsForBookings = waits,
         )
     }
 

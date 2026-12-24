@@ -183,7 +183,7 @@ private fun row(value: JsonElement): PayrunRow? {
 /**
  * `payrunSnapshotRows(input)`: one row per person for `input.period`, sorted by name. [input] carries what iOS passes
  * (`Rulebook+PayrunSnapshot.swift` :130–155): `roster`, `organization`, `period` `{ start, end }`, `timeZone`, `sheets`
- * (`parsePayrunSnapshotSheet` answers), `overtimeRequests`, `overtimeReviews`, `overtimeReports`, `payeClaimReports`,
+ * ([payrunSnapshotBookingChanges]' sheets), `overtimeRequests`, `overtimeReviews`, `overtimeReports`, `payeClaimReports`,
  * `priceWork`, `expenses`, `bookings` (every loaded booking as an `OvertimeBookingInput`; without them the script reads
  * every saved overtime report as up to date), `operatives`, `viewer` (JSON null gives no links) and
  * `timesheetSubjectIds`. Null when the engine had no answer or a row was unreadable.
@@ -192,6 +192,48 @@ private fun row(value: JsonElement): PayrunRow? {
 suspend fun RulebookEngine.payrunSnapshotRows(input: JsonObject): List<PayrunRow>? {
     val rows = call("payrunSnapshotRows", args(input)).valueOrNull() as? JsonArray ?: return null
     return rows.map { row(it) ?: return null }
+}
+
+/** One sheet whose booking changes could not be read (`payrunSnapshotBookingChanges(...).unread`). */
+data class PayrunUnreadSheet(val documentId: String, val message: String)
+
+/**
+ * `payrunSnapshotBookingChanges`'s answer: [sheets] for [payrunSnapshotRows], each signed one with its `bookingsChange`,
+ * and the people ([unreadPersonIds], lower case) one of whose sheets could not be read.
+ */
+data class PayrunBookingChanges(val sheets: List<JsonObject>, val unreadPersonIds: List<String>, val unread: List<PayrunUnreadSheet>)
+
+/**
+ * `payrunSnapshotBookingChanges({ sheets, roster, bookings, managerSiteBookings, operatives, jobs, payRateHistory,
+ * policyState, invoicing, todayKey, nowMs, timeZone, bookingsLoadedFrom })` (RULEBOOK 1.154.0 §7, P84): whether each
+ * signed sheet's bookings changed since it was signed. Each sheet is `parsePayrunSnapshotSheet`'s answer plus the
+ * document exactly as stored as `sheet`; `bookingsLoadedFrom` is `"all"`, the first day the loaded bookings hold, or null
+ * while they are not loaded. Null when the engine had no answer. iOS: `PayrunSnapshotView.recompute` through
+ * `SignedTimesheetChangeContext.change` (`signedTimesheetBookingChanges`, sheet by sheet).
+ */
+suspend fun RulebookEngine.payrunSnapshotBookingChanges(input: JsonObject): PayrunBookingChanges? {
+    val row = call("payrunSnapshotBookingChanges", args(input)).valueOrNull() as? JsonObject ?: return null
+    return PayrunBookingChanges(
+        sheets = (row["sheets"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null,
+        unreadPersonIds = (row["unreadPersonIds"] as? JsonArray)?.map { it.textOf() ?: return null } ?: return null,
+        unread = (row["unread"] as? JsonArray)?.map { value ->
+            val sheet = value as? JsonObject ?: return null
+            PayrunUnreadSheet(sheet["documentId"].textOf() ?: return null, sheet["message"].textOf() ?: return null)
+        } ?: return null,
+    )
+}
+
+/**
+ * `payrunSnapshotRowHasUnreadSheet({ personId, roster, unreadPersonIds })` for each of [personIds]: whether one of the
+ * person's sheets, under any id they go by, could not be checked; their row then says `PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE`.
+ * Null when the engine had no answer. The iPhone has no such note yet.
+ */
+suspend fun RulebookEngine.payrunSnapshotRowsWithUnreadSheet(personIds: List<String>, roster: JsonArray, unreadPersonIds: List<String>): List<Boolean>? {
+    if (unreadPersonIds.isEmpty()) return personIds.map { false }
+    val unread = JsonArray(unreadPersonIds.map(::JsonPrimitive))
+    return batchInTrips(personIds.map { id ->
+        RuleCall("payrunSnapshotRowHasUnreadSheet", args(JsonObject(mapOf("personId" to JsonPrimitive(id), "roster" to roster, "unreadPersonIds" to unread))))
+    }).map { it.valueOrNull().boolOf() ?: return null }
 }
 
 /**

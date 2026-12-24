@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -135,7 +136,8 @@ internal fun PayrunSnapshotContent(
                 }
                 if (ui.hasPeriod) {
                     item { SectionTitle(ui.label, rounded = false) }
-                    if (ui.rows.isEmpty()) item {
+                    if (ui.waitsForBookings) item { LoadingRow("payrunSnapshot.rows") }
+                    else if (ui.rows.isEmpty()) item {
                         Text(ui.emptyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).testTag("payrunSnapshot.empty"))
                     }
                     ui.rows.forEach { row ->
@@ -222,18 +224,38 @@ private fun PersonCard(item: PayrunSnapshotRow, columns: List<String>, onOpen: (
                     }
                     Text("${row.levelLabel} · ${row.employmentLabel}", style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     if (row.employmentNote.isNotEmpty()) Text(row.employmentNote, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
+                    // RULEBOOK §7: web says it in red under the name; the iPhone has no such note yet.
+                    item.unreadNote?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.RedText, modifier = Modifier.testTag("payrunSnapshot.row.${row.personId}.unread"))
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Cell(title(3), row.timesheet, "timesheet", PayrunSnapshotPresent.target(row.timesheet.link, item.timesheetDocumentId), onOpen, Modifier.weight(1f))
-                Cell(title(4), row.overtime, "overtime", PayrunSnapshotPresent.target(row.overtime.link, null), onOpen, Modifier.weight(1f))
-            }
+            CellPair(
+                { Cell(title(3), row.timesheet, "timesheet", PayrunSnapshotPresent.target(row.timesheet.link, item.timesheetDocumentId), onOpen, it) },
+                { Cell(title(4), row.overtime, "overtime", PayrunSnapshotPresent.target(row.overtime.link, null), onOpen, it) },
+            )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Cell(title(5), row.expenses, "expenses", PayrunSnapshotPresent.target(row.expenses.link, null), onOpen, Modifier.weight(1f))
-                Cell(title(6), row.priceWork, "priceWork", PayrunSnapshotPresent.target(row.priceWork.link, null), onOpen, Modifier.weight(1f))
-            }
+            CellPair(
+                { Cell(title(5), row.expenses, "expenses", PayrunSnapshotPresent.target(row.expenses.link, null), onOpen, it) },
+                { Cell(title(6), row.priceWork, "priceWork", PayrunSnapshotPresent.target(row.priceWork.link, null), onOpen, it) },
+            )
+        }
+    }
+}
+
+/** Two of a person's cells side by side, one under the other at large text so "Awaiting re-sign" is never cut mid-word. */
+@Composable
+private fun CellPair(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            first(Modifier.fillMaxWidth())
+            second(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            first(Modifier.weight(1f))
+            second(Modifier.weight(1f))
         }
     }
 }

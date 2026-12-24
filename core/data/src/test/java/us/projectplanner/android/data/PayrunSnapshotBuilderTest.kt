@@ -17,6 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PayrunPeriod
+import us.projectplanner.android.rulebook.PayrunPeriods
+import us.projectplanner.android.rulebook.PayrunSnapshotTexts
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -50,6 +52,9 @@ private class Canned(val answers: Map<String, (JsonArray) -> JsonElement>) : Rul
 }
 
 private val zone = "Europe/London"
+
+/** `PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE`. */
+private const val UNREAD_NOTE = "One timesheet could not be checked for booking changes, so its stored sign-off is shown."
 
 private val ollie = obj(
     "id" to s("ollie"), "email" to s("ollie@x.test"), "firstName" to s("Ollie"), "surname" to s("Op"), "role" to s("operative"),
@@ -109,7 +114,7 @@ private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "rosterPeople" to { a ->
         obj("people" to JsonArray((a[0] as JsonArray).map { JsonObject(it.jsonObject + ("sameEmailUserIds" to strs())) }))
     },
-    "overlayPayProfile" to { a -> JsonObject(a[0].jsonObject + a[1].jsonObject["fields"]!!.jsonObject) },
+    "overlayPayProfile" to { a -> JsonObject(a[0].jsonObject + ((a[1] as? JsonObject)?.get("fields") as? JsonObject).orEmpty()) },
     "parseUserDocument" to { a ->
         val d = a[1].jsonObject
         val from = d["employmentTypeTransitionFrom"]
@@ -131,6 +136,17 @@ private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         snapshotRows(period["start"]!!.jsonPrimitive.content, period["end"]!!.jsonPrimitive.content)
     },
     "timesheetDocumentId" to { a -> s("timesheet_${a[0].jsonPrimitive.content}_1796601600") },
+    "parsePayrollTimePolicyState" to { _ -> obj("current" to obj("standardDayStart" to s("07:30")), "prior" to JsonNull) },
+    // Ollie's bookings moved after he signed; the shape of the contract's "a booking moved after signing" answer.
+    "payrunSnapshotBookingChanges" to { a ->
+        obj(
+            "sheets" to JsonArray((a[0].jsonObject["sheets"] as JsonArray).map { JsonObject(it.jsonObject - "sheet" + ("bookingsChange" to obj("changed" to JsonPrimitive(true), "waitingFor" to s("person")))) }),
+            "unreadPersonIds" to strs("pat"), "unread" to JsonArray(listOf(obj("documentId" to s("timesheet_pat_1"), "message" to s("Payrun Snapshot: a timesheet has no readable pay run")))),
+        )
+    },
+    "payrunSnapshotRowHasUnreadSheet" to { a -> JsonPrimitive(a[0].jsonObject["personId"] in (a[0].jsonObject["unreadPersonIds"] as JsonArray)) },
+    "PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE" to { _ -> s(UNREAD_NOTE) },
+    "payRunsOverlapping" to { _ -> JsonArray(listOf(obj("startDayKey" to s("2026-11-23"), "endDayKey" to s("2026-11-29")), obj("startDayKey" to s("2026-11-30"), "endDayKey" to s("2026-12-06")))) },
     // A stand-in: the creator only. The real rule (flag in the home organisation too) runs in PayrunSnapshotDataTest.
     "isOrganizationSuperAdmin" to { a -> JsonPrimitive(a[0].jsonObject["id"] == a[1].jsonObject["creatorUserId"]) },
 )
@@ -155,12 +171,97 @@ class PayrunSnapshotBuilderTest {
     private val jobs = listOf(obj("id" to s("job1"), "jobNumber" to s("J-100"), "siteName" to s("High Street")))
     private val operatives = listOf(obj("id" to s("OP-1"), "email" to s("pat@x.test")))
 
-    @Test fun everyInputIosPassesGoesInAndNoBookingsChangeUntilP84() = runTest {
+    private suspend fun changes(engine: Canned, profiles: Map<String, JsonObject>? = null, loadedFrom: String? = "2026-11-23") =
+        PayrunSnapshotBuilder(engine, zone).let { builder ->
+            builder.bookingChanges(
+                stored.sheets, builder.people(listOf(ollie, pat, ada), profiles, "orgA", "ada", null)!!, profiles, obj("payrollTimePolicy" to obj()), obj("paymentRunMode" to s("recurring_timeframe")),
+                labour, site, jobs, operatives, todayKey = "2026-12-09", nowMs = 1796810400000, bookingsLoadedFrom = loadedFrom,
+            )
+        }
+
+    /** RULEBOOK 1.154.0 §7 (P84, known issue #70 (1)): everything the rule takes, each sheet with its document exactly as stored. */
+    @Test fun whetherASignedSheetsBookingsChangedIsAskedWithTheStoredSheets() = runTest {
+        val engine = Canned(rules)
+        val answer = changes(engine)!!
+        assertEquals(listOf("pat"), answer.unreadPersonIds)
+        assertEquals("timesheet_pat_1", answer.unread.single().documentId)
+        assertEquals(s("person"), answer.sheets.single()["bookingsChange"]!!.jsonObject["waitingFor"])
+        val asked = engine.argsOf("payrunSnapshotBookingChanges").single().jsonObject
+        assertEquals(
+            setOf(
+                "sheets", "roster", "bookings", "managerSiteBookings", "operatives", "jobs", "payRateHistory", "policyState",
+                "invoicing", "todayKey", "nowMs", "timeZone", "bookingsLoadedFrom",
+            ),
+            asked.keys,
+        )
+        val sheet = (asked["sheets"] as JsonArray).single().jsonObject
+        assertEquals(s("timesheet_ollie_1795996800"), sheet["documentId"])
+        assertEquals("the document as stored", stored.sheets[0].data, sheet["sheet"])
+        // The readers' instants under the names the rule reads; each roster person says whether they sign for themselves.
+        assertEquals(JsonPrimitive(1796817600000), (asked["bookings"] as JsonArray).single().jsonObject["date"])
+        assertEquals(JsonPrimitive(1796817600000), (asked["managerSiteBookings"] as JsonArray).single().jsonObject["date"])
+        assertEquals(listOf(false, false, true), (asked["roster"] as JsonArray).map { it.jsonObject["organizationSuperAdmin"]!!.jsonPrimitive.content.toBoolean() })
+        assertEquals(obj("id" to s("job1"), "jobNumber" to s("J-100"), "siteName" to s("High Street")), (asked["jobs"] as JsonArray).single())
+        assertEquals(JsonNull, asked["payRateHistory"])
+        assertEquals(s("07:30"), asked["policyState"]!!.jsonObject["current"]!!.jsonObject["standardDayStart"])
+        assertEquals(s("2026-12-09"), asked["todayKey"])
+        assertEquals(JsonPrimitive(1796810400000), asked["nowMs"])
+        assertEquals(s("2026-11-23"), asked["bookingsLoadedFrom"])
+        // Bookings that are not the server's: said as not loaded, so nothing reads as changed.
+        assertEquals(JsonNull, Canned(rules).also { changes(it, loadedFrom = null) }.argsOf("payrunSnapshotBookingChanges").single().jsonObject["bookingsLoadedFrom"])
+        for (missing in listOf("payrunSnapshotBookingChanges", "parsePayrollTimePolicyState", "parsePayrunSnapshotSheet")) assertNull(missing, changes(Canned(rules - missing)))
+    }
+
+    /** `roster`: "each with their own pay laid over while private pay is on". The date stays as the rules read it. */
+    @Test fun aPersonsOwnPayIsLaidOverForTheQuestion() = runTest {
+        val engine = Canned(rules)
+        val profile = JsonObject(ollieProfile + ("fields" to JsonObject(ollieProfile["fields"]!!.jsonObject + ("payBasis" to s("hourly")))))
+        changes(engine, mapOf("inv-ollie" to profile))
+        val roster = (engine.argsOf("payrunSnapshotBookingChanges").single().jsonObject["roster"] as JsonArray).map { it.jsonObject }
+        assertEquals(s("hourly"), roster[0]["payBasis"])
+        assertEquals(s("paye"), roster[0]["employmentType"])
+        assertEquals(s("2026-12-01T00:00:00Z"), roster[0]["employmentTypeEffectiveAt"])
+        assertNull(roster[1]["payBasis"])
+    }
+
+    /** A sheet that could not be checked keeps its stored sign-off, and its person's row says so (`PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE`). */
+    @Test fun aRowSaysWhenItsSheetCouldNotBeChecked() = runTest {
+        val period = PayrunPeriod("custom", "2026-11-30", "2026-12-06", "Custom")
+        val roster = obj("roster" to JsonArray(listOf(ollie, pat)))
+        val engine = Canned(rules)
+        assertEquals(listOf(null, UNREAD_NOTE), PayrunSnapshotBuilder(engine, zone).rows(roster, period, listOf("pat"))!!.map { it.unreadNote })
+        assertEquals(roster["roster"], engine.argsOf("payrunSnapshotRowHasUnreadSheet").single().jsonObject["roster"])
+        // Nobody to mark: nothing is asked.
+        val none = Canned(rules)
+        assertEquals(listOf(null, null), PayrunSnapshotBuilder(none, zone).rows(roster, period)!!.map { it.unreadNote })
+        assertTrue(none.calls.none { it.first == "payrunSnapshotRowHasUnreadSheet" })
+        for (missing in listOf("payrunSnapshotRowHasUnreadSheet", "PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE")) {
+            assertNull(missing, PayrunSnapshotBuilder(Canned(rules - missing), zone).rows(roster, period, listOf("pat")))
+        }
+    }
+
+    /** The first pay run that touches the period starts before it, so the bookings are needed from there. */
+    @Test fun theRowsWaitForBookingsBackToTheFirstPayRun() = runTest {
+        val builder = PayrunSnapshotBuilder(Canned(rules), zone)
+        val period = PayrunPeriod("paye", "2026-11-26", "2026-12-25", "PAYE payrun")
+        val invoicing = obj("organization" to obj("invoicing" to obj("paymentRunMode" to s("recurring_timeframe"))))
+        assertEquals("2026-11-23", builder.bookingsNeededFrom(invoicing, period))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "payRunsOverlapping"), zone).bookingsNeededFrom(invoicing, period))
+        fun snapshot(from: String?, unanswered: Boolean = false) = PayrunSnapshot(noTexts, PayrunPeriods(null, null, null, null), "2026-12-09", obj(), bookingsFrom = from, downloadUnanswered = unanswered)
+        assertTrue(builder.waitsForBookings(snapshot("2026-12-09"), "2026-11-23"))
+        assertFalse(builder.waitsForBookings(snapshot("2026-11-23"), "2026-11-23"))
+        assertFalse("every booking is loaded", builder.waitsForBookings(snapshot(""), "2026-11-23"))
+        assertFalse("nothing more will come", builder.waitsForBookings(snapshot("2026-12-09", unanswered = true), "2026-11-23"))
+    }
+
+    private val noTexts = PayrunSnapshotTexts("", emptyList(), emptyMap(), "", "", "")
+
+    @Test fun everyInputIosPassesGoesIn() = runTest {
         val engine = Canned(rules)
         val builder = PayrunSnapshotBuilder(engine, zone)
         val people = builder.people(listOf(ollie, pat, ada), null, "orgA", "ada", null)!!
         val organization = obj("invoicing" to obj("paymentRunMode" to s("recurring_timeframe")))
-        val input = builder.input(organization, people, people[2], listOf("ollie", "pat"), stored, labour, site, jobs, operatives, "orgA")!!
+        val input = builder.input(organization, people, people[2], listOf("ollie", "pat"), changes(engine)!!.sheets, stored, labour, site, jobs, operatives, "orgA")!!
         assertEquals(
             setOf(
                 "roster", "organization", "timeZone", "sheets", "overtimeRequests", "overtimeReviews", "overtimeReports",
@@ -173,10 +274,10 @@ class PayrunSnapshotBuilderTest {
         assertEquals(people[2], input["viewer"])
         assertEquals(strs("ollie", "pat"), input["timesheetSubjectIds"])
         assertEquals(JsonArray(operatives), input["operatives"])
-        // Only the timesheet documents the reader accepts; none carries `bookingsChange` (P84, known issue #70).
+        // Only the timesheet documents the reader accepts, each with what its bookings did since it was signed.
         val sheets = input["sheets"] as JsonArray
         assertEquals(listOf("timesheet_ollie_1795996800"), sheets.map { it.jsonObject["documentId"]!!.jsonPrimitive.content })
-        assertTrue(sheets.none { "bookingsChange" in it.jsonObject })
+        assertTrue(sheets.all { "bookingsChange" in it.jsonObject && "sheet" !in it.jsonObject })
         // Each list through its own reader.
         for ((key, kind) in listOf("overtimeRequests" to "request", "overtimeReviews" to "review", "overtimeReports" to "report", "payeClaimReports" to "claimReport", "priceWork" to "priceWork", "expenses" to "expense")) {
             assertEquals(key, kind, (input[key] as JsonArray).single().jsonObject["read"]!!.jsonPrimitive.content)
@@ -286,15 +387,15 @@ class PayrunSnapshotBuilderTest {
         assertNull(PayrunSnapshotBuilder(Canned(rules - "payrunSnapshotRows"), zone).rows(obj(), period))
         assertNull(PayrunSnapshotBuilder(Canned(rules - "timesheetDocumentId"), zone).rows(obj(), period))
         val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie), null, "orgA", "ada", null)!!
-        for (missing in listOf("parseOvertimeReportDocument", "parsePayeClaimReportDocument", "parsePayrunSnapshotSheet", "dayKeyInOrganizationZone")) {
-            assertNull(missing, PayrunSnapshotBuilder(Canned(rules - missing), zone).input(obj(), people, null, emptyList(), stored, labour, site, jobs, operatives, "orgA"))
+        for (missing in listOf("parseOvertimeReportDocument", "parsePayeClaimReportDocument", "dayKeyInOrganizationZone")) {
+            assertNull(missing, PayrunSnapshotBuilder(Canned(rules - missing), zone).input(obj(), people, null, emptyList(), emptyList(), stored, labour, site, jobs, operatives, "orgA"))
         }
     }
 
     @Test fun noViewerGivesNoLinksAsNull() = runTest {
         val builder = PayrunSnapshotBuilder(Canned(rules), zone)
         val people = builder.people(listOf(ollie), null, "orgA", "ada", null)!!
-        val input = builder.input(obj(), people, null, emptyList(), stored, emptyList(), emptyList(), emptyList(), emptyList(), "orgA")!!
+        val input = builder.input(obj(), people, null, emptyList(), emptyList(), stored, emptyList(), emptyList(), emptyList(), emptyList(), "orgA")!!
         assertEquals(JsonNull, input["viewer"])
         assertEquals(JsonArray(emptyList()), input["bookings"])
     }

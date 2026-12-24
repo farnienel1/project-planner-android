@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -85,6 +86,26 @@ class PayrunSnapshotPresentTest {
         assertEquals("custom", ui.kind)
         assertEquals(texts.customInvalidMessage, ui.note)
         assertFalse(ui.hasPeriod)
+    }
+
+    /**
+     * The pay run's bookings are not all here yet: the rows wait (known issue #70 (1)), so a sheet whose bookings changed
+     * never first says Signed. The page says which day it needs, and the periods stay to be chosen.
+     */
+    @Test fun theRowsWaitForThePayRunsBookings() = runTest {
+        val runs = JsonArray(listOf(JsonObject(mapOf("startDayKey" to JsonPrimitive("2026-11-23"), "endDayKey" to JsonPrimitive("2026-11-29")))))
+        val engine = Canned(mapOf("payRunsOverlapping" to runs, "payrunSnapshotRows" to JsonArray(emptyList())))
+        val builder = PayrunSnapshotBuilder(engine, "Europe/London")
+        val periods = PayrunPeriods(paye, null, run, null)
+        val waiting = PayrunSnapshotPresent.present(engine, builder, snapshot(periods).copy(bookingsFrom = "2026-12-08"), "paye", null)!!
+        assertTrue(waiting.waitsForBookings)
+        assertEquals("2026-11-23", waiting.bookingsNeededFrom)
+        assertTrue(waiting.hasPeriod)
+        assertEquals(3, waiting.options.size)
+        val here = PayrunSnapshotPresent.present(engine, builder, snapshot(periods).copy(bookingsFrom = "2026-11-23"), "paye", null)!!
+        assertFalse(here.waitsForBookings)
+        // No answer for the pay runs is no page, never a guess.
+        assertNull(PayrunSnapshotPresent.present(Canned(emptyMap()), PayrunSnapshotBuilder(Canned(emptyMap()), "Europe/London"), snapshot(periods), "paye", null))
     }
 
     @Test fun noAnswerFromTheRulebookIsNoPage() = runTest {
