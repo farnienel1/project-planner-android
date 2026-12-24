@@ -16,11 +16,9 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +50,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.viewer.shareViewerFile
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 @Composable
@@ -62,21 +62,29 @@ fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel
     val ui = if (shown == visit) latest else WeeklyReportUi.Loading
     // `canOpenWeeklyReport` false: the page closes (iOS dismisses it).
     LaunchedEffect(ui) { if (ui == WeeklyReportUi.Locked) onClose() }
-    WeeklyReportContent(ui, onClose = onClose, onPick = viewModel::pick, onCustom = viewModel::pickCustom, onPayrun = onPayrun)
+    WeeklyReportContent(ui, onClose = onClose, onPick = viewModel::pick, onCustom = viewModel::pickCustom, onPayrun = onPayrun, onGenerate = viewModel::generate)
+    val made = ((ui as? WeeklyReportUi.Ready)?.generate as? ReportGenerate.Made)?.files
+    val context = LocalContext.current
+    if (made != null) {
+        ReportMadeSheet(
+            made,
+            onShare = { file -> file.file.exists().also { if (it) shareViewerFile(context, file.file, file.mimeType) } },
+            onClose = viewModel::reportClosed,
+        )
+    }
 }
 
 /** Which date picker is open. */
 private enum class Picking { None, Start, End }
 
 @Composable
-internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick: (QuickRange) -> Unit, onCustom: (String, String) -> Unit, onPayrun: () -> Unit = {}) {
+internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick: (QuickRange) -> Unit, onCustom: (String, String) -> Unit, onPayrun: () -> Unit = {}, onGenerate: () -> Unit = {}) {
     val state: PageState<WeeklyReportUi.Ready> = when (ui) {
         is WeeklyReportUi.Ready -> PageState.Ready(ui, ui.offline)
         WeeklyReportUi.RulesUnavailable -> PageState.RulesUnavailable
         else -> PageState.Loading
     }
     var picking by rememberSaveable { mutableStateOf(Picking.None) }
-    var showGenerateNote by rememberSaveable { mutableStateOf(false) }
     val ready = ui as? WeeklyReportUi.Ready
     // iOS `WeeklyReportOpenShell`'s settle (`canOpenWeeklyReport` asked, the page not shown yet): "Opening weekly report…".
     val opening = stringResource(R.string.report_opening)
@@ -138,14 +146,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                     )
                 }
             }
-            item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
-                    Button(onClick = { showGenerateNote = true }, modifier = Modifier.fillMaxWidth().testTag("report.generate")) { Text(stringResource(R.string.report_generate)) }
-                    if (showGenerateNote) {
-                        Text(stringResource(R.string.report_generate_later), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 8.dp).testTag("report.generateLater"))
-                    }
-                }
-            }
+            item { GenerateReportSection(r.selected, r.generate, onGenerate) }
         }
     }
     if (ready != null && picking != Picking.None) {

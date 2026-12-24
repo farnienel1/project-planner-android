@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Generate Report on the Weekly report (iOS WeeklyReportView `generateSection`, `reportGeneratedSuccessSheet`). What the files say, and every failure, is the rulebook's. -->
+    <string name="report_generate_range">"%1$s  →  %2$s"</string>
+    <string name="report_generating">Generating Report…</string>
+    <string name="report_generate_hint">Generates Excel (.xlsx) and PDF files ready to share.</string>
+    <string name="report_made_title">Report Generated Successfully</string>
+    <string name="report_made_body">Your weekly report is ready to share.</string>
+    <string name="report_file_excel">Excel</string>
+    <string name="report_file_excel_type">.xlsx</string>
+    <string name="report_file_pdf">PDF</string>
+    <string name="report_file_pdf_type">.pdf</string>
+    <string name="report_file_share">Share</string>
+    <string name="report_file_share_excel">Share the Excel file</string>
+    <string name="report_file_share_pdf">Share the PDF</string>
+</resources>

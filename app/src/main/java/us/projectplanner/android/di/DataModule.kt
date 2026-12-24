@@ -104,6 +104,7 @@ import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.FirestoreUserDeleteReads
+import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
@@ -655,7 +656,12 @@ object DataModule {
         writer: FirestoreWriter,
         editor: UserEditor,
         connectivity: Connectivity,
-    ): UserDeleter = UserDeleter(engine, writer, FirestoreUserDeleteReads(Firebase.firestore), editor, connectivity.isOnline)
+        reads: UserDeleteReads,
+    ): UserDeleter = UserDeleter(engine, writer, reads, editor, connectivity.isOnline)
+
+    /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
+    @Provides @Singleton
+    fun provideServerReads(): UserDeleteReads = FirestoreUserDeleteReads(Firebase.firestore)
 
     /**
      * The Add user writes (parity A57): the invitation, the placeholder (`invitePlaceholderUserCreateFields`, 1.128.0

@@ -1,0 +1,175 @@
+package us.projectplanner.android.ui.report
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.WeeklyReport
+import us.projectplanner.android.rulebook.WeeklyReportSection
+import us.projectplanner.android.rulebook.WeeklyReportSheetRow
+import us.projectplanner.android.rulebook.WeeklyReportWords
+import java.io.File
+
+/**
+ * [WeeklyReportPdf] draws `weeklyReportSections` on A4 on its side: every heading, column, cell, empty word and note
+ * whole (never "…"), inside the page and its column, with the table header again after a page break. The sections here
+ * are in the shapes the rulebook gives; [CacheWeeklyReportFiles] writes both files.
+ */
+@RunWith(AndroidJUnit4::class)
+class WeeklyReportPdfTest {
+    private val cache get() = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+
+    private fun section(
+        key: String, title: String, columns: List<String>, rows: List<List<String>>, tones: List<String?> = emptyList(), totals: Set<Int> = emptySet(),
+        weights: List<Double>? = null, note: String? = null,
+    ) = WeeklyReportSection(key = key, title = title, columns = columns, rows = rows, totalRows = totals, tones = tones, empty = "Nothing in $title", note = note, weights = weights)
+
+    private val pay = section(
+        "paySummary", "Pay Summary", listOf("Person", "Role", "Dates", "Line", "Hours", "Days", "Rate", "Pay"),
+        listOf(
+            listOf("Ada Booked", "Operative", "16–22 Nov", "Weekday overtime ×1.5 (4h × 1.5 = 6h)", "6h", "0.75", "£240.00/day", "£180.00"),
+            listOf("Ada Booked total", "", "", "", "22h", "2.75", "", "£660.00"),
+            listOf("Timesheet: Not started · no timesheet yet", "", "", "", "", "", "", ""),
+            listOf("Timesheet: Signed · matches the invoice", "", "", "", "", "", "", ""),
+            List(8) { "" },
+            listOf("Grand total", "", "", "", "", "", "", "CA\$123,456,789,123.00"),
+        ),
+        tones = listOf(null, "total", "warn", "good", null, "total"), totals = setOf(1, 5), weights = listOf(1.2, .9, .8, 3.4, .6, .6, 1.0, 1.0), note = "Rates are as they stood on each day.",
+    )
+    private val leave = section("annualLeave", "Annual Leave", listOf("Person", "Role", "Days", "Type"), emptyList())
+
+    private fun report(sections: List<WeeklyReportSection>, organization: String = "Raccord") = WeeklyReport(
+        startDayKey = "2026-11-16", endDayKey = "2026-11-22", organizationName = organization, periodText = "16 – 22 November 2026", invoicingPeriodLabel = "16 – 30 November 2026",
+        generatedText = "23 Nov 2026 at 09:05", sections = sections, sheetRows = listOf(WeeklyReportSheetRow(listOf("PROJECT PLANNER"), false)),
+        words = mapOf(
+            WeeklyReportWords.Brand to "PROJECT PLANNER", WeeklyReportWords.Title to "WEEKLY REPORT", WeeklyReportWords.PeriodLabel to "Period",
+            WeeklyReportWords.InvoicingPeriodLabel to "Invoicing period", WeeklyReportWords.GeneratedLabel to "Generated",
+            WeeklyReportWords.ExcelFailed to "The Excel file could not be made.", WeeklyReportWords.PdfFailed to "The PDF could not be made.",
+        ),
+        pdfName = "WeeklyReport-20261116.pdf", excelName = "WeeklyReport-20261116.xlsx",
+    )
+
+    private fun pages(bytes: ByteArray): Int {
+        assertEquals("%PDF", String(bytes.copyOfRange(0, 4), Charsets.US_ASCII))
+        val file = File(cache, "weekly-report-test.pdf").apply { writeBytes(bytes) }
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { pdf ->
+                pdf.openPage(0).use { assertEquals(842, it.width); assertEquals(595, it.height) }
+                pdf.pageCount
+            }
+        }
+    }
+
+    @Test fun thePagesOpen() {
+        assertEquals(1, pages(WeeklyReportPdf.draw(report(listOf(leave, pay))).bytes))
+        assertTrue(pages(WeeklyReportPdf.draw(report(listOf(pay.copy(rows = List(120) { pay.rows[0] }, tones = emptyList(), totalRows = emptySet())))).bytes) >= 4)
+    }
+
+    /** The pages drawn on pictures instead of a PDF: the same drawing, with every text it put down. */
+    private class Drawn(val texts: List<WeeklyReportPdfText>, val pictures: List<Bitmap>) {
+        val pages get() = pictures.size
+
+        /** Joined in drawing order, so a cell that wrapped reads as one again. */
+        fun words() = texts.joinToString(" ") { it.text }
+    }
+
+    private fun drawn(report: WeeklyReport): Drawn {
+        val pictures = mutableListOf<Bitmap>()
+        val texts = WeeklyReportPdf.drawPages(report) { number ->
+            assertEquals(pictures.size + 1, number)
+            Canvas(Bitmap.createBitmap(WeeklyReportPdf.PAGE_W, WeeklyReportPdf.PAGE_H, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); pictures += it })
+        }
+        return Drawn(texts, pictures)
+    }
+
+    @Test fun theHeadingAndEverySectionAreDrawn() {
+        val drawn = drawn(report(listOf(leave, pay)))
+        val words = drawn.words()
+        for (text in listOf(
+            "PROJECT PLANNER", "Raccord", "WEEKLY REPORT", "Period: 16 – 22 November 2026    Invoicing period: 16 – 30 November 2026", "Generated 23 Nov 2026 at 09:05",
+            "Annual Leave", "Nothing in Annual Leave", "Pay Summary", "Rates are as they stood on each day.",
+        )) assertTrue(text, text in words)
+        for (cell in (pay.columns + leave.columns + pay.rows.flatten()).filter(String::isNotEmpty)) assertTrue(cell, cell in words)
+        assertTrue("…" !in words)
+    }
+
+    @Test fun totalsAndChecksThatNeedALookAreBold() {
+        val drawn = drawn(report(listOf(pay)))
+        fun bold(text: String) = drawn.texts.first { it.text == text }.bold
+        assertTrue(bold("£660.00"))
+        assertTrue(bold("Timesheet: Not started · no timesheet yet"))
+        assertFalse(bold("£180.00"))
+        assertFalse(bold("Timesheet: Signed · matches the invoice"))
+    }
+
+    /** Nothing leaves the page, and an amount wider than its column is drawn smaller, whole and inside it. */
+    @Test fun everythingStaysInsideThePageAndMoneyIsWhole() {
+        val drawn = drawn(report(List(9) { pay }, organization = "The Very Long Company Name of Raccord Mechanical and Electrical Contractors ".repeat(4).trim()))
+        for (text in drawn.texts) {
+            assertTrue(text.text, text.x >= 28f && text.x + text.width <= 842f - 28f + 0.5f)
+            assertTrue(text.text, text.baseline <= 595f - 28f)
+        }
+        val money = drawn.texts.first { it.text == "CA\$123,456,789,123.00" }
+        assertTrue(money.size < 8f)
+        assertEquals("£180.00 stays the full size", 8f, drawn.texts.first { it.text == "£180.00" }.size)
+    }
+
+    /** No text of one row starts before the text of the cell to its left has ended. */
+    @Test fun cellsDoNotRunIntoEachOther() {
+        val drawn = drawn(report(listOf(pay)))
+        drawn.texts.groupBy { it.page to it.baseline }.values.forEach { row ->
+            row.sortedBy { it.x }.zipWithNext().forEach { (left, right) -> assertTrue("${left.text} runs into ${right.text}", left.x + left.width <= right.x) }
+        }
+    }
+
+    @Test fun aLongCellWrapsWholeAndAPageBreakRepeatsTheHeader() {
+        val detail = "Booked in two places on 17 Nov 2026: C646 Station Rd 07:30–18:00; C646 Station Rd 17:00–19:00. ".repeat(3).trim()
+        val rows = List(40) { listOf("Open", detail.replace("17 Nov", "$it Nov")) }
+        val drawn = drawn(report(listOf(section("warnings", "Warnings Summary", listOf("Status", "Detail"), rows, weights = listOf(1.0, 2.0)))))
+        val words = drawn.words()
+        rows.forEach { assertTrue(it[1], it[1] in words) }
+        assertTrue(drawn.pages > 1)
+        assertEquals("the header is on every page", drawn.pages, drawn.texts.count { it.text == "Detail" })
+        // A row is never split from its first line, and starts below the header.
+        for (page in 2..drawn.pages) {
+            val header = drawn.texts.first { it.page == page && it.text == "Detail" }
+            assertTrue(drawn.texts.filter { it.page == page }.minOf { it.baseline } == header.baseline)
+        }
+    }
+
+    /** One cell longer than a whole page carries on over the next pages, every word of it. */
+    @Test fun aCellLongerThanAPageCarriesOn() {
+        val detail = (1..1500).joinToString(" ") { "word$it" }
+        val drawn = drawn(report(listOf(section("priceWork", "Price Work", listOf("Person", "Details"), listOf(listOf("Ada", detail))))))
+        val words = drawn.texts.filter { it.text != "Person" && it.text != "Details" }.joinToString(" ") { it.text }
+        assertTrue(detail in words)
+        assertTrue(drawn.pages > 1)
+    }
+
+    @Test fun bothFilesAreWrittenUnderTheirNames() = runBlocking {
+        val files = CacheWeeklyReportFiles { File(cache, "weekly-files") }.make(report(listOf(leave, pay)))
+        val excel = files.excel as ReportFile.Made
+        val pdf = files.pdf as ReportFile.Made
+        assertEquals("WeeklyReport-20261116.xlsx", excel.file.name)
+        assertEquals("WeeklyReport-20261116.pdf", pdf.file.name)
+        assertEquals("application/pdf", pdf.mimeType)
+        assertTrue(excel.file.length() > 0)
+        assertEquals(1, pages(pdf.file.readBytes()))
+    }
+
+    /** The folder cannot be written: each file says so in the rulebook's words, and nothing is offered to share. */
+    @Test fun aFileThatCannotBeWrittenSaysSo() = runBlocking {
+        val blocked = File(cache, "not-a-folder").apply { writeText("x") }
+        val files = CacheWeeklyReportFiles { blocked }.make(report(listOf(leave)))
+        assertEquals(ReportFiles(ReportFile.Failed("The Excel file could not be made."), ReportFile.Failed("The PDF could not be made.")), files)
+    }
+}
