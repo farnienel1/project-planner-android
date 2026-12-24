@@ -188,7 +188,7 @@ internal fun SignTimesheetSheet(sheet: SheetDetail, actions: SheetSignActions) {
 /**
  * iOS `SignTimesheetView`: "You're approving" with the period, the figures and the navy total, the line manager's changes
  * when there are any, the signature, the statement and the confirm button. The figures follow the sheet while the page is
- * open; when they or the changes move, the drawing is cleared, so nobody signs figures they had not seen.
+ * open; when they or the changes move, the drawing is cleared, so a drawing belongs to the figures it was made under.
  */
 @Composable
 internal fun SignTimesheetContent(

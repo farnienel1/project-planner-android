@@ -77,22 +77,27 @@ data class SheetSigning(
  */
 class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: String) {
 
-    /** [request]'s `shown` is the sheet on the page; [roster] every users row, for the line manager's name on a change. */
-    suspend fun build(request: OwnSignRequest, labour: SheetLabour, operativeSigned: Boolean, selfSigned: Boolean, roster: List<JsonObject>): SheetSigning? {
+    /**
+     * [sheet] is the sheet on the page (`timesheetLoadedSheet`); [roster] every users row, for the line manager's name on a
+     * change.
+     */
+    suspend fun build(
+        request: OwnSignRequest, sheet: JsonObject, labour: SheetLabour, operativeSigned: Boolean, selfSigned: Boolean, roster: List<JsonObject>,
+    ): SheetSigning? {
         fun signing(offer: SignOffer) = SheetSigning(counterSigned = !selfSigned, offer = offer)
-        val maySign = engine.timesheetPersonMaySign(request.shown) ?: return null
+        val maySign = engine.timesheetPersonMaySign(sheet) ?: return null
         if (!maySign) return signing(SignOffer.Held(engine.textConstant(TIMESHEET_REVISION_DRAFT_REFUSED) ?: return null, failed = false))
         val again = (labour as? SheetLabour.Ready)?.mustSignAgain == true
         if (operativeSigned && !again) return signing(SignOffer.Signed)
         return when (labour) {
             is SheetLabour.Waiting -> signing(SignOffer.Held(labour.message, labour.failed))
             is SheetLabour.Failed -> signing(SignOffer.Held(labour.message, failed = true))
-            is SheetLabour.Ready -> signing(SignOffer.Open(again, page(request, labour.totals, roster) ?: return null))
+            is SheetLabour.Ready -> signing(SignOffer.Open(again, page(request, sheet, labour.totals, roster) ?: return null))
         }
     }
 
-    private suspend fun page(request: OwnSignRequest, totals: SheetLabourTotals, roster: List<JsonObject>): SignPage? {
-        val changes = changes(request, roster) ?: return null
+    private suspend fun page(request: OwnSignRequest, sheet: JsonObject, totals: SheetLabourTotals, roster: List<JsonObject>): SignPage? {
+        val changes = changes(request, sheet, roster) ?: return null
         return SignPage(
             signerName = engine.personSignatureName(request.inputs.person) ?: return null,
             labour = totals.labour,
@@ -104,7 +109,7 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
         )
     }
 
-    private suspend fun changes(request: OwnSignRequest, roster: List<JsonObject>): SheetChanges? {
+    private suspend fun changes(request: OwnSignRequest, sheet: JsonObject, roster: List<JsonObject>): SheetChanges? {
         val inputs = request.inputs
         val bookings = engine.timesheetBookingDocuments(
             JsonArray(inputs.bookings.map(OwnTimesheetLabour::withInstants)),
@@ -112,7 +117,7 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
             timeZone,
         ) ?: return null
         val answer = engine.timesheetReviewerChangesForPerson(
-            sheet = request.shown,
+            sheet = sheet,
             liveBookings = bookings,
             // The rule names a job by `name`; the readers call it `siteName`.
             jobs = inputs.jobs.map { job ->

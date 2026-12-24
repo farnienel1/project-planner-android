@@ -971,8 +971,6 @@ class PayData(
             }
         }
         val signing = if (labourRead is OwnLabourRead.Ready && labour != null && signerIds != null) {
-            // What a missing date reads as: one fixed moment, so the saver's fresh copy compares with this one.
-            val readAtMs = Instant.parse(b.nowIso).toEpochMilli()
             val request = OwnSignRequest(
                 documentId = documentId,
                 personId = session.uid,
@@ -980,11 +978,9 @@ class PayData(
                 startDayKey = sheetStart.orEmpty(),
                 endDayKey = sheetEnd.orEmpty(),
                 inputs = labourRead.inputs,
-                shown = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, readAtMs) ?: return unavailable,
-                stored = rows.documents.isNotEmpty(),
-                readAtMs = readAtMs,
             )
-            OwnSheetSigning(engine, zone).build(request, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
+            val loaded = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
+            OwnSheetSigning(engine, zone).build(request, loaded, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
         } else null
         val labourOffline = (labourRead as? OwnLabourRead.Ready)?.offline == true
         return PayLoad.Ready(

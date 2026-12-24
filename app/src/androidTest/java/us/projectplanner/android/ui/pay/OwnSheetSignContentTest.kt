@@ -60,7 +60,6 @@ class OwnSheetSignContentTest {
             operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = none, bookingsLoaded = true, bookingsFailed = false,
             bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
         ),
-        shown = none, stored = true, readAtMs = 1,
     )
     private val page = SignPage("Sam Self", "£510.00", "£5.00", "£7.00", "£522.00", changes = null, request = request)
 
@@ -158,7 +157,7 @@ class OwnSheetSignContentTest {
         onPage("pay.sign.confirm").assertIsEnabled()
     }
 
-    /** Nobody signs figures they had not seen: when they move under the open page, the drawing goes. */
+    /** The page's own state only: when the figures move under the open page, the drawing goes and the person draws again. */
     @Test fun aDrawingIsForTheFiguresItWasMadeUnder() {
         var shown by mutableStateOf(page)
         rule.setContent { SignTimesheetContent(shown, "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi(), onBack = {}, onSign = {}) }

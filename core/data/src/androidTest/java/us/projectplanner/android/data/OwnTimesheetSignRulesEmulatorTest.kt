@@ -33,7 +33,6 @@ import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDocumentId
-import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetSubmittedNotice
 import java.time.Instant
 
@@ -121,13 +120,10 @@ class OwnTimesheetSignRulesEmulatorTest {
         payProfileLoaded = true, rateHistoryLoaded = true,
     )
 
-    /** What the page would hand over: the sheet as [who]'s own phone reads it now. */
+    /** What the page would hand over for [who]'s own sheet. */
     private suspend fun request(who: WriterRulesRig.Person, person: JsonObject, start: String, end: String, bookings: List<JsonObject>): OwnSignRequest {
         val id = engine.timesheetDocumentId(who.uid, start, WriterRulesRig.ZONE)!!
-        val stored = rig().stored(who.db, path(id))
-        val readAt = 1_796_000_000_000L
-        val shown = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), id, WriterRulesRig.ZONE, listOf(who.uid), readAt)!!
-        return OwnSignRequest(id, who.uid, listOf(who.uid), start, end, inputs(person, bookings), shown, stored != null, readAt)
+        return OwnSignRequest(id, who.uid, listOf(who.uid), start, end, inputs(person, bookings))
     }
 
     private fun path(id: String) = "organizations/${rig().org}/settings/$id"
@@ -150,7 +146,6 @@ class OwnTimesheetSignRulesEmulatorTest {
         rig()
         val person = samUser()
         val request = request(sam, person, "2026-12-01", "2026-12-15", listOf(booking(person, "2026-12-02")))
-        assertEquals(false, request.stored)
         assertEquals(SignOutcome.Signed, sign(sam, request))
 
         val saved = fields(sam, request.documentId)
@@ -219,20 +214,27 @@ class OwnTimesheetSignRulesEmulatorTest {
         assertTrue("nobody else signs it, so nobody is told", told.isEmpty)
     }
 
-    @Test fun aSheetChangedOnAnotherDeviceIsLeftAlone() = runBlocking<Unit> {
+    /** Until the rulebook has a rule (P601), as web and iOS: the signature lands on the sheet as it stands, and what is newer stays. */
+    @Test fun aSheetChangedOnAnotherDeviceIsSignedAsItStands() = runBlocking<Unit> {
         rig()
         val person = samUser()
         val request = request(sam, person, "2026-10-16", "2026-10-31", listOf(booking(person, "2026-10-19")))
+        // After the page was drawn: a note and an expense from another phone (the entry's shape is the contract's EXP-1).
         rig().seed("organizations/${rig().org}/settings", request.documentId, rigObj(
             "userId" to sam.uid, "weekStartKey" to "2026-10-16", "weekEndKey" to "2026-10-31", "managerNote" to "From another phone",
+            "expenseEntries" to listOf(rigObj(
+                "id" to "EXP-1", "title" to "Parking", "details" to "Site visit", "jobNumber" to "", "date" to mapOf("__seconds" to 1_792_368_000L),
+                "amount" to 12.5, "receiptName" to "", "managerDecision" to "pending", "managerRevisedAmount" to null,
+                "evidence" to listOf(mapOf("path" to "organizations/org1/payeClaims/u1/u1_1.jpg", "name" to "u1_1.jpg", "kind" to "photo", "contentType" to "image/jpeg")),
+            )),
+            "priceWorkEntries" to emptyList<Any>(),
         ))
-        assertEquals(SignOutcome.Changed, sign(sam, request))
+        val newer = fields(sam, request.documentId)
+        assertEquals(SignOutcome.Signed, sign(sam, request))
         val saved = fields(sam, request.documentId)
-        assertEquals("From another phone", saved["managerNote"])
-        assertNull(saved["operativeSignedAt"])
-        // Looked at again, it signs.
-        assertEquals(SignOutcome.Signed, sign(sam, request(sam, person, "2026-10-16", "2026-10-31", listOf(booking(person, "2026-10-19")))))
-        assertNotNull(fields(sam, request.documentId)["operativeSignedAt"])
+        assertEquals("bmV3", saved["operativeSignatureImageBase64"])
+        assertNotNull(saved["operativeSignedAt"])
+        for (field in listOf("managerNote", "expenseEntries", "priceWorkEntries")) assertEquals(field, newer[field], saved[field])
     }
 
     /** [document] as the seed takes it: its stored times (`{ seconds, nanoseconds }`) as times again. */
