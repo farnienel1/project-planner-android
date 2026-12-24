@@ -117,6 +117,27 @@ class LocalReminderRulesTest {
         }
     }
 
+    /** The inbox rows of a deadline's reminder and due morning (1.172.0, P679), whole and only for signed-in people on it. */
+    @Test fun everyReminderRowSampleAnswersAsTheContract() = runTest {
+        val all = samples("deadlineReminderRowPlan")
+        assertTrue("the contract has samples", all.size >= 7)
+        all.forEach { sample ->
+            val input = sample.input()
+            fun rows(name: String) = (input[name] as? JsonArray)?.map { it.jsonObject }.orEmpty()
+            val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }.map { row ->
+                assertEquals("${sample.name()}: only where none is stored", JsonPrimitive(true), row["createOnly"])
+                DeadlineReminderRow(row.text("path")!!, CreateDocument(
+                    CreateDocumentBuilder.NOTIFICATION, row.text("id")!!, row.getValue("set").jsonObject, row.getValue("timestampFields").jsonArray.map { it.jsonPrimitive.content },
+                    serverTimeFields = emptyList(), withWriteMetadata = false,
+                ))
+            }
+            assertEquals(sample.name(), expected, engine.deadlineReminderRowPlan(
+                input.text("organizationId")!!, listOf(input.getValue("deadline").jsonObject), input.text("jobName").orEmpty(), input.text("timeZone")!!, rows("roster"), rows("catalogue"),
+            ))
+        }
+        assertEquals(emptyList<DeadlineReminderRow>(), engine.deadlineReminderRowPlan("org", emptyList(), "", zone, emptyList(), emptyList()))
+    }
+
     /**
      * Nobody is told twice (§13): the server pushes none of the types this phone sets its own alert for, and each follows
      * its My notifications toggle. The ones it does push are not set here.

@@ -13,8 +13,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,6 +25,7 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.DeadlineEditor
+import us.projectplanner.android.data.DeadlineReminderRows
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
@@ -156,10 +159,12 @@ sealed interface DeadlinesUi {
 class DeadlinesViewModel @Inject constructor(
     private val editor: DeadlineEditor,
     private val uploads: AttachmentUploader,
+    private val reminderRows: DeadlineReminderRows,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<DeadlinesData?>(null)
     private var latest: DeadlinesState.Ready? = null
+    private var session: Session? = null
 
     /** Makes the form's controller, once the rulebook says this person may change deadlines (`canManageDeadlines`). */
     private var makeController: (() -> DeadlineEditController)? = null
@@ -173,13 +178,17 @@ class DeadlinesViewModel @Inject constructor(
     val ui: StateFlow<DeadlinesUi> = data
         .flatMapLatest { source ->
             if (source == null) flowOf(DeadlinesUi.Loading)
-            else combine(source.state.onEach(::shown), choices) { state, chosen -> state to chosen }
-                .mapLatest { (state, chosen) -> present(state, chosen, source::list) }
+            else merge(
+                combine(source.state.onEach(::shown), choices) { state, chosen -> state to chosen }
+                    .mapLatest { (state, chosen) -> present(state, chosen, source::list) },
+                source.reminderLines(::jobLine).transform { job -> session?.let { reminderRows.write(it, job) } },
+            )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DeadlinesUi.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
+        this.session = session
         val source = DeadlinesData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
         makeController = {
             DeadlineEditController(

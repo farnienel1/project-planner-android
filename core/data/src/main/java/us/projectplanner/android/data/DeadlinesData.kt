@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
@@ -89,6 +90,8 @@ sealed interface DeadlinesState {
         val canManage: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** Every deadline of the job as `parseDeadlineItem` read it, also those this person does not see: only for [reminderLines]. */
+        val everyItem: List<JsonObject> = emptyList(),
     ) : DeadlinesState
 }
 
@@ -181,8 +184,20 @@ class DeadlinesData(
             canManage = canManage,
             fromCache = rows.fromCache || jobs.fromCache || users.fromCache,
             failedSources = rows.failedSources + jobs.failedSources + users.failedSources,
+            everyItem = read.map { it.item },
         )
     }
+
+    /**
+     * What the job's reminder lines are made from ([DeadlineReminderRows]), when it opens and after each change. Only what the
+     * server has: nothing while the lists load, are this phone's own copy, or could not be read.
+     */
+    fun reminderLines(jobName: (JsonObject) -> String): Flow<DeadlineReminderJob> = combine(state, org.operatives) { state, operatives ->
+        if (state !is DeadlinesState.Ready || state.fromCache || state.failedSources > 0) return@combine null
+        val catalogue = (operatives as? Live.Rows)?.takeIf { it.serverAnswered && it.failedSources == 0 }?.items ?: return@combine null
+        DeadlineReminderJob(jobName(state.job), state.everyItem, state.roster, catalogue)
+    }.filterNotNull().distinctUntilChanged()
+
     /** `deadlineList` for [state] with the person's [choices]. Null: no answer. */
     suspend fun list(state: DeadlinesState.Ready, choices: DeadlineListChoices): JsonObject? = engine.deadlineList(
         items = state.rows.map { it.item },
