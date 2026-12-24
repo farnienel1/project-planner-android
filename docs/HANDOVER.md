@@ -8,8 +8,8 @@ The coordinator runs the Android work: it starts builders, has every pull reques
 merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026"
 below still counts; everything after it is history.
 
-**Where it stands.** **59 of the 82 screens are ✅** (72%): A2 to A13, A15 to A26, A28 to A41, A44, A46, A48 to A51, A57, A60 to A64, A66,
-A69, A72, A74, A75, A77, A79, A80, A82. The other 23 are built apart from named parts, each written in its row of
+**Where it stands.** **63 of the 82 screens are ✅** (77%): A2 to A13, A15 to A26, A28 to A41, A44 to A46, A48 to A51, A57, A60 to A64, A66,
+A68, A69, A72 to A75, A77, A79 to A82. The other 19 are built apart from named parts, each written in its row of
 `ANDROID_PARITY_CHECKLIST.md`; most of those parts need a rule the rulebook does not have yet. **The owner has tried none of it on a real
 phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT_FINISHED_24DEC.md`, the owner's own list.
 
@@ -28,7 +28,7 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 | #423 | The site map, and with it Home, a job's page and Create project |
 | #427 (batch 18) | Rulebooks 1.168.0 to 1.171.0 and the screens that waited for them: Weekly report, leave, catalogue figures, sub contractors, Change Super Admin; picture tests like the iPhone's |
 | #428 (batch 19) | Rulebook 1.172.0: My Profile, the file viewer, reminder lines in Notifications, role counts, Health & Safety search; the picture faults; nothing promises what isn't there |
-| batch 20, this one | Rulebook 1.173.0: timesheet saves, Cancel changes, a line manager's decisions in your own figures; qualifications of somebody without a staff row; what you typed on a deadline is kept; a second company's own bookings |
+| batches 20 and 21, this one | Rulebooks 1.173.0 to 1.175.0: Leave settings, Job types, Not synced and Overtime are finished; timesheet saves, Cancel changes, a line manager's decisions in your own figures; qualifications of somebody without a staff row; what you typed on a deadline is kept; a second company's own bookings |
 
 ### What waits
 
@@ -36,11 +36,11 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
   `docs/coordinator/plans-1172/README.md`; whatever is still 🟡 in the checklist after tonight's last batch is what was not reached.
 - **The site map is in** (#423): asked about the app's name (known issue #692), the owner said "What does web app ios say? Go with that".
 - **Branch `use-rulebook-1167`** holds finished work that waits for P765: "Generate Timesheet" on the person's own sheet (known issue #699). Do not
-  build it again. Its other part, #777, was built newly for rulebook 1.171.0 and is in batch 20: never merge that branch's version of it. What
+  build it again. Its other part, #777, was built newly for rulebook 1.171.0 and is in batch 21: never merge that branch's version of it. What
   needed no missing rule went in with branch `ready-1167`.
-- **P785 (known issue #840)** is in with batch 20. The iPhone still has to take rulebook 1.173.0.
-- **Being built for batch 21:** `task-two-people`, `firms-two-people`, `home-company-edit` (rulebook 1.174.0), `replace-people-1172` (P712, P713),
-  and on rulebook 1.175.0 `leave-days-job-types` (P678, P655), `offline-replace-words` (P60) and `overtime-pending-cards` (P97).
+- **P785 (known issue #840)** is in with batch 21. The iPhone still has to take rulebook 1.173.0.
+- **For batch 22:** `task-two-people`, `firms-two-people`, `home-company-edit` (rulebook 1.174.0), `replace-people-1172` (P712, P713),
+  `empty-signed-copy` (#885) and `save-plan-lows`.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
 - **After launch, by web's own list:** P709, P710, P350, P480, P481, P483, P590, P592 to P596, P700 to P702, P111 (e), P530,
   P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
