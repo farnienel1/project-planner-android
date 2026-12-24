@@ -206,6 +206,7 @@ class WeeklyReportRulesTest {
                 payRateHistoryFailed = flag("payRateHistoryFailed"),
                 clashApprovalsFailed = flag("clashApprovalsFailed"),
                 payrunRecordsFailed = flag("payrunRecordsFailed"),
+                bookingsFailed = flag("bookingsFailed"),
             )
             assertEquals(c.text("name"), want, answer)
         }
