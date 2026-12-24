@@ -1,6 +1,6 @@
-# Web prompt: P776, changing somebody else's email, mobile and name on Edit user
+# Web prompt: P776, changing somebody else's email on Edit user, and which records a name or mobile goes to
 
-Paste into a web session. Android's Edit user changes a person's name, pay and employment type through the rulebook (1.167.0). It leaves their email and mobile read only, because what else changes with them is decided in web's and the iPhone's own code, not in `lib/canonical`.
+Paste into a web session. Android's Edit user changes a person's name, mobile number, pay and employment type through the rulebook (1.176.0). It leaves their email read only, because what else changes with it is decided in web's and the iPhone's own code, not in `lib/canonical`.
 
 Where each app decides it today:
 
@@ -16,4 +16,4 @@ Please move the decision into `lib/canonical`, so all three apps make the same w
 
 Needed: the functions, contract samples for each case above, and the rulebook version.
 
-Until then Android shows the email and mobile as they are, and a new name goes on the person's record, this company's own entry for them and their Operatives row only.
+Until then Android shows the email as it is. A new name goes on the person's record, this company's own entry for them and their Operatives row only; a new mobile on the person's record and their Operatives row only, as the website does. The iPhone also writes the mobile on other accounts with the same email and on a Managers row (`updateUserIdentityProfile`): please say which is right.
