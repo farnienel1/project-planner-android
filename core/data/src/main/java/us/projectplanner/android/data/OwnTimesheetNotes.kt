@@ -68,6 +68,8 @@ class OwnTimesheetNotes(
     }
 
     private val notes = HashMap<String, Note>()
+    /** The last text saved from here for each note, and those before it: the page's copy may still be one of them. */
+    private val sent = HashMap<String, Set<String>>()
     private val saving = Mutex()
     private val states = MutableStateFlow<Map<String, NoteUi>>(emptyMap())
 
@@ -157,9 +159,6 @@ class OwnTimesheetNotes(
             drafts.clear()
         }
     }
-
-    /** The last text saved from here for each note, and those before it: the page's copy may still be one of them. */
-    private val sent = HashMap<String, Set<String>>()
 
     private fun note(key: String, session: Session, request: OwnEntriesRequest): Note =
         notes.getOrPut(key) { Note(session, request).also { it.draft = drafts.get(key) } }

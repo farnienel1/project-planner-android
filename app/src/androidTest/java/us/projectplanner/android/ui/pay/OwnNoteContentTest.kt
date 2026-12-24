@@ -94,7 +94,11 @@ class OwnNoteContentTest {
 
     @Test fun anExportedSheetShowsItsNoteAndTakesNone() {
         var stored by mutableStateOf("Old")
-        rule.setContent { OwnNoteCard(OwnNote(request, stored, open = false), OwnNoteActions()) }
+        var ui by mutableStateOf<NoteUi?>(NoteUi("Mine"))
+        rule.setContent { OwnNoteCard(OwnNote(request, stored, open = false), OwnNoteActions(ui, onDropMine = { ui = null })) }
+        box().assertIsNotEnabled().assertTextContains("Mine")
+        rule.onNodeWithTag("pay.sheet.note.state", useUnmergedTree = true).assertTextEquals("This note was not saved, and this timesheet takes no changes now.")
+        rule.onNodeWithTag("pay.sheet.note.useStored").performClick()
         box().assertIsNotEnabled().assertTextContains("Old")
         stored = ""
         rule.waitForIdle()

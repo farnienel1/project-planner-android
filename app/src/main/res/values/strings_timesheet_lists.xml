@@ -48,6 +48,7 @@
     <string name="own_note_unconfirmed">The connection dropped while this was being saved. It is kept on this phone until it is.</string>
     <string name="own_note_other">This note was changed on another device: %1$s</string>
     <string name="own_note_other_empty">it was emptied</string>
+    <string name="own_note_closed">This note was not saved, and this timesheet takes no changes now.</string>
     <string name="own_note_keep_mine">Keep mine</string>
     <string name="own_note_use_other">Use the other one</string>
     <string name="own_note_use_stored">Use the saved note</string>

@@ -90,6 +90,11 @@ internal fun OwnNoteCard(note: OwnNote, actions: OwnNoteActions) {
             val other = ui.other
             val problem = ui.problem
             when {
+                // Exported, or with the line manager, before it could be saved: it cannot be any more.
+                !note.open -> {
+                    NoteLine(stringResource(R.string.own_note_closed), PPInk.RedText)
+                    NoteButton(R.string.own_note_use_stored, "pay.sheet.note.useStored") { actions.onDropMine(note) }
+                }
                 other != null -> {
                     NoteLine(stringResource(R.string.own_note_other, other.ifBlank { stringResource(R.string.own_note_other_empty) }), PPInk.AmberText)
                     NoteButton(R.string.own_note_keep_mine, "pay.sheet.note.keepMine") { actions.onKeepMine(note) }
