@@ -326,7 +326,8 @@ class PayContentTest {
         rule.onNodeWithText("Expenses — review required".uppercase()).assertIsDisplayed()
         rule.onNodeWithText("5 Dec 2026 · J-1 · 1 piece of evidence").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.expenses.e1.approve").performClick()
-        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertIsNotEnabled()
+        // No amount to change was given with these rows, so there is no ⚙ (iOS `canEdit`).
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertDoesNotExist()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
         rule.onNodeWithText("Agreed with: Mia · 4 Dec 2026 · J-2").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.priceWork.p1.decline").performClick()

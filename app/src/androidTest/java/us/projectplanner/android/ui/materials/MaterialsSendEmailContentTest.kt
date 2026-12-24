@@ -117,15 +117,24 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun quoteAndOrderAreOffOffline() {
-        show(online = false)
+        show(ready.copy(onlineOnly = "Connect to the internet to change this"), online = false)
         rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsNotEnabled()
         rule.onNodeWithTag("materialsSendList.order").assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Connect to the internet to change this")
+    }
+
+    /** With a connection the offline words are known but not shown. */
+    @Test fun nothingIsSaidWhileQuoteAndOrderCanBePressed() {
+        show(ready.copy(onlineOnly = "Connect to the internet to change this"))
+        rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").assertDoesNotExist()
     }
 
     @Test fun someoneTheRulebookRefusesCannotPressQuoteOrOrder() {
-        show(ready.copy(maySend = false))
+        show(ready.copy(maySend = false, refused = "Only admins and managers can send quotes and orders."))
         rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsNotEnabled()
         rule.onNodeWithTag("materialsSendList.order").assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Only admins and managers can send quotes and orders.")
     }
 
     @Test fun noRecipientMeansNoSend() {

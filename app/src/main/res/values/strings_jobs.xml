@@ -6,7 +6,7 @@
     <string name="job_title_small_work">Small work</string>
     <string name="job_loading">Loading the job…</string>
     <string name="job_unavailable">Project unavailable</string>
-    <string name="job_unavailable_body">Pull to refresh and try again.</string>
+    <string name="job_unavailable_body">Go back and try again.</string>
     <string name="job_open_task">Open task</string>
     <string name="job_open_tasks">Open tasks</string>
     <string name="job_manage">Manage</string>

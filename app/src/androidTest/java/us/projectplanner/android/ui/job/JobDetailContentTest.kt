@@ -143,6 +143,13 @@ class JobDetailContentTest {
         rule.onNodeWithText("Address, map and directions").assertIsDisplayed()
     }
 
+    /** Known issue #799: this page follows the job by itself and has no pull to refresh, so it doesn't ask for one. */
+    @Test fun aMissingJobSaysWhatToDo() {
+        show(JobUi.NotFound)
+        rule.onNodeWithTag("job.notFound").assertIsDisplayed()
+        rule.onNodeWithText("Go back and try again.").assertIsDisplayed()
+    }
+
     @Test fun noRulesSaysSo() {
         show(JobUi.RulesUnavailable)
         rule.onNodeWithTag("job.rulesUnavailable").assertIsDisplayed()

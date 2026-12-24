@@ -130,6 +130,19 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("Sunday: Same as Saturday", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** An admin gets this read-only page only when the rulebook gave its editor nothing to start from, and is told so. */
+    @Test fun anAdminWhoCannotEditIsToldWhyAndNobodyElseIs() {
+        var mayEdit by mutableStateOf<Boolean?>(true)
+        rule.setContent { OrgSettingsPageContent(OrgSection.Company, AccountLoad.Ready(settings), onBack = {}, mayEdit = mayEdit) }
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        mayEdit = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertDoesNotExist()
+        mayEdit = null
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertDoesNotExist()
+    }
+
     @Test fun nobodyButAnAdminSeesTheWorkingHoursHistory() {
         rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = false) }
         rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.sunday"))

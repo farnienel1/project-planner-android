@@ -159,7 +159,8 @@ class ReviewAmountEditContentTest {
         assertEquals(0, rule.onAllNodesWithTag("pay.review.amountEdit.message").fetchSemanticsNodes().size)
     }
 
-    @Test fun theCogIsOffWhilePayIsHiddenOrASaveIsRunning() {
+    /** iOS `canEdit`: with no amount to change there is no ⚙ at all; while a save runs it waits, greyed. */
+    @Test fun thereIsNoCogWhilePayIsHiddenAndItWaitsWhileASaveIsRunning() {
         rule.setContent {
             SheetContent(
                 PageState.Ready(sheet().copy(expenses = listOf(parking.copy(editAmount = null, editAmountText = null)))),
@@ -168,7 +169,7 @@ class ReviewAmountEditContentTest {
             )
         }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
-        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertDoesNotExist()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
         rule.onNodeWithTag("pay.review.priceWork.p1.edit").assertIsNotEnabled()
     }

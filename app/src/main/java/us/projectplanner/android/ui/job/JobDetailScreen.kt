@@ -505,19 +505,3 @@ fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel:
     val context = LocalContext.current
     JobLocationContent(ui, onBack, onOpenActiveUsers) { url, google -> openMaps(context, url, google) }
 }
-
-/** A Manage section Android has not built yet: its name and a line saying so, never a blank. */
-@Composable
-fun JobSectionNotBuilt(section: JobTile?, onBack: () -> Unit) {
-    PPPage(title = section?.let { stringResource(it.label()) } ?: "", tag = "jobSection", onBack = onBack) {
-        item {
-            Text(
-                stringResource(R.string.coming_later),
-                style = MaterialTheme.typography.bodyLarge,
-                color = PPInk.Ink2,
-                modifier = Modifier.padding(20.dp).testTag("jobSection.comingLater"),
-            )
-        }
-        item { Spacer(Modifier.height(1.dp)) }
-    }
-}

@@ -7,6 +7,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Home and the menus
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
+- Home's "Maintenance" card says "Soon" and can't be pressed, as on the iPhone (798).
 
 ## Schedule and bookings
 - The overtime line in My Schedule's "Total hours" on a day with two bookings that both have overtime: the total is right; open each booking for its overtime (678).
@@ -26,6 +27,9 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
   have them sign before you change their level (733).
+- Approving, declining or signing off somebody else's timesheet without a signal: wait for a signal; the screen says so (152).
+- With private pay switched on, somebody whose sign-in was replaced (a new invite) can't open a timesheet still kept under the old one,
+  on any of the apps: an admin can still see it (760).
 
 ## Health & Safety
 - Sending a new RAMS out to be signed: use the iPhone (706).
@@ -72,6 +76,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Company settings
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
+- How many admins, managers and operatives there are, on Organisation settings: see Manage Users (741).
 - Company details: the map keeps its old centre after a change of country or address: make that change on the iPhone or web app (73).
 
 ## The phone itself
@@ -83,4 +88,5 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## Still visible but not working
 **Works, but somebody is not told, and the screen doesn't say so**
 1. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
-2. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+2. An operative deleted: the company's other admins are not told (381). The question before deleting somebody does not say how many
+   bookings they have, or that a manager's bookings go to the super admin (384, 460).

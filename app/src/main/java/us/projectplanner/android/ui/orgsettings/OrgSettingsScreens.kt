@@ -502,6 +502,10 @@ internal fun OrgSettingsPageContent(
         plainBar = section != OrgSection.Warnings,
     ) {
         stateItems(settings.asPageState(), tag) { s ->
+            // An admin sees this page only when its editor's starting values have no rulebook answer: why nothing can be pressed.
+            if (mayEdit == true && !editable(section, s, OrgEditState(mayEdit = true))) {
+                item { SettingsFooter(stringResource(R.string.engine_failed), "$tag.editUnavailable") }
+            }
             when (section) {
                 OrgSection.Company -> item {
                     SettingsCard {
@@ -562,7 +566,6 @@ internal fun OrgSettingsPageContent(
                 OrgSection.Leave -> {
                     val l = s.leave
                     item { SettingsFooter(stringResource(R.string.org_leave_applies)) }
-                    item { SettingsFooter(stringResource(R.string.org_leave_elsewhere)) }
                     item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
                     item { SettingsCard { ValueRow(stringResource(R.string.org_leave_days_per_year), stringResource(R.string.org_leave_days_value, oneDecimal.format(l.daysPerYear)), "$tag.days") } }
                     item { GroupTitle(stringResource(R.string.org_leave_year)) }
