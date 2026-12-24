@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.toolboxTalkPicker
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -361,6 +362,40 @@ class SiteDataTest {
         assertEquals("2 recipients", waiting.recipientsText)
         assertEquals(listOf("admin-uid", "b"), waiting.issue.recipientUserIds)
         assertEquals("T1", page.storedTalks.single().jsonObject["id"]?.jsonPrimitive?.content)
+    }
+
+    /** The person's own talks by week, Overdue, and a built-in talk's name when the job holds no copy of it. */
+    @Test fun aPersonsOwnTalksAreListedByWeekAndTheLateOnesAreOverdue() = runTest(timeout = 120.seconds) {
+        val none = JsonArray(emptyList())
+        val builtIn = engine.toolboxTalkPicker(none, none, "", null)!!.groups.first().talks.first()
+        fun issue(id: String, talk: String, week: String, status: String = "awaiting") =
+            mapOf("id" to id, "talkId" to talk, "weekCommencing" to week, "issuedAt" to "${week}T09:00:00Z", "recipientUserIds" to listOf("admin-uid"), "status" to status)
+        fun row(id: String, issue: String, user: String, status: String) = mapOf("id" to id, "issueId" to issue, "userId" to user, "status" to status)
+        val w = world(mapOf(
+            "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders", "trades" to listOf("Roofing"))),
+                "issues" to listOf(issue("I3", builtIn.id, "2020-01-13"), issue("I2", "T1", "2020-01-06"), issue("I1", "T1", "2020-01-06", "completed")),
+                "signatures" to listOf(
+                    row("S3", "I3", "ADMIN-UID", "pending"), row("S2", "I2", "admin-uid", "pending"), row("S2b", "I2", "b", "signed"),
+                    row("S1", "I1", "admin-uid", "signed"),
+                ),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(mapOf("I3" to builtIn.title, "I2" to "Ladders", "I1" to "Ladders"), page.issues.associate { it.id to it.title })
+        assertEquals(mapOf("I3" to "Overdue", "I2" to "Overdue", "I1" to null), page.issues.associate { it.id to it.overdueText })
+        assertEquals(mapOf("I3" to "Overdue", "I2" to "Overdue", "I1" to null), page.issues.associate { it.id to it.mine?.overdueText })
+        assertEquals(mapOf("I3" to "S3", "I2" to "S2", "I1" to "S1"), page.issues.associate { it.id to it.mine?.id })
+        assertEquals("Roofing", page.issues.first { it.id == "I2" }.trade)
+        assertEquals(2, page.pendingMine)
+
+        val talks = page.yourTalks
+        assertEquals(listOf("13 Jan 2020", "6 Jan 2020"), talks.weeks.map { it.label })
+        assertEquals("2020-01-13", talks.shownWeek(null))
+        assertEquals(listOf("I3"), talks.issueIds(null))
+        assertEquals(listOf("I2", "I1"), talks.issueIds("2020-01-06"))
+        assertEquals("a week that is gone shows the newest", listOf("I3"), talks.issueIds("2019-12-30"))
+        assertEquals(listOf("Your talks", "No talks this week"), listOf(talks.title, talks.emptyTitle))
     }
 
     @Test fun aJobWithNoHealthAndSafetyIsEmptyNotLoading() = runTest(timeout = 120.seconds) {

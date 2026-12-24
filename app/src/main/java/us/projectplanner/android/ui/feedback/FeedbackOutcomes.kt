@@ -19,6 +19,7 @@ import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxIssueOutcome
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.WholesalerSave
@@ -154,6 +155,14 @@ object FeedbackOutcomes {
         ToolboxIssueOutcome.NobodyNew -> null
         is ToolboxIssueOutcome.Refused, is ToolboxIssueOutcome.Offline, ToolboxIssueOutcome.RulesUnavailable, is ToolboxIssueOutcome.Failed,
         ToolboxIssueOutcome.Unconfirmed -> refused
+    }
+
+    /** "Remind pending" on an issued talk (parity A54): iOS `if reminded > 0 { Feedback.saved(reminder.saved) }`. */
+    fun toolboxRemind(result: ToolboxRemindOutcome): SaveFeedback? = when (result) {
+        // Nobody's notification was written: no reminder went out.
+        is ToolboxRemindOutcome.Sent -> if (result.notTold < result.people) saved else refused
+        ToolboxRemindOutcome.NobodyPending -> null
+        ToolboxRemindOutcome.Gone, is ToolboxRemindOutcome.Offline, ToolboxRemindOutcome.RulesUnavailable, is ToolboxRemindOutcome.Failed -> refused
     }
 
     /** Removing an issued toolbox talk or RAMS (parity A54): iOS `Feedback.saved(removed)` after `removeIssue`. */

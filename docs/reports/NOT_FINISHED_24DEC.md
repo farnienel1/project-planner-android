@@ -44,12 +44,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The company logo on the Weekly report PDF: use the iPhone if you need it (592).
 
 ## Health & Safety
-- The Library tab, where talks are read outside of issuing one: use the iPhone or web app (372).
-- Reminding people who have not signed: use the iPhone or web app (371).
+- Downloading a Library talk or the blank template as a PDF: use the iPhone or web app (650).
 - A signed talk as a PDF: use the iPhone or web app (371).
 - Reading a library talk as a page before you sign it: use the iPhone or web app (260).
 - Uploading a talk, a RAMS or another document: use the iPhone or web app (372, 374).
-- The "Overdue" mark on a late talk: see it on the iPhone (260, 370).
 - Taking one person off a scheduled talk: use the iPhone, or remove the talk and issue it again (580).
 
 ## Site audits and the map

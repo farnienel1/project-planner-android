@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +37,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -50,19 +53,26 @@ import java.util.Locale
  * iOS `HSTrackIssueView`: the hero with the talk's title and its signed / total, "Signed" (each with "Signed {day}") or
  * "No signatures yet.", then "Awaiting" with a Pending badge on each, and **Remove** in the bar ([onRemove]: iOS removes at
  * once, with no question, and closes the page). Under "Actions", **Send to further operatives** ([onSendFurther], which
- * closes this page and opens the people list, as iOS). iOS's other two (View signed toolbox talk, Remind pending) are not
- * on Android yet (known issue #371).
+ * closes this page and opens the people list, as iOS) and **Remind pending** ([onRemind]: the page stays open, as iOS;
+ * [reminding] while one is being sent). iOS's View signed toolbox talk is not on Android yet (known issue #371).
  */
 @Composable
-internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit, onSendFurther: () -> Unit) {
+internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit, onSendFurther: () -> Unit, reminding: Boolean = false, onRemind: () -> Unit = {}) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        TrackIssueContent(issue, onClose, onRemove, onSendFurther)
+        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind)
     }
 }
 
 /** The tracking page's content (tests drive this). */
 @Composable
-internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit = {}, onSendFurther: () -> Unit = {}) {
+internal fun TrackIssueContent(
+    issue: HsIssueView,
+    onClose: () -> Unit,
+    onRemove: () -> Unit = {},
+    onSendFurther: () -> Unit = {},
+    reminding: Boolean = false,
+    onRemind: () -> Unit = {},
+) {
     val (signed, awaiting) = signerGroups(issue)
     PPPage(
         title = stringResource(R.string.hs_track_title),
@@ -108,6 +118,13 @@ internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove
             HsActionRow(
                 Icons.Rounded.PersonAdd, HS.Teal, HS.GreenBg, stringResource(R.string.tbi_send_further), stringResource(R.string.tbi_send_further_detail),
                 tag = "hsTrackIssue.sendFurther", onClick = onSendFurther,
+            )
+        }
+        item {
+            HsActionRow(
+                Icons.Rounded.NotificationsActive, HS.Amber, HS.AmberBg, stringResource(R.string.tbs_remind),
+                stringResource(if (reminding) R.string.tbi_sending else R.string.tbs_remind_detail),
+                tag = "hsTrackIssue.remind", onClick = { if (!reminding) onRemind() },
             )
         }
     }
@@ -175,6 +192,34 @@ internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit
         title = { Text(stringResource(R.string.hs_title)) },
         text = { Text(message, modifier = Modifier.testTag("healthSafety.removeOutcome")) },
         confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("healthSafety.removeOutcome.ok")) { Text(stringResource(android.R.string.ok)) } },
+    )
+}
+
+/**
+ * iOS's "Health & Safety" alert after "Remind pending": "Toolbox Reminder Sent." or "No pending recipients to remind."
+ * (the iPhone's words), or why nobody was reminded. People whose notification could not be written are said too; when
+ * that is everybody, no reminder went out and it says so.
+ */
+@Composable
+internal fun RemindOutcomeAlert(outcome: ToolboxRemindOutcome, onClose: () -> Unit) {
+    val message = when (outcome) {
+        is ToolboxRemindOutcome.Sent -> when (outcome.notTold) {
+            0 -> stringResource(R.string.tbs_reminder_sent)
+            outcome.people -> stringResource(R.string.tbs_not_sent)
+            else -> stringResource(R.string.tbs_reminder_sent) + "\n\n" + pluralStringResource(R.plurals.tbs_not_told, outcome.notTold, outcome.notTold)
+        }
+        ToolboxRemindOutcome.NobodyPending -> stringResource(R.string.tbs_nobody_pending)
+        ToolboxRemindOutcome.Gone -> stringResource(R.string.tbs_remind_gone)
+        is ToolboxRemindOutcome.Offline -> outcome.message
+        ToolboxRemindOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
+        is ToolboxRemindOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tbs_not_sent_reason, it) }
+            ?: stringResource(R.string.tbs_not_sent)
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.hs_title)) },
+        text = { Text(message, modifier = Modifier.testTag("healthSafety.remindOutcome")) },
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("healthSafety.remindOutcome.ok")) { Text(stringResource(android.R.string.ok)) } },
     )
 }
 

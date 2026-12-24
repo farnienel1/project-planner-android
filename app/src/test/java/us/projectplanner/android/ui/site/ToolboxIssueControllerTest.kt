@@ -68,7 +68,13 @@ class ToolboxIssueControllerTest {
                 "TOOLBOX_ISSUE_COPY" -> COPY
                 "TOOLBOX_LIVE_CHIP" -> JsonPrimitive("Live")
                 "toolboxTalkPicker" -> sample(function, "every talk")
-                "toolboxTalkById" -> if (word("talkId") == "TBT-GEN-001") sample(function, "tbt-gen-001") else JsonNull
+                "toolboxTalkById" -> when (word("talkId")) {
+                    "TBT-GEN-001" -> sample(function, "tbt-gen-001")
+                    "up-1" -> sample(function, "up-1")
+                    else -> JsonNull
+                }
+                "toolboxTalkTradeText" -> JsonPrimitive("General")
+                "safeExternalUrl" -> args[0]
                 "toolboxTalkRecipientChoices" -> sample(function, if (word("trade") == "Live") "only the people booked" else if (input["alreadySentUserIds"] != JsonArray(emptyList())) "sending to more people" else "everyone")
                 "toolboxRecipientsSelectedText" -> JsonPrimitive(args[0].jsonPrimitive.int.let { if (it == 0) "Select at least one recipient." else "$it selected" })
                 "toolboxScheduleDefaults" -> Json.parseToJsonElement("""{"dayKey":"2026-12-25","time":"08:00"}""")
@@ -104,6 +110,61 @@ class ToolboxIssueControllerTest {
     }
 
     private fun ToolboxIssueController.ready() = (page.value as PageState.Ready).value
+
+    // MARK: The Library tab
+
+    /** iOS `managerLibrary`: the same talks as the issue form's, with the tab's own search and chip. */
+    @Test fun theLibraryTabHasItsOwnSearchAndChip() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned()
+        val c = controller(engine)
+        backgroundScope.launch { c.libraryPage.collect { } }
+        val list = (c.libraryPage.value as PageState.Ready).value
+        assertEquals("5 talks", list.picker.countText)
+        assertTrue(list.incomplete)
+        c.editBrowse { it.copy(search = "hot", trade = "General") }
+        val asked = engine.asked.last { it.first == "toolboxTalkPicker" }.second
+        assertEquals(listOf(stored, empty, JsonPrimitive("hot"), JsonPrimitive("General")), listOf("storedTalks", "platformTalks", "search", "trade").map { asked[it] })
+        assertNull("no issue form is open", c.form.value)
+        c.openIssue()
+        assertEquals(listOf("", null), listOf(c.form.value?.talkSearch, c.form.value?.talkTrade))
+    }
+
+    @Test fun aTalkOpensItsOwnPageAndIsIssuedFromIt() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller()
+        backgroundScope.launch { c.talkPage.collect { } }
+        assertNull(c.talkPage.value)
+        c.editBrowse { it.copy(openTalkId = "TBT-GEN-001") }
+        val talk = (c.talkPage.value as PageState.Ready).value
+        assertEquals(ToolboxTalkPage(ladders, "General", "Why: Ladders", listOf("One", "Two"), uploaded = false, fileUrl = null), talk)
+        c.editBrowse { it.copy(openTalkId = null) }
+        assertNull(c.talkPage.value)
+        c.openIssue(talk.talk)
+        assertEquals(ladders, c.form.value?.talk)
+        c.edit { it.copy(chosen = listOf("U-1")) }
+        c.send { }
+        assertEquals("Ladders", issued.single().talk?.get("title")?.jsonPrimitive?.content)
+    }
+
+    @Test fun anUploadedTalkOpensItsFileAndATalkThatIsGoneHasNoPage() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller()
+        backgroundScope.launch { c.talkPage.collect { } }
+        c.editBrowse { it.copy(openTalkId = "up-1") }
+        val talk = (c.talkPage.value as PageState.Ready).value
+        assertTrue(talk.uploaded)
+        assertEquals("https://files.test/o/organizations%2FORG%2FHot%20works.pdf?alt=media", talk.fileUrl)
+        c.editBrowse { it.copy(openTalkId = "gone") }
+        assertNull(c.talkPage.value)
+    }
+
+    @Test fun theLibraryTabWithoutTheRulesSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        for (function in listOf("toolboxTalkPicker", "toolboxTalkById", "toolboxTalkTradeText", "safeExternalUrl")) {
+            val c = controller(Canned(silent = setOf(function)))
+            backgroundScope.launch { c.libraryPage.collect { } }
+            backgroundScope.launch { c.talkPage.collect { } }
+            c.editBrowse { it.copy(openTalkId = "up-1") }
+            assertEquals(function, PageState.RulesUnavailable, if (function == "toolboxTalkPicker") c.libraryPage.value else c.talkPage.value)
+        }
+    }
 
     @Test fun theFormShowsTheRulebooksListsAndSendsWhatWasPicked() = runTest(UnconfinedTestDispatcher()) {
         val engine = Canned()
