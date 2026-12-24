@@ -37,6 +37,8 @@ import us.projectplanner.android.data.SiteMapPerson
 import us.projectplanner.android.data.SiteMapUnplacedJob
 import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.MapPoint
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -143,14 +145,28 @@ class SiteMapContentTest {
         scrollTo("siteMap.job.p9")
         rule.onNodeWithTag("siteMap.job.p9").assertTextEquals("High Street flat", "P9 · Project").performClick()
         assertEquals("p9", selections.last())
-        // The page goes back to the map, with the job's card open under it.
-        rule.onNodeWithTag("siteMap.map").assertIsDisplayed()
-        rule.onNodeWithTag("siteMap.card.name").assertIsDisplayed().assertTextEquals("High Street flat")
+        scrollTo("siteMap.card")
+        rule.onNodeWithTag("siteMap.card.name").assertTextEquals("High Street flat")
         scrollTo("siteMap.job.p1")
         rule.onNodeWithTag("siteMap.job.p9").assertIsSelected()
         rule.onNodeWithTag("siteMap.job.p1").assertIsNotSelected().performClick()
-        rule.onNodeWithTag("siteMap.map").assertIsDisplayed()
-        rule.onNodeWithTag("siteMap.card.name").assertIsDisplayed().assertTextEquals("High Street")
+        scrollTo("siteMap.card")
+        rule.onNodeWithTag("siteMap.card.name").assertTextEquals("High Street")
+    }
+
+    /** From far down a long list the page goes back to the map, with the job's card open under it. */
+    @Test fun aJobOpenedFromTheListIsBroughtIntoView() {
+        val jobs = (1..30).map { placed.copy(id = "j$it", siteName = "Job $it") }
+        ui = SiteMapUi(PageState.Ready(page.copy(jobs = jobs)))
+        rule.setContent { OnPhone(PhoneCondition.SmallScreen) { SiteMapContent(ui, actions) } }
+        for ((id, offline) in listOf("30" to false, "29" to true)) {
+            rule.runOnIdle { ui = SiteMapUi(PageState.Ready(page.copy(jobs = jobs), offline)) }
+            scrollTo("siteMap.job.j$id")
+            rule.onNodeWithTag("siteMap.map").assertDoesNotExist()
+            rule.onNodeWithTag("siteMap.job.j$id").performClick()
+            rule.onNodeWithTag("siteMap.map").assertIsDisplayed()
+            rule.onNodeWithTag("siteMap.card.name").assertIsDisplayed().assertTextEquals("Job $id")
+        }
     }
 
     @Test fun noListWithoutAJobOnTheMap() {
