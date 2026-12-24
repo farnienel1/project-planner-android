@@ -1,8 +1,12 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -95,6 +99,25 @@ class OrganisationHubDataTest {
             assertEquals("the owner is still named", AccountLoad.Ready(OwnerLine("Ann Boss", isYou = false)), hub.owner)
         }
         assertEquals(AccountLoad.RulesUnavailable, hub(users = Live.RulesUnavailable).roleCounts)
+    }
+
+    /** A read that failed, or the phone's own copy before the server answers, said "0 admin · 0 managers · 0 ops" or part of the people. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun thereIsNoFigureUntilTheRosterIsRead() = runTest {
+        val users = MutableStateFlow<Live>(Live.Rows(emptyList(), fromCache = true, failedSources = 0))
+        var shown: AccountLoad<String>? = null
+        backgroundScope.launch { OrganisationHubData(CannedEngine(rules), flowOf(Live.Rows(emptyList(), false, 0)), users, session, flowOf(null)).people.collect { shown = it.roleCounts } }
+        fun after(roster: Live): AccountLoad<String>? {
+            users.value = roster
+            runCurrent()
+            return shown
+        }
+        assertEquals("nothing saved, no answer yet", AccountLoad.Loading, after(users.value))
+        assertEquals("only what the phone saved", AccountLoad.Loading, after(Live.Rows(listOf(ann), fromCache = true, failedSources = 0)))
+        assertEquals("the read failed", AccountLoad.Loading, after(Live.Rows(emptyList(), fromCache = false, failedSources = 1)))
+        assertEquals(AccountLoad.Ready("3 listed"), after(Live.Rows(listOf(bea, ann, cal), fromCache = false, failedSources = 0)))
+        assertEquals("a later failure keeps the figure", AccountLoad.Ready("3 listed"), after(Live.Rows(emptyList(), fromCache = false, failedSources = 1)))
+        assertEquals("and the next read moves it", AccountLoad.Ready("2 listed"), after(Live.Rows(listOf(bea, ann), fromCache = false, failedSources = 0)))
     }
 
     @Test fun theOwnerNeverWaitsForTheCounts() = runTest {

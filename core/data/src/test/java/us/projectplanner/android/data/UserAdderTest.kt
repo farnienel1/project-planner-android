@@ -474,6 +474,21 @@ class UserAdderTest {
         assertTrue(s.sink.written.isEmpty())
     }
 
+    /**
+     * The claim is somebody's whose own document names another company, so nobody here has the email: asked without the
+     * claim the rulebook allows it, and the save would have replaced their claim.
+     */
+    @Test
+    fun aClaimThatCannotBeReadRefusesTheInviteAndAppAccess() = runTest {
+        val path = "organizations/org1/userEmails/nia@x.test"
+        val withoutTheClaim = json("""{"function":"resolveInviteEmailClaim","args":[{"inviteEmail":"nia@x.test","existingUsers":[],"emailPointer":null}],"answer":{"action":"allow"}}""")
+        val s = setup(first = listOf(withoutTheClaim), unreadable = setOf(path))
+        assertEquals(AddUserResult.Refused(UserAdder.claimUnreadMessage("nia@x.test")), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        val access = setup(first = listOf(withoutTheClaim) + upgradeAnswers(), unreadable = setOf(path))
+        assertEquals(AppAccessResult.Refused(UserAdder.claimUnreadMessage("nia@x.test")), access.adder.giveAppAccess(session(), storedGhost, "Nia@X.test "))
+        listOf(s, access).forEach { assertTrue(it.sink.written.isEmpty() && it.sink.batches.isEmpty() && it.emails.sent.isEmpty()) }
+    }
+
     /** P61: where the claim is and whose it is are the rulebook's; without its answer nothing is written. */
     @Test
     fun withoutTheClaimRulesNobodyIsInvited() = runTest {

@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonNull
@@ -28,7 +29,7 @@ data class OrganisationHubPeople(
     val owner: AccountLoad<OwnerLine?> = AccountLoad.Loading,
     /** The organisation's day its document was created (`YYYY-MM-DD`), or null when it stores none: no pill. */
     val sinceDayKey: String? = null,
-    /** Under "Roles & permissions" ("2 admin · 3 managers · 14 ops"). Loading: no line yet. */
+    /** Under "Roles & permissions" ("2 admin · 3 managers · 14 ops"). Loading: the people have not been read yet, no line. */
     val roleCounts: AccountLoad<String> = AccountLoad.Loading,
 )
 
@@ -39,7 +40,9 @@ data class OrganisationHubPeople(
  *   first), named as everywhere else;
  * - since when: the document's `createdAt` (`documentInstantMs`) as an organisation day.
  * - how many of each role: `organisationRoleCounts` over the people Manage users lists (`rosterPeople`, then
- *   `listedRosterUsers` with [claimedEmails], as iOS). It comes by itself: the owner never waits for it.
+ *   `listedRosterUsers` with [claimedEmails], as iOS). It comes by itself: the owner never waits for it. Counted only from
+ *   a list the server has sent: a failed read or the phone's own copy, which can be empty or part of it, is no figure, and
+ *   leaves the one already shown (known issue #871).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrganisationHubData(
@@ -51,6 +54,7 @@ class OrganisationHubData(
 ) {
     private val roleCounts: Flow<AccountLoad<String>> = combine(users, claimedEmails) { roster, claims -> roster to claims }
         .mapLatest { (roster, claims) -> roleCounts(roster, claims) }
+        .filterNotNull()
         .onStart { emit(AccountLoad.Loading) }
         .distinctUntilChanged()
 
@@ -65,9 +69,11 @@ class OrganisationHubData(
         }
         .distinctUntilChanged()
 
-    private suspend fun roleCounts(roster: Live, claimedEmails: List<String>?): AccountLoad<String> {
+    /** Null: the people have not been read from the server. */
+    private suspend fun roleCounts(roster: Live, claimedEmails: List<String>?): AccountLoad<String>? {
         val unavailable = AccountLoad.RulesUnavailable
         if (roster !is Live.Rows) return unavailable
+        if (!roster.serverAnswered || roster.failedSources > 0) return null
         val people = engine.rosterPeople(roster.items)?.people ?: return unavailable
         val listed = engine.listedRosterUsers(people, claimedEmails) ?: return unavailable
         return AccountLoad.Ready(engine.organisationRoleCountsText(listed) ?: return unavailable)

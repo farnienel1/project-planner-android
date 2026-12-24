@@ -88,16 +88,16 @@ class OrgHubDetailsContentTest {
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasTestTag(tag))
 
-    /** iOS `invoicingSubtitle`: only the runs that have their days ("0-0" was shown for one that had none). */
+    /** iOS `invoicingSubtitle`: only the runs that have their days ("0-0" was shown for one that had none; which: `PaymentRunRangesTest`). */
     @Test fun aPaymentRunWithNoDaysYetIsNotListed() {
         var days by mutableStateOf(listOf(1 to 15, 16 to 31))
         val row = "organisationSettingsHub.docTextFill"
-        rule.setContent { Hub(settings.copy(payRuns = settings.payRuns.copy(rangeDays = days))) }
+        rule.setContent { Hub(settings.copy(payRuns = settings.payRuns.copy(rangeDays = listOf(1 to 15, 16 to 31), listedDays = days))) }
         scrollTo(row)
         rule.onNodeWithTag(row).assertTextEquals("Payment runs & timesheets", "1-15 · 16-31")
-        days = listOf(1 to 15, 0 to 0)
+        days = listOf(1 to 15)
         rule.onNodeWithTag(row).assertTextEquals("Payment runs & timesheets", "1-15")
-        days = listOf(0 to 0, 0 to 0)
+        days = emptyList()
         rule.onNodeWithTag(row).assertTextEquals("Payment runs & timesheets")
     }
 
