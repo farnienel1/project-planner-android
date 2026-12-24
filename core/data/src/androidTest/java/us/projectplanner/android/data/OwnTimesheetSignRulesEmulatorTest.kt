@@ -276,7 +276,7 @@ class OwnTimesheetSignRulesEmulatorTest {
 
     /**
      * Known issue #760 (P750): with private pay on, the rules let nobody but an admin read a sheet whose login no longer has
-     * a `users` document. Signing says it failed, never that it was signed. When web lets the person read it, this
+     * a `users` document (nor an Operatives row with the person's email). Signing says it failed, never that it was signed. When web lets the person read it, this
      * test fails: change it then to expect [SignOutcome.Signed].
      */
     @Test fun aSheetUnderALoginThatIsGoneIsNotSaidToBeSigned() = runBlocking<Unit> {

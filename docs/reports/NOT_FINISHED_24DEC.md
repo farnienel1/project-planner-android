@@ -121,8 +121,9 @@ The app lets you carry on here and doesn't warn you.
   them to the login they use, and check the timesheet for missing days (729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before: have them sign before you
   change their level (733).
-- Somebody whose sign-in was replaced (a new invite): with private pay on, they can't open a timesheet kept under the old one (760). A
-  timesheet like that can also be missing from their line manager's lists and export: have an admin check (697).
+- An operative whose sign-in was replaced (a new invite) doesn't see a timesheet kept under the old one in My Timesheets (575), and with
+  private pay on they can't open it either (760). It can also be missing from their line manager's lists and export: have an admin check
+  before anybody signs that pay run again (697).
 - Somebody with an old login who works in a second company will see no bookings or leave there once the website's new security switches
   are on (730).
 - A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list (633).
