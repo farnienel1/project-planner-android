@@ -198,17 +198,18 @@ suspend fun RulebookEngine.parseQualificationDocuments(documents: List<StoredDoc
     }
 }
 
+/** A row as `parseOperativeDocument` reads it, for the rules that ask which is newer: they read `updatedAt`, the reader says `updatedAtMs`. */
+private fun ruleRow(row: JsonObject) = JsonObject(row + ("updatedAt" to (row["updatedAtMs"] ?: JsonNull)))
+
 /**
  * `preferredOperativeRow(a, b)` over [rows] of one person (as `parseOperativeDocument` reads them): the row their
  * qualifications are kept on (RULEBOOK §11: active, then the most qualifications, then the newest). Null for no rows or
  * no answer.
  */
 suspend fun RulebookEngine.preferredOperativeRow(rows: List<JsonObject>): JsonObject? {
-    // The rule reads `updatedAt`; the reader calls it `updatedAtMs`.
-    fun input(row: JsonObject) = JsonObject(row + ("updatedAt" to (row["updatedAtMs"] ?: JsonNull)))
     var best = rows.firstOrNull() ?: return null
     for (row in rows.drop(1)) {
-        val id = (call("preferredOperativeRow", args(input(best), input(row))).valueOrNull() as? JsonObject)?.get("id").textOrNull() ?: return null
+        val id = (call("preferredOperativeRow", args(ruleRow(best), ruleRow(row))).valueOrNull() as? JsonObject)?.get("id").textOrNull() ?: return null
         if (id != best["id"].textOrNull()) best = row
     }
     return best
@@ -260,3 +261,75 @@ suspend fun RulebookEngine.qualificationLibraryWrite(documentId: String, name: S
         timestampFields = (answer["timestampFields"] as? JsonArray)?.map { it.textOrNull() ?: return null } ?: return null,
     )
 }
+
+// MARK: The `operatives` row a person's qualifications are kept on (1.169.0, P674; §11 "A person's qualifications row")
+
+/** `qualificationRowPlan`'s answer. [rowId]: the row to use ([EXISTING]) or to make with the first save ([CREATE]). */
+data class QualificationRowPlan(val decision: String, val rowId: String?, val viewerMayCreate: Boolean, val message: String?) {
+    companion object {
+        const val EXISTING = "existing"
+        const val CREATE = "create"
+
+        /** The Operatives list has not loaded, so their row could not be seen: [message]. */
+        const val WAIT = "wait"
+
+        /** Somebody with no email and no row: [message]. */
+        const val NONE = "none"
+    }
+}
+
+/**
+ * `qualificationRowPlan({ person, viewerLevel, operatives, listLoaded })`: [person] is `{ id, email }`, [viewerLevel] the
+ * viewer's `permissionLevelOf`, [operatives] the rows as `parseOperativeDocument` reads them. Null: no answer. iOS: not
+ * yet (`OperativeProfileLinkPolicy.decide`, in Swift).
+ */
+suspend fun RulebookEngine.qualificationRowPlan(person: JsonObject, viewerLevel: String, operatives: List<JsonObject>, listLoaded: Boolean): QualificationRowPlan? {
+    val input = JsonObject(mapOf(
+        "person" to person, "viewerLevel" to JsonPrimitive(viewerLevel), "operatives" to JsonArray(operatives.map(::ruleRow)), "listLoaded" to JsonPrimitive(listLoaded),
+    ))
+    val answer = call("qualificationRowPlan", args(input)).valueOrNull() as? JsonObject ?: return null
+    val plan = QualificationRowPlan(
+        decision = answer["decision"].textOrNull() ?: return null,
+        rowId = answer["rowId"].textOrNull(),
+        viewerMayCreate = (answer["viewerMayCreate"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull() ?: return null,
+        message = answer["message"].textOrNull(),
+    )
+    return when (plan.decision) {
+        QualificationRowPlan.EXISTING, QualificationRowPlan.CREATE -> plan.takeIf { !it.rowId.isNullOrEmpty() }
+        QualificationRowPlan.WAIT, QualificationRowPlan.NONE -> plan.takeIf { it.message != null }
+        else -> null
+    }
+}
+
+/**
+ * `operativeRowDuplicateOf({ ...context, draft: { id, email } })` (§11): the row that already is the person a new row [id]
+ * with [email] would be for; an answered null when there is none. [context] is `bookingPersonIdForWrite`'s. Null: no
+ * answer, so no row is made.
+ */
+suspend fun RulebookEngine.operativeRowDuplicateOf(context: JsonObject, id: String, email: String): Answered<String>? {
+    val draft = JsonObject(mapOf("id" to JsonPrimitive(id), "email" to JsonPrimitive(email)))
+    return when (val answer = call("operativeRowDuplicateOf", args(JsonObject(context + ("draft" to draft)))).valueOrNull()) {
+        JsonNull -> Answered(null)
+        is JsonObject -> answer["existingRowId"].textOrNull()?.let { Answered(it) }
+        else -> null
+    }
+}
+
+/**
+ * `qualificationRowCreateDocument({ person, organizationId, currencyCode, privatePay, nowMs })`: the new row, with no
+ * qualifications yet. [person] is the person as `parseUserDocument` reads them. Its pay is the rulebook's
+ * `operativeRowRateFields`, left out while [privatePay] is on. Null: no answer.
+ */
+suspend fun RulebookEngine.qualificationRowCreateDocument(person: JsonObject, organizationId: String, currencyCode: String, privatePay: Boolean, nowMs: Long): CreateDocumentAnswer? {
+    val input = JsonObject(mapOf(
+        "person" to JsonObject(person.filterKeys { it in QUALIFICATION_ROW_PERSON_KEYS }),
+        "organizationId" to JsonPrimitive(organizationId), "currencyCode" to JsonPrimitive(currencyCode),
+        "privatePay" to JsonPrimitive(privatePay), "nowMs" to JsonPrimitive(nowMs),
+    ))
+    return readCreateDocumentAnswer(CreateDocumentBuilder.QUALIFICATION_ROW, call(CreateDocumentBuilder.QUALIFICATION_ROW, args(input)).valueOrNull())
+}
+
+/** `QualificationRowPerson`'s fields. */
+private val QUALIFICATION_ROW_PERSON_KEYS = setOf(
+    "id", "email", "firstName", "surname", "mobileNumber", "payBasis", "dayRate", "hourlyRate", "isActive", "tradeTypePreset", "tradeTypeCustom", "createdAtMs",
+)

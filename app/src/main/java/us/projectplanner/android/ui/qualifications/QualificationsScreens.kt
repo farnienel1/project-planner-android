@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -102,6 +103,36 @@ data class LibraryKeeperUi(
     val message: String? = null,
 )
 
+/** [gate] on changing the library now, for somebody `canManageOrganisationQualifications` allows; [rules]: "Couldn't load the rules…". */
+internal fun libraryKeeper(gate: ActionGate, rules: String): LibraryKeeperUi = when (gate) {
+    ActionGate.Enabled -> LibraryKeeperUi(allowed = true, enabled = true)
+    is ActionGate.Disabled -> LibraryKeeperUi(allowed = true, message = gate.message)
+    ActionGate.RulesUnavailable -> LibraryKeeperUi(allowed = true, message = rules)
+}
+
+/**
+ * The library's add and edit form over [editor], for the library page and the picker. A name is checked against the whole
+ * library as this phone holds it (iOS too).
+ */
+internal fun libraryEntryController(
+    scope: CoroutineScope,
+    editor: QualificationsEditor,
+    context: Context,
+    session: () -> Session?,
+    library: () -> QualificationLibraryData?,
+): LibraryEntryController {
+    suspend fun entries() = library()?.entries?.first()
+    return LibraryEntryController(
+        scope, LibraryEntryWords(context.getString(R.string.engine_failed), context.getString(R.string.qualifications_edit_try_again)),
+        nameCheck = { name, id -> entries()?.let { editor.libraryNameCheck(name, it, id) } },
+        saveEntry = { id, name ->
+            val (who, all) = session() to entries()
+            if (who == null || all == null) QualificationOutcome.RulesUnavailable else editor.saveLibraryEntry(who, id, name, all)
+        },
+        deleteEntry = { id -> session()?.let { editor.deleteLibraryEntry(it, id) } ?: QualificationOutcome.RulesUnavailable },
+    )
+}
+
 /** The library as a page: the "No qualifications match" and "in this list" texts tell a search from an empty list. */
 internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String): PageState<LibraryUi> = when (state) {
     ReadState.Loading -> PageState.Loading
@@ -150,10 +181,7 @@ class QualificationLibraryViewModel @Inject constructor(
             val allowed = shared.engine.canManageOrganisationQualifications(session.userDocument)
             keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
             if (allowed != true) return@launch
-            editor.online.collect {
-                val gate = editor.gate(QUALIFICATIONS_LIBRARY_ACTION)
-                keeping.value = LibraryKeeperUi(allowed = gate != ActionGate.RulesUnavailable, enabled = gate == ActionGate.Enabled, message = (gate as? ActionGate.Disabled)?.message)
-            }
+            editor.online.collect { keeping.value = libraryKeeper(editor.gate(QUALIFICATIONS_LIBRARY_ACTION), context.getString(R.string.engine_failed)) }
         }
     }
 
@@ -165,18 +193,8 @@ class QualificationLibraryViewModel @Inject constructor(
     private val keeping = MutableStateFlow(LibraryKeeperUi())
     internal val library: StateFlow<LibraryKeeperUi> = keeping.asStateFlow()
 
-    /** "Add Qualification" and "Edit Qualification". A name is checked against the whole library as this phone holds it (iOS too). */
-    internal val entry = LibraryEntryController(
-        viewModelScope, LibraryEntryWords(context.getString(R.string.engine_failed), context.getString(R.string.qualifications_edit_try_again)),
-        nameCheck = { name, id -> entries()?.let { editor.libraryNameCheck(name, it, id) } },
-        saveEntry = { id, name ->
-            val (session, all) = session to entries()
-            if (session == null || all == null) QualificationOutcome.RulesUnavailable else editor.saveLibraryEntry(session, id, name, all)
-        },
-        deleteEntry = { id -> session?.let { editor.deleteLibraryEntry(it, id) } ?: QualificationOutcome.RulesUnavailable },
-    )
-
-    private suspend fun entries() = data.value?.entries?.first()
+    /** "Add Qualification" and "Edit Qualification". */
+    internal val entry = libraryEntryController(viewModelScope, editor, context, session = { session }, library = { data.value })
 
     fun search(text: String) {
         query.value = text

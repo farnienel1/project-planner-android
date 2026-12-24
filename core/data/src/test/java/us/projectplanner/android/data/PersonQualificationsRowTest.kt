@@ -1,0 +1,93 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.StoredDocument
+
+/**
+ * Whose row a person's qualifications are read from, or that the first save makes one ([qualificationsOf], P674), with
+ * hand-canned rulebook answers. The real answers: `QualificationsRulesTest`; the writes: `QualificationsEditorTest`.
+ */
+class PersonQualificationsRowTest {
+    private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
+
+    private val me = json("""{"id":"u1","email":"mia@example.test","firstName":"Mia"}""")
+    private val cal = json("""{"id":"u-cal","email":"cal@example.test","firstName":"Cal"}""")
+    private val session = Session("u1", "mia@example.test", "org1", "Acme", "Europe/London", "manager", me, json("""{"role":"manager"}"""))
+    private val stored = listOf(StoredDocument("op1", json("""{"email":"other@example.test"}""")))
+    private val rows = Live.Rows(listOf(json("""{"id":"op1","email":"other@example.test"}""")), fromCache = false, failedSources = 0, stored = stored)
+    private val users = PlannedRows(listOf(StoredDocument("u-cal", json("""{"email":"cal@example.test"}"""))), fromCache = false, failedSources = 0)
+
+    private var asked = JsonObject(emptyMap())
+
+    private suspend fun answer(plan: String, duplicate: JsonElement? = JsonNull, live: Live.Rows = rows, accounts: PlannedRows = users): MyQualifications? {
+        val rules = mutableMapOf<String, (JsonArray) -> JsonElement>(
+            "qualificationRowPlan" to { a -> asked = a[0].jsonObject; json(plan) },
+            "QUALIFICATION_ROW_NOT_LINKED_MESSAGE" to { _ -> JsonPrimitive("No operative record matches this email.") },
+            "OPERATIVE_ROWS_NOT_LOADED_MESSAGE" to { _ -> JsonPrimitive("The Operatives list is still loading.") },
+            "OPERATIVE_ROW_DUPLICATE_MESSAGE" to { _ -> JsonPrimitive("Already on the Operatives list.") },
+            "personQualifications" to { _ -> JsonArray(listOf(json("""{"id":"Q1","name":"CSCS","expiryIso":null}"""))) },
+        )
+        if (duplicate != null) rules["operativeRowDuplicateOf"] = { a ->
+            assertEquals(json("""{"id":"u-cal","email":"cal@example.test"}"""), a[0].jsonObject["draft"])
+            assertEquals(listOf("org1", "true"), listOf("organizationId", "matchUsersByEmail").map { (a[0].jsonObject[it] as JsonPrimitive).content })
+            duplicate
+        }
+        return CannedEngine(rules).qualificationsOf(session, "u-cal", listOf(cal), live, accounts)
+    }
+
+    private val create = """{"decision":"create","rowId":"u-cal","viewerMayCreate":true,"message":null}"""
+
+    @Test fun theRowTheRulebookNamesIsRead() = runTest {
+        val mine = answer("""{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}""") as MyQualifications.Listed
+        assertEquals(listOf("op1", null), listOf(mine.operativeId, mine.newRowFor))
+        assertEquals(1, mine.items.size)
+        assertEquals(json("""{"id":"u-cal","email":"cal@example.test"}"""), asked["person"])
+        assertEquals(listOf("manager", "true"), listOf("viewerLevel", "listLoaded").map { (asked[it] as JsonPrimitive).content })
+    }
+
+    @Test fun somebodyWithNoRowStartsEmptyAndTheFirstSaveMakesIt() = runTest {
+        assertEquals(MyQualifications.Listed(emptyList(), "u-cal", newRowFor = cal), answer(create))
+    }
+
+    @Test fun whoMayNotMakeOneIsToldTheProfileIsNotLinked() = runTest {
+        assertEquals(MyQualifications.NotLinked("No operative record matches this email."), answer("""{"decision":"create","rowId":"u-cal","viewerMayCreate":false,"message":null}"""))
+        assertEquals(MyQualifications.NotLinked("No email."), answer("""{"decision":"none","rowId":null,"viewerMayCreate":true,"message":"No email."}"""))
+    }
+
+    @Test fun aSecondRowForTheSamePersonIsNotOffered() = runTest {
+        assertEquals(MyQualifications.NotLinked("Already on the Operatives list."), answer(create, duplicate = json("""{"existingRowId":"op1","reason":"account","accountId":"u-cal"}""")))
+    }
+
+    /** Only this phone's saved copy, or a list that failed: the rulebook is told it has not loaded. */
+    @Test fun aListThatIsNotTheServersIsSaidToBeLoading() = runTest {
+        val wait = """{"decision":"wait","rowId":null,"viewerMayCreate":true,"message":"Still loading."}"""
+        for (live in listOf(rows.copy(fromCache = true, serverAnswered = false), rows.copy(failedSources = 1))) {
+            assertEquals(MyQualifications.NotLinked("Still loading.", loading = true), answer(wait, live = live))
+            assertEquals("false", (asked["listLoaded"] as JsonPrimitive).content)
+        }
+    }
+
+    /** The accounts say who a row is linked to, so without them nobody can say it is not theirs already. */
+    @Test fun noRowIsOfferedBeforeTheAccountsAreRead() = runTest {
+        for (accounts in listOf(users.copy(fromCache = true, serverAnswered = false), users.copy(failedSources = 1))) {
+            assertEquals(MyQualifications.NotLinked("The Operatives list is still loading.", loading = true), answer(create, accounts = accounts))
+        }
+    }
+
+    @Test fun withoutAnAnswerNothingIsGuessed() = runTest {
+        assertNull(answer(create, duplicate = null))
+        assertNull(answer("""{"decision":"later","rowId":"u-cal","viewerMayCreate":true,"message":null}"""))
+        assertNull(answer("""{"decision":"create","rowId":null,"viewerMayCreate":true,"message":null}"""))
+    }
+}
