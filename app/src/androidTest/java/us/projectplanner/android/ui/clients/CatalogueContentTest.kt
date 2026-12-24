@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.JobTypesList
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -57,7 +58,7 @@ class CatalogueContentTest {
     }
 
     @Test fun jobTypesAreListed() {
-        rule.setContent { JobTypesContent(PageState.Ready(listOf("CAT A", "Fit out")), {}) }
+        rule.setContent { JobTypesContent(PageState.Ready(JobTypesList(listOf("CAT A", "Fit out"), emptySet())), {}) }
         rule.onNodeWithText("Job Types Management").assertIsDisplayed()
         rule.onNodeWithTag("jobTypes.count").assertTextEquals("2")
         rule.onNodeWithTag("jobTypes.row.Fit out").assertIsDisplayed()

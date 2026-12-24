@@ -67,6 +67,9 @@ import us.projectplanner.android.ui.people.PersonScreen
 import us.projectplanner.android.ui.people.PersonViewModel
 import us.projectplanner.android.ui.people.RosterScreen
 import us.projectplanner.android.ui.people.RosterViewModel
+import us.projectplanner.android.ui.clients.ClientDetailScreen
+import us.projectplanner.android.ui.clients.ClientsScreen
+import us.projectplanner.android.ui.clients.JobTypesScreen
 import us.projectplanner.android.ui.subcontractors.FirmScreen
 import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
 import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
@@ -166,9 +169,20 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
             EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
         }
-        // Clients, a client and Job types stay "not built yet". Who may open them is the rulebook's now
-        // (`canOpenClients`, `canOpenJobTypes`, 1.141.0; ClientsScreens.kt asks before it reads anything), but each page
-        // still needs decisions web and iOS make in their own code (P561–P568, known issue #560), so nothing opens them.
+        // Who may open these three is the rulebook's (`canOpenClients`, `canOpenJobTypes`): ClientsScreens.kt asks before it
+        // reads anything, and closes a page it refuses.
+        Routes.CLIENTS -> ClientsScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onClient = { nav.open(Routes.CLIENT, "id" to it) },
+        )
+        Routes.CLIENT -> ClientDetailScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
+            onJob = { nav.open(Routes.JOB, "id" to it.id, "kind" to it.kind) },
+        )
+        // "from" = "jobForm": "Manage job types…" on a job form, which is not behind the page's own gate (RULEBOOK §35).
+        Routes.JOB_TYPES -> JobTypesScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back, fromJobForm = page.arg("from") == "jobForm",
+        )
         Routes.SUBCONTRACTORS -> {
             val vm: SubcontractorsViewModel = hiltViewModel(key = page.encode())
             SubcontractorsScreen(session, shared, vm, onBack = nav::back, onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) })
@@ -367,11 +381,11 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         Routes.JOB_CREATE -> JobFormScreen(
             session, shared, hiltViewModel(key = page.encode()), jobId = null, kind = page.arg("kind").orEmpty(),
-            onClose = nav::back,
+            onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") },
         )
         Routes.JOB_EDIT -> JobFormScreen(
             session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
-            onClose = nav::back,
+            onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") },
         )
         Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
         Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)

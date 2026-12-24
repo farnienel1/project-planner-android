@@ -3,11 +3,13 @@ package us.projectplanner.android.ui.feedback
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ClashApprovalResult
+import us.projectplanner.android.data.ClientSave
 import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.OwnSave
@@ -110,6 +112,21 @@ object FeedbackOutcomes {
         WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> offline
         WholesalerSave.NothingToSave -> null
         is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, is WholesalerSave.Incomplete -> refused
+    }
+
+    /** New, Edit and Delete Client (iOS `CreateClientView` / `EditClientView`: `Feedback.saved(true)`). */
+    fun client(result: ClientSave): SaveFeedback? = when (result) {
+        is ClientSave.Saved -> saved
+        is ClientSave.WaitingForServer -> offline
+        ClientSave.NothingToSave -> null
+        is ClientSave.OnlineOnly, ClientSave.RulesUnavailable, is ClientSave.Failed -> refused
+    }
+
+    /** A job type added or removed (iOS `Feedback.saved(true)`); adding one that is there already is refused. */
+    fun jobType(result: JobTypeSave, adding: Boolean): SaveFeedback? = when (result) {
+        JobTypeSave.Saved -> saved
+        JobTypeSave.NothingToSave -> if (adding) refused else null
+        is JobTypeSave.OnlineOnly, JobTypeSave.RulesUnavailable, is JobTypeSave.Failed -> refused
     }
 
     /** Add, edit and status of a variation (iOS `VariationEditorSheet.save`, `VariationDetailView.applyStatus`). */

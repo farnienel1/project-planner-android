@@ -1,0 +1,100 @@
+package us.projectplanner.android.ui.clients
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.JobTypeSave
+import us.projectplanner.android.data.JobTypesEditing
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+
+/** Why a job type was not added or removed, worded by the screen. */
+sealed interface JobTypeProblem {
+    /** iOS "This job type already exists": `jobTypesChangeWriteFields` had nothing to add. */
+    data object AlreadyThere : JobTypeProblem
+    data object RulesUnavailable : JobTypeProblem
+    data class Message(val text: String) : JobTypeProblem
+}
+
+/** Job types' own controls: "Add Job Type", its form and a row's Delete. */
+data class JobTypesEditUi(
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while offline: adding and removing are greyed out. */
+    val blocked: String? = null,
+    /** No rulebook answer for whether the list may be changed now. */
+    val rulesUnavailable: Boolean = false,
+    /** What is typed in "Add New Job Type"; null while it is closed. */
+    val adding: String? = null,
+    val addProblem: JobTypeProblem? = null,
+    val removeProblem: JobTypeProblem? = null,
+    val busy: Boolean = false,
+) {
+    val canChange: Boolean get() = !busy && blocked == null && !rulesUnavailable
+
+    /** iOS: greyed out without a name. */
+    val canAdd: Boolean get() = canChange && !adding.isNullOrBlank()
+}
+
+/** Adding and removing job types (iOS `AddJobTypeView`, `JobTypesManagementView.deleteJobType`) through [JobTypesEditing]. */
+class JobTypesController(private val editing: JobTypesEditing, private val scope: CoroutineScope, private val session: Session) {
+    private val _ui = MutableStateFlow(JobTypesEditUi())
+    val ui: StateFlow<JobTypesEditUi> = _ui
+
+    init {
+        scope.launch { editing.connection.collectLatest { refreshBlocked() } }
+    }
+
+    private suspend fun refreshBlocked() {
+        val blocked = editing.blocked()
+        _ui.update { it.copy(blocked = (blocked as? JobTypeSave.OnlineOnly)?.message, rulesUnavailable = blocked == JobTypeSave.RulesUnavailable) }
+    }
+
+    fun retryBlocked() {
+        scope.launch { refreshBlocked() }
+    }
+
+    fun openAdd() = _ui.update { if (it.canChange) it.copy(adding = "", addProblem = null) else it }
+
+    fun type(name: String) = _ui.update { if (it.adding == null) it else it.copy(adding = name, addProblem = null) }
+
+    /** iOS "Done". */
+    fun closeAdd() = _ui.update { if (it.busy) it else it.copy(adding = null, addProblem = null) }
+
+    fun add() {
+        val ui = _ui.value
+        val name = ui.adding ?: return
+        if (!ui.canAdd) return
+        _ui.value = ui.copy(busy = true, addProblem = null)
+        scope.launch {
+            val result = editing.add(session, name)
+            Feedback.saved(FeedbackOutcomes.jobType(result, adding = true))
+            val problem = problem(result, JobTypeProblem.AlreadyThere)
+            _ui.update { it.copy(busy = false, adding = if (problem == null) null else it.adding, addProblem = problem) }
+        }
+    }
+
+    /** iOS: a row's swipe and Delete, with no question. */
+    fun remove(name: String) {
+        if (!_ui.value.canChange) return
+        _ui.update { it.copy(busy = true, removeProblem = null) }
+        scope.launch {
+            val result = editing.remove(session, name)
+            Feedback.saved(FeedbackOutcomes.jobType(result, adding = false))
+            // Nothing to write: somebody else took it off meanwhile.
+            _ui.update { it.copy(busy = false, removeProblem = problem(result, null)) }
+        }
+    }
+
+    fun dismissRemoveProblem() = _ui.update { it.copy(removeProblem = null) }
+
+    private fun problem(result: JobTypeSave, nothing: JobTypeProblem?): JobTypeProblem? = when (result) {
+        JobTypeSave.Saved -> null
+        JobTypeSave.NothingToSave -> nothing
+        JobTypeSave.RulesUnavailable -> JobTypeProblem.RulesUnavailable
+        is JobTypeSave.OnlineOnly -> JobTypeProblem.Message(result.message)
+        is JobTypeSave.Failed -> JobTypeProblem.Message(result.message)
+    }
+}
