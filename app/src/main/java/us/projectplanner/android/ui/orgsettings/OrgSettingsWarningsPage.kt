@@ -74,6 +74,7 @@ import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -361,7 +362,7 @@ private fun ToggleRow(title: String, detail: String, footnote: String?, on: Bool
             Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             footnote?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic, color = PPInk.Ink2) }
         }
-        androidx.compose.material3.Switch(checked = on, onCheckedChange = null, enabled = enabled)
+        PPSwitch(checked = on, onCheckedChange = null, enabled = enabled)
     }
 }
 

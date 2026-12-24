@@ -8,8 +8,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertTextContains
@@ -56,6 +59,7 @@ import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.CoverDraft
@@ -718,6 +722,18 @@ class OrgSettingsContentTest {
             rule.onNodeWithTag(tag).assertUsable()
             if (name != "custom.0.remove") rule.assertTextsNotCut(tag)
         }
+    }
+
+    /** The iPhone's knob is white in dark mode too; Material's own is black. */
+    @Test fun aSwitchThatIsOnHasAWhiteKnobInDarkMode() = rule.showUnderEachCondition(PhoneCondition.entries.filter { it.dark }, content = {
+        OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true), OrgEditActions(), onBack = {})
+    }) {
+        rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasTestTag("orgSettings.schedule.office"))
+        val row = rule.onNodeWithTag("orgSettings.schedule.office").captureToImage()
+        val pixels = row.toPixelMap()
+        // The knob is 24 across, at the end of the switch, which ends 16 from the row's end.
+        val dp = rule.activity.resources.displayMetrics.density
+        assertEquals(Color.White, pixels[(row.width - (16 + 16) * dp).toInt(), row.height / 2])
     }
 
     /** iOS `MyScheduleGeneralOptionsView`: "+" opens "Add My Schedule Item"; Cancel forgets the name, Add hands it over. */
