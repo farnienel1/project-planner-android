@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -40,6 +41,7 @@ class HomeOverviewContentTest {
 
     private var schedule = 0
     private var retries = 0
+    private var siteMaps = 0
 
     private val days = listOf(
         HomeUpNextDay("2026-12-09", "Wednesday 9th December", listOf(
@@ -57,7 +59,7 @@ class HomeOverviewContentTest {
     private fun show(state: HomeOverviewState) = rule.setContent {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             HomeOverviewTitle(state)
-            HomeSheetSections(state, onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = {})
+            HomeSheetSections(state, onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = { siteMaps++ })
         }
     }
 
@@ -78,7 +80,7 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.overview.count").assertDoesNotExist()
         rule.onNodeWithTag("home.overview.label").assertDoesNotExist()
         rule.onNodeWithTag("home.upNext").assertExists()
-        rule.onNodeWithTag("home.siteMap").assertDoesNotExist()
+        rule.onNodeWithTag("home.siteMap").assertExists()
         rule.onNodeWithTag("home.maintenance").assertExists()
         rule.onNodeWithTag("home.overview.rulesUnavailable").assertDoesNotExist()
     }
@@ -102,10 +104,12 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.upNext.empty").assertTextEquals("No upcoming bookings on your schedule.")
     }
 
-    /** "Open full map" stays away until there is a map: Android has only the list (known issue #25). */
-    @Test fun adminsGetTheMaintenanceTeaserAndNoMapCardYet() {
+    /** iOS `siteMapHomeCard`: "Open full map" and the card both open the site map. */
+    @Test fun adminsGetTheSiteMapCardAndTheMaintenanceTeaser() {
         show(ready())
-        rule.onNodeWithTag("home.siteMap").assertDoesNotExist()
+        rule.onNodeWithTag("home.siteMap.open").performScrollTo().performClick()
+        rule.onNodeWithTag("home.siteMap.card").performScrollTo().performClick()
+        assertEquals(2, siteMaps)
         rule.onNodeWithTag("home.maintenance").assertExists()
         rule.onNodeWithTag("home.maintenance.badge", useUnmergedTree = true).assertTextEquals("SOON")
     }

@@ -247,6 +247,22 @@ class JobDetailContentTest {
         assertEquals(listOf(MAPS_URL to false, MAPS_URL to true), opened)
     }
 
+    /** A still map with the job's pin (iOS `siteLocationSection`); none without a place. */
+    @Test fun theLocationPageShowsTheJobOnASmallMap() {
+        rule.setContent { JobLocationContent(ready(), onBack = {}, place = us.projectplanner.android.rulebook.MapPoint(51.5, -0.12)) }
+        rule.onNodeWithTag("jobLocation.page").performScrollToNode(hasTestTag("jobLocation.map"))
+        rule.onNodeWithTag("jobLocation.map").assertIsDisplayed()
+        rule.onNodeWithTag("jobLocation.map.pin.site").assertIsDisplayed()
+        rule.onNodeWithTag("jobLocation.map.zoomIn").assertDoesNotExist()
+        rule.onNodeWithTag("jobLocation.map.credit").assertExists()
+    }
+
+    @Test fun aJobWithNoPlaceHasNoSmallMap() {
+        rule.setContent { JobLocationContent(ready(), onBack = {}) }
+        rule.onNodeWithTag("jobLocation.address").assertTextEquals("1 High Street")
+        rule.onNodeWithTag("jobLocation.map").assertDoesNotExist()
+    }
+
     @Test fun anAddressTheRuleCannotMapHasNoMapsButtons() {
         // `openMapsForProject` answered no link (an address such as "TBC"): the address shows, the buttons do not (#44).
         rule.setContent { JobLocationContent(ready(location = "TBC", mapsUrl = null), onBack = {}) }

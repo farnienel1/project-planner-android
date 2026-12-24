@@ -63,9 +63,8 @@ The app lets you carry on here and doesn't warn you.
   to hide it (695).
 - The date printed on the photo itself: Android shows the day in the audit and its PDF (693).
 - Site audit photos go up full size, so on a weak signal an audit may not finish: it stays on the phone, with "Retry upload" (693).
-- The map with a pin for each job, its card on Home, and the small map on a job's Location page: use the iPhone or web app. Android has a
-  list under Site Map, and a Maps button on the job (25, 171, 630).
-- Setting a job's pin: use the iPhone or web app; Android shows whether one is set (148).
+- A job whose address has no postcode is not on the map until it has a pin: on the Site map press "See which", then "Set pin". Its Location
+  page has no small map until then (689).
 - Sending a new RAMS out to be signed: use the iPhone (706).
 - Searching the RAMS and Other lists: scroll, or use the iPhone (757).
 

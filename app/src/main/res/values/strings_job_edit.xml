@@ -30,7 +30,10 @@
     <string name="job_form_town_hint">e.g. London</string>
     <string name="job_form_postcode">Postcode</string>
     <string name="job_form_postcode_hint">e.g. SW7 1DR</string>
-    <string name="job_form_pin_elsewhere">To set or move the pin, use the iPhone or web app.</string>
+    <string name="job_form_set_pin">Set pin on map</string>
+    <string name="job_form_set_pin_hint">Place exact site location · Optional</string>
+    <string name="job_form_address_hidden">Address fields hidden</string>
+    <string name="job_form_address_show">Tap to show address line 1–2, town / city, and postcode</string>
     <string name="job_form_pin_set">Map Pin has been set.</string>
     <string name="job_form_section_timeline">Timeline</string>
     <string name="job_form_start">Start date</string>

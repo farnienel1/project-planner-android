@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The map itself and the pin picker (iOS MapPinPickerView). The credit is the wording OpenStreetMap's licence asks for. -->
+<resources>
+    <string name="map_description">Map</string>
+    <string name="map_credit">© OpenStreetMap contributors</string>
+    <string name="map_zoom_in">Zoom in</string>
+    <string name="map_zoom_out">Zoom out</string>
+    <string name="pin_picker_title">Set pin on map</string>
+    <string name="pin_picker_cancel">Cancel</string>
+    <string name="pin_picker_use">Use this pin</string>
+    <string name="pin_picker_hint">Tap the map where the site is.</string>
+    <string name="pin_picker_centre">Put the pin in the middle of the map</string>
+    <string name="pin_picker_site">Site</string>
+    <string name="pin_picker_saving">Saving…</string>
+</resources>

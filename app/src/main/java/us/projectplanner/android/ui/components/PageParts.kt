@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -334,6 +336,8 @@ fun PPPage(
      * shows [leading]). Navy bar only (not [systemBar]).
      */
     leading: (@Composable RowScope.() -> Unit)? = null,
+    /** Where the page is scrolled to, for a page that moves itself (the site map, to the card just opened). */
+    listState: LazyListState = rememberLazyListState(),
     body: LazyListScope.() -> Unit,
 ) {
     // A debug build fails at once on a page given both; a release build never crashes on it and shows [leading].
@@ -341,7 +345,7 @@ fun PPPage(
     val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, listState = listState, body = body)
         }
         return
     }
@@ -350,14 +354,14 @@ fun PPPage(
         // scrolling the bar away does not turn them white over the pale page).
         DarkStatusBarIconsWhile(true)
         val page = systemBarPage ?: PPInk.Page
-        LazyColumn(Modifier.fillMaxSize().background(page).testTag("$tag.page")) {
+        LazyColumn(Modifier.fillMaxSize().background(page).testTag("$tag.page"), state = listState) {
             item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, page) }
             body()
             item { Spacer(Modifier.height(32.dp)) }
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
+    LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page"), state = listState) {
         item {
             // One column: an item's root children would otherwise be laid over each other.
             // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners
