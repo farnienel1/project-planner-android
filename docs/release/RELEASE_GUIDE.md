@@ -115,7 +115,7 @@ The answers, with their evidence, are in `docs/release/PLAY_DATA_SAFETY.md`.
 
 ## Before the first internal build (checklist)
 
-1. Slices 1 and 2 merged; the shrunk `releaseCheck` build run on the emulator (sign in, Home, a write, sign out, app lock, a push tap).
+1. Slices 1 and 2 merged; "Release smoke test" green on `main` (GitHub starts the shrunk `releaseCheck` build, signed out and offline; see "Release checks in CI" below); and the same build run by you on the emulator for what comes after sign-in (sign in, Home, a write, sign out, app lock, a push tap).
 2. P1 synced (Q122).
 3. Known issue #3: Android 10 on a real phone or a Play image. Known issue #5: one budget phone.
 4. Known issue #6: the real launcher icon from you (and a 512 px store icon).
@@ -180,6 +180,8 @@ From web's P1 brief step 4 (`docs/reports/WEB_BRIEFS_P1_P8_P10.md` :35) and web'
 ## Release checks in CI (wave 8 slice 1)
 
 The `release-build` job in `.github/workflows/build.yml` runs on every PR, beside the debug build (it is the slowest job, about 15 minutes): `assembleRelease` (unsigned), `lintRelease`, `:app:assembleReleaseCheck`, then `scripts/check-release-manifest.sh`. The script reads the merged release manifest and fails on any permission not on this list (naming the library that added it), on `com.google.android.gms.permission.AD_ID` (the Advertising ID answer is "No", O1 step 5.6), on `allowBackup` not "false", on a missing `dataExtractionRules` or a `fullBackupContent` that is not a rules file (so "nothing leaves through backup or device transfer" in `PLAY_DATA_SAFETY.md` stays true), and on `usesCleartextTraffic` or `debuggable` set to true. A new permission goes on the list in the PR that needs it, with its reason, and is checked against `PLAY_DATA_SAFETY.md`.
+
+The "Release smoke test" workflow (`.github/workflows/release-smoke.yml`, on every PR that changes the app and on `main`) starts the shrunk `releaseCheck` build on a phone emulator with the network switched off, because the app holds the real Firebase project. It fails if the sign-in page doesn't show, if the rule engine doesn't start or doesn't answer the reset page's question, if the app fails when turned on its side or opened again from the background, or if the phone's log has a crash. It never signs in, so your own emulator check below still covers everything after sign-in.
 
 | Permission | From | Why |
 |---|---|---|
