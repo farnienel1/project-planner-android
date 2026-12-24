@@ -94,9 +94,12 @@ internal fun togglePerson(person: ExcludablePerson, excluded: List<String>): Lis
 
 /** iOS `removedSelectedIds`: stored ids no current person goes by (deleted, pending, inactive or unknown). */
 internal fun removedIds(people: List<ExcludablePerson>, excluded: List<String>): List<String> {
-    val current = people.flatMap { it.ids }.toSet()
+    val current = people.filter { it.current }.flatMap { it.ids }.toSet()
     return excluded.filterNot { idKey(it) in current }
 }
+
+/** iOS `removedUserDetail`: the name or email of a removed person still on the organisation's list, else their id. */
+internal fun removedDetail(people: List<ExcludablePerson>, id: String): String = people.firstOrNull { it.id == id }?.name.orEmpty().ifEmpty { id }
 
 /** iOS `filteredUsers`: name or email contains the search, without case. */
 internal fun filterPeople(people: List<ExcludablePerson>, query: String): List<ExcludablePerson> {
@@ -416,8 +419,8 @@ private fun SeverityRow(title: String, detail: String, dot: Color, text: Color, 
 }
 
 /**
- * iOS `excludedUsersPreview`: the excluded people the page knows, each with a remove button; "No users excluded" when
- * none is known. A stored id that is no current person is not listed here (the full list shows it as "Removed user").
+ * iOS `excludedUsersPreview`: the excluded people the page knows, someone who has left included, each with a remove
+ * button; "No users excluded" when none is known. An id nobody on the list has is only in the full list ("Removed user").
  */
 @Composable
 private fun ExcludedPreview(d: WarningsDraft, people: AccountLoad<List<ExcludablePerson>>, enabled: Boolean, actions: OrgEditActions, tag: String) {
@@ -487,21 +490,22 @@ internal fun ExcludedUsersPicker(
         }
         stateItems(people.asPageState(), tag) { list ->
             val removed = removedIds(list, excluded)
+            val current = list.filter { it.current }
             if (removed.isNotEmpty()) {
                 item {
                     SettingsCard(tag = "$tag.removed") {
                         removed.forEachIndexed { index, id ->
                             if (index > 0) CardDivider()
-                            PickRow(stringResource(R.string.org_warn_picker_removed), id, true, "$tag.removed.$id", enabled) { onChange(excluded.filterNot { it == id }) }
+                            PickRow(stringResource(R.string.org_warn_picker_removed), removedDetail(list, id), true, "$tag.removed.$id", enabled) { onChange(excluded.filterNot { it == id }) }
                         }
                     }
                 }
                 item { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
             }
-            if (list.isEmpty()) {
+            if (current.isEmpty()) {
                 item { SettingsCard { Text(stringResource(R.string.org_warn_picker_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.empty")) } }
             } else {
-                val shown = filterPeople(list, query)
+                val shown = filterPeople(current, query)
                 if (shown.isNotEmpty()) {
                     item {
                         SettingsCard {

@@ -423,7 +423,6 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 modifier = Modifier.fillMaxWidth().testTag("$tag.tradeCustom"),
             )
         }
-        if (!ui.saving) TradeSuggestions(ui.trade.custom, "$tag.tradeCustom", Modifier.padding(start = 60.dp, end = 14.dp, bottom = 6.dp), actions::setTradeCustom)
     }
 }
 

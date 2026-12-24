@@ -290,6 +290,24 @@ class OrgSettingsContentTest {
         rule.assertNoUnnamedToggles()
     }
 
+    /** iOS `removedUserDetail` and `excludedUsersPreview`: somebody who has left keeps their name, and is not offered again. */
+    @Test fun aRemovedPersonIsShownByName() {
+        val left = AccountLoad.Ready(warningsPeople.value + ExcludablePerson("gone", "Dee Hart", "dee@example.test", setOf("gone"), current = false))
+        val changes = mutableListOf<List<String>>()
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(excluded = { changes += it }), onBack = {}, people = left)
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.manageExcluded").performClick()
+        rule.onNodeWithTag("orgSettings.warnings.row.gone").assertExists()
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
+        rule.onNodeWithTag("warningExcludedUsersPicker.removed.gone").assertIsDisplayed()
+        rule.onNodeWithText("Dee Hart", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("warningExcludedUsersPicker.row.gone").assertDoesNotExist()
+        rule.onNodeWithTag("warningExcludedUsersPicker.removed.gone").performClick()
+        assertEquals(listOf(listOf("u2")), changes)
+    }
+
     @Test fun aNestedWarningSettingsMapKeepsThePageReadOnly() {
         val nested = settings.copy(edit = warningsBase.copy(warnings = null))
         assertEquals(false, editable(OrgSection.Warnings, nested, warningsState))
