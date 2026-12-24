@@ -188,7 +188,7 @@ internal fun SignTimesheetSheet(sheet: SheetDetail, actions: SheetSignActions) {
 /**
  * iOS `SignTimesheetView`: "You're approving" with the period, the figures and the navy total, the line manager's changes
  * when there are any, the signature, the statement and the confirm button. The figures follow the sheet while the page is
- * open; when they or the changes move, the drawing is cleared, so nobody signs figures they had not seen.
+ * open; when they or the changes move, the drawing is cleared, so a drawing belongs to the figures it was made under.
  */
 @Composable
 internal fun SignTimesheetContent(
@@ -290,8 +290,8 @@ private fun TimesheetSignaturePad(state: SignaturePadState) {
                         }
                     }
                 }
-                .clearAndSetSemantics { contentDescription = label }
-                .testTag("pay.sign.pad"),
+                .testTag("pay.sign.pad")
+                .clearAndSetSemantics { contentDescription = label },
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val width = SignaturePng.STROKE_DP.dp.toPx()
@@ -365,7 +365,7 @@ private fun SheetChangeLine(row: SheetChangeRow, tag: String) {
             )
         }
     }
-    val line = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = row.accessibilityLabel }.padding(horizontal = 12.dp, vertical = 10.dp).testTag(tag)
+    val line = Modifier.fillMaxWidth().testTag(tag).clearAndSetSemantics { contentDescription = row.accessibilityLabel }.padding(horizontal = 12.dp, vertical = 10.dp)
     if (stacked) {
         Column(line, verticalArrangement = Arrangement.spacedBy(6.dp)) { words(Modifier); change(Modifier) }
     } else {

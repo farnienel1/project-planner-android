@@ -224,7 +224,6 @@
     <string name="pay_sign_confirm_counter_signed">Confirm and send to line managers</string>
     <string name="pay_sign_confirm_self_signed">Confirm Signature and Approve</string>
     <string name="pay_changes_show_fewer">Show fewer</string>
-    <!-- Android only (docs/ANDROID_DECISIONS.md): the sheet on the server is not the one shown, or is already signed. -->
-    <string name="pay_sign_changed">This timesheet changed since you opened it, so it was not signed. Check it and sign again.</string>
+    <!-- Android only (docs/ANDROID_DECISIONS.md): the sheet is already signed and does not wait for the person. -->
     <string name="pay_sign_not_now">This timesheet is not waiting for your signature, so nothing was signed.</string>
 </resources>

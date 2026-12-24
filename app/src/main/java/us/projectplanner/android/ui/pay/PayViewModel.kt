@@ -240,7 +240,6 @@ class PayViewModel @Inject constructor(
                 SignOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
                 is SignOutcome.NotLoaded -> outcome.message
                 is SignOutcome.Refused -> outcome.message
-                SignOutcome.Changed -> context.getString(R.string.pay_sign_changed)
                 SignOutcome.NotNow -> context.getString(R.string.pay_sign_not_now)
                 is SignOutcome.Failed -> outcome.message
             }

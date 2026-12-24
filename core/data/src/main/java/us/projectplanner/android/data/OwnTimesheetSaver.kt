@@ -40,10 +40,7 @@ import us.projectplanner.android.rulebook.timesheetSignedSnapshot
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetSnapshotStep
 
-/**
- * The person's own sheet exactly as the Sign Timesheet page showed it: what a signature is asked for. The saver works
- * everything out again from it and from the sheet as the server has it.
- */
+/** The sheet a signature is asked for, and the inputs its figures came from. The sheet itself is read fresh by the saver. */
 data class OwnSignRequest(
     val documentId: String,
     /** The person whose sheet it is: the signed-in person (`users/{uid}`). */
@@ -55,12 +52,6 @@ data class OwnSignRequest(
     val endDayKey: String,
     /** The bookings, pay and people the page's figures came from. */
     val inputs: OwnLabourInputs,
-    /** `timesheetLoadedSheet` of the sheet the page showed ([OwnSheetSigning]). */
-    val shown: JsonObject,
-    /** That sheet was stored; false: nothing saved for the pay run yet. */
-    val stored: Boolean,
-    /** What a missing date reads as in [shown]; the fresh copy is read with the same moment, so the two compare. */
-    val readAtMs: Long,
 )
 
 /** What pressing the sign button came to. The screen words each one. */
@@ -79,9 +70,6 @@ sealed interface SignOutcome {
     /** The rulebook refused it, in its own words (a draft revision, `timesheetSavePlan`'s `refusal`). Nothing written. */
     data class Refused(val message: String) : SignOutcome
 
-    /** The sheet on the server is not the one the person was looking at. Nothing written. */
-    data object Changed : SignOutcome
-
     /** Already signed, or not this person's sheet to sign. Nothing written. */
     data object NotNow : SignOutcome
 
@@ -99,8 +87,9 @@ sealed interface SignOutcome {
  * Before the write, every input must have loaded (`timesheetSnapshotReady`, and the people): otherwise nothing is
  * signed. Then one Firestore transaction on `settings/{documentId}`, in the iPhone's order:
  *
- * 1. the sheet is read fresh (`timesheetLoadedSheet`; nothing stored reads as the empty sheet). When it is not the sheet
- *    the person was shown, nothing is signed: they look at it again first;
+ * 1. the sheet is read fresh (`timesheetLoadedSheet`; nothing stored reads as the empty sheet) and signed as it stands, as
+ *    web and iOS do, also when another device changed it since the page was drawn: the rulebook has no rule for that yet
+ *    (proposal P601). What was changed there stays;
  * 2. a line manager's draft revision is refused (`timesheetRevisionDraftState`), and a sheet already signed that does not
  *    wait for them is left alone (`signedTimesheetChangeForPeriod`, `signedTimesheetActions`);
  * 3. `timesheetOwnerSignNext` puts the signature and the bookings signed on it, from `timesheetPayrollLines`;
@@ -122,7 +111,6 @@ class OwnTimesheetSaver(
 
     private sealed interface Step {
         data class Written(val revision: Int) : Step
-        data object Changed : Step
         data object NotNow : Step
         data class Refused(val message: String) : Step
     }
@@ -184,7 +172,6 @@ class OwnTimesheetSaver(
                     notices.submitted(session, SubmittedTimesheet(inputs.person, request.startDayKey, step.revision, at))
                     SignOutcome.Signed
                 }
-                Step.Changed -> SignOutcome.Changed
                 Step.NotNow -> SignOutcome.NotNow
                 is Step.Refused -> SignOutcome.Refused(step.message)
             }
@@ -222,9 +209,8 @@ class OwnTimesheetSaver(
         session: Session, request: OwnSignRequest, prepared: Prepared, signature: String, at: Long, path: String,
     ): Step {
         val stored = read(path)
-        val sheet = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, session.timeZone, request.ownerUserIds, request.readAtMs)
+        val sheet = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, session.timeZone, request.ownerUserIds, at)
             ?: noAnswer()
-        if ((stored != null) != request.stored || sheet != request.shown) return Step.Changed
         if (!(engine.timesheetPersonMaySign(sheet) ?: noAnswer())) return Step.Refused(prepared.draftRefused)
         val exportedAtStored = sheet["exportedAtStored"] as? JsonPrimitive ?: noAnswer()
         val change = engine.signedTimesheetChangeForPeriod(JsonObject(prepared.linesInput + mapOf(

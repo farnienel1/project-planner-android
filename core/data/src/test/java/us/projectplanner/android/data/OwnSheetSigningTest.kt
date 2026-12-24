@@ -23,7 +23,8 @@ class OwnSheetSigningTest {
         payRateHistory = emptyList(), organization = JsonObject(emptyMap()), bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true,
         payProfileLoaded = true, rateHistoryLoaded = true,
     )
-    private val request = OwnSignRequest("timesheet_u1_1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, json("""{"revision":0}"""), true, 5)
+    private val request = OwnSignRequest("timesheet_u1_1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs)
+    private val sheet = json("""{"revision":0}""")
     private val ready = SheetLabour.Ready(
         emptyList(), SheetLabourTotals("£510.00", "£12.00", "£522.00", managerSigned = false, priceWork = "£5.00", expenses = "£7.00"), emptyList(), mustSignAgain = false,
     )
@@ -40,7 +41,7 @@ class OwnSheetSigningTest {
 
     private suspend fun build(
         labour: SheetLabour = ready, signed: Boolean = false, selfSigned: Boolean = false, rules: Map<String, (JsonArray) -> JsonElement> = answers(),
-    ) = OwnSheetSigning(CannedEngine(rules), "Europe/London").build(request, labour, signed, selfSigned, listOf(person, json("""{"id":"m1","firstName":"Pat","surname":"Lee","email":"p@x.test"}""")))
+    ) = OwnSheetSigning(CannedEngine(rules), "Europe/London").build(request, sheet, labour, signed, selfSigned, listOf(person, json("""{"id":"m1","firstName":"Pat","surname":"Lee","email":"p@x.test"}""")))
 
     @Test fun anUnsignedSheetOffersThePageWithTheSheetsOwnFigures() = runTest {
         val page = SignPage("Sam Jones", "£510.00", "£5.00", "£7.00", "£522.00", changes = null, request = request)
@@ -82,7 +83,7 @@ class OwnSheetSigningTest {
             page.changes,
         )
         val asked = changesAsked!!
-        assertEquals(request.shown, asked["sheet"])
+        assertEquals(sheet, asked["sheet"])
         assertEquals("a job by its name, nothing else", json("""{"id":"p1","jobNumber":"J-1","name":"Station Rd"}"""), (asked["jobs"] as JsonArray).single())
         assertEquals(json("""{"id":"m1","firstName":"Pat","surname":"Lee"}"""), (asked["roster"] as JsonArray)[1])
         assertEquals("the booking's day is given as the rule reads it", JsonPrimitive(1), (asked["liveBookings"] as JsonArray).single().jsonObject["date"])
