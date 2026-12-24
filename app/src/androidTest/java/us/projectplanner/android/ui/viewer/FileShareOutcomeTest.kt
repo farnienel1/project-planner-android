@@ -28,7 +28,9 @@ class FileShareOutcomeTest {
     private val shared = mutableListOf<Pair<String, String>>()
 
     private fun show(fetch: suspend () -> FetchOutcome): FileShares {
-        val shares = FileShares(CoroutineScope(Dispatchers.Main), { _, _ -> fetch() }, { it }, { File(rule.activity.cacheDir, "viewer").apply { mkdirs() } }, { 1_000 })
+        // Read here: the file is placed on a background thread, where the test may not ask for the activity.
+        val folder = File(rule.activity.cacheDir, "viewer").apply { mkdirs() }
+        val shares = FileShares(CoroutineScope(Dispatchers.Main), { _, _ -> fetch() }, { it }, { folder }, { 1_000 })
         rule.setContent { FileShareOutcome(shares) { _, file, type -> shared += file.name to type } }
         rule.runOnIdle { shares.start(roof) }
         return shares
@@ -41,7 +43,7 @@ class FileShareOutcomeTest {
         rule.onNodeWithTag("fileViewer.share").assertDoesNotExist()
         val file = File(rule.activity.cacheDir, "viewer/view-share").apply { writeText("a locked PDF") }
         here.complete(FetchOutcome.Fetched(file, "rams.pdf", "application/pdf"))
-        rule.waitUntil(5_000) { shared.isNotEmpty() }
+        rule.waitUntil(5_000) { rule.waitForIdle(); shared.isNotEmpty() }
         rule.waitForIdle()
         assertEquals(listOf("Roof-1.pdf" to "application/pdf"), shared)
         assertNull(shares.state.value)

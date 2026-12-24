@@ -112,13 +112,17 @@ internal fun LazyListScope.exportedList(users: UserTimesheets, ui: ExportedListU
     when {
         users.exported.isEmpty() -> item { EmptyCard(stringResource(R.string.pay_empty_exported_title) + "\n" + stringResource(R.string.pay_empty_exported_body), "pay.users.empty") }
         shown.isEmpty() -> item { EmptyCard(stringResource(R.string.exported_none_match_title) + "\n" + stringResource(R.string.exported_none_match_body), "pay.users.exported.noMatch") }
-        else -> item {
-            PPCard(tag = "pay.users.list") {
-                shown.forEachIndexed { i, sheet ->
-                    if (i > 0) RowDivider(66.dp)
-                    row(sheet)
-                    ExportedRowActions(sheet, sheet.key in ui.open, ui.onToggle, export)
-                    if (sheet.key in ui.open) ExportedVersions(sheet, timeZone, users.todayKey, export)
+        else -> {
+            // Over the list, which can be long: every row's PDF is off for this one reason.
+            export?.options?.let { exportHeld(it.gate) }
+            item {
+                PPCard(tag = "pay.users.list") {
+                    shown.forEachIndexed { i, sheet ->
+                        if (i > 0) RowDivider(66.dp)
+                        row(sheet)
+                        ExportedRowActions(sheet, sheet.key in ui.open, ui.onToggle, export)
+                        if (sheet.key in ui.open) ExportedVersions(sheet, timeZone, users.todayKey, export)
+                    }
                 }
             }
         }

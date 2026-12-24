@@ -21,9 +21,11 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.claimEvidenceHeadingText
 import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.constantText
 import us.projectplanner.android.rulebook.valueOrNull
+import us.projectplanner.android.rulebook.payeClaimReportNotice
 import us.projectplanner.android.rulebook.payeClaimReviewOutcomeLabel
 import us.projectplanner.android.rulebook.payeClaimReviewWrites
 import us.projectplanner.android.rulebook.text
@@ -55,8 +57,30 @@ data class ClaimWords(
     val notDrawnNote: String,
     val unreadableNote: String,
     val levelLabels: Map<String, String>,
+    /** The form's Evidence card: `claimEvidenceHeadingText`, "Evidence (at least one)" for an expense. */
+    val formEvidenceHeading: String = evidenceHeading,
+    /** The rulebook's message → the card of the form it is about ([ClaimCard]). */
+    val messageCards: Map<String, ClaimCard> = emptyMap(),
 ) {
+    /** The card [message] belongs on; null: under the whole form. */
+    fun cardOf(message: String): ClaimCard? = messageCards[message]
+
     companion object {
+        /** iOS `AddPayeClaimSheet`'s own list of which message belongs on which card. */
+        private val MESSAGE_CARDS = mapOf(
+            "PAYE_CLAIM_TITLE_MESSAGE" to ClaimCard.DETAILS,
+            "PRICE_WORK_JOB_NUMBER_REQUIRED_MESSAGE" to ClaimCard.DETAILS,
+            "PRICE_WORK_JOB_NUMBER_TOO_LONG_MESSAGE" to ClaimCard.DETAILS,
+            "PAYE_CLAIM_DATE_MESSAGE" to ClaimCard.DATES,
+            "PRICE_WORK_DATES_MESSAGE" to ClaimCard.DATES,
+            "PRICE_WORK_APPROVER_REQUIRED_MESSAGE" to ClaimCard.APPROVER,
+            "PRICE_WORK_APPROVER_INVALID_MESSAGE" to ClaimCard.APPROVER,
+            "PAYE_CLAIM_AMOUNT_MESSAGE" to ClaimCard.AMOUNT,
+            "EXPENSE_EVIDENCE_REQUIRED_MESSAGE" to ClaimCard.EVIDENCE,
+            "PAYE_CLAIM_EVIDENCE_LIMIT_MESSAGE" to ClaimCard.EVIDENCE,
+            "PAYE_CLAIM_EVIDENCE_INVALID_MESSAGE" to ClaimCard.EVIDENCE,
+        )
+
         /**
          * Reads them all for [kind] (`priceWork` / `expense`). Null when any is missing: "Couldn't load the rules — try
          * again". iOS reads the same constants through `CanonicalBusinessEngine.payeClaimText`.
@@ -67,7 +91,7 @@ data class ClaimWords(
             val levels = engine.constant("JOB_MANAGER_LEVEL_LABELS").valueOrNull() as? JsonObject ?: return null
             return ClaimWords(
                 addLabel = t(if (pw) "PRICE_WORK_ADD_LABEL" else "EXPENSE_ADD_LABEL") ?: return null,
-                generateLabel = t(if (pw) "PRICE_WORK_GENERATE_REPORT_LABEL" else "EXPENSE_GENERATE_REPORT_LABEL") ?: return null,
+                generateLabel = t(if (pw) "PRICE_WORK_GENERATE_REPORT_LABEL" else "EXPENSES_GENERATE_REPORT_LABEL") ?: return null,
                 amountLabel = t(if (pw) "PRICE_WORK_AMOUNT_LABEL" else "EXPENSE_AMOUNT_LABEL") ?: return null,
                 approveLabel = t("OVERTIME_APPROVE_LABEL") ?: return null,
                 editLabel = t("PAYE_CLAIM_EDIT_LABEL") ?: return null,
@@ -90,10 +114,15 @@ data class ClaimWords(
                 notDrawnNote = t("PAYE_CLAIM_EVIDENCE_NOT_DRAWN_NOTE") ?: return null,
                 unreadableNote = t("PAYE_CLAIM_EVIDENCE_UNREADABLE_NOTE") ?: return null,
                 levelLabels = levels.mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { k to it } }.toMap(),
+                formEvidenceHeading = engine.claimEvidenceHeadingText(kind) ?: return null,
+                messageCards = MESSAGE_CARDS.entries.associate { (name, card) -> (t(name) ?: return null) to card },
             )
         }
     }
 }
+
+/** The cards of the Add / Edit form a message can belong on. */
+enum class ClaimCard { DETAILS, DATES, APPROVER, AMOUNT, EVIDENCE }
 
 /** What a claim page tells the person after an action. The screen words each one. */
 sealed interface ClaimNotice {
@@ -106,7 +135,7 @@ sealed interface ClaimNotice {
     /** A write failed with no words: Android's generic "could not be saved" line. */
     data object Failed : ClaimNotice
 
-    /** The report is saved but its PDF could not be drawn: Android's generic line; the saved report stays listed (P94 interim). */
+    /** The report's PDF could not be drawn and the rulebook has no words for it either: Android's generic line. */
     data object PdfFailed : ClaimNotice
 
     /** Saved on this phone, waiting for the server (known issue #128): amber, red after about 90 s. */
@@ -116,9 +145,12 @@ sealed interface ClaimNotice {
 /** A file ready for the share sheet. */
 data class SharedFile(val file: File, val mimeType: String)
 
+/** A drawn claim report; [notDrawn] pieces of evidence are only listed in it. */
+data class ClaimPdf(val file: File, val notDrawn: Int = 0)
+
 /** Draws a saved claim report as a PDF ([ClaimReportPdf] in the app; a fake in tests). Null: it could not be drawn. */
 fun interface ClaimPdfMaker {
-    suspend fun make(report: JsonObject, generatedByName: String?, words: ClaimWords): File?
+    suspend fun make(report: JsonObject, generatedByName: String?, words: ClaimWords): ClaimPdf?
 }
 
 /** The list page's state: the reviewer's unsaved ✓ / ✕ and the plan Approve saves, and what is running. */
@@ -130,6 +162,8 @@ data class ClaimsUi(
     /** item id → `payeClaimReviewOutcomeLabel` of its planned outcome (e.g. "Not theirs — left out."). */
     val outcomeLabels: Map<String, String> = emptyMap(),
     val busy: Boolean = false,
+    /** The saved report whose PDF is being made ([ClaimReportRow.id]). */
+    val sharing: String? = null,
     val notice: ClaimNotice? = null,
     val share: SharedFile? = null,
     /** The item whose Delete is being confirmed. */
@@ -274,7 +308,7 @@ class ClaimsController(
             Feedback.play(if (saved is ClaimReportOutcome.NotSaved) FeedbackEvent.ACTION_REFUSED else FeedbackEvent.TIMESHEET_SAVED)
             when (saved) {
                 is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words)
-                ClaimReportOutcome.SavedNotReadBack -> _ui.update { it.copy(busy = false, notice = ClaimNotice.PdfFailed) }
+                ClaimReportOutcome.SavedNotReadBack -> made(null)
                 is ClaimReportOutcome.NotSaved -> _ui.update { it.copy(busy = false, notice = notice(saved.outcome) { generate(claims, kind, start, end, words) }) }
                 // [awaitServer] never gives another WaitingForServer; listed so every answer has one.
                 is ClaimReportOutcome.WaitingForServer -> _ui.update { it.copy(busy = false) }
@@ -285,15 +319,21 @@ class ClaimsController(
     /** Share a saved report again (Past PAYE payruns' saved reports). */
     fun share(row: ClaimReportRow, words: ClaimWords) {
         if (_ui.value.busy) return
-        _ui.update { it.copy(busy = true, notice = null) }
+        _ui.update { it.copy(busy = true, sharing = row.id, notice = null) }
         scope.launch { draw(row.report, row.generatedByName, words) }
     }
 
-    private suspend fun draw(report: JsonObject, generatedByName: String?, words: ClaimWords) {
-        val file = pdf.make(report, generatedByName, words)
+    private suspend fun draw(report: JsonObject, generatedByName: String?, words: ClaimWords) = made(pdf.make(report, generatedByName, words))
+
+    /** The PDF of a saved report, or null when it could not be made: `payeClaimReportNotice`'s words, and the share sheet. */
+    private suspend fun made(pdf: ClaimPdf?) {
+        val words = engine.payeClaimReportNotice(pdf != null, pdf?.notDrawn ?: 0)
         _ui.update {
-            if (file == null) it.copy(busy = false, notice = ClaimNotice.PdfFailed)
-            else it.copy(busy = false, share = SharedFile(file, "application/pdf"))
+            it.copy(
+                busy = false, sharing = null,
+                notice = words?.let(ClaimNotice::Text) ?: ClaimNotice.PdfFailed.takeIf { pdf == null },
+                share = pdf?.let { made -> SharedFile(made.file, "application/pdf") },
+            )
         }
     }
 

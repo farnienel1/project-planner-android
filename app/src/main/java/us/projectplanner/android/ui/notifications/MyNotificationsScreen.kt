@@ -241,7 +241,7 @@ class MyNotificationsViewModel @Inject constructor(
                     is OwnSave.Failed -> next.copy(alert = result.message)
                     // A rulebook reason code has no wording here: the alert says only "not saved".
                     is OwnSave.Invalid -> next.copy(alert = "")
-                    // Only a My list save answers this; here it is "not saved" too.
+                    // It joined an older change of the switches in the queue, which let it go unsent: "not saved" too.
                     OwnSave.NotSent -> next.copy(alert = "")
                 }
             } finally {

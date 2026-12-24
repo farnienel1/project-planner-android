@@ -118,7 +118,7 @@ The answers, with their evidence, are in `docs/release/PLAY_DATA_SAFETY.md`.
 1. Slices 1 and 2 merged; the shrunk `releaseCheck` build run on the emulator (sign in, Home, a write, sign out, app lock, a push tap).
 2. P1 synced (Q122).
 3. Known issue #3: Android 10 on a real phone or a Play image. Known issue #5: one budget phone.
-4. Known issue #6: the real launcher icon from you (and a 512 px store icon).
+4. Known issue #6: the app uses the iPhone's icon. Look at it, and at the two Google Play pictures in `docs/release/play/` (`icon-512.png`, `feature-1024x500.png`), and say if you want others.
 5. O1–O5 done, except O3 steps 3 and 5 (done in O6 step 5), and O5 may be deferred as its "When to fill it in" note allows. Q119's reviewer account exists in the test organisation.
 
 ## O6 — Internal testing track (only when you say so: hard rule 5)

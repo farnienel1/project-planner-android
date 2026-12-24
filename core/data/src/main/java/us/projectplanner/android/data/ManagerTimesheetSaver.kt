@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentSubjectId
+import us.projectplanner.android.rulebook.timesheetEntriesDeclinedWaiting
 import us.projectplanner.android.rulebook.timesheetLabourLineReviewActions
 import us.projectplanner.android.rulebook.timesheetLateExtraReviewable
 import us.projectplanner.android.rulebook.timesheetLineManagerSigned
@@ -58,7 +59,7 @@ sealed interface ManagerAction {
 sealed interface ManagerSaveOutcome {
     data object Saved : ManagerSaveOutcome
 
-    /** A labour line's booking was changed ([ManagerBookingRemover]); [message] is what the reviewer is told about it. */
+    /** A labour line's booking was changed ([ManagerBookingEditor]); [message] is what the reviewer is told about it. */
     data class BookingChanged(val message: String) : ManagerSaveOutcome
 
     /** Offline: `OFFLINE_ONLINE_ONLY_MESSAGE` (`approvals.timesheet_signing` is online only). Nothing written. */
@@ -239,7 +240,7 @@ class ManagerTimesheetSaver(
                 JsonObject(sheet + ("payrollLineReviews" to JsonObject(reviews + (action.lineId to approved))))
             }
             is ManagerAction.Decide -> {
-                notOpen(sheet, standing, exportedAtStored, action.list, action.entryId)?.let { return it }
+                notOpen(request, sheet, standing, exportedAtStored, action)?.let { return it }
                 JsonObject(sheet + (action.list to JsonArray((sheet[action.list] as JsonArray).map { raw ->
                     val row = raw as JsonObject
                     if (row.text("id") != action.entryId) row
@@ -247,7 +248,7 @@ class ManagerTimesheetSaver(
                 })))
             }
             is ManagerAction.Amount -> {
-                notOpen(sheet, standing, exportedAtStored, action.list, action.entryId)?.let { return it }
+                notOpen(request, sheet, standing, exportedAtStored, action)?.let { return it }
                 val edit = engine.timesheetReviewAmountEdit(sheet, action.list, action.entryId, typedAmount(action.text), session.uid, request.who.reviewer, prepared.at)
                     ?: noAnswer()
                 edit.text("refusal")?.let { return Step.Refused(edit.text("message") ?: noAnswer()) }
@@ -273,7 +274,8 @@ class ManagerTimesheetSaver(
             "timeZone" to JsonPrimitive(session.timeZone),
             "period" to JsonObject(mapOf("startDayKey" to JsonPrimitive(request.startDayKey), "endDayKey" to JsonPrimitive(request.endDayKey))),
             "nowMs" to JsonPrimitive(prepared.at),
-            "makingChanges" to JsonPrimitive(false),
+            // Make changes on the signed-off sheet: each decision is recorded, so Cancel changes can put it back (1.90.0).
+            "makingChanges" to JsonPrimitive(standing.makingChanges(request, sheet)),
         ))) ?: noAnswer()
         when (plan.text("action")) {
             "update" -> Unit
@@ -313,13 +315,21 @@ class ManagerTimesheetSaver(
 
     /** Why ✓ ✕ ⚙ may not be used on this entry now, or null when they may. */
     private suspend fun TransactionWriter.notOpen(
-        sheet: JsonObject, standing: ReviewStanding, exportedAtStored: Boolean, list: String, entryId: String,
+        request: ManagerSheetRequest, sheet: JsonObject, standing: ReviewStanding, exportedAtStored: Boolean, action: ManagerAction,
     ): Step? {
+        val (list, entryId) = when (action) {
+            is ManagerAction.Decide -> action.list to action.entryId
+            is ManagerAction.Amount -> action.list to action.entryId
+            else -> return Step.NotNow
+        }
         val row = (sheet[list] as? JsonArray)?.firstNotNullOfOrNull { raw -> (raw as? JsonObject)?.takeIf { it.text("id") == entryId } } ?: return Step.Gone
         val open = if (list == TimesheetAmountEditLists.LATE_EXTRAS) {
             standing.lateExtrasOpen && (engine.timesheetLateExtraReviewable(row.text("lateState") ?: noAnswer(), exportedAtStored) ?: noAnswer())
         } else {
-            standing.canReview
+            // Make changes has ✕ and ⚙, no ✓: a signed entry is already as it was agreed.
+            standing.canReview ||
+                standing.makingChanges(request, sheet) && (action !is ManagerAction.Decide || action.decision != TimesheetEntryDecisions.APPROVED) ||
+                standing.declinedOpen && (engine.timesheetEntriesDeclinedWaiting(listOf(row)) ?: noAnswer()).single()
         }
         return if (open) null else Step.NotNow
     }

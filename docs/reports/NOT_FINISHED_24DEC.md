@@ -7,6 +7,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Home and the menus
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
+- Home's "Maintenance" card says "Soon" and can't be pressed, as on the iPhone (798).
 
 ## Schedule and bookings
 - The overtime line in My Schedule's "Total hours" on a day with two bookings that both have overtime: the total is right; open each booking for its overtime (678).
@@ -17,15 +18,18 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - "Remaining after" and "of 25" for somebody whose leave was adjusted this year: see them on the iPhone (661).
 
 ## Timesheets and pay
-- Changing the hours of a day on somebody else's timesheet, and correcting a timesheet after it is signed off: use the iPhone or web app (152).
+- The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
 - Telling the person's other line managers that a timesheet was signed off: the iPhone and web app do this (152).
 - Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
-- Changing an amount after sign-off (a late extra can be changed): use the iPhone or web app (409).
+- The "Line manager adjustments" list on your own timesheet: each changed line shows its old and new amount instead (401).
 - Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
   have them sign before you change their level (733).
+- Approving, declining or signing off somebody else's timesheet without a signal: wait for a signal; the screen says so (152).
+- With private pay switched on, somebody whose sign-in was replaced (a new invite) can't open a timesheet still kept under the old one,
+  on any of the apps: an admin can still see it (760).
 
 ## Health & Safety
 - Sending a new RAMS out to be signed: use the iPhone (706).
@@ -72,15 +76,17 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Company settings
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
+- How many admins, managers and operatives there are, on Organisation settings: see Manage Users (741).
 - Company details: the map keeps its old centre after a change of country or address: make that change on the iPhone or web app (73).
 
 ## The phone itself
 - Reminders come on an Android phone once each person has opened the app there; they may be a few minutes late, and a deadline's
   reminder is not listed in Notifications (665, 666, 667, 668).
 - The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
-- The app's real icon is still to come from you, before testers get the build (6).
+- The app has the iPhone's icon; say if you want another one before testers get the build (6).
 
 ## Still visible but not working
 **Works, but somebody is not told, and the screen doesn't say so**
 1. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
-2. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+2. An operative deleted: the company's other admins are not told (381). The question before deleting somebody does not say how many
+   bookings they have (384, 460): the ones from today on are deleted with them, the earlier ones stay.

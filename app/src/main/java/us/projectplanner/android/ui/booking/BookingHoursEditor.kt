@@ -81,6 +81,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
 import us.projectplanner.android.ui.components.widestWord
+import us.projectplanner.android.ui.pay.TotalsRow
 import us.projectplanner.android.ui.schedulewizard.EqualOrStacked
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
@@ -110,6 +111,7 @@ data class BookingEditorActions(
     val onKeepBreak: () -> Unit = {},
     val onPayFullDay: () -> Unit = {},
     val onGoBack: () -> Unit = {},
+    val onCloseRefusal: () -> Unit = {},
 )
 
 /** Edit booking over the screen that opened it (iOS presents `OperativeCustomHoursSheet` as a full sheet). */
@@ -173,12 +175,16 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    Button(
-                        onClick = actions.onSave,
-                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("bookingEditor.save"),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Text(ui.saveLabel ?: stringResource(R.string.booking_edit_save), fontWeight = FontWeight.SemiBold)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ui.review?.let { Text(it.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.review.note")) }
+                        Button(
+                            onClick = actions.onSave,
+                            enabled = ui.review?.saving != true,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("bookingEditor.save"),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Text(ui.saveLabel ?: stringResource(if (ui.review != null) R.string.booking_review_save else R.string.booking_edit_save), fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -198,6 +204,16 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
                 TextButton(onClick = actions.onKeepBooking, modifier = Modifier.testTag("bookingEditor.keepBooking")) {
                     Text(stringResource(R.string.booking_delete_keep))
                 }
+            },
+        )
+    }
+    ui.review?.refusal?.let { refusal ->
+        AlertDialog(
+            onDismissRequest = actions.onCloseRefusal,
+            title = { Text(stringResource(R.string.booking_review_refused)) },
+            text = { Text(refusal, modifier = Modifier.testTag("bookingEditor.review.refusal")) },
+            confirmButton = {
+                TextButton(onClick = actions.onCloseRefusal, modifier = Modifier.testTag("bookingEditor.review.refusal.ok")) { Text(stringResource(R.string.booking_review_ok)) }
             },
         )
     }
@@ -227,7 +243,13 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             NavyPill(stringResource(R.string.booking_edit_cancel), "bookingEditor.cancel", actions.onCancel)
             Text(
-                stringResource(if (ui.create != null && ui.create.personName == null) R.string.booking_create_hours_title else R.string.booking_edit_title),
+                stringResource(
+                    when {
+                        ui.review != null -> R.string.booking_review_title
+                        ui.create != null && ui.create.personName == null -> R.string.booking_create_hours_title
+                        else -> R.string.booking_edit_title
+                    },
+                ),
                 modifier = Modifier.weight(1f).testTag("bookingEditor.title"),
                 textAlign = TextAlign.Center,
                 color = Color.White,
@@ -249,11 +271,14 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.booking_edit_delete_a11y), tint = Color(0xFFFF6B70))
                 }
+                ui.review != null -> NavyPill(stringResource(R.string.booking_review_save), "bookingEditor.saveTop", actions.onSave)
                 else -> NavyPill(stringResource(R.string.booking_edit_save), "bookingEditor.saveTop", actions.onSave)
             }
         }
-        // A create sheet has no person row: only its subtitle (iOS `headerSection` without `headerName`).
-        if (ui.create != null) Text(
+        // A create sheet and a timesheet line's have no person row: only the subtitle (iOS `headerSection` without `headerName`).
+        if (ui.review != null) Text(
+            ui.review.subtitle, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("bookingEditor.subtitle"),
+        ) else if (ui.create != null) Text(
             ui.create.personName?.let { stringResource(R.string.booking_create_subtitle_person, it) } ?: stringResource(R.string.booking_create_subtitle_all),
             style = MaterialTheme.typography.bodyMedium,
             color = PPColor.OnNavySecondary,
@@ -444,6 +469,11 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                 ui.rateCard?.let { RateCardView(it, actions) }
                 ui.breakdown?.let { BreakdownCard(it) }
                 ui.moreBreakdowns.forEach { BreakdownCard(it) }
+                ui.review?.let { review ->
+                    TotalsRow(Modifier.fillMaxWidth().testTag("bookingEditor.review.amount"), label = {
+                        Text(stringResource(R.string.booking_review_amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    }) { Text(review.amount ?: stringResource(R.string.booking_review_no_amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
+                }
                 ui.error?.let { error ->
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.error")) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
@@ -887,32 +917,42 @@ private fun figureLine(option: RateOption?): String {
 
 // MARK: - Unpaid break warning
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BreakWarningHost(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
+    BreakWarningSheet(warning, ui.timeline, onKeepBreak = actions.onKeepBreak, onPayFullDay = actions.onPayFullDay, onGoBack = actions.onGoBack)
+}
+
+/** The unpaid-break warning over any page that saves custom hours (Edit booking, the Hours sheet, Book yourself in). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BreakWarningSheet(warning: BreakWarning, timeline: Timeline?, onKeepBreak: () -> Unit, onPayFullDay: () -> Unit, onGoBack: () -> Unit) {
     // Waits while the app lock is over the app, as the other sheets that open by themselves (`LocalAppLockCovering`).
     if (LocalAppLockCovering.current) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = actions.onGoBack, sheetState = state, modifier = Modifier.testTag("bookingEditor.breakWarning")) {
-        BreakWarningContent(ui, warning, actions)
+    ModalBottomSheet(onDismissRequest = onGoBack, sheetState = state, modifier = Modifier.testTag("bookingEditor.breakWarning")) {
+        BreakWarningChoices(warning, timeline, onKeepBreak, onPayFullDay, onGoBack)
     }
 }
 
 /** The unpaid-break warning for one state (iOS `UnpaidBreakWarningSheet`). */
 @Composable
-fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
+fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) =
+    BreakWarningChoices(warning, ui.timeline, onKeepBreak = actions.onKeepBreak, onPayFullDay = actions.onPayFullDay, onGoBack = actions.onGoBack)
+
+@Composable
+internal fun BreakWarningChoices(warning: BreakWarning, timeline: Timeline?, onKeepBreak: () -> Unit, onPayFullDay: () -> Unit, onGoBack: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText, letterSpacing = 1.1.sp)
         Text(stringResource(R.string.booking_edit_runs_through_lunch), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
         Text(warning.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.breakWarning.message"))
-        ui.timeline?.let { TimelineBar(it, onNavy = false) }
+        timeline?.let { TimelineBar(it, onNavy = false) }
         WarningChoice(
             title = stringResource(R.string.booking_edit_keep_break),
             subtitle = warning.deductedMinutes?.let { stringResource(R.string.booking_edit_keep_break_detail, it) },
             hours = warning.keepHours,
             prominent = true,
             tag = "bookingEditor.keepBreak",
-            onClick = actions.onKeepBreak,
+            onClick = onKeepBreak,
         )
         WarningChoice(
             title = stringResource(R.string.booking_edit_pay_full_day),
@@ -920,9 +960,9 @@ fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: Boo
             hours = warning.payHours,
             prominent = false,
             tag = "bookingEditor.payFullDay",
-            onClick = actions.onPayFullDay,
+            onClick = onPayFullDay,
         )
-        TextButton(onClick = actions.onGoBack, modifier = Modifier.fillMaxWidth().testTag("bookingEditor.goBack")) {
+        TextButton(onClick = onGoBack, modifier = Modifier.fillMaxWidth().testTag("bookingEditor.goBack")) {
             Text(stringResource(R.string.booking_edit_go_back))
         }
     }

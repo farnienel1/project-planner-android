@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.tasks
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -127,6 +129,20 @@ class TaskEditContentTest {
         rule.onNodeWithText("Max Field").assertExists()
     }
 
+    /** iOS `managerRow` / `operativeRow`: A to Z, each ticked or not, with "trade · email" under the name. */
+    @Test fun twoPeopleWithOneNameAreToldApart() {
+        val people = listOf(
+            PersonChoice("op1", "Sam Hill", "sam.h@example.com", "Plumber"),
+            PersonChoice("op2", "olu ade", "olu@example.com"),
+            PersonChoice("op3", "Sam Hill", "sam.two@example.com", "Electrician"),
+        )
+        rule.setContent { TaskFormContent(form().copy(operatives = people), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.2"))
+        rule.onNodeWithTag("taskForm.operative.0").assertTextEquals("olu ade", "olu@example.com").assertIsOff()
+        rule.onNodeWithTag("taskForm.operative.1").assertTextEquals("Sam Hill", "Plumber · sam.h@example.com").assertIsOn()
+        rule.onNodeWithTag("taskForm.operative.2").assertTextEquals("Sam Hill", "Electrician · sam.two@example.com").assertIsOff()
+    }
+
     @Test fun theRulebooksRefusalsShowUnderTheirFields() {
         rule.setContent {
             TaskFormContent(form(errors = mapOf("title" to "Add a task name.", "dueDate" to "Pick a due date.")), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {})
@@ -205,7 +221,8 @@ class TaskEditContentTest {
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
-            listOf("taskForm.error.title", "taskForm.location", "taskForm.people.trade", "taskForm.manager.0", "taskForm.operative.1",
+            // The search box is empty, so what it draws is its hint.
+            listOf("taskForm.error.title", "taskForm.location", "taskForm.people.search", "taskForm.people.trade", "taskForm.manager.0", "taskForm.operative.1",
                 "taskForm.due", "taskForm.priority.Urgent", "taskForm.addItem", "taskForm.status.In Progress").forEach { tag ->
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()

@@ -13,14 +13,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -458,7 +462,6 @@ private fun PeopleFilter(search: String, onSearch: (String) -> Unit, trade: Stri
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<String>, tag: String, onToggle: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -471,17 +474,34 @@ private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<
             )
         }
         Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            people.forEachIndexed { index, person ->
-                val on = picked.any { it.equals(person.id, ignoreCase = true) }
-                Choice(person.name, selected = on, tag = "$tag.$index", role = Role.Checkbox) { onToggle(person.id) }
-            }
+        people.forEachIndexed { index, person ->
+            PersonRow(person, picked.any { it.equals(person.id, ignoreCase = true) }, "$tag.$index") { onToggle(person.id) }
+        }
+    }
+}
+
+/** iOS `managerRow` / `operativeRow`: the tick box, the name, and "trade · email" under it. */
+@Composable
+private fun PersonRow(person: PersonChoice, on: Boolean, tag: String, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox) { onToggle() }.padding(vertical = 8.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (on) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+            contentDescription = null, tint = if (on) PPInk.Blue else PPInk.Ink3, modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(person.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            val detail = person.detail()
+            if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = PPInk.Ink2)
         }
     }
 }
 
 @Composable
-private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Role.RadioButton, onClick: () -> Unit) {
+private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     // A long name wraps at spaces and hyphens; a single word too wide for a small phone at the largest text steps
     // down until it fits whole (`WholeWordsAutoSize`), never split mid-word.
     Text(
@@ -493,7 +513,7 @@ private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Ro
         modifier = Modifier.clip(RoundedCornerShape(12.dp))
             .background(if (selected) PPInk.BlueTint else PPInk.Card)
             .border(if (selected) 1.5.dp else 0.5.dp, if (selected) PPInk.Blue else PPInk.Line, RoundedCornerShape(12.dp))
-            .clickable(role = role, onClick = onClick)
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(tag),
     )

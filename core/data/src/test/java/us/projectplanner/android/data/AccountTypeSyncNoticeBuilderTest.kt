@@ -163,6 +163,13 @@ class AccountTypeSyncNoticeBuilderTest {
         assertEquals(emptyList<RuleCall>(), engine.calls)
     }
 
+    /** Known issue #392: somebody on the roster has not been asked for yet, so nobody is named. */
+    @Test fun withoutTheWholeRosterNobodyIsNamed() = runTest {
+        val engine = SyncCanned(setOf("mia"))
+        assertEquals(AccountTypeSyncNotice.Loading, AccountTypeSyncNoticeBuilder(engine, "org-a").notice(ready(), read, null))
+        assertEquals(emptyList<RuleCall>(), engine.calls)
+    }
+
     @Test fun aFailedOrganisationReadIsNoMembersMapAndHidesTheNotice() = runTest {
         // Known issue #107 (7): iOS keeps its last snapshot instead.
         val reads = membersReads(flowOf(orgRows(members, failedSources = 1))).toList()

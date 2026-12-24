@@ -39,6 +39,12 @@ object GridEditRouting {
     fun mayBookPeople(answer: Boolean?): Boolean = answer == true
 
     /**
+     * "Couldn't load the rules — try again" stands where "Book people" / "Book a sub" would: `canWriteBooking` gave no
+     * answer for one of them ([people], [sub]). While the viewer still loads ([viewerLoading]) nothing is said.
+     */
+    fun bookingUnanswered(viewerLoading: Boolean, people: Boolean?, sub: Boolean?): Boolean = !viewerLoading && (people == null || sub == null)
+
+    /**
      * A person's tile opens Schedule booking when it holds no booking and no figures but a leave mark (`jobScheduleLeaveMarks`) and
      * [mayBookPeople] is on (iOS `openSchedulingBooking`: a `.annualLeave` tile → `ScheduleGridTapGate.scheduleDay`). An
      * empty tile without leave is Quick Add's; a tile with a booking opens its editor.
