@@ -116,6 +116,7 @@ import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
 import us.projectplanner.android.rulebook.timesheetSheetIsRevision
+import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetSnapshotTotals
 import us.projectplanner.android.rulebook.timesheetStoredDayKeys
 import us.projectplanner.android.rulebook.userTimesheetQueue
@@ -1405,8 +1406,12 @@ class PayData(
             is OwnLabourRead.Ready -> {
                 val currency = b.currency
                 if (currency == null || sheetStart == null || sheetEnd == null) {
-                    // The organisation document (currency, working hours) or the pay run is not read: nothing is priced.
-                    SheetLabour.Waiting(engine.textConstant("TIMESHEET_PAY_INPUTS_LOADING_MESSAGE") ?: return unavailable, failed = false)
+                    // The organisation document (currency, working hours) or the pay run is not read: nothing is priced. A read
+                    // that failed is said in the rulebook's words, never "loading" for ever.
+                    val stopped = labourRead.inputs.takeIf { it.bookingsFailed }?.let {
+                        engine.timesheetSnapshotReady(it.bookingsLoaded, it.bookingsFailed, it.payProfileLoaded, it.rateHistoryLoaded) ?: return unavailable
+                    }
+                    SheetLabour.Waiting(stopped?.text("message") ?: engine.textConstant("TIMESHEET_PAY_INPUTS_LOADING_MESSAGE") ?: return unavailable, failed = stopped != null)
                 } else {
                     // The sheet as the rules read it: the stored fields with the entries as `parseTimesheetEntries` reads them.
                     val ruleSheet = JsonObject(data + listOfNotNull(
