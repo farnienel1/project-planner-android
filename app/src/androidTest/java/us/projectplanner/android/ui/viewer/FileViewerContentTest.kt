@@ -43,6 +43,7 @@ import us.projectplanner.android.data.FetchMode
 import us.projectplanner.android.data.FetchOutcome
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.offline.ActionGate
@@ -385,7 +386,7 @@ class FileViewerContentTest {
     /** The rulebook's label for the link (null: it offers none); the sheet itself is `FileReportContentTest`'s. */
     private class Label(private val label: String?) : FileReports {
         override val online = MutableStateFlow(true)
-        override suspend fun linkLabel(target: FileReportTarget): String? = label
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?): String? = label
         override suspend fun form(): FileReportForm? = null
         override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
         override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = error("not sent here")

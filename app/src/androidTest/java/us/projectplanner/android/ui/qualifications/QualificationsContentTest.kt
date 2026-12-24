@@ -36,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.QualificationChip
@@ -341,7 +342,7 @@ class QualificationsContentTest {
 
     private object Reports : FileReports {
         override val online = MutableStateFlow(true)
-        override suspend fun linkLabel(target: FileReportTarget) = "Report a problem with this file"
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?) = "Report a problem with this file"
         override suspend fun form(): FileReportForm? = null
         override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
         override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = FileReportOutcome.Sent

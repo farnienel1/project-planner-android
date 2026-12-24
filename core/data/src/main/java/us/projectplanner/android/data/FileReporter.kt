@@ -32,6 +32,12 @@ import java.util.UUID
  */
 data class FileReportTarget(val surface: String, val parentId: String, val fileRef: String, val fileName: String = "")
 
+/**
+ * Whose file it is and who looks at it, for the two surfaces where that decides whether it may be reported: variation
+ * evidence ([uploadedByUserId]) and a certificate ([ownerUserId], the person's sign-in id, not their operatives row).
+ */
+data class FileReportPeople(val viewerUserId: String?, val uploadedByUserId: String? = null, val ownerUserId: String? = null)
+
 /** What one "Send report" came to. The sheet words each one. */
 sealed interface FileReportOutcome {
     /** The server confirmed the report. */
@@ -74,7 +80,7 @@ interface FileReports {
     val online: StateFlow<Boolean>
 
     /** The link's words for [target], or null when no link shows ([FileReporter.linkLabel]). */
-    suspend fun linkLabel(target: FileReportTarget): String?
+    suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople? = null): String?
 
     /** The sheet's words and limit; null when the engine had no answer. */
     suspend fun form(): FileReportForm?
@@ -116,7 +122,7 @@ class FileReporter(
      * its surfaces, or the reference names no Storage object (iOS `FileReportMenuButton`: hidden "when the rulebook has
      * no label or the file reference is not a Storage file"). With no rulebook answer there is no link either, as on iOS.
      */
-    override suspend fun linkLabel(target: FileReportTarget): String? {
+    override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?): String? {
         val label = engine.fileReportLinkLabel() ?: return null
         if (engine.isFileReportSurface(target.surface) != true) return null
         engine.fileReportStoragePath(target.fileRef)?.value ?: return null

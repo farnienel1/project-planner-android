@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.MyQualifications
 import us.projectplanner.android.data.MyQualificationsData
 import us.projectplanner.android.data.QUALIFICATIONS_SAVE_ACTION
@@ -76,6 +77,8 @@ data class QualificationsForm(
     val filter: String = "",
     /** The `operatives` row these are kept on: the parent of a reported certificate. */
     val operativeId: String = "",
+    /** Whose certificates these are and who looks at them (sign-in ids): one's own is not one's own to report. */
+    val certificatePeople: FileReportPeople? = null,
 ) {
     /** iOS `canEditAssignments`: not while it saves, and only when the rulebook lets a change be made now. */
     val canEdit: Boolean get() = !saving && gate == ActionGate.Enabled
@@ -105,6 +108,7 @@ class QualificationsEditorViewModel @Inject constructor(
     private val library = MutableStateFlow<QualificationLibraryData?>(null)
     private var engine: RulebookEngine? = null
     private var session: Session? = null
+    private var certificatePeople: FileReportPeople? = null
 
     private val stored: StateFlow<ReadState<MyQualifications>> = mine.flatMapLatest { it?.state ?: flowOf(ReadState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
@@ -145,6 +149,7 @@ class QualificationsEditorViewModel @Inject constructor(
                             now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = (templates as? ReadState.Ready)?.let { it.value.total == 0 && it.failedSources == 0 && !it.fromCache } == true,
                             keepsLibrary = now.keepsLibrary, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
+                            certificatePeople = certificatePeople,
                         ),
                     )
                 },
@@ -168,6 +173,7 @@ class QualificationsEditorViewModel @Inject constructor(
         if (mine.value != null) return
         this.session = session
         engine = shared.engine
+        certificatePeople = FileReportPeople(session.uid, ownerUserId = personId ?: session.uid)
         mine.value = MyQualificationsData(shared.engine, shared.organization(session), session, personId ?: session.uid)
         library.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
         viewModelScope.launch {

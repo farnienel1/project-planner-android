@@ -40,6 +40,7 @@ import us.projectplanner.android.data.FetchOutcome
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.FileReportReason
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.HealthSafetyPage
@@ -109,7 +110,7 @@ class FileReportContentTest {
     ) : FileReports {
         override val online = MutableStateFlow(true)
         val sent = mutableListOf<String>()
-        override suspend fun linkLabel(target: FileReportTarget): String? = label
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?): String? = label
         override suspend fun form(): FileReportForm? = form
         override suspend fun sendGate(online: Boolean): ActionGate =
             if (online) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
