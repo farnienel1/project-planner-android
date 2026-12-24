@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -291,7 +293,8 @@ internal fun TaskCompleteContent(
                         if (index > 0) RowDivider(start = 44.dp)
                         val ticked = ui.ticks.any { it.equals(line.id, ignoreCase = true) }
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = !ui.busy, role = Role.Checkbox) { onToggle(line.id) }
+                            // Toggleable, so TalkBack says whether the line is ticked.
+                            Modifier.fillMaxWidth().toggleable(value = ticked, enabled = !ui.busy, role = Role.Checkbox) { onToggle(line.id) }
                                 .padding(horizontal = 14.dp, vertical = 12.dp).testTag("taskComplete.item.$index"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -302,7 +305,18 @@ internal fun TaskCompleteContent(
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text(line.title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+                            // iOS `checklistBlockContent` (ProjectDetailView.swift:5838–5876): a ticked line is struck through and
+                            // muted, and a line's note stands under it, two lines at most.
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    line.title, style = MaterialTheme.typography.bodyMedium, color = if (ticked) PPInk.Ink2 else PPInk.Ink,
+                                    textDecoration = if (ticked) TextDecoration.LineThrough else null,
+                                )
+                                if (line.description.isNotBlank()) Text(
+                                    line.description, fontSize = 12.sp, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("taskComplete.item.$index.note"),
+                                )
+                            }
                         }
                     }
                 }

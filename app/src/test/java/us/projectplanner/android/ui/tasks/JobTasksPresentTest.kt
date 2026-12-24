@@ -4,11 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.JobTasksState
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskHubState
+import us.projectplanner.android.data.TaskPeople
 import us.projectplanner.android.data.TaskSlice
+import us.projectplanner.android.rulebook.TaskWords
 
 /** Known issue #19: a job's Tasks page for a job that isn't loaded says so, never "no tasks" or a rules failure. */
 class JobTasksPresentTest {
@@ -23,6 +26,19 @@ class JobTasksPresentTest {
         scopes = emptyList(), tabLabels = listOf("active" to "Active"), tabKeys = emptyMap(), words = emptyMap(), people = emptyMap(),
         jobs = emptyMap(), nowMs = 0, fromCache = failed, failedSources = if (failed) 1 else 0, tasksFailed = failed,
     )
+
+    /** The hub's circles (iOS `assigneeInitialsRow`): everybody once, in the board's order, with who was removed. */
+    @Test fun aCardCarriesThePeopleAndWhoWasRemoved() {
+        fun task(id: String) = JsonObject(mapOf("id" to JsonPrimitive(id), "title" to JsonPrimitive("Snag list")))
+        val words = TaskWords("To do", "grey", "High", "amber", "Due today", null, "amber", false, 0, 0)
+        val people = listOf("Mo Manager" to false, "Removed user" to true, "Al Op" to false)
+        val known = board(false).copy(
+            words = mapOf("t1" to words, "t2" to words),
+            people = mapOf("t1" to TaskPeople(listOf("Mo Manager"), listOf("Removed user", "Al Op"), anyRemoved = true, assignees = people)),
+        )
+        assertEquals(listOf(people, emptyList()), TaskCardUi.list(known, listOf(task("t1"), task("t2"))).map { it.assignees })
+    }
+
     /** iOS `canShowSettingsCog`: the pencil follows `taskAccess(role).canEdit`, nothing else. */
     @Test fun thePencilFollowsTaskAccess() {
         fun canEdit(access: Map<String, Boolean>) =

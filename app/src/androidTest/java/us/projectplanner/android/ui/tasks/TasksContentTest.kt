@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -45,7 +46,10 @@ import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.textOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import us.projectplanner.android.ui.components.LocalNameInitials
+import us.projectplanner.android.ui.components.NameInitials
 import us.projectplanner.android.ui.components.PageRefresh
 
 @RunWith(AndroidJUnit4::class)
@@ -57,7 +61,11 @@ class TasksContentTest {
         priorityLabel = "High", priorityTone = "amber", dueLabel = "7 days overdue", dueSecondary = "1 Dec 2026", dueTone = "red",
         overdue = true, checklistDone = 1, checklistTotal = 2, jobLine = "P-104 · High Street", jobIsSmallWorks = false,
         managers = listOf("Mo Manager"), operatives = listOf("Al Op"), createdBy = "Bo Boss",
+        assignees = listOf("Mo Manager" to false, "Al Op" to false),
     )
+
+    /** The rulebook's `nameInitials` for these tests' names ("?" for no name). */
+    private val initials = NameInitials { names -> names.associateWith { name -> if (name.isBlank()) "?" else name.split(" ").joinToString("") { it.take(1).uppercase() } } }
     private val tabs = listOf(Triple("active", "Active", 3), Triple("overdue", "Overdue", 1), Triple("completed", "Completed", 0))
 
     private val picked = mutableListOf<String>()
@@ -197,6 +205,55 @@ class TasksContentTest {
         assertEquals(List(PhoneCondition.entries.size) { "new" }, picked)
     }
 
+    // MARK: The people on a card (iOS `assigneeInitialsRow` on the hub, `ProjectTaskRow`'s names on a job's page)
+
+    /** Three circles at most, "?" for somebody removed; TalkBack reads everybody's name, and the names are not written out. */
+    @Test fun aHubCardShowsThePeoplesInitials() {
+        val four = late.copy(assignees = listOf("Mo Manager" to false, "Removed user" to true, "Al Op" to false, "Cy Drew" to false))
+        val shown = mutableStateOf(four)
+        rule.setContent {
+            CompositionLocalProvider(LocalNameInitials provides initials) {
+                TasksHubContent(TasksHubUi.Ready(emptyList(), "mine", tabs, "active", listOf(shown.value), offline = false), {}, {}, {}, onOpenTask = { picked += it })
+            }
+        }
+        val people = "tasks.row.t-late.people"
+        rule.onNodeWithTag("tasks.page").performScrollToNode(hasTestTag("tasks.row.t-late"))
+        rule.onNodeWithTag(people, useUnmergedTree = true).assert(hasContentDescription("Mo Manager, Removed user, Al Op, Cy Drew"))
+        listOf("MM", "?", "AO").forEachIndexed { at, letters -> rule.onNodeWithTag("$people.$at", useUnmergedTree = true).assertTextEquals(letters) }
+        rule.onNodeWithTag("$people.3", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Mo Manager", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("tasks.row.t-late").performClick()
+        assertEquals("the circles are part of the card", listOf("t-late"), picked)
+        shown.value = late.copy(assignees = emptyList())
+        rule.onNodeWithTag(people, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** iOS `ProjectTaskRow`: the names written out, operatives first, and the details whole; no circles. */
+    @Test fun aJobsCardNamesTheOperativesThenTheManagers() {
+        val details = "Board in the riser behind the plant room door. ".repeat(6).trim()
+        rule.setContent { JobTasksContent(JobTasksUi.Ready(tabs, "active", listOf(late.copy(details = details)), offline = false), {}, {}, {}) }
+        rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag("jobTasks.row.t-late"))
+        rule.onNodeWithText(details, useUnmergedTree = true).assertTextNotCut()
+        val operative = rule.onNodeWithText("Al Op", useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        val manager = rule.onNodeWithText("Mo Manager", useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        assertTrue("operatives at $operative, managers at $manager", operative < manager)
+        rule.onNodeWithTag("jobTasks.row.t-late.people", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** iOS `projectLineText` and `jobLine`: a task whose job is not there says so on the hub and on its page. */
+    @Test fun aTaskWithoutItsJobSaysUnknownJob() {
+        val lost = late.copy(jobLine = null)
+        val page = mutableStateOf(false)
+        rule.setContent {
+            if (page.value) TaskDetailContent(detail(lost), onBack = {})
+            else TasksHubContent(TasksHubUi.Ready(emptyList(), "mine", tabs, "active", listOf(lost), offline = false), {}, {}, {}, {})
+        }
+        rule.onNodeWithTag("tasks.page").performScrollToNode(hasTestTag("tasks.row.t-late"))
+        rule.onNodeWithText("Unknown job", useUnmergedTree = true).assertExists()
+        page.value = true
+        rule.onNodeWithText("Unknown job", useUnmergedTree = true).assertExists()
+    }
+
     // MARK: The button on the hub's cards (iOS `MyTasksRedesignTaskCard`) and the pencil on the job's (`ProjectTaskRow`)
 
     private val todo = late.copy(id = "t-todo", title = "Paint hall")
@@ -288,6 +345,56 @@ class TasksContentTest {
             rule.assertTextsNotCut("jobTasks.row.t-late")
         }
         assertEquals(List(PhoneCondition.entries.size) { "t-late" }, picked)
+    }
+
+    private fun detail(card: TaskCardUi = late) = TaskDetailUi.Ready(
+        card = card, createdDay = "20 Nov", removedNote = null, checklist = listOf("Isolate" to true, "Replace" to false), photos = 1, hasFile = true, fileName = "spec.pdf",
+        completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+    )
+    private val mayComplete = TaskActionsUi(
+        actions = listOf("start" to "Start", "complete" to "Complete"), primary = "start", canEdit = false, canDelete = false,
+        isAssignee = true, editLabel = "Edit", deleteLabel = "Delete task", blocked = null,
+    )
+
+    /** iOS `checklistCarryOutButton`: a tap on the checklist opens the complete step, for whoever may complete the task. */
+    @Test fun theChecklistOpensTheCompleteStep() {
+        val actions = mutableStateOf(mayComplete)
+        rule.setContent { TaskDetailContent(detail(), onBack = {}, actions = TaskActionsState.Ready(actions.value), onAction = { picked += it }) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.checklist"))
+        rule.onNodeWithTag("task.checklist.complete", useUnmergedTree = true).assertTextEquals("Complete")
+        rule.onNodeWithTag("task.checklist").performClick()
+        assertEquals(listOf("complete"), picked)
+        // Offline, a completed task (Reopen only), and somebody who may not act: a list to read.
+        for (none in listOf(mayComplete.copy(blocked = "Connect to the internet to change this"), mayComplete.copy(actions = listOf("reopen" to "Reopen"), primary = "reopen"), mayComplete.copy(actions = emptyList(), primary = null))) {
+            actions.value = none
+            rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.checklist"))
+            rule.onNodeWithTag("task.checklist").assertHasNoClickAction()
+            rule.onNodeWithTag("task.checklist.complete", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
+    @Test fun theChecklistStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { TaskDetailContent(detail(), onBack = {}, actions = TaskActionsState.Ready(mayComplete), onAction = { picked += it }) }) { condition ->
+            rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.checklist"))
+            rule.onNodeWithTag("task.checklist").assertUsable().performClick()
+            rule.assertTextsNotCut("task.checklist")
+            if (condition.dark) rule.textOf("task.checklist.complete").assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "complete" }, picked)
+    }
+
+    /** iOS `attachmentsSection`: "1 file", "2 files", the file above the photos. */
+    @Test fun theAttachmentsCountTheirFilesAndTheFileComesFirst() {
+        val shown = mutableStateOf(detail())
+        rule.setContent { TaskDetailContent(shown.value, onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
+        rule.onNodeWithText("ATTACHMENTS · 2 FILES").assertExists()
+        val file = rule.onNodeWithTag("task.attachment.file", useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        val photo = rule.onNodeWithTag("task.attachment.image.1", useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        assertTrue("the file at $file, the photo at $photo", file < photo)
+        shown.value = detail().copy(photos = 0)
+        rule.onNodeWithText("ATTACHMENTS · 1 FILE").assertExists()
     }
 
     /** Known issue #19: a job that isn't loaded shows "Project unavailable", as its own page, never "no tasks". */
@@ -480,10 +587,12 @@ class TasksContentTest {
     /** The Tasks hub: the three counts, the scope and tab chips and a task card, drawn whole, the chips and card pressable. */
     @Test fun theTasksHubStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            TasksHubContent(
-                TasksHubUi.Ready(listOf("mine" to "My tasks", "everyone" to "Everyone"), "everyone", tabs, "active", listOf(late), offline = false),
-                onBack = {}, onScope = { picked += "scope:$it" }, onTab = { picked += "tab:$it" }, onOpenTask = { picked += "open:$it" },
-            )
+            CompositionLocalProvider(LocalNameInitials provides initials) {
+                TasksHubContent(
+                    TasksHubUi.Ready(listOf("mine" to "My tasks", "everyone" to "Everyone"), "everyone", tabs, "active", listOf(late), offline = false),
+                    onBack = {}, onScope = { picked += "scope:$it" }, onTab = { picked += "tab:$it" }, onOpenTask = { picked += "open:$it" },
+                )
+            }
         }) { condition ->
             rule.onNodeWithTag("tasks.back").assertUsable()
             rule.onNodeWithTag("tasks.title").assertUsable().assertTextNotCut()
@@ -504,6 +613,9 @@ class TasksContentTest {
             // iOS `checklistRow`: the count at a fixed 11 pt that never grows with the text size (`.system(size: 11)`,
             // TasksDetailView.swift:797–799); the progress bar once an item is ticked (:713–724; here 1 of 2).
             assertTextsAtFixedPoints("tasks.row.t-late.checklist", 11f)
+            // The initials too (`.system(size: 9)`, :984), whole in their circles.
+            listOf("MM", "AO").forEachIndexed { at, letters -> rule.onNodeWithTag("tasks.row.t-late.people.$at", useUnmergedTree = true).assertTextEquals(letters) }
+            assertTextsAtFixedPoints("tasks.row.t-late.people", 9f)
             rule.onNodeWithTag("tasks.row.t-late.progress", useUnmergedTree = true).assertExists()
             if (condition.dark) rule.textOf("tasks.row.t-late.due").assertStandsOutInDark()
         }
