@@ -21,14 +21,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.EntryReviewRequest
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetReview
 import us.projectplanner.android.data.SheetReviewer
+import us.projectplanner.android.data.shownToReviewer
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
@@ -98,7 +102,7 @@ class ReviewAmountEditContentTest {
             SheetContent(
                 PageState.Ready(sheet()),
                 onBack = {},
-                review = SheetReviewActions(onEditing = { editing = it }, onEditAmount = { entry, text, _ -> edits += entry.id to text }),
+                review = SheetReviewActions(onEditing = { editing = it }, onEditAmount = { _, entry, text, _ -> edits += entry.id to text }),
             )
         }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
@@ -114,13 +118,41 @@ class ReviewAmountEditContentTest {
             SheetContent(
                 PageState.Ready(sheet()),
                 onBack = {},
-                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { entry, text, onSaved -> edits += entry.id to text; onSaved() }),
+                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { _, entry, text, onDone -> edits += entry.id to text; onDone() }),
             )
         }
         rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
         assertEquals(listOf("p1" to "80.00"), edits)
         assertEquals(null, editing)
+    }
+
+    /**
+     * RULEBOOK §8 1.171.0: Ollie changed the amount while the box was open. It keeps the entry it opened with, and its save is
+     * made on that sheet, so the rule can say that it changed since. Failed before: the new £300 was decided on unseen.
+     */
+    @Test fun theBoxSavesOverTheSheetItOpenedWith() {
+        fun shown(amount: String) = JsonObject(mapOf("amount" to JsonPrimitive(amount)))
+        fun page(entry: SheetEntry, amount: String): SheetDetail {
+            val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
+            val request = EntryReviewRequest("timesheet_ollie_1", "ollie", listOf("ollie"), "2026-11-30", "2026-12-06", who, shown(amount))
+            return sheet().copy(priceWork = listOf(entry), review = SheetReview(who, canDecide = true, request = request))
+        }
+        var state by mutableStateOf(page(wall, "100"))
+        val saved = mutableListOf<Triple<JsonObject?, SheetEntry, String>>()
+        rule.setContent {
+            SheetContent(
+                PageState.Ready(state),
+                onBack = {},
+                review = SheetReviewActions(editing = "priceWork:p1", onEditAmount = { sheet, entry, text, _ -> saved += Triple(sheet.shownToReviewer, entry, text) }),
+            )
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("65.5")
+        state = page(wall.copy(amount = "£300.00", decidedAmount = "£300.00", editAmount = 300.0, editAmountText = "£300.00"), "300")
+        rule.onNodeWithText("Original: £80.00").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("65.5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        assertEquals(listOf(Triple(shown("100"), wall, "65.5")), saved)
     }
 
     /** iOS keeps the box open when the save is refused: the rule's words show in it, and it closes only once saved. */
@@ -135,7 +167,7 @@ class ReviewAmountEditContentTest {
                     ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = "Enter an amount of 0 or more.", entryKey = "priceWork:p1"),
                     editing = editing,
                     onEditing = { editing = it },
-                    onEditAmount = { _, _, _ -> saves++ },
+                    onEditAmount = { _, _, _, _ -> saves++ },
                 ),
             )
         }

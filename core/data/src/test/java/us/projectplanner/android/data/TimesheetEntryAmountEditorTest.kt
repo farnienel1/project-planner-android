@@ -22,14 +22,13 @@ import us.projectplanner.android.data.write.cannedWriteRules
 /**
  * A reviewer's ⚙ (a new amount) on a timesheet entry (A67, [TimesheetEntryAmountEditor]) with canned rulebook answers
  * copied from node (the packed `canonical-business.js`, 1.140.0, on the contract's "reviewer's save with decisions"
- * sheet); the real answers are tested on the emulator (`TimesheetAmountEditRulesTest`).
+ * sheet); the real answers are tested on the emulator (`TimesheetAmountEditRulesTest`, `ManagerTimesheetRulesEmulatorTest`).
  */
 class TimesheetEntryAmountEditorTest {
     private val docId = "timesheet_u1_1794787200"
     private val path = "organizations/org1/settings/$docId"
     private val session = Session("m1", "mia@example.test", "org1", "Acme", "Europe/London", "manager", JsonObject(mapOf("id" to JsonPrimitive("m1"))), JsonObject(emptyMap()))
     private val reviewer = SheetReviewer(reviewer = true, subjectSelfSigned = false)
-    private val period = TimesheetEntryAmountEditor.Period("2026-11-16", "2026-11-30")
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
@@ -41,9 +40,10 @@ class TimesheetEntryAmountEditorTest {
             "expenseEntries":[]}""",
     )
 
-    private val parsedEntries = json(
-        """{"expenseEntries":[],"priceWorkEntries":[{"id":"pw-1","title":"Boxing in","amount":300,"managerDecision":"approved","managerRevisedAmount":null,
-            "reviewFingerprint":"fp-pw","startMs":1794960000000,"endMs":1795046400000}]}""",
+    /** The sheet as the page showed it (`timesheetLoadedSheet` of [sheet], the fields the editor reads). */
+    private val shown = json(
+        """{"operativeSignedAt":"2026-11-30T17:00:00.000Z","expenseEntries":[],"priceWorkEntries":[{"id":"pw-1","title":"Boxing in","amount":300,
+            "managerDecision":"approved","managerRevisedAmount":null,"reviewFingerprint":"fp-pw","startDate":"2026-11-18T00:00:00.000Z","endDate":"2026-11-19T00:00:00.000Z"}]}""",
     )
 
     /** `timesheetReviewAmountEdit` as node answered for 250 on pw-1 (the fields the editor reads). */
@@ -76,8 +76,8 @@ class TimesheetEntryAmountEditorTest {
         "isTimesheetManagerSigned" to { _ -> JsonPrimitive(false) },
         "isTimesheetFullySigned" to { _ -> JsonPrimitive(true) },
         "isTimesheetAwaitingSignOff" to { _ -> JsonPrimitive(true) },
-        "parseTimesheetEntries" to { _ -> parsedEntries },
-        "parseTimesheetLateExtras" to { _ -> JsonArray(emptyList()) },
+        // The stored sheet as it is read now: its entries as stored.
+        "timesheetLoadedSheet" to { a -> a[0].jsonObject },
         "timesheetReviewAmountEdit" to { a -> editInput = a[0].jsonObject; edit },
         "timesheetSavePlan" to { a -> planInput = a[0].jsonObject; plan },
     )
@@ -92,14 +92,15 @@ class TimesheetEntryAmountEditorTest {
         return Rig(TimesheetEntryAmountEditor(engine, writer, OfflineGate(engine), MutableStateFlow(online), nowMs = { 1796119200000L }), sink)
     }
 
-    private suspend fun Rig.save(text: String = "250.00", entryId: String = "pw-1") =
-        editor.edit(session, docId, "u1", period, reviewer, TimesheetEntryKinds.PRICE_WORK, entryId, text)
+    private val request = EntryReviewRequest(docId, "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30", reviewer, shown)
+
+    private suspend fun Rig.save(text: String = "250.00", entryId: String = "pw-1") = editor.edit(session, request, TimesheetEntryKinds.PRICE_WORK, entryId, text)
 
     @Test
     fun aNewAmountGoesThroughTheRuleAndThePlanAndIsWrittenAsThePlanSays() = runTest {
         val r = rig()
         assertEquals(AmountEditOutcome.Saved, r.save())
-        // The rule was asked with the sheet as read: the stored fields, with the reader's entries.
+        // The rule was asked with the sheet as the page showed it.
         val asked = editInput!!
         assertEquals(JsonPrimitive("priceWorkEntries"), asked["list"])
         assertEquals(JsonPrimitive("pw-1"), asked["entryId"])
@@ -107,18 +108,16 @@ class TimesheetEntryAmountEditorTest {
         assertEquals(JsonPrimitive("m1"), asked["writerUserId"])
         assertEquals(JsonPrimitive(true), asked["writerIsReviewer"])
         assertEquals(JsonPrimitive(1796119200000L), asked["reviewedAtMs"])
-        val asRead = asked["sheet"]!!.jsonObject
-        assertEquals(parsedEntries["priceWorkEntries"], asRead["priceWorkEntries"])
-        assertEquals(sheet["operativeSignedAt"], asRead["operativeSignedAt"])
-        assertTrue("no late extras stored, none passed", "lateExtras" !in asRead)
-        // The plan was asked with the stored sheet, the sheet as read and the rule's sheet.
+        assertEquals(shown, asked["sheet"])
+        // The plan was asked with the stored sheet, the page's and the rule's sheet.
         val planned = planInput!!
         assertEquals(sheet, planned["stored"])
-        assertEquals(asRead, planned["loaded"])
+        assertEquals(shown, planned["loaded"])
         assertEquals(editAnswer["sheet"], planned["next"])
         assertEquals(json("""{"startDayKey":"2026-11-16","endDayKey":"2026-11-30"}"""), planned["period"])
         assertEquals(JsonPrimitive("u1"), planned["userId"])
         assertEquals(JsonPrimitive(docId), planned["documentId"])
+        assertEquals("every id Sam goes by", JsonArray(listOf(JsonPrimitive("u1"), JsonPrimitive("u1-old"))), planned["ownerUserIds"])
         assertEquals(JsonPrimitive(true), planned["subjectHasLineManager"])
         assertEquals(JsonPrimitive(false), planned["makingChanges"])
         assertEquals(JsonPrimitive("Europe/London"), planned["timeZone"])
@@ -186,15 +185,26 @@ class TimesheetEntryAmountEditorTest {
     fun aPlanThatWritesNothingSavesNothing() = runTest {
         plan = JsonObject(planAnswer + mapOf("action" to JsonPrimitive("none"), "update" to JsonObject(emptyMap()), "timestampFields" to JsonArray(emptyList())))
         val r = rig()
-        assertEquals(AmountEditOutcome.Saved, r.save())
+        assertEquals("the page has nothing new to wait for", AmountEditOutcome.AlreadySaved, r.save())
         assertTrue(r.sink.committedUpdates.isEmpty())
     }
 
+    /** RULEBOOK §8 1.171.0: Sam changed the amount after this page was drawn, and the plan is told both. */
     @Test
-    fun aRefusedPlanIsShownInItsWords() = runTest {
-        plan = JsonObject(planAnswer + mapOf("action" to JsonPrimitive("refused"), "refusal" to JsonPrimitive("Not saved.")))
-        val r = rig()
-        assertEquals(AmountEditOutcome.Refused("Not saved."), r.save())
+    fun anOlderPageIsRefusedInTheRulesWords() = runTest {
+        plan = JsonObject(planAnswer + mapOf("action" to JsonPrimitive("refused"), "refusal" to JsonPrimitive("This timesheet changed after you opened it.")))
+        val now = json(sheet.toString().replace("\"amount\":300", "\"amount\":450"))
+        val r = rig(stored = now)
+        assertEquals(AmountEditOutcome.Changed("This timesheet changed after you opened it."), r.save())
+        assertEquals("stored now, and as the page showed it", now to shown, planInput!!["stored"] to planInput!!["loaded"])
+        assertTrue(r.sink.committedUpdates.isEmpty())
+    }
+
+    /** Failed before: an amount on an entry its person had deleted was reported as saved. */
+    @Test
+    fun anEntryDeletedMeanwhileIsGone() = runTest {
+        val r = rig(stored = JsonObject(sheet + ("priceWorkEntries" to JsonArray(emptyList()))))
+        assertEquals(AmountEditOutcome.Gone("This was deleted on another device."), r.save())
         assertTrue(r.sink.committedUpdates.isEmpty())
     }
 
@@ -243,10 +253,14 @@ class TimesheetEntryAmountEditorTest {
         assertEquals(AmountEditOutcome.Offline("Connect to the internet to change this"), r.save())
     }
 
+    /** Everything on the page's sheet goes to the rules as its reader gave it, the late extras too. */
     @Test
-    fun storedLateExtrasArePassedAsTheirReaderReadsThem() = runTest {
+    fun lateExtrasArePassedAsTheirReaderReadsThem() = runTest {
+        val late = Json.parseToJsonElement("""[{"id":"late-1","kind":"expense","amount":5,"lateState":"pending"}]""")
         val r = rig(stored = JsonObject(sheet + ("lateExtras" to Json.parseToJsonElement("""[{"id":"late-1","kind":"expense","amount":5}]"""))))
-        assertEquals(AmountEditOutcome.Saved, r.save())
-        assertEquals(JsonArray(emptyList()), editInput!!["sheet"]!!.jsonObject["lateExtras"])
+        val withLate = request.copy(shown = JsonObject(shown + ("lateExtras" to late)))
+        assertEquals(AmountEditOutcome.Saved, r.editor.edit(session, withLate, TimesheetEntryKinds.PRICE_WORK, "pw-1", "250.00"))
+        assertEquals(late, editInput!!["sheet"]!!.jsonObject["lateExtras"])
+        assertEquals(late, planInput!!["loaded"]!!.jsonObject["lateExtras"])
     }
 }

@@ -39,7 +39,7 @@ class ReviewerChangesUndoTest {
         operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = JsonObject(emptyMap()),
         bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
     )
-    private val request = ManagerSheetRequest(docId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), null)
+    private val request = ManagerSheetRequest(docId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), shown = JsonObject(emptyMap()))
 
     private val day = """{"seconds":1795392000,"nanoseconds":5000000}"""
     private val edits = json(
@@ -47,7 +47,11 @@ class ReviewerChangesUndoTest {
             "bookings__b2":{"bookingId":"b2","collection":"bookings","deleted":true,"editedAt":$day},
             "review__extra__e1":{"entryId":"e1"}}""",
     )
-    private val sheet = JsonObject(mapOf("managerSignedAt" to json(day), "reviewerBookingEdits" to edits))
+    private val expenses = json(
+        """{"rows":[{"id":"e0","amount":7,"date":$day,"managerDecision":"approved","managerRevisedAmount":null},
+            {"id":"e1","amount":12.5,"date":$day,"evidence":[{"path":"r.jpg"}],"managerDecision":"declined","managerRevisedAmount":null}]}""",
+    ).getValue("rows")
+    private val sheet = JsonObject(mapOf("managerSignedAt" to json(day), "reviewerBookingEdits" to edits, "expenseEntries" to expenses))
     private val restore = """{"kind":"restore","key":"bookings__b1","collection":"bookings","bookingId":"b1","set":{"workStartTime":"07:30"},"remove":["otMultiplierOverride"]}"""
     private val recreate = """{"kind":"recreate","key":"bookings__b2","collection":"bookings","oldBookingId":"b2","data":{"operativeId":"u1","date":$day,"restoredFrom":"b2"}}"""
     private fun refuse(key: String, id: String) = """{"kind":"refuse","key":"$key","collection":"bookings","bookingId":"$id","message":"$id was changed again."}"""
@@ -76,6 +80,7 @@ class ReviewerChangesUndoTest {
                 val left = (input["sheet"]!!.jsonObject["reviewerBookingEdits"] as? JsonObject).orEmpty().filterKeys { it.startsWith("bookings__") }
                 val plan = if (ids.isEmpty()) left.map { (key, value) -> refuse(key, (value.jsonObject["bookingId"] as JsonPrimitive).content) } else ids.mapNotNull(actions::get)
                 json("""{"actions":[${plan.joinToString()}],"reviews":{"set":{"extraEntryReviews.e1":{"decision":"approved","reviewedAt":$day}},"remove":["extraEntryReviews.e2"]},
+                    "entries":[{"list":"expenseEntries","index":1,"id":"e1","set":{"managerDecision":"approved","managerRevisedAmount":null}}],
                     "removeRecordKeys":["review__extra__e1"],"changeCount":3,"refusedCount":${plan.count { "refuse" in it }}}""")
             },
             "timesheetReviewerRestoredRecords" to { a ->
@@ -116,7 +121,7 @@ class ReviewerChangesUndoTest {
 
         assertEquals(sheetPath, decisions.first)
         assertEquals(mapOf("decision" to "approved", "reviewedAt" to "TIMESTAMP(1795392000005)"), decisions.second["extraEntryReviews.e1"])
-        assertEquals(setOf("extraEntryReviews.e1", "extraEntryReviews.e2", "reviewerBookingEdits.review__extra__e1") + by.keys, decisions.second.keys)
+        assertEquals(setOf("extraEntryReviews.e1", "extraEntryReviews.e2", "expenseEntries", "reviewerBookingEdits.review__extra__e1") + by.keys, decisions.second.keys)
 
         // Each booking is asked about by itself, as the server has it now.
         assertEquals(json("""{"collection":"bookings","bookingId":"b1","data":{"workStartTime":"06:00"},"tombstoned":false}"""), asked[0]["bookings"]!!.jsonArray.single())
@@ -144,8 +149,61 @@ class ReviewerChangesUndoTest {
         assertEquals("only the decisions", listOf(sheetPath), sink.committedUpdates.map { it.first })
     }
 
+    /**
+     * RULEBOOK §8 1.173.0 (P785, known issue #840): the entry keeps the decision too, and its own lower one wins. Failed before: only
+     * the review went back, so the £12.50 stayed at £0.
+     */
+    @Test fun theEntryItselfGetsItsDecisionBackInTheSameCommit() = runTest {
+        val (undo, sink) = rig(rules(emptyMap()))
+        assertEquals(ReviewerUndoOutcome.Done(emptyList()), undo.undo(session, request))
+        val (path, fields) = sink.committedUpdates.single()
+        assertEquals("with the review and its record", sheetPath to "DELETE", path to fields["reviewerBookingEdits.review__extra__e1"])
+        assertEquals("approved", (fields["extraEntryReviews.e1"] as Map<*, *>)["decision"])
+        // The stored list, only the two values of that entry replaced: its day is a time again, its file is still there.
+        assertEquals(
+            listOf(
+                mapOf("id" to "e0", "amount" to 7L, "date" to "TIMESTAMP(1795392000005)", "managerDecision" to "approved", "managerRevisedAmount" to null),
+                mapOf(
+                    "id" to "e1", "amount" to 12.5, "date" to "TIMESTAMP(1795392000005)", "evidence" to listOf(mapOf("path" to "r.jpg")),
+                    "managerDecision" to "approved", "managerRevisedAmount" to null,
+                ),
+            ),
+            fields["expenseEntries"],
+        )
+        assertTrue("a list nothing goes back in is not written", "priceWorkEntries" !in fields)
+    }
+
+    /** The sheet had no reviews before the changes: the plan names the whole map, and two lists may be written at once. */
+    @Test fun aSheetWithoutReviewsHasNoneAfterwards() = runTest {
+        val plan = json(
+            """{"actions":[],"reviews":{"set":{},"remove":["extraEntryReviews"]},"entries":[
+                {"list":"expenseEntries","index":1,"id":"e1","set":{"managerDecision":"edited","managerRevisedAmount":20}},
+                {"list":"priceWorkEntries","index":0,"id":"p1","set":{"managerDecision":null,"managerRevisedAmount":null}}],
+                "removeRecordKeys":["review__extra__e1"],"changeCount":1,"refusedCount":0}""",
+        )
+        val (undo, sink) = rig(rules(emptyMap(), "timesheetReviewerUndoPlan" to plan))
+        sink.docs[sheetPath] = JsonObject(sheet + ("priceWorkEntries" to JsonArray(listOf(json("""{"id":"p1","amount":100,"managerDecision":"edited","managerRevisedAmount":5}""")))))
+        assertEquals(ReviewerUndoOutcome.Done(emptyList()), undo.undo(session, request))
+        val fields = sink.committedUpdates.single().second
+        assertEquals("DELETE", fields["extraEntryReviews"])
+        assertEquals(setOf("extraEntryReviews", "expenseEntries", "priceWorkEntries", "reviewerBookingEdits.review__extra__e1") + by.keys, fields.keys)
+        assertEquals(listOf("edited", 20L), (fields["expenseEntries"] as List<*>).map { it as Map<*, *> }[1].run { listOf(get("managerDecision"), get("managerRevisedAmount")) })
+        assertEquals(listOf(mapOf("id" to "p1", "amount" to 100L, "managerDecision" to null, "managerRevisedAmount" to null)), fields["priceWorkEntries"])
+    }
+
+    /** Never half a plan: an answer without the entries, or one that names an entry the sheet does not have, writes no decision at all. */
+    @Test fun aPlanWithoutItsEntriesWritesNothing() = runTest {
+        fun plan(entries: String) = json("""{"actions":[],"reviews":{"set":{"extraEntryReviews.e1":{"decision":"approved"}},"remove":[]},$entries"removeRecordKeys":["review__extra__e1"],"changeCount":1,"refusedCount":0}""")
+        fun entry(list: String, index: String) = """"entries":[{"list":"$list","index":$index,"id":"e1","set":{"managerDecision":"approved","managerRevisedAmount":null}}],"""
+        for (wrong in listOf("", entry("expenseEntries", "2"), entry("expenseEntries", "-1"), entry("expenseEntries", "\"1\""), entry("priceWorkEntries", "0"))) {
+            val (undo, sink) = rig(rules(emptyMap(), "timesheetReviewerUndoPlan" to plan(wrong)))
+            assertEquals(wrong, ReviewerUndoOutcome.Stopped(ManagerSaveOutcome.RulesUnavailable), undo.undo(session, request))
+            assertTrue(wrong, sink.committedUpdates.isEmpty() && sink.committed.flatten().isEmpty())
+        }
+    }
+
     @Test fun noDecisionToPutBackWritesNothingMoreToTheSheet() = runTest {
-        val plan = json("""{"actions":[],"reviews":{"set":{},"remove":[]},"removeRecordKeys":[],"changeCount":0,"refusedCount":0}""")
+        val plan = json("""{"actions":[],"reviews":{"set":{},"remove":[]},"entries":[],"removeRecordKeys":[],"changeCount":0,"refusedCount":0}""")
         val (undo, sink) = rig(rules(emptyMap(), "timesheetReviewerUndoPlan" to plan))
         assertEquals(ReviewerUndoOutcome.Done(emptyList()), undo.undo(session, request))
         assertTrue(sink.committedUpdates.isEmpty() && sink.committed.flatten().isEmpty())

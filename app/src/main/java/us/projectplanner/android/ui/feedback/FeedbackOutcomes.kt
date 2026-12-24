@@ -259,7 +259,7 @@ object FeedbackOutcomes {
      * `OperativeTimesheetReviewView`'s sign sheet), ✓ ✕ ⚙ → the saved haptic (iOS `playSaved`); a second press plays nothing.
      */
     fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome): SaveFeedback? = when (result) {
-        ManagerSaveOutcome.Saved -> if (action is ManagerAction.SignOff) SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED) else saved
+        ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved -> if (action is ManagerAction.SignOff) SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED) else saved
         is ManagerSaveOutcome.BookingChanged -> saved
         ManagerSaveOutcome.Busy -> null
         else -> refused
@@ -272,7 +272,7 @@ object FeedbackOutcomes {
      */
     fun reviewBookings(result: ManagerSaveOutcome): SaveFeedback? = when (result) {
         is ManagerSaveOutcome.BookingChanged -> if (result.complete) saved else refused
-        ManagerSaveOutcome.Saved, ManagerSaveOutcome.Busy -> null
+        ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved, ManagerSaveOutcome.Busy -> null
         else -> refused
     }
 

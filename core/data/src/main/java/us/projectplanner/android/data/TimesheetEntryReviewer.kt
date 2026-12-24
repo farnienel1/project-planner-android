@@ -2,16 +2,16 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.data.write.RulebookWrite
-import us.projectplanner.android.data.write.StoredRows
+import us.projectplanner.android.data.write.SavePlanWrite
 import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.isTimesheetAwaitingSignOff
@@ -19,14 +19,12 @@ import us.projectplanner.android.rulebook.isTimesheetExported
 import us.projectplanner.android.rulebook.isTimesheetFullySigned
 import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
-import us.projectplanner.android.rulebook.parseTimesheetEntries
-import us.projectplanner.android.rulebook.parseTimesheetEntryReviews
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
-import us.projectplanner.android.rulebook.timesheetEntryId
-import us.projectplanner.android.rulebook.timesheetEntryReviewWriteFields
 import us.projectplanner.android.rulebook.timesheetLineReviewActionsAllowed
+import us.projectplanner.android.rulebook.timesheetLoadedSheet
+import us.projectplanner.android.rulebook.timesheetSavePlan
 
 /** The entry kinds as the rulebook names them (`timesheetEntryId`, `timesheetEntryFingerprint`). */
 object TimesheetEntryKinds {
@@ -94,6 +92,9 @@ fun hasSignedBookingsRecord(sheet: JsonObject): Boolean = (sheet["operativeSigne
 sealed interface EntryReviewOutcome {
     data object Saved : EntryReviewOutcome
 
+    /** The sheet already said so: nothing was written. */
+    data object AlreadySaved : EntryReviewOutcome
+
     /** Offline: [message] is `OFFLINE_ONLINE_ONLY_MESSAGE` (`approvals.timesheet_signing` is online only). Nothing written. */
     data class Offline(val message: String) : EntryReviewOutcome
 
@@ -103,6 +104,9 @@ sealed interface EntryReviewOutcome {
     /** The sheet or the entry is gone: [message] is `EDIT_OF_MISSING_DOCUMENT_MESSAGE`. Nothing written. */
     data class Gone(val message: String) : EntryReviewOutcome
 
+    /** The sheet changed after the page showed it: `timesheetSavePlan`'s words ([ManagerSaveOutcome.Changed]). Nothing written. */
+    data class Changed(val message: String) : EntryReviewOutcome
+
     /** The sheet changed meanwhile (signed off, exported, signature removed): no decision may be made now. Nothing written. */
     data object NoLongerDecidable : EntryReviewOutcome
 
@@ -111,20 +115,94 @@ sealed interface EntryReviewOutcome {
 }
 
 /**
- * A line manager's ✓ (approve) or ✕ (decline) on one price work or expense entry of someone's timesheet (parity A67;
- * iOS `OperativeTimesheetReviewView.updateExpenseDecision` / `updatePriceWorkDecision`, saved by
+ * The sheet a reviewer decides on where its labour cannot be shown ([SheetDetail.manager] null): no bookings, so no signed
+ * copy is made here. The twin of [ManagerSheetRequest]; the stored sheet is read fresh by the savers.
+ */
+data class EntryReviewRequest(
+    val documentId: String,
+    /** The person whose sheet it is (their users id). */
+    val personId: String,
+    /** Every id the person goes by (`personIdSet`). */
+    val ownerUserIds: List<String>,
+    /** The pay run, organisation days (`resolveTimesheetPeriod`): the plan's `period`. */
+    val startDayKey: String,
+    val endDayKey: String,
+    val who: SheetReviewer,
+    /** The sheet as the page showed it (`timesheetLoadedSheet`): see [ManagerSheetRequest.shown]. */
+    val shown: JsonObject,
+)
+
+/** The row [entryId] of [list] on this sheet (`timesheetLoadedSheet`), or null. */
+internal fun JsonObject.entryRow(list: String, entryId: String): JsonObject? =
+    (this[list] as? JsonArray)?.firstNotNullOfOrNull { raw -> (raw as? JsonObject)?.takeIf { it.text("id") == entryId } }
+
+/** This sheet with [decision] on its row [entryId] of [list], and no revised amount; null when it has no such row. */
+internal fun JsonObject.decided(list: String, entryId: String, decision: String): JsonObject? {
+    if (entryRow(list, entryId) == null) return null
+    return JsonObject(this + (list to JsonArray((this[list] as JsonArray).map { raw ->
+        val row = raw as? JsonObject
+        if (row?.text("id") != entryId) raw
+        else JsonObject(row + mapOf("managerDecision" to JsonPrimitive(decision), "managerRevisedAmount" to JsonNull))
+    })))
+}
+
+/** What [writeEntryReview] did. */
+internal sealed interface EntryReviewWrite {
+    data object Written : EntryReviewWrite
+
+    /** The sheet already said so. */
+    data object Unchanged : EntryReviewWrite
+
+    /** The plan refused it: the sheet changed after the page showed it. */
+    data class Changed(val message: String) : EntryReviewWrite
+}
+
+/**
+ * Writes [next], the page's sheet ([EntryReviewRequest.shown]) with one decision or amount on it, over [stored] as
+ * `timesheetSavePlan` says ([SavePlanWrite], `writeMetadataFields(uid, 'android')`): what another device stored since stays.
+ */
+internal suspend fun TransactionWriter.writeEntryReview(
+    engine: RulebookEngine, session: Session, request: EntryReviewRequest, path: String, stored: JsonObject, next: JsonObject, at: Long,
+): EntryReviewWrite {
+    val plan = engine.timesheetSavePlan(JsonObject(mapOf(
+        "stored" to stored,
+        "loaded" to request.shown,
+        "next" to next,
+        "writerUserId" to JsonPrimitive(session.uid),
+        "writerIsReviewer" to JsonPrimitive(request.who.reviewer),
+        "subjectHasLineManager" to JsonPrimitive(!request.who.subjectSelfSigned),
+        "organizationId" to JsonPrimitive(session.organizationId),
+        "userId" to JsonPrimitive(request.personId),
+        "documentId" to JsonPrimitive(request.documentId),
+        "ownerUserIds" to JsonArray(request.ownerUserIds.map(::JsonPrimitive)),
+        "timeZone" to JsonPrimitive(session.timeZone),
+        "period" to JsonObject(mapOf("startDayKey" to JsonPrimitive(request.startDayKey), "endDayKey" to JsonPrimitive(request.endDayKey))),
+        "nowMs" to JsonPrimitive(at),
+        "makingChanges" to JsonPrimitive(false),
+    ))) ?: noAnswer()
+    when (plan.text("action")) {
+        "update" -> Unit
+        "none" -> return EntryReviewWrite.Unchanged
+        "refused" -> return EntryReviewWrite.Changed(plan.text("refusal") ?: noAnswer())
+        // A stored sheet is never created again; any other answer is not one this save can write.
+        else -> noAnswer()
+    }
+    val write = SavePlanWrite.from(plan, { ms -> timestampOf(ms) }) { s, n -> timestamp(s, n) } ?: noAnswer()
+    val metadata = (plan["withWriteMetadata"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer()
+    update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
+    return EntryReviewWrite.Written
+}
+
+/**
+ * A line manager's ✓ (approve) or ✕ (decline) on one price work or expense entry of someone's timesheet, on a page without
+ * its labour (parity A67; iOS `OperativeTimesheetReviewView.updateExpenseDecision` / `updatePriceWorkDecision`, saved by
  * `TimesheetDraftStore.saveToCloud` as the reviewer). One Firestore transaction on `settings/{documentId}`:
  *
- * 1. the sheet is read fresh and [timesheetEntriesDecidable] asked again (nothing is written once it is signed off or
- *    exported elsewhere);
- * 2. every entry as `parseTimesheetEntries` reads it, the chosen one with the new decision and no revised amount, goes to
- *    `timesheetEntryReviewWriteFields` with the parsed stored reviews (`parseTimesheetEntryReviews`): its dotted
- *    `extraEntryReviews.{id}` fields are written (only the changed ones);
- * 3. the entry's inline `managerDecision` / `managerRevisedAmount` in the stored array is set too, as iOS writes the
- *    arrays (RULEBOOK §8: "still written for older builds"; an inline decision counts when it pays less, so without it a
- *    ✓ after an older ✕ would not take). The array is the stored one with only that entry's two fields changed, found by
- *    `timesheetEntryId`; every other row, and every stored instant ([StoredRows]), is written back as it was read;
- * 4. with `writeMetadataFields(uid, 'android')` and the server `updatedAt` ([FirestoreWriter.transaction]).
+ * 1. the sheet is read fresh (`timesheetLoadedSheet`) and [timesheetEntriesDecidable] asked again (nothing is written once
+ *    it is signed off or exported elsewhere); an entry that has gone meanwhile is [EntryReviewOutcome.Gone];
+ * 2. the decision is put on the sheet as the page showed it, with no revised amount;
+ * 3. `timesheetSavePlan` says what is written ([writeEntryReview]): the reviews that changed (`extraEntryReviews.{id}`) and
+ *    the decision inside the entry. An entry another device added, changed or deleted since stays as it is there.
  *
  * Online only: `offlineAvailability("approvals.timesheet_signing")` (iOS queues the reviewer's save offline: known issue
  * #152). The signed snapshot is never touched: a decision before the counter-signature has none to change.
@@ -137,72 +215,36 @@ class TimesheetEntryReviewer(
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private sealed interface Step {
-        data object Written : Step
+        data class Done(val write: EntryReviewWrite) : Step
         data object Gone : Step
         data object NotNow : Step
     }
 
-    suspend fun decide(session: Session, documentId: String, who: SheetReviewer, kind: String, entryId: String, decision: String): EntryReviewOutcome {
+    suspend fun decide(session: Session, request: EntryReviewRequest, kind: String, entryId: String, decision: String): EntryReviewOutcome {
         when (val g = gate.gate(ACTION, online.value)) {
             is ActionGate.Disabled -> return EntryReviewOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return EntryReviewOutcome.RulesUnavailable
             ActionGate.Enabled -> Unit
         }
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return EntryReviewOutcome.RulesUnavailable
-        val path = "organizations/${session.organizationId}/settings/$documentId"
-        val field = TimesheetEntryKinds.field(kind)
-        val reviewedAt = nowMs()
+        val path = "organizations/${session.organizationId}/settings/${request.documentId}"
+        val list = TimesheetEntryKinds.field(kind)
+        val at = nowMs()
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val sheet = read(path) ?: return@transaction Step.Gone
-            if (!(engine.timesheetEntriesDecidable(sheet, who) ?: noAnswer())) return@transaction Step.NotNow
-            val parsed = engine.parseTimesheetEntries(documentId, sheet, session.timeZone, session.organizationId) ?: noAnswer()
-            // iOS passes the expenses first, then the price work (`saveToCloud` `signedRows`).
-            val rows = listOf(TimesheetEntryKinds.EXPENSE to "expenseEntries", TimesheetEntryKinds.PRICE_WORK to "priceWorkEntries").flatMap { (rowKind, name) ->
-                (parsed[name] as? JsonArray)?.map { (it as? JsonObject ?: noAnswer()) to rowKind } ?: noAnswer()
-            }
-            if (rows.none { (row, rowKind) -> rowKind == kind && row.text("id") == entryId }) return@transaction Step.Gone
-            val entries = rows.map { (row, rowKind) ->
-                val chosen = rowKind == kind && row.text("id") == entryId
-                JsonObject(buildMap {
-                    put("id", row["id"] ?: JsonNull)
-                    put("amount", row["amount"] ?: JsonPrimitive(0))
-                    put("managerDecision", if (chosen) JsonPrimitive(decision) else row["managerDecision"] ?: JsonNull)
-                    put("managerRevisedAmount", if (chosen) JsonNull else row["managerRevisedAmount"] ?: JsonNull)
-                    row.text("reviewFingerprint")?.takeIf(String::isNotEmpty)?.let { put("reviewFingerprint", JsonPrimitive(it)) }
-                })
-            }
-            val stored = engine.parseTimesheetEntryReviews(sheet) ?: noAnswer()
-            // Not exported: `timesheetEntriesDecidable` said so on this same read.
-            val reviews = engine.timesheetEntryReviewWriteFields(sheet, stored, entries, session.uid, reviewedAt, exported = false, sheetDocId = documentId)
-                ?: noAnswer()
-            val storedRows = sheet[field] as? JsonArray ?: return@transaction Step.Gone
-            var inlineChanged = false
-            val inline = storedRows.mapIndexed { index, raw ->
-                val row = raw as? JsonObject ?: return@mapIndexed raw
-                val id = engine.timesheetEntryId(documentId, kind, index, row) ?: noAnswer()
-                if (id != entryId) return@mapIndexed row
-                // A row stored without an id gets the rulebook's id written on it (RULEBOOK §8; iOS keeps the id it
-                // read and writes it back with the row).
-                val changes = buildMap<String, JsonElement> {
-                    if (row.text("id").isNullOrBlank()) put("id", JsonPrimitive(id))
-                    if (row.text("managerDecision") != decision) put("managerDecision", JsonPrimitive(decision))
-                    if (row["managerRevisedAmount"].let { it != null && it !is JsonNull }) put("managerRevisedAmount", JsonNull)
-                }
-                if (changes.isEmpty()) row else JsonObject(row + changes).also { inlineChanged = true }
-            }
-            // Nothing changes (the rulebook wrote no review field and the row already says so): nothing is written.
-            if (reviews.isEmpty() && !inlineChanged) return@transaction Step.Written
-            if (inlineChanged) {
-                val (array, tokens) = StoredRows.tokenized(JsonArray(inline)) { seconds, nanos -> timestamp(seconds, nanos) }
-                update(path, RulebookWrite(JsonObject(reviews + (field to array))), withMetadata = true, tokens = tokens)
-            } else {
-                update(path, RulebookWrite(reviews), withMetadata = true)
-            }
-            Step.Written
+            val stored = read(path) ?: return@transaction Step.Gone
+            if (!(engine.timesheetEntriesDecidable(stored, request.who) ?: noAnswer())) return@transaction Step.NotNow
+            val sheet = engine.timesheetLoadedSheet(stored, request.documentId, session.timeZone, request.ownerUserIds, at) ?: noAnswer()
+            if (sheet.entryRow(list, entryId) == null) return@transaction Step.Gone
+            val next = request.shown.decided(list, entryId, decision) ?: noAnswer()
+            Step.Done(writeEntryReview(engine, session, request, path, stored, next, at))
         }
         return when (result) {
-            is TransactionResult.Committed -> when (result.value) {
-                Step.Written -> EntryReviewOutcome.Saved
+            is TransactionResult.Committed -> when (val step = result.value) {
+                is Step.Done -> when (val write = step.write) {
+                    EntryReviewWrite.Written -> EntryReviewOutcome.Saved
+                    EntryReviewWrite.Unchanged -> EntryReviewOutcome.AlreadySaved
+                    is EntryReviewWrite.Changed -> EntryReviewOutcome.Changed(write.message)
+                }
                 Step.Gone -> EntryReviewOutcome.Gone(gone)
                 Step.NotNow -> EntryReviewOutcome.NoLongerDecidable
             }

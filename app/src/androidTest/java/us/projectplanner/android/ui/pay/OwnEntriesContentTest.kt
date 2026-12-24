@@ -66,7 +66,7 @@ class OwnEntriesContentTest {
     private val lateConfirm = "Your line manager has signed this timesheet. They approve this separately."
     private val receipt = buildJsonObject { put("name", "Parking ticket"); put("path", "claims/ticket.jpg"); put("kind", "photo") }
     private val open = OwnSheetEntries(
-        request = OwnEntriesRequest("timesheet_sam_1", "sam", listOf("sam"), "2026-12-01", "2026-12-15", selfSigned = false),
+        request = OwnEntriesRequest("timesheet_sam_1", "sam", listOf("sam"), "2026-12-01", "2026-12-15", selfSigned = false, shown = null),
         mayAdd = true, mayAddLate = false, mayEdit = true, lockedMessage = null, changeWarning = null,
         words = OwnEntryWords(lateConfirm, "Delete this entry?", "Edit", "Delete", "Only a receipt name was kept."), late = emptyList(),
         starts = mapOf(OwnEntryRef("expense", "e1") to OwnEntryStart(OwnEntryInput("Parking", "", "", "12", "2026-12-04"), listOf(receipt))),

@@ -46,7 +46,7 @@ class ManagerBookingEditorTest {
         managerSiteBookings = emptyList(), operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = json("""{"name":"Acme"}"""),
         bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
     )
-    private val request = ManagerSheetRequest(docId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), null)
+    private val request = ManagerSheetRequest(docId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), shown = JsonObject(emptyMap()))
     private fun line(id: String) = ManagerLabourLine(id, "2026-11-23", "J-1 · Station Rd", "07:00–19:00", "", false, false, "", "£255.00", null, canApprove = true, canRemoveBooking = true, canEditBooking = true)
     private val standard = line("op-b9-normal")
     private val overtime = line("op-b9-ot")

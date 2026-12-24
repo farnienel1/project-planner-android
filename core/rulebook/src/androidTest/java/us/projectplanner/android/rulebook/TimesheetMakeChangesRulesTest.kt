@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 
 /**
  * Correcting a timesheet after sign-off (TimesheetMakeChangesRules.kt) and ⚙ on a labour line, answered by the real packed
- * rulebook (RULEBOOK §8 1.72.0, 1.76.0, 1.77.0, 1.90.0, 1.167.0).
+ * rulebook (RULEBOOK §8 1.72.0, 1.76.0, 1.77.0, 1.90.0, 1.167.0, 1.173.0).
  */
 @RunWith(AndroidJUnit4::class)
 class TimesheetMakeChangesRulesTest {
@@ -157,6 +157,31 @@ class TimesheetMakeChangesRulesTest {
         assertEquals("B1", after.value.text("restoredFrom"))
         val restored = sheet.with(REVIEWER_BOOKING_EDITS to JsonObject(mapOf(before.key to before.value, after.key to after.value)))
         assertEquals("nothing is left to cancel", false, engine.timesheetReviewerCancelChangesOffered(restored))
+    }
+
+    /** RULEBOOK §8 1.173.0 (P785): the decision the entry itself keeps goes back with its review, by its place in the stored list. */
+    @Test fun anEntrysOwnDecisionGoesBackToo() = runTest {
+        fun decision(word: String, amount: String) = """{"decision":"$word","revisedAmount":$amount,"reviewedAmount":12.5,"reviewedByUserId":"m1","reviewedAtMs":1796202000000}"""
+        fun entry(id: String, word: String) = """{"id":"$id","title":"Parking","amount":12.5,"managerDecision":"$word","managerRevisedAmount":null}"""
+        // E1 was declined in Make changes: [record] is what the save kept of before.
+        suspend fun plan(record: String, others: String = """"E0":${decision("approved", "null")},"""): ReviewerUndoPlan {
+            val sheet = JsonObject(signedOff + json(
+                """{"expenseEntries":[${entry("E0", "approved")},${entry("E1", "declined")}],"extraEntryReviews":{$others"E1":${decision("declined", "null")}},
+                    "$REVIEWER_BOOKING_EDITS":{"review__extra__e1":{"kind":"extraReview","entryId":"E1","editedBy":"m1","forSignedAtMs":1796115600000,"forManagerSignedAtMs":1796202000000,$record}}}""",
+            ))
+            return engine.timesheetReviewerUndoPlan(sheet, emptyList(), zone)!!
+        }
+        fun back(word: String, amount: String) = listOf(ReviewerUndoEntry("expenseEntries", 1, json("""{"managerDecision":"$word","managerRevisedAmount":$amount}""")))
+
+        val now = plan(""""before":${decision("approved", "null")},"beforeEntry":{"managerDecision":"approved","managerRevisedAmount":null}""")
+        assertEquals(back("approved", "null"), now.entries)
+        assertEquals(listOf(setOf("extraEntryReviews.E1"), emptySet<String>()), listOf(now.reviewSet.keys, now.reviewRemove.toSet()))
+        assertEquals(listOf("review__extra__e1"), now.removeRecordKeys)
+        assertEquals("kept before 1.173.0: as the review it replaced", back("edited", "9"), plan(""""before":${decision("edited", "9")}""").entries)
+        assertEquals("neither is known: it stays", emptyList<ReviewerUndoEntry>(), plan(""""before":null""").entries)
+        val none = plan(""""before":null,"beforeReviews":false,"beforeEntry":{"managerDecision":"edited","managerRevisedAmount":20}""", others = "")
+        assertEquals("the sheet had no reviews: it has none again", listOf("extraEntryReviews"), none.reviewRemove)
+        assertEquals(back("edited", "20"), none.entries)
     }
 
     @Test fun nothingChangedOffersNothingToCancel() = runTest {
