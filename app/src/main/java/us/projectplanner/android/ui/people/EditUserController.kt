@@ -232,8 +232,8 @@ data class EditUserUi(
     val entitlement: LeaveEntitlementUi? = null,
 ) {
     /**
-     * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (`editUserAccess` may edit, not the
-     * Super Admin, `userDeleteRefusal` null) and this page can delete.
+     * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (not the Super Admin,
+     * `userDeleteRefusal` null) and this page can delete.
      */
     val showsDelete: Boolean get() = loaded.canDelete
 

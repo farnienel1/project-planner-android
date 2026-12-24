@@ -938,10 +938,18 @@ fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPC
 /**
  * Initials in a navy circle, for people rows. [rounded] where the iOS twin's initials are rounded bold
  * (`InvoicingView.swift:5531–5534`). [shrink]: the initials shrink at the largest text rather than break in two.
+ * [initials]: [nameInitials] where iOS draws `PlannerUIInitials.from`; else the first two words' letters, as iOS's pay
+ * pages (`InvoicingView.initials(for:)`).
  */
 @Composable
-fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy, rounded: Boolean = false, shrink: Boolean = rounded) {
-    val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+fun Avatar(
+    name: String,
+    size: Dp = 36.dp,
+    background: Color = PPColor.Navy,
+    rounded: Boolean = false,
+    shrink: Boolean = rounded,
+    initials: String = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
+) {
     Box(Modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
         // No line limit, as iOS (its initials `Text` has none), in the fixed circle (iOS `.frame(width: 40, height: 40)`).
         // Rounded (Nunito's wider initials), or where asked: they shrink at the largest text until they fit whole rather
