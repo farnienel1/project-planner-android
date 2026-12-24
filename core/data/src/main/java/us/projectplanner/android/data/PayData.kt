@@ -1377,7 +1377,7 @@ class PayData(
                     ),
                 ) { engine.formatMoney(it, b.currency) } ?: return unavailable
             }
-            OwnSheetSigning(engine, zone).build(request, loaded, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
+            OwnSheetSigning(engine, zone).build(request, loaded, rows.documents.isNotEmpty(), labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
         } else null
         val labourOffline = (labourRead as? OwnLabourRead.Ready)?.offline == true
         return PayLoad.Ready(

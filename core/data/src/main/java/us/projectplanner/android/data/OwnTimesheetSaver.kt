@@ -20,6 +20,7 @@ import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.TIMESHEET_REVISION_DRAFT_REFUSED
+import us.projectplanner.android.rulebook.TIMESHEET_SIGN_CHANGED
 import us.projectplanner.android.rulebook.TimesheetSnapshotActions
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -43,7 +44,7 @@ import us.projectplanner.android.rulebook.timesheetSignedSnapshot
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetSnapshotStep
 
-/** The sheet a signature is asked for, and the inputs its figures came from. The sheet itself is read fresh by the saver. */
+/** The sheet a signature is asked for, and the inputs its figures come from, as the page has them when Sign is pressed. */
 data class OwnSignRequest(
     val documentId: String,
     /** The person whose sheet it is: the signed-in person (`users/{uid}`). */
@@ -55,6 +56,19 @@ data class OwnSignRequest(
     val endDayKey: String,
     /** The bookings, pay and people the page's figures came from. */
     val inputs: OwnLabourInputs,
+)
+
+/**
+ * What was on the page when the person opened it to sign (RULEBOOK §8 1.167.0, P601: they sign the figures they saw).
+ * Kept while the page is open, whatever arrives meanwhile: the signature goes on this, and the save compares it.
+ */
+data class SignShown(
+    /** The sheet on the page (`timesheetLoadedSheet`; the empty sheet when nothing was stored). */
+    val sheet: JsonObject,
+    /** Whether anything was stored then. */
+    val stored: Boolean,
+    /** `signedTimesheetBookingRecord` of the live lines and bookings. */
+    val bookings: JsonArray,
 )
 
 /** What pressing the sign button came to. The screen words each one. */
@@ -72,6 +86,12 @@ sealed interface SignOutcome {
 
     /** The rulebook refused it, in its own words (a draft revision, `timesheetSavePlan`'s `refusal`). Nothing written. */
     data class Refused(val message: String) : SignOutcome
+
+    /**
+     * The sheet or its bookings are not what they were when the person opened it to sign: [message] is
+     * `TIMESHEET_SIGN_CHANGED_MESSAGE`. Nothing written, and this signature is never sent again: the person signs the new figures.
+     */
+    data class Changed(val message: String) : SignOutcome
 
     /** Already signed, or not this person's sheet to sign. Nothing written. */
     data object NotNow : SignOutcome
@@ -93,15 +113,15 @@ sealed interface SignOutcome {
  * Before the write, every input must have loaded (`timesheetSnapshotReady`, and the people): otherwise nothing is
  * signed. Then one Firestore transaction on `settings/{documentId}`, in the iPhone's order:
  *
- * 1. the sheet is read fresh (`timesheetLoadedSheet`; nothing stored reads as the empty sheet) and signed as it stands, as
- *    web and iOS do, also when another device changed it since the page was drawn: the rulebook has no rule for that yet
- *    (proposal P601). What was changed there stays;
+ * 1. the sheet is read fresh (`timesheetLoadedSheet`; nothing stored reads as the empty sheet);
  * 2. a line manager's draft revision is refused (`timesheetRevisionDraftState`), and a sheet already signed that does not
  *    wait for them is left alone (`signedTimesheetChangeForPeriod`, `signedTimesheetActions`);
- * 3. `timesheetOwnerSignNext` puts the signature and the bookings signed on it, from `timesheetPayrollLines`;
+ * 3. `timesheetOwnerSignNext` puts the signature on the sheet as it was on the page when they opened it to sign
+ *    ([SignShown]), with the bookings as they are now, from `timesheetPayrollLines`;
  * 4. `timesheetSnapshotStep` and `timesheetSignedSnapshot` build, keep or clear the signed copy;
- * 5. `timesheetSavePlan` says what is written, and it is written as it says ([SavePlanWrite]) with
- *    `writeMetadataFields(uid, 'android')`.
+ * 5. `timesheetSavePlan` compares the stored sheet and the bookings with what the page showed (1.167.0, P601) and says what
+ *    is written, and it is written as it says ([SavePlanWrite]) with `writeMetadataFields(uid, 'android')`. When something
+ *    they sign for changed meanwhile it refuses, nothing is written and the signature is dropped ([SignOutcome.Changed]).
  *
  * Once the server has it, [notices] tells the line manager. Any rule without an answer ends it with nothing written.
  *
@@ -125,6 +145,7 @@ class OwnTimesheetSaver(
         data class Written(val revision: Int) : Step
         data object NotNow : Step
         data class Refused(val message: String) : Step
+        data class Changed(val message: String) : Step
     }
 
     /** What the runs of one press's transaction came to so far. */
@@ -150,20 +171,22 @@ class OwnTimesheetSaver(
         /** The id the document is filed under (web `timesheetSaveTarget`); the person's own when it names none. */
         val subjectId: String,
         val draftRefused: String,
+        val changed: String,
     )
 
-    suspend fun sign(session: Session, request: OwnSignRequest, signaturePngBase64: String): SignOutcome {
+    /** [shown] is what was on the page when it was opened to sign, [request] what the page has now. */
+    suspend fun sign(session: Session, request: OwnSignRequest, shown: SignShown, signaturePngBase64: String): SignOutcome {
         if (!signing.compareAndSet(false, true)) return SignOutcome.AlreadySigning
         return scope.async {
             try {
-                signOnce(session, request, signaturePngBase64)
+                signOnce(session, request, shown, signaturePngBase64)
             } finally {
                 signing.set(false)
             }
         }.await()
     }
 
-    private suspend fun signOnce(session: Session, request: OwnSignRequest, signature: String): SignOutcome {
+    private suspend fun signOnce(session: Session, request: OwnSignRequest, shown: SignShown, signature: String): SignOutcome {
         when (val g = gate.gate(TimesheetEntryReviewer.ACTION, online.value)) {
             is ActionGate.Disabled -> return SignOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return SignOutcome.RulesUnavailable
@@ -191,7 +214,7 @@ class OwnTimesheetSaver(
         val at = nowMs()
         val path = "organizations/${session.organizationId}/settings/${request.documentId}"
         val runs = Runs()
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { signSheet(session, request, prepared, signature, at, path, runs) }
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { signSheet(session, request, shown, prepared, signature, at, path, runs) }
         fun signed(step: Step.Written): SignOutcome {
             notices.submitted(session, SubmittedTimesheet(prepared.person, request.startDayKey, step.revision, at))
             return SignOutcome.Signed
@@ -200,6 +223,7 @@ class OwnTimesheetSaver(
             is Step.Written -> signed(step)
             Step.NotNow -> SignOutcome.NotNow
             is Step.Refused -> SignOutcome.Refused(step.message)
+            is Step.Changed -> SignOutcome.Changed(step.message)
         }
         runs.found?.let { return signed(it) }
         val refused = (result as? TransactionResult.Failed)?.takeIf { it.code in REFUSED }
@@ -234,11 +258,12 @@ class OwnTimesheetSaver(
             name = engine.personSignatureName(person) ?: return null,
             subjectId = subject.ifBlank { request.personId },
             draftRefused = engine.textConstant(TIMESHEET_REVISION_DRAFT_REFUSED) ?: return null,
+            changed = engine.textConstant(TIMESHEET_SIGN_CHANGED) ?: return null,
         )
     }
 
     private suspend fun TransactionWriter.signSheet(
-        session: Session, request: OwnSignRequest, prepared: Prepared, signature: String, at: Long, path: String, runs: Runs,
+        session: Session, request: OwnSignRequest, shown: SignShown, prepared: Prepared, signature: String, at: Long, path: String, runs: Runs,
     ): Step {
         val stored = read(path)
         val sheet = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, session.timeZone, request.ownerUserIds, at)
@@ -260,14 +285,18 @@ class OwnTimesheetSaver(
         val actions = engine.signedTimesheetActions(change) ?: noAnswer()
         if ((engine.timesheetPersonSigned(sheet) ?: noAnswer()) && !actions.personMaySignAgain) return Step.NotNow
 
+        // A sheet stored since a page with none: signing changes no note, so the note found is the note given back (the plan
+        // would write the page's empty one over it: P763).
+        val page = if (shown.stored || stored == null) shown.sheet else JsonObject(shown.sheet + ("managerNote" to (sheet["managerNote"] ?: noAnswer())))
         val signed = engine.timesheetOwnerSignNext(
-            sheet, at, prepared.name, signature, prepared.liveLines, prepared.liveBookings, prepared.selfSigned,
+            page, at, prepared.name, signature, prepared.liveLines, prepared.liveBookings, prepared.selfSigned,
         ) ?: noAnswer()
         val next = withSignedCopy(session, request, prepared, signed, actions.rebuildSnapshot, exportedAtStored, at)
         val plan = engine.timesheetSavePlan(JsonObject(mapOf(
             "stored" to (stored ?: JsonNull),
-            "loaded" to (if (stored == null) JsonNull else sheet),
+            "loaded" to (if (shown.stored) shown.sheet else JsonNull),
             "next" to next,
+            "bookingsShown" to shown.bookings,
             "writerUserId" to JsonPrimitive(session.uid),
             "writerIsReviewer" to JsonPrimitive(false),
             "subjectHasLineManager" to JsonPrimitive(!prepared.selfSigned),
@@ -282,7 +311,7 @@ class OwnTimesheetSaver(
         ))) ?: noAnswer()
         val write = when (plan.text("action")) {
             "create", "update" -> SavePlanWrite.from(plan, { ms -> timestampOf(ms) }) { s, n -> timestamp(s, n) } ?: noAnswer()
-            "refused" -> return Step.Refused(plan.text("refusal") ?: noAnswer())
+            "refused" -> return (plan.text("refusal") ?: noAnswer()).let { if (it == prepared.changed) Step.Changed(it) else Step.Refused(it) }
             // A new signature always changes the sheet, so `none` is not an answer this save can call signed.
             else -> noAnswer()
         }

@@ -33,7 +33,6 @@ import us.projectplanner.android.data.EntryReviewOutcome
 import us.projectplanner.android.data.AmountEditOutcome
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
-import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.SignPage
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
@@ -55,6 +54,7 @@ import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
 import java.util.Locale
@@ -256,29 +256,29 @@ class PayViewModel @Inject constructor(
         }
     }
 
+    /** The person opened the sheet [documentId] to sign it (again): the last refusal's words are answered, unless they ask whether it was saved. */
+    fun signOpened(documentId: String) {
+        signState.value = signState.value.opened(documentId)
+    }
+
     /**
      * The person signs the sheet [page] showed them, with [drawing] (base64 PNG): [OwnTimesheetSaver], online only, one
-     * press at a time; the save and its notice finish in the app's scope when the page goes. [onSigned] runs once the server has it; a refusal's words stay until the next press.
+     * press at a time; the save and its notice finish in the app's scope when the page goes. [onDone] closes the Sign
+     * Timesheet page: once the server has the signature, or when what they sign for changed since they opened it
+     * ([SignOutcome.Changed]), so the drawing goes and the next one is made under the figures the sheet shows now. Any
+     * other refusal keeps the page and its drawing; its words stay until the page is opened again.
      */
-    fun sign(page: SignPage, drawing: String, onSigned: () -> Unit) {
+    fun sign(page: SignPage, drawing: String, onDone: () -> Unit) {
         val session = session ?: return
         if (signState.value.saving) return
         val sheetId = page.request.documentId
         signState.value = SheetSignUi(documentId = sheetId, saving = true)
         viewModelScope.launch {
-            val outcome = ownSaver.sign(session, page.request, drawing)
-            val message = when (outcome) {
-                SignOutcome.Signed, SignOutcome.AlreadySigning -> null
-                is SignOutcome.Offline -> outcome.message
-                SignOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
-                is SignOutcome.NotLoaded -> outcome.message
-                is SignOutcome.Refused -> outcome.message
-                SignOutcome.NotNow -> context.getString(R.string.pay_sign_not_now)
-                is SignOutcome.Failed -> outcome.message
-                SignOutcome.Unconfirmed -> context.getString(R.string.pay_sign_unconfirmed)
-            }
-            signState.value = SheetSignUi(documentId = sheetId, message = message, untilSigned = outcome == SignOutcome.Unconfirmed)
-            if (outcome == SignOutcome.Signed) onSigned()
+            val outcome = ownSaver.sign(session, page.request, page.shown, drawing)
+            val answer = SignAnswer.of(sheetId, outcome, context::getString)
+            Feedback.play(FeedbackOutcomes.ownSignature(outcome))
+            signState.value = answer.ui
+            if (answer.closesPage) onDone()
         }
     }
 

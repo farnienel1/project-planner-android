@@ -10,6 +10,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.ClashApprovalResult
 import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeletionOutcome
@@ -204,6 +205,16 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.catalogue(CatalogueSave.Invalid("x")))
         assertEquals(savedHaptic, FeedbackOutcomes.accountDeletion(DeletionOutcome.Deleted))
         assertEquals(refused, FeedbackOutcomes.accountDeletion(DeletionOutcome.Refused("no")))
+    }
+
+    /** iOS `markTimesheetSigned`: `timesheetSigned` once the save has answered, else `actionRefused`. */
+    @Test fun signingYourOwnTimesheet() {
+        assertEquals(FeedbackEvent.TIMESHEET_SIGNED, FeedbackOutcomes.ownSignature(SignOutcome.Signed))
+        assertNull("the press did nothing", FeedbackOutcomes.ownSignature(SignOutcome.AlreadySigning))
+        for (not in listOf(
+            SignOutcome.Offline("x"), SignOutcome.RulesUnavailable, SignOutcome.NotLoaded("x"), SignOutcome.Refused("x"), SignOutcome.Changed("x"),
+            SignOutcome.NotNow, SignOutcome.Failed("x"), SignOutcome.Unconfirmed,
+        )) assertEquals("$not", FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.ownSignature(not))
     }
 
     @Test fun claimsAndOvertime() {

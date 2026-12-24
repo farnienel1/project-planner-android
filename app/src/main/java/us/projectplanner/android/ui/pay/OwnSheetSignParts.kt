@@ -65,6 +65,7 @@ import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetSigning
 import us.projectplanner.android.data.SignOffer
+import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.SignPage
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
@@ -86,7 +87,12 @@ internal data class SheetSignActions(
     /** The Sign Timesheet page is open. */
     val open: Boolean = false,
     val onOpen: (Boolean) -> Unit = {},
-    /** The confirm button: the page as it stood, and the drawing (base64 PNG). */
+    /** A save of the person's own on this sheet is under way: signing is not opened until it is answered. */
+    val waiting: Boolean = false,
+    /**
+     * The confirm button: the page as it was when it opened ([SignPage.shown]) with the sheet's inputs as they are now
+     * ([SignPage.request]), and the drawing (base64 PNG).
+     */
     val onSign: (SignPage, String) -> Unit = { _, _ -> },
 )
 
@@ -96,6 +102,37 @@ internal data class SheetSignActions(
  */
 data class SheetSignUi(val documentId: String? = null, val saving: Boolean = false, val message: String? = null, val untilSigned: Boolean = false) {
     fun forSheet(sheetId: String): SheetSignUi = if (documentId == sheetId) this else SheetSignUi()
+
+    /** The sheet [sheetId] is opened to be signed (again): the last refusal is answered, unless it asks whether it was saved. */
+    fun opened(sheetId: String): SheetSignUi = if (documentId == sheetId && !saving && !untilSigned) SheetSignUi() else this
+}
+
+/** What one press of the confirm button leaves on the screen: its words, and whether the Sign Timesheet page closes. */
+internal data class SignAnswer(val ui: SheetSignUi, val closesPage: Boolean) {
+    companion object {
+        /**
+         * The page closes once the server has the signature, and when what they sign for changed since they opened it
+         * ([SignOutcome.Changed]): the drawing goes with it. Any other refusal keeps the page and its drawing.
+         */
+        fun of(sheetId: String, outcome: SignOutcome, words: (Int) -> String): SignAnswer = SignAnswer(
+            SheetSignUi(
+                documentId = sheetId,
+                message = when (outcome) {
+                    SignOutcome.Signed, SignOutcome.AlreadySigning -> null
+                    is SignOutcome.Offline -> outcome.message
+                    SignOutcome.RulesUnavailable -> words(R.string.engine_failed)
+                    is SignOutcome.NotLoaded -> outcome.message
+                    is SignOutcome.Refused -> outcome.message
+                    is SignOutcome.Changed -> outcome.message
+                    SignOutcome.NotNow -> words(R.string.pay_sign_not_now)
+                    is SignOutcome.Failed -> outcome.message
+                    SignOutcome.Unconfirmed -> words(R.string.pay_sign_unconfirmed)
+                },
+                untilSigned = outcome == SignOutcome.Unconfirmed,
+            ),
+            closesPage = outcome == SignOutcome.Signed || outcome is SignOutcome.Changed,
+        )
+    }
 }
 
 /** The bottom of the person's own sheet: the note, then the button, the words that hold it, or the signatures. */
@@ -116,6 +153,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
         is SignOffer.Open -> item {
             Button(
                 onClick = { actions.onOpen(true) },
+                enabled = !actions.waiting,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("pay.sheet.sign"),
@@ -180,13 +218,16 @@ private fun SignWarning(text: String, tag: String) {
 private class OfferedPage(val page: SignPage, val period: String, val counterSigned: Boolean)
 
 /**
- * The Sign Timesheet page over the sheet, while it is open. When the sheet cannot be signed for the moment (the signal
- * went, so its bookings or the whole sheet load again) the page stays as last offered, drawing and all, with the reason
- * and no confirm. It goes once the sheet is signed or is no longer the person's to sign.
+ * The Sign Timesheet page over the sheet, while it is open. It keeps the figures it opened with and the drawing made under
+ * them, whatever the sheet behind it loads meanwhile (RULEBOOK §8 1.167.0: a person signs the figures they saw): the save
+ * compares the two and refuses, with the message, when something changed. When the sheet cannot be signed for the moment
+ * (the signal went, so its bookings or the whole sheet load again) the page stays too, with the reason and no confirm. It
+ * goes once the sheet is signed or is no longer the person's to sign.
  */
 @Composable
 internal fun SignTimesheetSheet(state: PageState<SheetDetail>, actions: SheetSignActions) {
     val last = remember { arrayOfNulls<OfferedPage>(1) }
+    val opened = remember { arrayOfNulls<OfferedPage>(1) }
     val sheet = (state as? PageState.Ready)?.value
     val offer = sheet?.signing?.offer
     if (sheet != null && offer is SignOffer.Open) {
@@ -198,20 +239,24 @@ internal fun SignTimesheetSheet(state: PageState<SheetDetail>, actions: SheetSig
         else -> (offer as? SignOffer.Held)?.message
     }
     if (held == null && offer !is SignOffer.Open) last[0] = null
-    val shown = last[0] ?: return
-    if (!actions.open) return
+    val now = last[0]
+    if (now == null || !actions.open) {
+        opened[0] = null
+        return
+    }
+    val shown = opened[0] ?: now.also { opened[0] = it }
     Dialog(onDismissRequest = { actions.onOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         SignTimesheetContent(
             page = shown.page, period = shown.period, counterSigned = shown.counterSigned,
-            ui = actions.ui, onBack = { actions.onOpen(false) }, onSign = { drawing -> actions.onSign(shown.page, drawing) }, held = held,
+            ui = actions.ui, onBack = { actions.onOpen(false) }, onSign = { drawing -> actions.onSign(shown.page.copy(request = now.page.request), drawing) }, held = held,
         )
     }
 }
 
 /**
  * iOS `SignTimesheetView`: "You're approving" with the period, the figures and the navy total, the line manager's changes
- * when there are any, the signature, the statement and the confirm button. The figures follow the sheet while the page is
- * open; when they or the changes move, the drawing is cleared, so a drawing belongs to the figures it was made under.
+ * when there are any, the signature, the statement and the confirm button. A drawing belongs to the figures it was made
+ * under: given others, the page clears it ([SignTimesheetSheet] keeps the figures it opened with).
  * [held]: why it cannot be signed just now; the drawing stays and the confirm button waits.
  */
 @Composable
