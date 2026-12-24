@@ -23,4 +23,9 @@ Android does not open Edit user for such a member until this is answered (known 
 company and the field group, and answers `users`, this company's own record (with its path and fields), or refused with its
 message. `firestore.rules` must allow the same.
 
+**A small second one:** somebody whose users document stores no company is treated as at home wherever they are listed, by web
+(`fetchOrganisationRoster`) and the iPhone (`fieldMissing`) each in its own code, while `isHomeOrganization` answers no.
+Android asks `organizationLineManagerFields` (source `users`), the only export that says so. Please export one answer to
+"whose document is this here" for the roster, the level and the line manager.
+
 **Contract samples:** at home; away with an admin of this company only; away with an admin of both; no home company stored.

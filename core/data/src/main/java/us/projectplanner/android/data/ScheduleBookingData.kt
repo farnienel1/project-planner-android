@@ -235,7 +235,7 @@ class ScheduleBookingData(
     private val jobCollection: String,
     /** The stored `users` documents ([OrganizationData.storedRoster]), with whether the listener failed. */
     private val storedUsers: Flow<PlannedRows> =
-        sources.org.storedRoster,
+        sources.org.storedRoster.map { it.rows }.distinctUntilChanged(),
 ) : ScheduleBookingSource {
     private val org = sources.org
     private val zone get() = sources.zone

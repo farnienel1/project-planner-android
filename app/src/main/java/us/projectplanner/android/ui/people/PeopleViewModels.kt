@@ -132,6 +132,8 @@ sealed interface ManageUsersUi {
         val missingLevelMessage: String,
         val accountTypeSync: AccountTypeSyncUi = AccountTypeSyncUi.Hidden,
         val payRate: PayRateUi = PayRateUi.Hidden,
+        /** Those at home in another company: a notice's name opens their page, not Edit user (known issue #734). */
+        val visitingIds: Set<String> = emptySet(),
     ) : ManageUsersUi
 }
 
@@ -331,6 +333,7 @@ class ManageUsersViewModel @Inject constructor(
             missingLevelMessage = ready.missingLevelMessage,
             accountTypeSync = if (ready.viewerIsAdmin) accountTypeSyncUi(ready.accountTypeSync) else AccountTypeSyncUi.Hidden,
             payRate = if (ready.viewerIsAdmin) payRateUi(ready.payRate) else PayRateUi.Hidden,
+            visitingIds = ready.visitingIds,
         )
     }
 }

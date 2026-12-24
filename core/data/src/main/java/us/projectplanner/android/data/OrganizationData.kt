@@ -51,7 +51,6 @@ import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.parseSubcontractors
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.personIdSet
-import us.projectplanner.android.rulebook.rosterAnchors
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
@@ -104,6 +103,12 @@ data class ReadViewer(
     /** `operativeOwnLeaveEnabled(config, org)`. */
     val operativeOwnLeave: Boolean,
 )
+
+/**
+ * Everyone on the company's roster as stored ([rows]). [visitingIds]: those whose home is another company, by the
+ * rulebook's answer ([personHere]).
+ */
+data class StoredRoster(val rows: PlannedRows, val visitingIds: Set<String>)
 
 /** Where the viewer is. */
 sealed interface ViewerState {
@@ -227,6 +232,7 @@ class OrganizationData(
         .filterNotNull()
         .onStart { emit(LeaveDefaultsMap(session.annualLeaveDefaults)) }
         .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
 
     /**
      * This company's own names for its people (`organizations/{orgId}/memberNames`, RULEBOOK §11 "Names per organisation"),
@@ -237,99 +243,125 @@ class OrganizationData(
         emit(null)
         val collection = engine.memberNamesCollection() ?: return@flow
         emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.ifEmpty { null } })
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
     /**
      * This company's line managers for its visiting members (`organizations/{orgId}/memberLineManagers`, RULEBOOK §8, §11), as
-     * stored; none until they are read, or while the read is refused, as iOS `UserStore.listenToMemberLineManagers`.
+     * stored; null until they are read, none while the read is refused, as iOS `UserStore.listenToMemberLineManagers`.
      */
-    private val memberLineManagers: Flow<List<StoredDocument>> = flow {
+    private val memberLineManagers: Flow<List<StoredDocument>?> = flow {
         val collection = engine.memberLineManagersCollection() ?: return@flow
-        emitAll(listener.listen(org, all(collection)).map { it.documents })
+        emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.takeIf { it.isNotEmpty() || rows.serverAnswered } })
     }.distinctUntilChanged()
 
-    /** The people on the roster whom the users list does not give, with their `members` entry and the company's creator. */
-    private data class Visitors(val roles: Map<String, String?>, val creatorUserId: String?)
+    /** The people the users list does not give, as this company has them (null: no answer); [whole] once each has been asked for. */
+    private data class Unlisted(val people: List<PersonHere>?, val whole: Boolean)
+
+    /** The roster as read; [rows] null: the rulebook had no answer. [visitingIds], [whole]: as [StoredRoster] and [wholeRoster] say. */
+    private data class RosterRead(val rows: PlannedRows?, val visitingIds: Set<String>, val whole: Boolean)
 
     /**
-     * `rosterMembersForOrganization`'s `unreadIds`: everyone the company's `members` lists and its creator, less those
-     * [listed]. Null: no answer. Nobody is asked about while the organisation's document names no one.
+     * [person] as this company has them. The signed-in person is as their session has them here (`organizationSessionUser`:
+     * their membership's level and toggles, RULEBOOK §14); everybody else at the level the company's `members` gives
+     * ([personHere]), since only the person may read their membership. Null: no answer.
      */
-    private suspend fun visitors(listed: PlannedRows, organization: JsonObject): Visitors? {
-        val members = organization["members"] as? JsonObject
-        val creator = organization.text("creatorUserId")
-        if (members.isNullOrEmpty() && creator.isNullOrBlank()) return Visitors(emptyMap(), null)
-        val people = listed.documents.map { rosterFields(JsonObject(it.data + ("id" to JsonPrimitive(it.id)))) }
-        val anchors = engine.rosterAnchors(org, people, members, creator, session.uid, emptyList()) ?: return null
-        return Visitors(anchors.unreadIds.associateWith { members?.text(it) }, creator)
-    }
+    private suspend fun here(person: StoredDocument, unlisted: UnlistedPeople): PersonHere? =
+        if (person.id == session.uid && session.otherCompany != null) {
+            engine.sessionUserDocument(session, person.data)?.let { PersonHere(StoredDocument(person.id, it), visiting = true) }
+        } else {
+            engine.personHere(org, person, unlisted.roles[person.id], unlisted.creatorUserId)
+        }
+
+    /** What each of [unlisted]'s own documents gives, live, with this company's line manager laid over. */
+    private fun listenTo(unlisted: UnlistedPeople, lineManagers: Flow<List<StoredDocument>?>): Flow<Unlisted> =
+        combine(unlisted.roles.keys.map { id -> listener.listenDocument("users/$id") }) { it.toList() }
+            .combine(lineManagers) { answers, records ->
+                val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted) ?: return@combine Unlisted(null, whole = true) }
+                val laid = engine.withOrganizationLineManagers(people.map { it.document }, org, records.orEmpty())
+                    ?: return@combine Unlisted(null, whole = true)
+                Unlisted(
+                    people.zip(laid) { person, document -> person.copy(document = document) },
+                    whole = records != null && answers.all { it.documents.isNotEmpty() || it.serverAnswered },
+                )
+            }
 
     /**
      * Everyone on the company's roster as stored: the users documents that name it, and, each read by its id, the people
-     * who are on it though theirs names another company (somebody in two companies who opened the other one last; RULEBOOK
-     * §1 "Anchored people", known issue #594), at their level and with their line manager here ([personAtLevelHere],
-     * `withOrganizationLineManager`). The roster never waits for them, and one the server refuses or whose document is gone
-     * is left out, as on web. Null: the rulebook had no answer, so who is on the roster is not known.
+     * who are on it though theirs does not (somebody in two companies who opened the other one last; RULEBOOK §1 "Anchored
+     * people", known issue #594), at their level and with their line manager here. The pages never wait for them, and one the
+     * server refuses or whose document is gone is left out, as on web.
      */
-    val rosterDocuments: Flow<PlannedRows?> = channelFlow {
+    private val roster: Flow<RosterRead> = channelFlow {
         val listed = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
             .distinctUntilChanged()
             .shareIn(this, SharingStarted.Lazily, 1)
-        val lineManagers = memberLineManagers.stateIn(this, SharingStarted.Eagerly, emptyList())
+        val lineManagers = memberLineManagers.stateIn(this, SharingStarted.Eagerly, null)
         val organization = listener.listenOrganization(org).map { it.documents.firstOrNull()?.data }.filterNotNull().distinctUntilChanged()
-        val visiting = combine(listed, organization, ::visitors)
+        val others = combine(listed, organization) { rows, document -> engine.unlistedPeople(org, rows.documents, document, session.uid) }
             .distinctUntilChanged()
-            .flatMapLatest { wanted ->
+            .flatMapLatest { unlisted ->
                 when {
-                    wanted == null -> flowOf(null)
-                    wanted.roles.isEmpty() -> flowOf(emptyList())
-                    else -> combine(wanted.roles.keys.map { id -> listener.listenDocument("users/$id").map { it.documents.firstOrNull() } }) { it.filterNotNull() }
-                        .combine(lineManagers) { people, records ->
-                            val here = people.map { engine.personAtLevelHere(org, it, wanted.roles[it.id], wanted.creatorUserId) }
-                            if (null in here) null else engine.withOrganizationLineManagers(here.filterNotNull(), org, records)
-                        }
+                    unlisted == null -> flowOf(Unlisted(null, whole = true))
+                    unlisted.roles.isEmpty() -> flowOf(Unlisted(emptyList(), whole = true))
+                    else -> listenTo(unlisted, lineManagers)
                 }
             }
-            .onStart { emit(emptyList()) }
+            .onStart { emit(Unlisted(emptyList(), whole = false)) }
             .distinctUntilChanged()
-        combine(listed, visiting) { rows, people ->
-            if (people.isNullOrEmpty()) return@combine rows.takeIf { people != null }
+        combine(listed, others) { rows, unlisted ->
+            val people = unlisted.people ?: return@combine RosterRead(null, emptySet(), whole = true)
             val ids = rows.documents.mapTo(HashSet()) { it.id.lowercase() }
-            rows.copy(documents = rows.documents + people.filterNot { it.id.lowercase() in ids })
+            val added = people.filterNot { it.document.id.lowercase() in ids }
+            RosterRead(
+                if (added.isEmpty()) rows else rows.copy(documents = rows.documents + added.map { it.document }),
+                added.filter { it.visiting }.mapTo(LinkedHashSet()) { it.document.id },
+                unlisted.whole,
+            )
         }.distinctUntilChanged().collect { send(it) }
     }.shareIn(scope, sharing, 1)
 
     /**
-     * [rosterDocuments] for a page that reads [users] or [viewer] as well: nobody while the rulebook had no answer, which
-     * those two say ([Live.RulesUnavailable]), so the page never waits for a list that is not coming.
+     * Everyone on the roster as stored, for a page that reads [users] or [viewer] as well: nobody while the rulebook had no
+     * answer, which those two say ([Live.RulesUnavailable]), so the page never waits for a list that is not coming.
      */
-    val storedRoster: Flow<PlannedRows> = rosterDocuments.map { it ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) }.distinctUntilChanged()
+    val storedRoster: Flow<StoredRoster> = roster
+        .map { StoredRoster(it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0), it.visitingIds) }
+        .distinctUntilChanged()
 
     /** One reading of the roster: the documents, the leave defaults and the company's own names. */
     private data class RosterInput(val rows: PlannedRows?, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
 
+    private fun people(documents: Flow<PlannedRows?>): Flow<Live> =
+        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
+            .readLiveOf(
+                rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
+                refuseUnread = true,
+                rowCount = { it.size },
+                parse = { input ->
+                    val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
+                    if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                },
+            ) { rows, items ->
+                Live.Rows(items, rows.fromCache, rows.failedSources)
+            }
+            .distinctUntilChanged()
+
     /**
-     * The company's roster ([rosterDocuments]; iOS `UserStore`), each person read by `parseUserDocument` with the
+     * The company's roster ([roster]; iOS `UserStore`), each person read by `parseUserDocument` with the
      * organisation's leave defaults ([leaveDefaults]) and named as this company names them ([memberNames],
      * `applyMemberNames`), so every page, list and notice shows that name. When the defaults change the roster is read
      * again, as iOS reads its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People
      * documents that arrived but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount`
      * is every roster document (no placeholder rule for people).
      */
-    val users: Flow<Live> = combine(rosterDocuments, leaveDefaults, memberNames) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
-        .readLiveOf(
-            rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
-            refuseUnread = true,
-            rowCount = { it.size },
-            parse = { input ->
-                val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
-                if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
-            },
-        ) { rows, items ->
-            Live.Rows(items, rows.fromCache, rows.failedSources)
-        }
-        .distinctUntilChanged()
-        .shareIn(scope, sharing, 1)
+    val users: Flow<Live> = people(roster.map { it.rows }).shareIn(scope, sharing, 1)
+
+    /**
+     * [users], but nothing until each person the users list does not give has been asked for (read, refused or gone) and the
+     * line managers of this company's visiting members have been read: for one answer, as who a notice goes to, where the
+     * first list could still lack somebody.
+     */
+    val wholeRoster: Flow<Live> = people(roster.filter { it.whole }.map { it.rows })
 
     // MARK: The viewer (iOS JobAccessContext)
 

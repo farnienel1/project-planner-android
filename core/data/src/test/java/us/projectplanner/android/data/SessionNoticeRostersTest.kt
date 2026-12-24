@@ -1,9 +1,11 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -38,8 +40,9 @@ class SessionNoticeRostersTest {
     private var signedIn: String? = "u1"
     private val orgReads = mutableListOf<String>()
     private var orgDocument: DocumentRead = DocumentRead.Found(mapOf("country" to "IE"), fromCache = false)
+    private val people = mutableMapOf<String, DocumentRead>()
     private val reader = object : DocumentReader {
-        override suspend fun serverThenCache(path: String): DocumentRead { orgReads += path; return orgDocument }
+        override suspend fun serverThenCache(path: String): DocumentRead { orgReads += path; return if (path.startsWith("organizations/") && path.count { it == '/' } == 1) orgDocument else people[path] ?: DocumentRead.Missing }
         override suspend fun serverOnly(path: String): DocumentRead = serverThenCache(path)
     }
     private val queried = mutableListOf<String>()
@@ -100,5 +103,24 @@ class SessionNoticeRostersTest {
         assertNull(rosters().roster("  "))
         assertTrue(queried.isEmpty())
         assertTrue(orgReads.isEmpty())
+    }
+
+    /** Known issue #594: an approver whose own document names their other company is told too, as this company has them. */
+    @Test fun aVisitingMemberIsOnTheServersRoster() = runTest {
+        orgDocument = DocumentRead.Found(mapOf("country" to "IE", "members" to mapOf("u7" to "admin", "v1" to "manager", "gone" to "operative", "off" to "operative")), fromCache = false)
+        people["users/v1"] = DocumentRead.Found(mapOf("name" to "Vi Vale", "organizationId" to "o9", "role" to "operative"), fromCache = false)
+        people["users/off"] = DocumentRead.Failed(IllegalStateException("refused"))
+        people["organizations/o2/memberLineManagers/v1"] = DocumentRead.Found(mapOf("manager" to "u7"), fromCache = false)
+        val answers: Map<String, (JsonArray) -> JsonElement> = engine.answers + rosterAnswers.toMap() + mapOf(
+            "parseUserDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
+            "memberLineManagerPath" to { a -> JsonPrimitive("organizations/${text(a[0])}/memberLineManagers/${text(a[1])}") },
+            "parseMemberLineManagerDocuments" to { a -> JsonObject(a[0].jsonArray.associate { text(it.jsonObject["id"])!! to it.jsonObject.getValue("data") }) },
+            "withOrganizationLineManager" to { a -> JsonObject(a[0].jsonObject + ("lineManager" to ((a[1].jsonObject["record"] as? JsonObject)?.get("manager") ?: JsonPrimitive("none")))) },
+        )
+        val roster = SessionNoticeRosters(CannedEngine(answers), context, { signedIn }, reader, query).roster("o2")!!
+        assertEquals(listOf("u7", "u8", "v1"), roster.map { text(it["id"]) })
+        assertEquals("manager" to "u7", text(roster.last()["role"]) to text(roster.last()["lineManager"]))
+        // Who is on the roster is not known: nobody is told, rather than some of them.
+        assertNull(SessionNoticeRosters(CannedEngine(answers - "rosterMembersForOrganization"), context, { signedIn }, reader, query).roster("o2"))
     }
 }

@@ -96,6 +96,22 @@ suspend fun RulebookEngine.withMemberNames(people: List<JsonObject>, entries: Li
 }
 
 /**
+ * Whether a person's own users document is the one that counts in [organizationId]: `organizationLineManagerFields({
+ * organizationId, user }).source` is "users", which the rulebook answers at home here and also for a document that stores
+ * no company at all (web and iPhone read such a document as this company's too: web `fetchOrganisationRoster`, iOS
+ * `getOrganizationUsers`' `fieldMissing`). False: another company is their home. Null: no answer. iOS:
+ * `CanonicalBusinessEngine.organizationLineManagerFields`.
+ *
+ * @param storedOrganizationId the document's `organizationId` as stored.
+ */
+suspend fun RulebookEngine.ownDocumentCountsIn(organizationId: String, storedOrganizationId: JsonElement?): Boolean? {
+    val user = JsonObject(mapOf("organizationId" to (storedOrganizationId ?: JsonNull)))
+    val input = JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId), "user" to user, "record" to JsonNull))
+    val fields = call("organizationLineManagerFields", JsonArray(listOf(input))).valueOrNull() as? JsonObject ?: return null
+    return (fields["source"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.let { it == "users" }
+}
+
+/**
  * `MEMBER_LINE_MANAGERS_COLLECTION` ("memberLineManagers"; RULEBOOK §8, §11, 1.88.0): this company's own line manager for a
  * member whose home is another company, `organizations/{orgId}/memberLineManagers/{uid}`. iOS:
  * `CanonicalBusinessEngine.memberLineManagersCollection`.

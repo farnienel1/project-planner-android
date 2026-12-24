@@ -44,9 +44,28 @@ class OrganizationVisitorsTest {
             JsonObject(mapOf("anchoredIds" to JsonArray(ids.map(::JsonPrimitive)), "unreadIds" to JsonArray((ids - read.toSet()).map(::JsonPrimitive))))
         },
         "organizationLevelFor" to { a ->
-            JsonObject(mapOf("level" to (a[0].jsonObject["membersRole"] ?: JsonNull), "isSuperAdmin" to JsonPrimitive(false), "source" to JsonPrimitive("members")))
+            val input = a[0].jsonObject
+            val home = input.getValue("user").jsonObject["organizationId"] == input["organizationId"]
+            JsonObject(mapOf("level" to (input["membersRole"] ?: JsonNull), "isSuperAdmin" to JsonPrimitive(false), "source" to JsonPrimitive(if (home) "users" else "members")))
+        },
+        "organizationLineManagerFields" to { a ->
+            val home = a[0].jsonObject.getValue("user").jsonObject.text("organizationId")
+            obj("source" to if (home == null || home == "org-1") "users" else "none")
         },
         "effectivePermissions" to { _ -> obj("canBook" to "no") },
+        "organizationSessionUser" to { a ->
+            val input = a[0].jsonObject
+            val role = input.getValue("membership").jsonObject.getValue("role")
+            JsonObject(mapOf(
+                "profile" to JsonObject(mapOf(
+                    "organizationId" to JsonPrimitive("org-1"), "home" to JsonPrimitive(false), "source" to JsonPrimitive("membership"), "level" to role,
+                    "isSuperAdmin" to JsonPrimitive(false), "isActive" to JsonPrimitive(true), "permissions" to JsonObject(emptyMap()),
+                    "annualLeaveSelfBook" to JsonPrimitive(false), "timesheetSelfSign" to JsonPrimitive(false),
+                    "assignedManagerUserIds" to JsonArray(emptyList()), "assignedManagerUserId" to JsonNull, "hasNoLineManager" to JsonPrimitive(false),
+                )),
+                "user" to JsonObject(input.getValue("user").jsonObject + mapOf("role" to role, "organizationId" to JsonPrimitive("org-1"))),
+            ))
+        },
         "parseMemberLineManagerDocuments" to { a -> JsonObject(a[0].jsonArray.associate { it.jsonObject.text("id")!!.lowercase() to it.jsonObject.getValue("data") }) },
         "withOrganizationLineManager" to { a ->
             JsonObject(a[0].jsonObject + ("lineManager" to ((a[1].jsonObject["record"] as? JsonObject)?.get("manager") ?: JsonPrimitive("none"))))
@@ -77,11 +96,15 @@ class OrganizationVisitorsTest {
     private fun company(vararg members: Pair<String, String>) =
         rows(StoredDocument("org-1", JsonObject(mapOf("creatorUserId" to JsonPrimitive("ann"), "members" to obj(*members)))))
 
-    private fun TestScope.seen(engine: CannedEngine = CannedEngine(answers)): List<Any?> {
+    private fun TestScope.organization(engine: CannedEngine = CannedEngine(answers), session: Session = this@OrganizationVisitorsTest.session) =
+        OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1_800_000_000_000 })
+
+    private fun TestScope.seen(engine: CannedEngine = CannedEngine(answers)): List<Any?> = seen(organization(engine).users)
+
+    private fun TestScope.seen(roster: Flow<Live>): List<Any?> {
         val out = mutableListOf<Any?>()
-        val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1_800_000_000_000 })
         backgroundScope.launch {
-            org.users.collect { live -> out += (live as? Live.Rows)?.items?.map { "${it.text("id")} ${it.text("role")} ${it.text("lineManager")}" } ?: live }
+            roster.collect { live -> out += (live as? Live.Rows)?.items?.map { "${it.text("id")} ${it.text("role")} ${it.text("lineManager")}" } ?: live }
         }
         return out
     }
@@ -135,5 +158,45 @@ class OrganizationVisitorsTest {
         listener.organization.value = company("sam" to "operative")
         runCurrent()
         assertEquals(Live.RulesUnavailable, seen.last())
+    }
+
+    /** Who a notice goes to is worked out from one list: it waits for the visitor and their line manager. */
+    @Test fun theWholeRosterWaitsForEveryone() = runTest {
+        val seen = seen(organization().wholeRoster)
+        listener.users.value = rows(ann)
+        runCurrent()
+        listener.organization.value = company("sam" to "manager", "refused" to "operative")
+        listener.lineManagers.value = rows(StoredDocument("sam", obj("manager" to "ann")))
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        assertEquals(emptyList<Any?>(), seen)
+        listener.person("refused").value = rows(failed = 1)
+        runCurrent()
+        assertEquals(listOf<Any?>(listOf("ann admin null", "sam manager ann")), seen)
+    }
+
+    /** With nobody visiting it is the list as it is, and the page never hangs on a rule with no answer. */
+    @Test fun theWholeRosterOfOneCompanysPeopleIsTheList() = runTest {
+        val seen = seen(organization().wholeRoster)
+        listener.users.value = rows(ann)
+        listener.organization.value = company("ann" to "admin")
+        runCurrent()
+        assertEquals(listOf<Any?>(listOf("ann admin null")), seen)
+    }
+
+    /** The signed-in person visiting: their row is what their session has (their membership's level), not the `members` level. */
+    @Test fun theSignedInVisitorsRowIsTheirSessions() = runTest {
+        val visiting = session.copy(uid = "sam", otherCompany = OrganizationSessionInputs(obj("role" to "manager"), "operative", "ann", null))
+        val org = organization(session = visiting)
+        val seen = seen(org.users)
+        val stored = mutableListOf<StoredRoster>()
+        backgroundScope.launch { org.storedRoster.collect { stored += it } }
+        listener.users.value = rows(ann)
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "noco" to "operative")
+        listener.person("sam").value = rows(sam)
+        listener.person("noco").value = rows(StoredDocument("noco", obj("role" to "manager")))
+        runCurrent()
+        assertEquals(listOf("ann admin null", "sam manager none", "noco manager none"), seen.last())
+        assertEquals("a document that names no company is at home here", setOf("sam"), stored.last().visitingIds)
     }
 }
