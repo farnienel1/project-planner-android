@@ -28,6 +28,7 @@ import us.projectplanner.android.data.DeadlineEditor
 import us.projectplanner.android.data.DeadlineReminderWriting
 import us.projectplanner.android.data.DeadlinesPage
 import us.projectplanner.android.data.DeadlineRow
+import us.projectplanner.android.data.DeadlineToFinishFirst
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
@@ -84,6 +85,8 @@ data class DeadlineCardUi(
     val history: List<DeadlineHistoryLine> = emptyList(),
     /** `deadlineDependants`: the deadlines that wait on this one. */
     val dependants: DeadlineDependants = DeadlineDependants(),
+    /** The deadlines this one waits on itself. */
+    val finishFirst: List<DeadlineToFinishFirst> = emptyList(),
 ) {
     val hasFile: Boolean get() = fileRef != null || fileName != null
     val hasAttachment: Boolean get() = hasFile || siteAuditId != null
@@ -125,6 +128,7 @@ data class DeadlineCardUi(
                 siteAuditTitle = item.text("siteAuditTitle")?.takeIf { it.isNotEmpty() },
                 history = row.history,
                 dependants = row.dependants,
+                finishFirst = row.finishFirst,
             )
         }
     }

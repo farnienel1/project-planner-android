@@ -64,9 +64,29 @@ data class DeadlineRow(
     val history: List<DeadlineHistoryLine> = emptyList(),
     /** `deadlineDependants` over every deadline of the job, as the iPhone's store. */
     val dependants: DeadlineDependants = DeadlineDependants(),
+    /** What this deadline itself waits on, of every deadline of the job ([deadlinesToFinishFirst]). */
+    val finishFirst: List<DeadlineToFinishFirst> = emptyList(),
 ) {
     val item: JsonObject get() = copy.item
 }
+
+/** A deadline another one waits on ("Must finish first"): its title and `deadlineDisplay`'s `dueText`. */
+data class DeadlineToFinishFirst(val title: String, val dueText: String)
+
+/**
+ * For each of [items], the deadlines among [every] (the whole job's) that it waits on itself, in the job's order (iOS
+ * `DLStore.predecessors(of:)`, web `predecessors`). Which they are is `deadlineDependants` (RULEBOOK §23, P634) over that one
+ * deadline, asked for each of the others: it has a row exactly where this one waits on that one. Null: no answer.
+ */
+internal suspend fun deadlinesToFinishFirst(engine: RulebookEngine, items: List<JsonObject>, every: List<JsonObject>, nowMs: Long, timeZone: String): List<List<DeadlineToFinishFirst>>? =
+    items.map { item ->
+        // It waits on nothing (every deadline made in the apps today): nothing to ask.
+        if ((item["dependsOn"] as? JsonArray).isNullOrEmpty()) return@map emptyList()
+        val waits = engine.deadlineDependants(listOf(item), every.map { it.text("id").orEmpty() }, timeZone) ?: return null
+        val first = every.filterIndexed { index, _ -> waits[index].rows.isNotEmpty() }
+        val displays = engine.deadlineDisplays(first, nowMs, timeZone, engine.deadlineCreatedAts(first) ?: return null) ?: return null
+        first.zip(displays) { deadline, shown -> DeadlineToFinishFirst(deadline.text("title").orEmpty(), shown.text("dueText").orEmpty()) }
+    }
 
 /** A job's deadlines. */
 sealed interface DeadlinesState {
@@ -183,12 +203,13 @@ class DeadlinesData(
         val fileLinks = engine.openableStoredFileRefs(fileRefs) ?: return no
         val histories = engine.deadlineHistoryLines(items, zone) ?: return no
         val dependants = engine.deadlineDependants(read.map { it.item }, items.map { it.text("id").orEmpty() }, zone) ?: return no
+        val finishFirst = deadlinesToFinishFirst(engine, items, read.map { it.item }, now, zone) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
         for ((index, item) in items.withIndex()) {
             val display = displays[index]
             val due = item.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
             val start = item.text("startDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
-            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index), histories[index], dependants[index])
+            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index), histories[index], dependants[index], finishFirst[index])
         }
         return DeadlinesState.Ready(
             job = job,
