@@ -175,7 +175,7 @@ Done already: the release build and its checks run on every pull request, the fo
 Still to do, in this order:
 
 1. Wait until I tell you that the newest app is on `main` and every check is green.
-2. Run "Emulator check of the shrunk build", at the end of this page. The build you upload is made smaller than the one you use every day, and nothing has opened it on a phone or emulator yet (known issue #80).
+2. Run "Emulator check of the shrunk build", at the end of this page. The build you upload is made smaller than the one you use every day. GitHub starts it on an emulator with every change that could affect it, but only as far as the sign-in page and without a signal (known issue #80); what comes after signing in is yours to check.
 3. Try the app on a real Android phone, with a real notification:
    1. On the phone, turn on developer options and USB debugging, then plug it into your Mac. The phone should ask "Allow USB debugging?": tap **Allow**.
    2. In Terminal, in your Android project folder, run `git switch main && git pull`. This fetches the newest app. You should see "Already up to date" or a list of files.
@@ -274,6 +274,8 @@ The app is built to send crash reports from the signed release build only. This 
 ## Release checks in CI (wave 8 slice 1)
 
 The `release-build` job in `.github/workflows/build.yml` runs on every PR, beside the debug build (it is the slowest job, about 15 minutes): `assembleRelease` (unsigned), `lintRelease`, `:app:assembleReleaseCheck`, then `scripts/check-release-manifest.sh`. The script reads the merged release manifest and fails on any permission not on this list (naming the library that added it), on `com.google.android.gms.permission.AD_ID` (the Advertising ID answer is "No", O1 step 5), on `allowBackup` not "false", on a missing `dataExtractionRules` or a `fullBackupContent` that is not a rules file (so "nothing leaves through backup or device transfer" in `PLAY_DATA_SAFETY.md` stays true), on `usesCleartextTraffic` or `debuggable` set to true, and on crash reports not being switched on. A new permission goes on the list in the PR that needs it, with its reason, and is checked against `PLAY_DATA_SAFETY.md`.
+
+The "Release smoke test" workflow (`.github/workflows/release-smoke.yml`, on every PR that changes the app and on `main`) starts the shrunk `releaseCheck` build on a phone emulator with the network switched off, because the app holds the real Firebase project. It fails if the sign-in page doesn't show, if the rule engine doesn't start or doesn't answer the reset page's question, if the app fails when turned on its side or opened again from the background, or if the phone's log has a crash. It never signs in, so your own emulator check below still covers everything after sign-in.
 
 | Permission | From | Why |
 |---|---|---|

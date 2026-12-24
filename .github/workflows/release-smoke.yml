@@ -1,0 +1,83 @@
+name: Release smoke test
+
+# Starts the shrunk release build on a phone emulator (known issue #80 (2)). build.yml only builds it: a class that R8
+# removed or renamed by mistake (the rule engine, kotlinx.serialization, Hilt, Firebase) would first show on the owner's
+# phone. Here the releaseCheck build (the release build signed with the debug key) is installed and must show the
+# sign-in page, answer a rulebook question, survive a rotation and a spell in the background, and leave no crash in the
+# phone's log. What each step proves is at the top of scripts/release-smoke.sh.
+#
+# app/google-services.json is the real Firebase project, so the script takes the phone offline, and checks that it is,
+# before it installs the app. No account, no sign-in, no secret.
+#
+# On a pull request it runs when the PR changes the app, core, the Gradle files, the script or this file. Because of
+# those path filters it must not be made a required status check: a PR that doesn't match would wait for it forever.
+
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'core/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'scripts/release-smoke.sh'
+      - 'scripts/ci-phone-ready.sh'
+      - '.github/workflows/release-smoke.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# On main one run at a time: a newer merge replaces the run still waiting, never the one running (see app-ui-tests.yml).
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('release-smoke-pr-{0}', github.event.pull_request.number) || format('release-smoke-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the shrunk app
+        # Before the emulator starts, so it isn't idling while R8 works. R8 writes mapping.txt only when it shrinks: with
+        # no such file this would be testing an unshrunk app.
+        run: |
+          ./gradlew --console=plain :app:assembleReleaseCheck
+          test -s app/build/outputs/mapping/releaseCheck/mapping.txt
+      - name: Start it on a phone emulator, offline
+        # API 36 with Google APIs, as rulebook-parity and app-ui-tests: its WebView is new enough for the rule engine.
+        uses: reactivecircus/android-emulator-runner@v2
+        # The backstop for a hang the script's own time limits don't catch.
+        timeout-minutes: 25
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          # The runner runs each line on its own and stops at the first that fails. The script saves the phone's log
+          # itself, also when it fails.
+          script: |
+            scripts/ci-phone-ready.sh boot
+            scripts/release-smoke.sh app/build/outputs/apk/releaseCheck/app-releaseCheck.apk
+      - name: Keep the phone's log and the last screen
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-smoke
+          path: app/build/release-smoke/
+          retention-days: 14
