@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.MyScheduleState
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.data.WeekCalendar
 import us.projectplanner.android.data.weekCalendar
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -42,6 +43,13 @@ sealed interface WeekCalendarNotice {
 
     /** The file could not be written on this phone. */
     data object Failed : WeekCalendarNotice
+
+    /**
+     * Some of the week's bookings may be missing (offline, a failed read, or no server answer in time): said before
+     * anything is shared. [file] is shared only if the person says so ([WeekCalendarController.shareAnyway]); null when
+     * there is nothing to share. [leftOutMessage] names the bookings the rule left out (empty: none).
+     */
+    data class MayBeMissing(val file: File?, val leftOutMessage: String = "") : WeekCalendarNotice
 }
 
 data class WeekCalendarUi(
@@ -54,7 +62,7 @@ data class WeekCalendarUi(
     val notice: WeekCalendarNotice? = null,
 ) {
     /** A press does nothing now: one press, one share sheet. */
-    val busy: Boolean get() = preparing || share != null || sheetOpen
+    val busy: Boolean get() = preparing || share != null || sheetOpen || notice is WeekCalendarNotice.MayBeMissing
 }
 
 /**
@@ -77,16 +85,21 @@ class WeekCalendarController(
      * button says so ([MyScheduleUi.Ready.bookingsLoading]).
      */
     fun export(week: MyScheduleState.Ready, organizationName: String?, timeZone: String) {
-        if (_ui.value.busy || week.bookingsCovered == false) return
+        if (_ui.value.busy || week.bookings == WeekBookings.Loading) return
         _ui.value = WeekCalendarUi(preparing = true)
         job = scope.launch {
             _ui.value = when (val made = weekCalendar(engine, week, organizationName, timeZone, nowMs())) {
                 null -> WeekCalendarUi(notice = WeekCalendarNotice.RulesUnavailable)
                 is WeekCalendar.Empty -> WeekCalendarUi(notice = WeekCalendarNotice.Message(made.message))
+                is WeekCalendar.NoneYet -> WeekCalendarUi(notice = WeekCalendarNotice.MayBeMissing(null, made.leftOutMessage))
                 is WeekCalendar.File -> when (val file = writer.write(made.name, made.text)) {
                     null -> WeekCalendarUi(notice = WeekCalendarNotice.Failed)
-                    // A booking left out is named under the share sheet, seen when it closes (web shows it beside the button).
-                    else -> WeekCalendarUi(share = file, notice = made.leftOutMessage.takeIf(String::isNotBlank)?.let(WeekCalendarNotice::Message))
+                    else -> if (made.mayBeMissing) {
+                        WeekCalendarUi(notice = WeekCalendarNotice.MayBeMissing(file, made.leftOutMessage))
+                    } else {
+                        // A booking left out is named under the share sheet, seen when it closes (web shows it beside the button).
+                        WeekCalendarUi(share = file, notice = made.leftOutMessage.takeIf(String::isNotBlank)?.let(WeekCalendarNotice::Message))
+                    }
                 }
             }
         }
@@ -97,6 +110,9 @@ class WeekCalendarController(
 
     /** The page is in front again (the share sheet closed, or none could be opened). */
     fun pageBack() = _ui.update { it.copy(sheetOpen = false) }
+
+    /** "Share" on [WeekCalendarNotice.MayBeMissing]: the file goes to the share sheet, once. */
+    fun shareAnyway() = _ui.update { ui -> (ui.notice as? WeekCalendarNotice.MayBeMissing)?.let { WeekCalendarUi(share = it.file) } ?: ui }
 
     fun noticeShown() = _ui.update { it.copy(notice = null) }
 

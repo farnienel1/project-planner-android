@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.schedule
 
+import java.io.File
 import java.util.UUID
+import android.content.Context
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -119,10 +121,23 @@ fun MyScheduleScreen(
      * "Book more than one day", else the day shown.
      */
     onAddBooking: (List<String>) -> Unit = {},
+) = MySchedulePage(viewModel, open = { visit -> viewModel.open(session, shared, visit, dayKey) }, session, onClose, onOpenWarnings, onAddBooking)
+
+/** [MyScheduleScreen] with how a visit opens and how a file is shared (tests answer for themselves). */
+@Composable
+internal fun MySchedulePage(
+    viewModel: MyScheduleViewModel,
+    open: (visit: String) -> Unit,
+    session: Session,
+    onClose: () -> Unit,
+    onOpenWarnings: () -> Unit,
+    onAddBooking: (List<String>) -> Unit = {},
+    /** Opens the share sheet; false: none could be opened. */
+    share: (Context, File) -> Boolean = ::shareCalendarFile,
 ) {
     // This visit of the page (kept across rotation and Warnings above it, new when My Schedule is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, visit) { viewModel.open(session, shared, visit, dayKey) }
+    LaunchedEffect(session, visit) { open(visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's day: never show it.
@@ -136,7 +151,7 @@ fun MyScheduleScreen(
     LaunchedEffect(calendar.share) {
         val file = calendar.share ?: return@LaunchedEffect
         viewModel.calendarShared()
-        if (!shareCalendarFile(context, file)) viewModel.calendarPageBack()
+        if (!share(context, file)) viewModel.calendarPageBack()
     }
     // Back from the share sheet: the button can be pressed again. Until then a quick second press opens no second sheet.
     LifecycleResumeEffect(Unit) {
@@ -165,6 +180,7 @@ fun MyScheduleScreen(
                 onAddToCalendar = viewModel::addWeekToCalendar,
                 calendarNotice = calendar.notice,
                 onCalendarNoticeDone = viewModel::calendarNoticeShown,
+                onCalendarShareAnyway = viewModel::calendarShareAnyway,
             )
         }
         // Edit booking over the page (iOS presents it as a sheet); its own back closes it first.
@@ -201,6 +217,7 @@ internal fun MyScheduleContent(
     /** The "Calendar" alert (an empty week, a booking left out, or a failure) until OK. */
     calendarNotice: WeekCalendarNotice? = null,
     onCalendarNoticeDone: () -> Unit = {},
+    onCalendarShareAnyway: () -> Unit = {},
 ) {
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
@@ -278,6 +295,8 @@ internal fun MyScheduleContent(
         )
     }
     calendarNotice?.let { notice ->
+        // Some bookings may be missing and there is a file: said first, shared only on "Share".
+        val shareable = (notice as? WeekCalendarNotice.MayBeMissing)?.file != null
         // iOS `.alert("Calendar")` with OK (`MyScheduleView.swift`, `calendarExportMessage`).
         AlertDialog(
             onDismissRequest = onCalendarNoticeDone,
@@ -288,10 +307,18 @@ internal fun MyScheduleContent(
                     is WeekCalendarNotice.Message -> notice.text
                     WeekCalendarNotice.RulesUnavailable -> stringResource(R.string.engine_failed)
                     WeekCalendarNotice.Failed -> stringResource(R.string.schedule_calendar_failed)
+                    is WeekCalendarNotice.MayBeMissing -> listOf(stringResource(R.string.schedule_calendar_may_be_missing), notice.leftOutMessage).filter(String::isNotBlank).joinToString(" ")
                 })
             },
             confirmButton = {
-                TextButton(onClick = onCalendarNoticeDone, modifier = Modifier.testTag("schedule.calendar.notice.ok")) { Text(stringResource(R.string.schedule_ok)) }
+                if (shareable) {
+                    TextButton(onClick = onCalendarShareAnyway, modifier = Modifier.testTag("schedule.calendar.notice.share")) { Text(stringResource(R.string.viewer_share)) }
+                } else {
+                    TextButton(onClick = onCalendarNoticeDone, modifier = Modifier.testTag("schedule.calendar.notice.ok")) { Text(stringResource(R.string.schedule_ok)) }
+                }
+            },
+            dismissButton = if (!shareable) null else {
+                { TextButton(onClick = onCalendarNoticeDone, modifier = Modifier.testTag("schedule.calendar.notice.cancel")) { Text(stringResource(R.string.cancel)) } }
             },
         )
     }

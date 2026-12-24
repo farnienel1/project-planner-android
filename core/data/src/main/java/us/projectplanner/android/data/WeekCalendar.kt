@@ -14,11 +14,17 @@ import us.projectplanner.android.rulebook.text
 
 /** What one press of My Schedule's "Add this week to Calendar" gives. */
 sealed interface WeekCalendar {
-    /** The `.ics` file to share; [leftOutMessage] names the bookings the rule left out (empty: none). */
-    data class File(val name: String, val text: String, val leftOutMessage: String) : WeekCalendar
+    /**
+     * The `.ics` file to share; [leftOutMessage] names the bookings the rule left out (empty: none). [mayBeMissing]: some
+     * of the week's bookings may not be in it ([WeekBookings.MayBeMissing]), which has to be said before it is shared.
+     */
+    data class File(val name: String, val text: String, val leftOutMessage: String, val mayBeMissing: Boolean = false) : WeekCalendar
 
     /** No file: "No bookings this week to add.", with the bookings left out when there were any. */
     data class Empty(val message: String) : WeekCalendar
+
+    /** No file, and "No bookings this week" can't be said: some may be missing ([WeekBookings.MayBeMissing]). */
+    data class NoneYet(val leftOutMessage: String) : WeekCalendar
 }
 
 /**
@@ -44,8 +50,8 @@ private val BOOKING_FIELDS = arrayOf("id", "dayKey", "timeSlot", "workStartTime"
  * My Schedule's week as a calendar file (rulebook 1.153.0, P430; the owner chose sharing an `.ics`, P431): the events,
  * their words, the file's text and name are the rulebook's (`scheduleCalendarEvents`, `scheduleCalendarName`,
  * `scheduleCalendarIcs`, `scheduleCalendarFileName`, `SCHEDULE_CALENDAR_COPY`). [timeZone] is the organisation's; [nowMs]
- * is the moment the file is made (its `DTSTAMP`). Null: no answer, or the bookings do not reach the week yet
- * ([MyScheduleState.Ready.bookingsCovered]; the page waits for them first), so nothing is shared. iOS:
+ * is the moment the file is made (its `DTSTAMP`). Null: no answer, or the bookings are still on their
+ * way ([MyScheduleState.Ready.bookings]; the page waits for them first), so nothing is shared. iOS:
  * `MyScheduleView.weekExportEvents` with `ScheduleCalendarExport` (Swift).
  */
 suspend fun weekCalendar(
@@ -55,15 +61,20 @@ suspend fun weekCalendar(
     timeZone: String,
     nowMs: Long,
 ): WeekCalendar? {
-    // Never a file, nor "No bookings", from a week whose bookings are still on their way.
-    if (week.bookingsCovered != true) return null
+    val mayBeMissing = when (week.bookings) {
+        // Never a file, nor "No bookings", from a week whose bookings are still on their way.
+        WeekBookings.Loading, WeekBookings.RulesUnavailable -> return null
+        WeekBookings.MayBeMissing -> true
+        WeekBookings.Arrived -> false
+    }
     val answer = engine.scheduleCalendarEvents(weekCalendarInput(week, timeZone)) ?: return null
     val name = engine.scheduleCalendarName(week.organization?.text("name") ?: organizationName) ?: return null
     // Empty when there is nothing to export: then no file is made.
     val text = engine.scheduleCalendarIcs(answer.events, name, DailyOverviewInput.iso(nowMs)) ?: return null
     if (text.isEmpty()) {
+        if (mayBeMissing) return WeekCalendar.NoneYet(answer.leftOutMessage)
         val none = engine.scheduleCalendarCopy()?.noBookings ?: return null
         return WeekCalendar.Empty(listOf(none, answer.leftOutMessage).filter { it.isNotBlank() }.joinToString(" "))
     }
-    return WeekCalendar.File(engine.scheduleCalendarFileName(week.weekStartKey) ?: return null, text, answer.leftOutMessage)
+    return WeekCalendar.File(engine.scheduleCalendarFileName(week.weekStartKey) ?: return null, text, answer.leftOutMessage, mayBeMissing)
 }

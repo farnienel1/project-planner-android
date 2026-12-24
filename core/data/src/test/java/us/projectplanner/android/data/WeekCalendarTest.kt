@@ -47,7 +47,7 @@ class WeekCalendarTest {
             organization = JsonObject(mapOf("name" to JsonPrimitive(organizationName))),
             jobs = input.getValue("places").jsonArray.map { JsonObject(it.jsonObject + ("description" to JsonPrimitive(PRIVATE))) },
             policyState = input.getValue("policyState"),
-            bookingsCovered = true,
+            bookings = WeekBookings.Arrived,
         )
     }
 
@@ -129,13 +129,20 @@ class WeekCalendarTest {
 
     /** Not even asked: with bookings still on their way there is nothing to say yet, and no rulebook answer to trust. */
     @Test fun aWeekWhoseBookingsHaveNotArrivedIsNeverAsked() = runTest {
-        for (covered in listOf(false, null)) {
+        for (bookings in listOf(WeekBookings.Loading, WeekBookings.RulesUnavailable)) {
             for (name in listOf("week", "empty")) {
                 val engine = CannedEngine(answers(case(name)))
-                assertNull(weekCalendar(engine, week(case(name)).copy(bookingsCovered = covered), organizationName, "Europe/London", nowMs))
+                assertNull(weekCalendar(engine, week(case(name)).copy(bookings = bookings), organizationName, "Europe/London", nowMs))
                 assertEquals(emptyList<String>(), engine.calls)
             }
         }
+    }
+
+    /** What this phone has may not be the whole week: the file says so, and an empty week is never "No bookings". */
+    @Test fun aWeekThatMayMissBookingsSaysSo() = runTest {
+        suspend fun made(name: String) = weekCalendar(CannedEngine(answers(case(name))), week(case(name)).copy(bookings = WeekBookings.MayBeMissing), organizationName, "Europe/London", nowMs)
+        assertEquals(true, (made("week") as WeekCalendar.File).mayBeMissing)
+        assertEquals(WeekCalendar.NoneYet(""), made("empty"))
     }
 
     private companion object {

@@ -1,12 +1,14 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -92,12 +94,8 @@ sealed interface MyScheduleState {
         /** The jobs loaded and the working-hours state ("Add this week to Calendar", [weekCalendar]). */
         val jobs: List<JsonObject> = emptyList(),
         val policyState: JsonElement = JsonNull,
-        /**
-         * Whether the booking downloads reach this week and the day before it ([bookingsCover]). False: they are still
-         * moving back to it, so [days] can miss bookings. Null: the rulebook had no answer. A calendar file is made only
-         * when true ([weekCalendar]).
-         */
-        val bookingsCovered: Boolean? = false,
+        /** How much of the week's bookings has arrived. A calendar file is made only from [WeekBookings.Arrived] or [WeekBookings.MayBeMissing] rows ([weekCalendar]). */
+        val bookings: WeekBookings = WeekBookings.Loading,
         /**
          * The week's bank holidays: still loading (the leave marks are worked out with those already loaded, then again
          * as each year arrives), loaded, or missing (worked out without them; the page shows the bank holiday notice,
@@ -107,10 +105,28 @@ sealed interface MyScheduleState {
     ) : MyScheduleState
 }
 
+/** How much of a week's bookings this phone has. Data readiness, not a rule (as [WarningsData.waitForServer]). */
+enum class WeekBookings {
+    /** Still on their way: rows can be missing. The page waits. */
+    Loading,
+
+    /** The server has answered for the whole week and the day before it. */
+    Arrived,
+
+    /** Offline, a failed read, or no server answer in time: only what this phone has, so rows may be missing. */
+    MayBeMissing,
+
+    /** The rulebook had no answer for where the download starts. */
+    RulesUnavailable,
+}
+
 /** My Schedule's weeks as its page reads them: [MyScheduleData] in the app. */
 interface MyScheduleWeeks {
-    /** The week holding [dayKey], live. */
-    fun week(dayKey: String): Flow<MyScheduleState>
+    /**
+     * The week holding [dayKey], live. [online] is the phone's connection
+     * ([us.projectplanner.android.data.offline.Connectivity.isOnline]); it has no default, as [WarningsData.clashes].
+     */
+    fun week(dayKey: String, online: Flow<Boolean>): Flow<MyScheduleState>
 
     /** Edit booking's header name; null: no answer. */
     suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>?
@@ -166,15 +182,43 @@ class MyScheduleData(
         holidayYears,
     ).stateIn(sources.scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
-    /** The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before. */
-    override fun week(dayKey: String): Flow<MyScheduleState> {
+    /**
+     * The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before.
+     *
+     * Its rows show as they come; [MyScheduleState.Ready.bookings] says how far they can be trusted to be the whole week:
+     * [WeekBookings.Loading] until the server has answered, but, as Warnings, only while the phone is [online] and for
+     * [WarningsData.WAIT_FOR_SERVER_MS] at most; then [WeekBookings.MayBeMissing].
+     */
+    override fun week(dayKey: String, online: Flow<Boolean>): Flow<MyScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.bookings, org.managerBookings,
             org.leave, org.jobs, org.managers, sources.decisions, sources.midnight, holidays, org.downloadStartUnanswered,
         )
-        return combine(inputs) { it.toList() }
+        val built = combine(inputs) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
             .distinctUntilChanged()
+        val waited = flow {
+            emit(false)
+            delay(WarningsData.WAIT_FOR_SERVER_MS)
+            emit(true)
+        }
+        return combine(built, online.distinctUntilChanged(), waited) { state, isOnline, timedOut ->
+            if (state is MyScheduleState.Ready && state.bookings == WeekBookings.Loading && (!isOnline || timedOut)) state.copy(bookings = WeekBookings.MayBeMissing) else state
+        }.distinctUntilChanged()
+    }
+
+    /**
+     * What the rows say by themselves: [WeekBookings.Loading] until both booking lists come from a download that reaches
+     * the week and the day before it ([bookingsCover]) and have a server answer or have failed ([Live.Rows.serverAnswered];
+     * Firestore gives this phone's saved rows first, even online).
+     */
+    private suspend fun arrived(lists: List<Live.Rows>, dayKeys: List<String>, downloadUnanswered: Boolean): WeekBookings {
+        val covered = bookingsCover(engine, lists.map { it.window }, dayKeys, downloadUnanswered, zone) ?: return WeekBookings.RulesUnavailable
+        return when {
+            !covered || lists.any { !it.serverAnswered } -> WeekBookings.Loading
+            lists.any { it.failedSources > 0 } -> WeekBookings.MayBeMissing
+            else -> WeekBookings.Arrived
+        }
     }
 
     override fun retryDownload() = org.retryDownloadStart()
@@ -290,7 +334,7 @@ class MyScheduleData(
             leave = leave.items,
             jobs = jobs.items,
             policyState = settings.getValue(weekStart).policyState(),
-            bookingsCovered = bookingsCover(engine, listOf(bookings.window, managerBookings.window), dayKeys, values[12] as Boolean, zone),
+            bookings = arrived(listOf(bookings, managerBookings), dayKeys, values[12] as Boolean),
             bankHolidayStatus = holidaysLoaded.status(years),
         )
     }

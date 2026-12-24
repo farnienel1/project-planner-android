@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -29,6 +30,8 @@ import us.projectplanner.android.data.MyScheduleWeeks
 import us.projectplanner.android.data.PersonTimesheetReads
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
+import us.projectplanner.android.data.WeekBookings
+import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -89,8 +92,9 @@ class MyScheduleCalendarWiringTest {
     private class Weeks : MyScheduleWeeks {
         val shown = mutableMapOf<String, MutableStateFlow<MyScheduleState>>()
         var retries = 0
+        var online: Flow<Boolean>? = null
         fun of(monday: String) = shown.getOrPut(monday) { MutableStateFlow(MyScheduleState.Loading) }
-        override fun week(dayKey: String): Flow<MyScheduleState> = of(monday(LocalDate.parse(dayKey)).toString())
+        override fun week(dayKey: String, online: Flow<Boolean>): Flow<MyScheduleState> = of(monday(LocalDate.parse(dayKey)).toString()).also { this.online = online }
         override suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>? = null
         override fun retryDownload() { retries++ }
     }
@@ -123,21 +127,22 @@ class MyScheduleCalendarWiringTest {
 
     private val policy = JsonObject(mapOf("standardDayStart" to JsonPrimitive("06:00")))
 
-    private fun week(monday: String, covered: Boolean? = true, fromCache: Boolean = false, failed: Int = 0) = MyScheduleState.Ready(
+    private fun week(monday: String, bookings: WeekBookings = WeekBookings.Arrived, fromCache: Boolean = false, failed: Int = 0) = MyScheduleState.Ready(
         "2026-12-24", monday, LocalDate.parse(monday).plusDays(6).toString(), emptyList(), emptyMap(), emptyMap(),
-        fromCache = fromCache, failedSources = failed, policyState = policy, bookingsCovered = covered,
+        fromCache = fromCache, failedSources = failed, policyState = policy, bookings = bookings,
     )
 
     private inner class Rig(test: TestScope) {
         val engine = Engine()
         val weeks = Weeks()
         val needed = mutableListOf<List<String>>()
+        val connection = object : Connectivity { override val isOnline = MutableStateFlow(true) }
         val model: MyScheduleViewModel
 
         init {
             val outbox = OutboxStore(engine, NoFile, Dispatchers.Unconfined)
             val editor = BookingEditor(engine, FirestoreWriter(engine, NoSink, PendingWrites()), outbox, MutableStateFlow(true))
-            model = MyScheduleViewModel(engine, editor, SignedTimesheetSheets(engine, NoReads), outbox, { name, _ -> File(name) })
+            model = MyScheduleViewModel(engine, editor, SignedTimesheetSheets(engine, NoReads), outbox, { name, _ -> File(name) }, connection)
             test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.ui.collect {} }
         }
 
@@ -180,7 +185,7 @@ class MyScheduleCalendarWiringTest {
 
     @Test fun whileTheWeeksBookingsAreLoadingThePageSaysSoAndNothingIsShared() = runTest {
         val rig = Rig(this)
-        rig.weeks.of("2026-12-21").value = week("2026-12-21", covered = false)
+        rig.weeks.of("2026-12-21").value = week("2026-12-21", bookings = WeekBookings.Loading)
         rig.open()
         assertTrue(rig.page.bookingsLoading)
         rig.model.addWeekToCalendar("2026-12-21")
@@ -195,12 +200,26 @@ class MyScheduleCalendarWiringTest {
 
     @Test fun withNoAnswerForTheDownloadItSaysSoAndAsksAgain() = runTest {
         val rig = Rig(this)
-        rig.weeks.of("2026-12-21").value = week("2026-12-21", covered = null)
+        rig.weeks.of("2026-12-21").value = week("2026-12-21", bookings = WeekBookings.RulesUnavailable)
         rig.open()
         rig.model.addWeekToCalendar("2026-12-21")
         assertEquals(WeekCalendarNotice.RulesUnavailable, rig.calendar.notice)
         assertNull(rig.calendar.share)
         assertEquals(1, rig.weeks.retries)
+    }
+
+    /** The weeks wait for the server only while the phone is online: they get the phone's own connection. */
+    @Test fun offlineTheButtonWorksAndSaysSomeMayBeMissingBeforeSharing() = runTest {
+        val rig = Rig(this)
+        rig.weeks.of("2026-12-21").value = week("2026-12-21", bookings = WeekBookings.MayBeMissing)
+        rig.open()
+        assertSame(rig.connection.isOnline, rig.weeks.online)
+        assertFalse(rig.page.bookingsLoading)
+        rig.model.addWeekToCalendar("2026-12-21")
+        assertNull("not yet", rig.calendar.share)
+        assertEquals(WeekCalendarNotice.MayBeMissing(File("week-2026-12-21.ics")), rig.calendar.notice)
+        rig.model.calendarShareAnyway()
+        assertEquals(File("week-2026-12-21.ics"), rig.calendar.share)
     }
 
     /** As Daily Overview: "Last updated" for a failed read, and for rows only this phone has saved. */

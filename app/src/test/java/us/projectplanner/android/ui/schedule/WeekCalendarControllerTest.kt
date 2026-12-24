@@ -17,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import us.projectplanner.android.data.MyScheduleState
+import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -48,7 +49,7 @@ class WeekCalendarControllerTest {
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
     }
 
-    private val week = MyScheduleState.Ready("2026-12-24", "2026-12-21", "2026-12-27", emptyList(), emptyMap(), emptyMap(), fromCache = false, failedSources = 0, bookingsCovered = true)
+    private val week = MyScheduleState.Ready("2026-12-24", "2026-12-21", "2026-12-27", emptyList(), emptyMap(), emptyMap(), fromCache = false, failedSources = 0, bookings = WeekBookings.Arrived)
 
     private fun TestScope.press(engine: RulebookEngine = Canned(), writer: WeekCalendarWriter = WeekCalendarWriter { name, _ -> File(name) }) =
         WeekCalendarController(engine, this, writer).also {
@@ -120,9 +121,35 @@ class WeekCalendarControllerTest {
 
     @Test fun aWeekWhoseBookingsAreStillLoadingSharesAndSaysNothing() = runTest {
         val c = WeekCalendarController(Canned(), this, { _, _ -> error("no file yet") })
-        c.export(week.copy(bookingsCovered = false), "Acmé", "Europe/London")
+        c.export(week.copy(bookings = WeekBookings.Loading), "Acmé", "Europe/London")
         advanceUntilIdle()
         assertEquals(WeekCalendarUi(), c.ui.value)
+    }
+
+    private fun TestScope.pressWithSomeMissing(engine: RulebookEngine) = WeekCalendarController(engine, this, { name, _ -> File(name) }).also {
+        it.export(week.copy(bookings = WeekBookings.MayBeMissing), "Acmé", "Europe/London")
+        advanceUntilIdle()
+    }
+
+    /** Offline or after a failed read: said first, and shared only on "Share". */
+    @Test fun aWeekThatMayMissBookingsIsSharedOnlyAfterThePersonSaysSo() = runTest {
+        val file = File("my-schedule-2026-12-21.ics")
+        val c = pressWithSomeMissing(Canned("{\"events\":[{\"id\":\"b1\"}],\"leftOutMessage\":\"1 booking was left out\"}"))
+        assertEquals(WeekCalendarUi(notice = WeekCalendarNotice.MayBeMissing(file, "1 booking was left out")), c.ui.value)
+        assertTrue("a press under the message does nothing", c.ui.value.busy)
+        c.shareAnyway()
+        assertEquals(WeekCalendarUi(share = file), c.ui.value)
+
+        val cancelled = pressWithSomeMissing(Canned())
+        cancelled.noticeShown()
+        assertEquals(WeekCalendarUi(), cancelled.ui.value)
+        cancelled.shareAnyway()
+        assertEquals("nothing left to share", WeekCalendarUi(), cancelled.ui.value)
+    }
+
+    @Test fun anEmptyWeekThatMayMissBookingsIsNeverCalledEmpty() = runTest {
+        val c = pressWithSomeMissing(Canned("{\"events\":[],\"leftOutMessage\":\"\"}", text = ""))
+        assertEquals(WeekCalendarUi(notice = WeekCalendarNotice.MayBeMissing(null)), c.ui.value)
     }
 
     @Test fun aNewVisitSharesNothingOfTheLastOne() = runTest {

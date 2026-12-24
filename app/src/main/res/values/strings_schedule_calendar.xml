@@ -6,4 +6,7 @@
     <string name="schedule_calendar_title">Calendar</string>
     <!-- Android only: the file could not be written on the phone. -->
     <string name="schedule_calendar_failed">The calendar file could not be made — try again.</string>
+    <!-- Android only (known issue #610): offline, after a failed read, or with no server answer in time. Neither the
+         iPhone, the website nor the rulebook has words for it. -->
+    <string name="schedule_calendar_may_be_missing">This week\'s bookings could not all be loaded, so some may be missing. Check your connection and try again.</string>
 </resources>

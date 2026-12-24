@@ -33,7 +33,9 @@ import us.projectplanner.android.data.PricedBooking
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
+import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.data.offline.BookingPendingSync
+import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRemoveAction
@@ -135,7 +137,7 @@ sealed interface MyScheduleUi {
         val multiDays: List<String>? = null,
         /** "Add this week to Calendar" (`SCHEDULE_CALENDAR_COPY.button`). Null: no answer, and the page says so in its place. */
         val calendarButton: String? = null,
-        /** The week's bookings are still being downloaded (`bookingsCovered` false): the button waits and says so. */
+        /** The week's bookings are still being downloaded ([WeekBookings.Loading]): the button waits and says so. */
         val bookingsLoading: Boolean = false,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
@@ -157,6 +159,7 @@ class MyScheduleViewModel @Inject constructor(
     private val signedTimesheets: SignedTimesheetSheets,
     outbox: OutboxStore,
     calendarFiles: WeekCalendarWriter,
+    connectivity: Connectivity,
 ) : ViewModel() {
     /**
      * The queue's bookings, for the rows' "Pending sync" (iOS `PendingSyncIndicator(entityId:)` on My Schedule reads the
@@ -195,7 +198,7 @@ class MyScheduleViewModel @Inject constructor(
                     Mode.Asking -> flowOf(MyScheduleUi.Loading)
                     Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
                     Mode.Locked -> flowOf(MyScheduleUi.Locked)
-                    else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
+                    else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s, connectivity.isOnline), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
                 }
             }
             .combine(multiDays) { page, picked -> if (page is MyScheduleUi.Ready && !page.operative) page.copy(multiDays = picked) else page },
@@ -347,7 +350,7 @@ class MyScheduleViewModel @Inject constructor(
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 calendarButton = engine.scheduleCalendarCopy()?.button,
-                bookingsLoading = state.bookingsCovered == false,
+                bookingsLoading = state.bookings == WeekBookings.Loading,
             ).also { week = state }
         }
     }
@@ -385,11 +388,13 @@ class MyScheduleViewModel @Inject constructor(
         val session = session ?: return
         val week = week?.takeIf { it.weekStartKey == weekStartKey } ?: return
         // No answer for moving the download to this week: ask again too, so "try again" can work.
-        if (week.bookingsCovered == null) data.value?.retryDownload()
+        if (week.bookings == WeekBookings.RulesUnavailable) data.value?.retryDownload()
         calendar.export(week, session.organizationName, session.timeZone)
     }
 
     fun calendarShared() = calendar.shared()
+
+    fun calendarShareAnyway() = calendar.shareAnyway()
 
     fun calendarPageBack() = calendar.pageBack()
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -35,13 +36,13 @@ import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
 /**
- * My Schedule while the booking download is still moving back to the week shown (review of #398): the download starts at
- * today, so on a Thursday the week holds Thursday to Sunday only until the new download answers. No calendar file, and
- * no "No bookings this week to add.", is made from it.
+ * My Schedule while the booking download is still moving back to the week shown (reviews of #398): the download starts at
+ * today, so on a Thursday the week holds Thursday to Sunday only until the server answers the new one, whose first rows
+ * are the ones this phone has saved. No calendar file, and no "No bookings this week to add.", is made from them.
  *
- * Plumbing only: [Listener] gives the bookings from the date asked for, as Firestore does, and the rulebook's answers are
- * stand-ins in the shapes the packed rulebook gives. The canned zone is UTC. The real rulebook runs the same case on the
- * emulator (`ScheduleDataTest`).
+ * Plumbing only: [Listener] gives what each test says a download has answered so far, and the rulebook's answers are
+ * stand-ins in the shapes the packed rulebook gives. The canned zone is UTC. The real rulebook runs the midweek case on
+ * the emulator (`ScheduleDataTest`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MyScheduleBookingsCoverTest {
@@ -128,17 +129,17 @@ class MyScheduleBookingsCoverTest {
         }
     }
 
-    /**
-     * The bookings from the date asked for, as Firestore gives them. A download from another date answers only once it is
-     * in [answered]: the server is still sending it.
-     */
+    /** What each booking download, by the day it starts at, has answered so far. Nothing yet: no rows. */
     private inner class Listener : PlannedListener {
-        val answered = MutableStateFlow(setOf(startMs("2026-12-24")))
-        val fromCache = MutableStateFlow(false)
+        val labour = MutableStateFlow(mapOf("2026-12-24" to server(friday)))
+        val managers = MutableStateFlow<Map<String, PlannedRows>?>(null)
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
-            if (queries.none { it.collection == "bookings" }) return flowOf(PlannedRows(emptyList(), false, 0))
-            val rows = listOf(monday, friday).filter { dateFromMs == null || startMs(it.data.text("date")!!) >= dateFromMs }
-            return answered.map { done -> PlannedRows(rows, fromCache.value, 0).takeIf { dateFromMs in done } }.filterNotNull()
+            val from = dateFromMs?.let { Instant.ofEpochMilli(it).toString().take(10) }
+            return when (queries.single().collection) {
+                "bookings" -> labour.map { it[from] }.filterNotNull()
+                "managerSiteBookings" -> managers.map { all -> if (all == null) server() else all[from] }.filterNotNull()
+                else -> flowOf(server())
+            }
         }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("u1", obj("role" to "operative"))), false, 0))
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("org-1", obj("name" to "TEST"))), false, 0))
@@ -153,8 +154,10 @@ class MyScheduleBookingsCoverTest {
         val schedule = MyScheduleData(engine, ScheduleSources(engine, org, listener, session, test.backgroundScope) { now }, BankHolidays(engine, NoHolidays))
         var shown: MyScheduleState = MyScheduleState.Loading
 
+        val online = MutableStateFlow(true)
+
         fun show(dayKey: String) {
-            test.backgroundScope.launch { schedule.week(dayKey).collect { shown = it } }
+            test.backgroundScope.launch { schedule.week(dayKey, online).collect { shown = it } }
             test.runCurrent()
         }
 
@@ -167,67 +170,153 @@ class MyScheduleBookingsCoverTest {
         override suspend fun publicHolidays(year: Int, country: String): JsonArray? = JsonArray(emptyList())
     }
 
+    /** The week of Thursday 24 December, whose download now starts on Sunday 20th; [first] is what that has given so far. */
+    private fun TestScope.midweek(first: PlannedRows? = null) = Rig(this).apply {
+        show("2026-12-24")
+        needed.value = listOf("2026-12-20", "2026-12-21")
+        first?.let { listener.labour.value += "2026-12-20" to it }
+        runCurrent()
+    }
+
+    private fun TestScope.answer(rig: Rig, rows: PlannedRows, from: String = "2026-12-20") {
+        rig.listener.labour.value += from to rows
+        runCurrent()
+    }
+
     @Test fun aDownloadThatStartsMidweekMakesNoFileUntilTheWholeWeekHasArrived() = runTest {
         val rig = Rig(this)
         rig.show("2026-12-24")
         // The page is up with what the download from Thursday holds: Monday's booking is missing.
         assertEquals(listOf("fri"), rig.bookings)
-        assertEquals(false, rig.ready.bookingsCovered)
+        assertEquals(WeekBookings.Loading, rig.ready.bookings)
         assertNull("no file without Monday", rig.file())
 
-        // My Schedule asks for its week and the day before it; the server has not answered yet.
+        // My Schedule asks for its week and the day before it; nothing has come back yet.
         rig.needed.value = listOf("2026-12-20", "2026-12-21")
         runCurrent()
-        assertEquals(false, rig.ready.bookingsCovered)
-        assertNull(rig.file())
+        assertEquals(WeekBookings.Loading, rig.ready.bookings)
 
-        rig.listener.answered.value += startMs("2026-12-20")
-        runCurrent()
+        answer(rig, server(monday, friday))
         assertEquals(listOf("mon", "fri"), rig.bookings)
-        assertEquals(true, rig.ready.bookingsCovered)
+        assertEquals(WeekBookings.Arrived, rig.ready.bookings)
+        assertEquals(WeekCalendar.File("week.ics", "mon,fri", "", mayBeMissing = false), rig.file())
+    }
+
+    /** Firestore gives the phone's saved rows first, even online: the new download is there, Monday is not. */
+    @Test fun thePhonesSavedRowsAreNotTheServersAnswer() = runTest {
+        val rig = midweek(first = saved(friday))
+        assertEquals(listOf("fri"), rig.bookings)
+        assertEquals(WeekBookings.Loading, rig.ready.bookings)
+        assertNull("no part week", rig.file())
+
+        answer(rig, server(monday, friday))
         assertEquals("mon,fri", (rig.file() as WeekCalendar.File).text)
     }
 
-    @Test fun anEarlierWeekIsNotCalledEmptyBeforeItsBookingsHaveArrived() = runTest {
+    @Test fun anEmptySavedAnswerIsNotAnEmptyWeek() = runTest {
         val rig = Rig(this)
         rig.show("2026-12-16")
+        rig.needed.value = listOf("2026-12-13")
+        answer(rig, saved(), from = "2026-12-13")
         assertEquals(emptyList<String>(), rig.bookings)
+        assertEquals(WeekBookings.Loading, rig.ready.bookings)
         assertNull("not \"No bookings this week to add.\" yet", rig.file())
 
-        rig.needed.value = listOf("2026-12-13")
-        rig.listener.answered.value += startMs("2026-12-13")
-        runCurrent()
+        answer(rig, server(), from = "2026-12-13")
         assertEquals(WeekCalendar.Empty("No bookings this week to add."), rig.file())
+    }
+
+    /** Both lists: a manager's own schedule bookings are in the file too. */
+    @Test fun theManagerScheduleHasToAnswerAsWell() = runTest {
+        val rig = midweek(first = server(monday, friday))
+        rig.listener.managers.value = mapOf("2026-12-20" to saved())
+        runCurrent()
+        assertEquals(WeekBookings.Loading, rig.ready.bookings)
+        rig.listener.managers.value = mapOf("2026-12-20" to server())
+        runCurrent()
+        assertEquals(WeekBookings.Arrived, rig.ready.bookings)
+    }
+
+    @Test fun offlineItDoesNotWaitAndSaysSomeMayBeMissing() = runTest {
+        val rig = midweek(first = saved(friday))
+        rig.online.value = false
+        runCurrent()
+        assertEquals(WeekBookings.MayBeMissing, rig.ready.bookings)
+        assertEquals(WeekCalendar.File("week.ics", "fri", "", mayBeMissing = true), rig.file())
+
+        answer(rig, saved())
+        assertEquals("never \"No bookings\"", WeekCalendar.NoneYet(""), rig.file())
+
+        rig.online.value = true
+        answer(rig, server(monday, friday))
+        assertEquals(WeekBookings.Arrived, rig.ready.bookings)
+    }
+
+    @Test fun afterTenSecondsItStopsWaiting() = runTest {
+        val rig = midweek(first = saved(friday))
+        advanceTimeBy(WarningsData.WAIT_FOR_SERVER_MS - 1)
+        runCurrent()
+        assertEquals(WeekBookings.Loading, rig.ready.bookings)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(WeekBookings.MayBeMissing, rig.ready.bookings)
+        assertEquals(true, (rig.file() as WeekCalendar.File).mayBeMissing)
+
+        answer(rig, server(monday, friday))
+        assertEquals("a late answer still counts", WeekBookings.Arrived, rig.ready.bookings)
+    }
+
+    /** Not even a saved answer: the button comes back all the same. */
+    @Test fun afterTenSecondsWithNothingAtAllItStopsWaitingToo() = runTest {
+        val rig = midweek()
+        advanceTimeBy(WarningsData.WAIT_FOR_SERVER_MS)
+        runCurrent()
+        assertEquals(WeekBookings.MayBeMissing, rig.ready.bookings)
+    }
+
+    @Test fun aFailedReadWithNoRowsIsNotAnEmptyWeek() = runTest {
+        val rig = midweek(first = PlannedRows(emptyList(), fromCache = true, failedSources = 1, serverAnswered = true))
+        assertEquals("it has failed: no waiting", WeekBookings.MayBeMissing, rig.ready.bookings)
+        assertEquals(WeekCalendar.NoneYet(""), rig.file())
+    }
+
+    /** This phone's own unsent change marks the rows as saved ones, but the server has answered. */
+    @Test fun anUnsentChangeOfOnesOwnDoesNotHoldTheWeekBack() = runTest {
+        val rig = midweek(first = PlannedRows(listOf(monday, friday), fromCache = true, failedSources = 0, pendingWrites = true, serverAnswered = true))
+        assertEquals(WeekBookings.Arrived, rig.ready.bookings)
     }
 
     /** No answer for moving the download back: nothing is made, and asking again works. */
     @Test fun noAnswerForTheEarlierDownloadIsNoFileUntilAskedAgain() = runTest {
         val rig = Rig(this)
         rig.show("2026-12-24")
-        rig.listener.answered.value += startMs("2026-12-20")
+        rig.listener.labour.value += "2026-12-20" to server(monday, friday)
         rig.engine.missing += "bookingLoadStart"
         rig.needed.value = listOf("2026-12-20")
         runCurrent()
-        assertNull(rig.ready.bookingsCovered)
+        assertEquals(WeekBookings.RulesUnavailable, rig.ready.bookings)
         assertNull(rig.file())
 
         rig.engine.missing.clear()
         rig.schedule.retryDownload()
         runCurrent()
-        assertEquals(true, rig.ready.bookingsCovered)
         assertEquals("mon,fri", (rig.file() as WeekCalendar.File).text)
     }
 
     /** Offline Firestore answers from the phone with no failed read: the page says "Last updated" from this. */
     @Test fun rowsFromThePhoneAloneAreMarked() = runTest {
         val rig = Rig(this)
-        rig.listener.fromCache.value = true
+        rig.listener.labour.value = mapOf("2026-12-24" to saved(friday))
         rig.show("2026-12-24")
         assertEquals(true, rig.ready.fromCache)
         assertEquals(0, rig.ready.failedSources)
     }
 
     private companion object {
+        /** The server's answer, and what this phone had saved (no server answer yet). */
+        fun server(vararg rows: StoredDocument) = PlannedRows(rows.toList(), fromCache = false, failedSources = 0, serverAnswered = true)
+        fun saved(vararg rows: StoredDocument) = PlannedRows(rows.toList(), fromCache = true, failedSources = 0, serverAnswered = false)
+
         fun startMs(dayKey: String) = LocalDate.parse(dayKey).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
         fun json(value: Any?): JsonElement = when (value) {

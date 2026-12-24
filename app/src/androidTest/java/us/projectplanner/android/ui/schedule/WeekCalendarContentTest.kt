@@ -27,6 +27,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
+import java.io.File
 
 /** "Add this week to Calendar" on My Schedule (parity A27), in the manager view and the operative week. */
 @RunWith(AndroidJUnit4::class)
@@ -45,9 +46,12 @@ class WeekCalendarContentTest {
 
     private var pressed = 0
     private var done = 0
+    private var sharedAnyway = 0
+
+    private val someMissing = "This week's bookings could not all be loaded, so some may be missing. Check your connection and try again."
 
     private fun show(ui: MyScheduleUi, notice: WeekCalendarNotice? = null) = rule.setContent {
-        MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { assertEquals(week.first(), it); pressed++ }, calendarNotice = notice, onCalendarNoticeDone = { done++ })
+        MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { assertEquals(week.first(), it); pressed++ }, calendarNotice = notice, onCalendarNoticeDone = { done++ }, onCalendarShareAnyway = { sharedAnyway++ })
     }
 
     /** iOS `MyScheduleView.swift:1961`, :2205: the last thing on the manager view. */
@@ -118,6 +122,36 @@ class WeekCalendarContentTest {
         rule.onNodeWithText("No bookings this week to add.").assertIsDisplayed()
         rule.onNodeWithTag("schedule.calendar.notice.ok").performClick()
         assertEquals(1, done)
+    }
+
+    /** Offline or after a failed read: before the share sheet, with a way back. */
+    @Test fun someBookingsMayBeMissingIsSaidBeforeSharing() {
+        show(ready(operative = true), WeekCalendarNotice.MayBeMissing(File("my-schedule-2026-12-21.ics")))
+        rule.onNodeWithText(someMissing).assertIsDisplayed()
+        rule.onNodeWithTag("schedule.calendar.notice.ok").assertDoesNotExist()
+        rule.onNodeWithTag("schedule.calendar.notice.share").assertTextEquals("Share").performClick()
+        assertEquals(1 to 0, sharedAnyway to done)
+        rule.onNodeWithTag("schedule.calendar.notice.cancel").assertTextEquals("Cancel").performClick()
+        assertEquals(1 to 1, sharedAnyway to done)
+    }
+
+    @Test fun withNothingToShareItIsNotCalledAnEmptyWeek() {
+        show(ready(operative = true), WeekCalendarNotice.MayBeMissing(null, "1 booking was left out"))
+        rule.onNodeWithText("$someMissing 1 booking was left out").assertIsDisplayed()
+        rule.onNodeWithText("No bookings", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.calendar.notice.share").assertDoesNotExist()
+        rule.onNodeWithTag("schedule.calendar.notice.ok").performClick()
+        assertEquals(1, done)
+    }
+
+    @Test fun someBookingsMayBeMissingReadsWellInEveryPhoneCondition() {
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ready(operative = true), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, calendarNotice = WeekCalendarNotice.MayBeMissing(File("week.ics")))
+        }) {
+            rule.onNodeWithText(someMissing).assertIsDisplayed()
+            rule.onNodeWithTag("schedule.calendar.notice.share").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("schedule.calendar.notice.cancel").assertUsable().assertTextNotCut()
+        }
     }
 
     @Test fun noRulesAnswerSaysSo() {
