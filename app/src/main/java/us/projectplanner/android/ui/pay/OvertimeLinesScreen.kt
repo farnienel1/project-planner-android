@@ -345,7 +345,7 @@ private const val FILLED = "filled"
 private const val GREY = "grey"
 
 /**
- * One circle, 34 across in a 48 dp touch area: filled with a white symbol when it is the choice, outlined in its colour
+ * One circle, 34 across on a 44 dp button: filled with a white symbol when it is the choice, outlined in its colour
  * while nothing is chosen, grey when another one is (still to be tapped). The whole circle fades while it cannot be used.
  */
 @Composable
@@ -356,7 +356,7 @@ private fun Mark(icon: ImageVector, look: String, colour: Color, label: String, 
         GREY -> PPInk.Ink2.copy(alpha = 0.35f) to PPInk.Ink2.copy(alpha = 0.55f)
         else -> colour.copy(alpha = 0.85f) to colour
     }
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).semantics { contentDescription = label; if (filled) selected = true }) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp).testTag(tag).semantics { contentDescription = label; if (filled) selected = true }) {
         Box(
             Modifier.size(34.dp).alpha(if (enabled) 1f else 0.4f).clip(CircleShape).background(if (filled) colour else Color.Transparent).border(1.5.dp, line, CircleShape),
             contentAlignment = Alignment.Center,
