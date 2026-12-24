@@ -47,6 +47,8 @@ class WarningsRefreshModelTest {
         // A check still loading its records, this phone's copy, and a read that failed are not the server's whole answer.
         states.emit(list.copy(waiting = listOf("unbooked labour")))
         states.emit(list.copy(fromCache = true, cacheOnly = true))
+        // A read that failed is attached again: its saved rows come first, marked only `fromCache`.
+        states.emit(list.copy(fromCache = true))
         states.emit(list.copy(failedSources = 1))
         runCurrent()
         assertTrue(model.refreshing.value)

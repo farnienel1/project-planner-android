@@ -535,7 +535,7 @@ private fun WarningsEmpty(words: WarningsWords?) {
 /**
  * iOS `emptyState` while the scan has not answered: a large spinner, "Loading warnings…" (`.title3` rounded bold) and
  * "Warnings appear once bookings, people, annual leave and settings have loaded." (`.subheadline`, muted), centred.
- * iOS says "Scanning for warnings…" only during its manual refresh, which Android does not have (known issue #281).
+ * "Scanning for warnings…" is said only while Refresh runs, as on the iPhone (known issue #281).
  */
 @Composable
 private fun WarningsLoading(scanning: Boolean) {

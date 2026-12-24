@@ -53,7 +53,8 @@ class WarningsRefreshModel(
     fun keepingTheList(states: Flow<WarningsState>): Flow<WarningsState> = states.filterNot { it == WarningsState.Loading && busy.value }
 
     /** Every check has run, on the server's answer to every read. */
-    private fun WarningsState.fromServer(): Boolean = this is WarningsState.Ready && waiting.isEmpty() && failedSources == 0 && !cacheOnly
+    private fun WarningsState.fromServer(): Boolean =
+        this is WarningsState.Ready && waiting.isEmpty() && failedSources == 0 && !cacheOnly && !fromCache
 
     companion object {
         /** As long as the page waits for the server before it shows this phone's copy (iOS `WarningsWeakSignal.waitSeconds`). */
