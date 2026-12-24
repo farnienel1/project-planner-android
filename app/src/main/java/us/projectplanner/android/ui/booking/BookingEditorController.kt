@@ -595,10 +595,11 @@ class BookingEditorController(
     fun selectSlot(slot: String) {
         val f = ready() ?: return
         if (!options.showsSlotChips || f.chips.none { it.value == slot }) return
-        // The slot it opened on, picked again, is back on the times it opened with (a stored time off the quarter hour too).
-        val moved = slot != f.opened.slot
         inputs.update { i ->
             val times = f.timesOf(slot, i)
+            // The slot it opened on, back on the times it opened with, keeps them (a stored time off the quarter hour too).
+            // Any other times on the wheels are the ones to save, whichever wheel moves next.
+            val moved = slot != f.opened.slot || times != f.openWheels.minutes
             when {
                 slot == i.slot -> i
                 times != null -> i.copy(

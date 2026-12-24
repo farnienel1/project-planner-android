@@ -150,7 +150,8 @@
     "bookings|FULL DAY|07:00|15:00|false|FULL DAY|07:00|17:00|false|false|07:00|15:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
     "bookings|AM|07:00|11:00|false|AM|07:00|13:00|false|false|07:00|11:00": {"timeSlot":"AM","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
     "bookings|AM|07:00|11:00|false|AM|07:00|11:00|false|false|07:00|11:00": {"timeSlot":"AM","workStartTime":"07:00","workEndTime":"11:00","isBreakRemoved":false,"hoursChanged":false},
-    "bookings|AM|07:00|11:00|false|FULL DAY|07:00|13:00|false|false|07:00|11:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true}
+    "bookings|AM|07:00|11:00|false|FULL DAY|07:00|13:00|false|false|07:00|11:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
+    "bookings|FULL DAY|07:10|18:00|false|CUSTOM|07:30|17:00|false|false|07:10|18:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":false,"hoursChanged":true}
   },
   "wheel": {
     "18:00|22:00": {"start":"18:00","end":"22:00","startMoved":false,"endMoved":false},

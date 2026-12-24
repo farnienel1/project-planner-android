@@ -371,6 +371,20 @@ class BookingEditorSlotsTest {
         assertEquals(fields("workStartTime" to null, "workEndTime" to null), saved(c))
     }
 
+    /**
+     * Back on the stored slot after typing, the wheels show the slot's own times: moving one wheel then saves the other
+     * as shown, never the stored 07:10 it opened from (review of #395).
+     */
+    @Test fun aWheelMovedAfterGoingBackSavesBothTimesShown() = runTest {
+        val c = editor("fullDayOdd")
+        c.setEnd(17 * 60)
+        c.selectSlot("FULL DAY")
+        c.setEnd(17 * 60)
+        advanceUntilIdle()
+        assertEquals("CUSTOM" to ("07:30" to "17:00"), c.ui.value.selectedSlot to c.ui.value.times)
+        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "17:00"), saved(c))
+    }
+
     /** Typed and put back: nobody changed the hours, so the stored times are back with the chip. */
     @Test fun timesTypedAndPutBackDoNotCount() = runTest {
         val c = editor("fullDayTimes")
