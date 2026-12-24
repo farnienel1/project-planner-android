@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
@@ -265,8 +266,12 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
         }
     }
     val unreadable = stringResource(R.string.compliance_unreadable)
-    val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { viewModel.pickFrom(it, unreadable) }
+    // Only once there is a form to give the file to: Android may have closed the app behind the picker (known issue #810).
+    val picker = controller?.let { c ->
+        KeepFilledForm(now = c::filled, reopen = c::reopen)
+        rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { viewModel.pickFrom(it, unreadable) }
+        }
     }
     val page = (state as? SiteState.Ready)?.value
     InsuranceAccreditationsContent(
@@ -298,7 +303,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
             labels = labels,
             saveOffline = ui.saveOffline,
             onEdit = { change -> controller?.edit(change) },
-            onChooseFile = { picker.launch(PICK_TYPES) },
+            onChooseFile = { picker?.launch(PICK_TYPES) },
             onSave = { controller?.save() },
             onClose = { controller?.closeForm() },
         )

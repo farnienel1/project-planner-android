@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.ComplianceActions
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceEntryView
@@ -27,15 +28,24 @@ import us.projectplanner.android.rulebook.OrgComplianceDetails
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
 import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
 /** What the form is doing (iOS `OrgComplianceFormMode`). */
+@Serializable
 sealed interface ComplianceFormMode {
     val section: ComplianceSectionView
 
+    @Serializable
     data class Add(override val section: ComplianceSectionView) : ComplianceFormMode
+
+    @Serializable
     data class Edit(override val section: ComplianceSectionView, val entry: ComplianceEntryView) : ComplianceFormMode
+
+    @Serializable
     data class Replace(override val section: ComplianceSectionView, val entry: ComplianceEntryView) : ComplianceFormMode
 
     /** Add and Replace take a file; Edit details does not. */
@@ -194,6 +204,41 @@ class ComplianceController(
                 _ui.update { ui -> ui.copy(form = ui.form?.takeIf { it.docType == form.docType }?.copy(docTypeLabel = label) ?: ui.form) }
             }
         }
+    }
+
+    /** The form as the page keeps it for when Android closes the app (known issue #810): what it was opened on, and its file by where the copy is. */
+    @Serializable
+    private data class Filled(
+        val mode: ComplianceFormMode,
+        val docType: String,
+        val docTypeLabel: String,
+        val title: String,
+        val titleTouched: Boolean,
+        val issuer: String,
+        val reference: String,
+        val cover: String,
+        val hasExpiry: Boolean,
+        val expiresOn: String,
+        val file: FilledFile?,
+    )
+
+    /** What is in the form, for `KeepFilledForm`; null while none is open, and while it is saved. */
+    fun filled(): String? = _ui.value.form?.takeIf { !it.saving }?.run {
+        Filled(mode, docType, docTypeLabel, title, titleTouched, issuer, reference, cover, hasExpiry, expiresOn, file?.let { FilledFile.of(it.source) }).asFilled()
+    }
+
+    /** [filled] back after Android closed the app. An open form stays. */
+    fun reopen(filled: String) {
+        if (_ui.value.form != null) return
+        val before = readFilled<Filled>(filled) ?: return
+        open(
+            before.run {
+                ComplianceForm(
+                    mode, docType, docTypeLabel, title, titleTouched, issuer, reference, cover, hasExpiry, expiresOn,
+                    file = file?.source()?.let { PickedComplianceFile(it, it.fileName) },
+                )
+            },
+        )
     }
 
     private fun expiryText(day: String) {
