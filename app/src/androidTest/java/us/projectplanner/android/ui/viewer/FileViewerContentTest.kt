@@ -1,38 +1,45 @@
 package us.projectplanner.android.ui.viewer
 
-import org.junit.Assert.assertTrue
-import androidx.compose.ui.test.assertTextEquals
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.FetchMode
 import us.projectplanner.android.data.FetchOutcome
-import java.io.File
-import java.util.UUID
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * The in-app viewers (parity A24) with a fake fetch: iOS `InAppRemoteDocumentViewer`'s "Loading {noun}…" and
@@ -130,6 +137,57 @@ class FileViewerContentTest {
         show(certificate) { _, _ -> FetchOutcome.Fetched(file, "cert.png", "image/png") }
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.image")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("fileViewer.share").assertIsDisplayed()
+    }
+
+    /** iOS `PDFView` and Quick Look zoom with two fingers, and never below the fitted size. */
+    @Test fun twoFingersZoomAPdfAndAnImage() {
+        val pdf = pdf(2)
+        val image = png()
+        var request by mutableStateOf(rams)
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            val controller = remember(request) {
+                val fetched = if (request == rams) FetchOutcome.Fetched(pdf, "rams.pdf", "application/pdf") else FetchOutcome.Fetched(image, "a.png", "image/png")
+                FileViewerController(request, scope, { _, _ -> fetched }, AndroidFileInspector)
+            }
+            FileViewerScreen(controller, onClose = {})
+        }
+        for ((shown, within) in listOf("fileViewer.pdf.page.0" to "fileViewer.pdf", "fileViewer.image.picture" to "fileViewer.image")) {
+            if (within == "fileViewer.image") request = photo
+            fun width(): Int {
+                rule.waitUntil(5_000) { rule.onAllNodes(hasTag(shown)).fetchSemanticsNodes().isNotEmpty() }
+                return rule.onNodeWithTag(shown).fetchSemanticsNode().size.width
+            }
+            val fitted = width()
+            rule.onNodeWithTag(within).performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(120f, 0f), center + Offset(40f, 0f), center + Offset(120f, 0f)) }
+            assertTrue("$shown is larger", width() > fitted * 2)
+            rule.onNodeWithTag(within).performTouchInput { pinch(center - Offset(200f, 0f), center - Offset(20f, 0f), center + Offset(200f, 0f), center + Offset(20f, 0f)) }
+            assertEquals("$shown is back to fitted", fitted, width())
+        }
+    }
+
+    @Test fun aShownFileStaysUsableUnderEachCondition() {
+        var shared = 0
+        val file = png()
+        rule.showUnderEachCondition(content = {
+            FileViewerContent(certificate, ViewerPhase.Image(file, "image/png"), onClose = {}, onRetry = {}, onShare = { _, _ -> shared++ })
+        }) {
+            rule.onNodeWithTag("fileViewer.done").assertUsable()
+            rule.onNodeWithTag("fileViewer.share").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, shared)
+    }
+
+    @Test fun aFailedAttachmentStaysUsableUnderEachCondition() {
+        var retried = 0
+        rule.showUnderEachCondition(content = {
+            FileViewerContent(photo, ViewerPhase.Failed(ViewerProblem.AttachmentFailed), onClose = {}, onRetry = { retried++ }, onShare = { _, _ -> })
+        }) {
+            rule.onNodeWithTag("fileViewer.close").assertUsable()
+            rule.onNodeWithTag("fileViewer.message").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("fileViewer.retry").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, retried)
     }
 
     @Test fun theAttachmentViewerFailsThenTriesAgain() {
