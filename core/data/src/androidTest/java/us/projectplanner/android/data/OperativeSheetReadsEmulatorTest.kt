@@ -227,17 +227,17 @@ class OperativeSheetReadsEmulatorTest {
 
     @Test fun myTimesheetsIsUpToDateForSomeoneWithAnOlderLogin() = runBlocking<Unit> {
         rig()
-        for (enforced in listOf(true, false)) pages(sam, enforced) { p -> shown("switch $enforced", p.pay.myTimesheets) { !it.offline } }
+        for (enforced in listOf(true, false)) pages(sam, enforced) { p -> shown("switch $enforced", p.pay.myTimesheets) { !it.offline && it.value.ownPay == null } }
     }
 
     /** An old build stored it without `userId`: found by its document id, which the rules let an admin ask for. */
     @Test fun anAdminsOldSheetStoredWithoutTheirIdIsListed() = runBlocking<Unit> {
         rig()
         val old = engine.timesheetDocumentId(ada.uid, "2026-11-16", WriterRulesRig.ZONE)!!
-        rig().seed("organizations/${rig().org}/settings", old, rigObj("weekStartKey" to "2026-11-16", "weekEndKey" to "2026-11-22"))
+        rig().seed("organizations/${rig().org}/settings", old, rigObj("weekStartKey" to "2026-11-16", "weekEndKey" to "2026-11-22", "exportedAt" to mapOf("__seconds" to 1_795_424_400)))
         pages(ada, enforced = true) { p ->
-            val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && (it.value.pending + it.value.past).isNotEmpty() }
-            assertEquals(listOf(old), (mine.pending + mine.past).map { it.documentId })
+            val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && it.value.past.any { row -> row.bucket == "exported" } }
+            assertEquals("the runs beside it have no sheet", listOf(old), mine.past.filter { it.bucket != "unsigned" }.map { it.documentId })
         }
     }
 
@@ -264,7 +264,7 @@ class OperativeSheetReadsEmulatorTest {
         rig()
         for (enforced in listOf(true, false)) pages(tom, enforced) { p ->
             assertEquals("switches $enforced", listOf("claim-tom"), shown("claims, switches $enforced", p.pay.claims(tom.uid, "priceWork", FROM, TO)) { !it.offline }.rows.map { it.id })
-            shown("My Timesheets, switches $enforced", p.pay.myTimesheets) { !it.offline }
+            shown("My Timesheets, switches $enforced", p.pay.myTimesheets) { !it.offline && it.value.ownPay == null }
         }
     }
 
