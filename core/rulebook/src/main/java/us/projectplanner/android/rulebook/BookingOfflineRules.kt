@@ -238,16 +238,8 @@ data class ReplaceLiveTarget(
     val mayDelete: Boolean?,
 )
 
-/** One target's outcome in `offlineReplaceReplayDecision`'s answer: [outcome] is one of the names below. */
-data class ReplaceTargetOutcome(val collection: String, val bookingId: String, val outcome: String) {
-    companion object {
-        /** Still there and unchanged: delete it with its tombstone. */
-        const val DELETE = "delete"
-        const val ALREADY_GONE = "alreadyGone"
-        const val REFUSE_CHANGED = "refuseChanged"
-        const val REFUSE_PERMISSION = "refusePermission"
-    }
-}
+/** One target's outcome in `offlineReplaceReplayDecision`'s answer. */
+data class ReplaceTargetOutcome(val collection: String, val bookingId: String, val outcome: String)
 
 /** `offlineReplaceReplayDecision`'s answer. */
 data class OfflineReplaceResult(
