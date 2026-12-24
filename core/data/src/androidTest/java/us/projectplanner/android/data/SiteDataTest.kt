@@ -110,6 +110,18 @@ class SiteDataTest {
         return (state as SiteState.Ready).value
     }
 
+    /** The Site audit hub's projects on the test's day (the picker's Active / Upcoming / Completed). */
+    private fun hub(w: World) = SiteAuditJobsData(
+        engine, w.org, w.listener, w.session, "projects", w.scope, WorksListData(engine, w.org, w.listener, w.session, "projects", w.scope, nowMs = now).list,
+    )
+
+    /**
+     * The operative's bookings with a cancelled one on p-off: the phone holds that job, and only an audit they wrote lists
+     * it. An operative reads the jobs of their own bookings and no others (`jobQueryPlan`).
+     */
+    private val cancelledOnOff = mapOf("bookings" to base.getValue("bookings") +
+        doc("b-off", "operativeId" to "op1", "projectId" to "p-off", "date" to at("2026-12-07T09:00:00Z"), "status" to "Cancelled", "timeSlot" to "FULL DAY"))
+
     // MARK: Variations
 
     private val variations = mapOf(
@@ -313,14 +325,14 @@ class SiteDataTest {
     @Test fun anAuditStoredWithTheJobsIdInCapitalsIsListed() = runTest(timeout = 120.seconds) {
         val old = doc("a-capitals", "projectId" to "P-NOW", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
         val elsewhere = doc("a-off-capitals", "projectId" to "P-OFF", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
-        val w = world(mapOf("siteAudits" to listOf(old, elsewhere)), uid = "op-uid")
+        val w = world(cancelledOnOff + ("siteAudits" to listOf(old, elsewhere)), uid = "op-uid")
         val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
         assertEquals(listOf("a-capitals"), page.audits.map { it.id })
         assertEquals("P1", page.job.jobNumber)
         // Opened by the capital form itself, the job is still the job.
         assertEquals("P1", ready(SiteAuditData(engine, w.org, w.listener, w.session, "P-NOW", "projects", w.scope).page).job.jobNumber)
         // The hub lists the job of an audit they wrote, whichever case it names it in.
-        assertTrue("p-off" in ready(SiteAuditJobsData(engine, w.org, w.listener, w.session, "projects", w.scope).browse).map { it.id })
+        assertTrue("p-off" in ready(hub(w).browse).map { it.id })
     }
 
     /** `siteAuditsVisibleToViewer`: an operative sees what is marked visible to operatives (a missing mark is visible) and their own. */
@@ -334,7 +346,7 @@ class SiteDataTest {
     /** The hub's jobs: an operative's own, with the jobs of the audits they wrote; new audits only for who may add them. */
     @Test fun theHubsJobs() = runTest(timeout = 120.seconds) {
         val boss = world(audits)
-        val theirs = SiteAuditJobsData(engine, boss.org, boss.listener, boss.session, "projects", boss.scope)
+        val theirs = hub(boss)
         assertTrue("p-now" in ready(theirs.browse).map { it.id })
         val choice = ready(theirs.create)
         assertTrue(choice.allowed)
@@ -342,11 +354,13 @@ class SiteDataTest {
         assertEquals(SiteAuditJob("p-now", "projects", "P1", "High Street", "1 High St, Leeds"), choice.jobs.first { it.id == "p-now" })
         assertTrue("p-now" in choice.tabs.getValue("active"))
 
-        val w = world(audits, uid = "op-uid")
-        val jobs = SiteAuditJobsData(engine, w.org, w.listener, w.session, "projects", w.scope)
+        val jobs = hub(world(audits + cancelledOnOff, uid = "op-uid"))
         assertTrue("the job of an audit they wrote", "p-off" in ready(jobs.browse).map { it.id })
         assertTrue("p-now" in ready(jobs.browse).map { it.id })
-        assertEquals("no Site audit toggle", SiteAuditJobChoice(), ready(jobs.create))
+        assertEquals("the Site audit toggle is on until it is stored off", listOf("p-now"), ready(jobs.create).jobs.map { it.id })
+        assertEquals("no audit of theirs", listOf("p-now"), ready(hub(world(cancelledOnOff, uid = "op-uid")).browse).map { it.id })
+        val off = base.getValue("users").map { if (it.id == "op-uid") StoredDocument(it.id, JsonObject(it.data + ("siteAudit" to JsonPrimitive(false)))) else it }
+        assertEquals("the toggle off", SiteAuditJobChoice(), ready(hub(world(audits + cancelledOnOff + ("users" to off), uid = "op-uid")).create))
     }
 
     @Test fun personalAuditsAreTheOwnersOnly() = runTest(timeout = 120.seconds) {

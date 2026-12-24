@@ -141,6 +141,7 @@ class PayrunSnapshotDataTest {
         neededDays: Flow<List<String>> = flowOf(emptyList()),
         needDays: (List<String>) -> Unit = {},
         online: Flow<Boolean> = flowOf(true),
+        waitMs: Long = 200,
     ): PayrunSnapshotData {
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -151,11 +152,18 @@ class PayrunSnapshotDataTest {
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), neededDays, scope, nowMs = now)
         val pay = PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
         // [config] null: no platform switch stored, so privatePay is off.
-        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, needDays, online, waitMs = 200)
+        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, needDays, online, waitMs)
     }
 
+    /** Long enough on GitHub's emulator for the page to show before a list the server has not answered stops it. */
+    private val slowServerMs = 8_000L
+
+    /** The first load that [wanted] takes, in real time: in the test's own time every wait for the server is over at once. */
+    private suspend fun first(data: PayrunSnapshotData, wanted: (PayrunSnapshotLoad) -> Boolean): PayrunSnapshotLoad =
+        withContext(Dispatchers.Default) { data.load.first(wanted) }
+
     private suspend fun ready(data: PayrunSnapshotData): PayrunSnapshotLoad.Ready {
-        val load = data.load.first { it !is PayrunSnapshotLoad.Loading }
+        val load = first(data) { it !is PayrunSnapshotLoad.Loading }
         assertTrue("got $load", load is PayrunSnapshotLoad.Ready)
         return load as PayrunSnapshotLoad.Ready
     }
@@ -300,14 +308,14 @@ class PayrunSnapshotDataTest {
         /** The Timesheet cell's state and label, null while the row waits. */
         suspend fun cell(listener: Listener): List<Any?>? {
             val days = MutableStateFlow(emptyList<String>())
-            val data = snapshot("ada", listener, neededDays = days, needDays = { days.value = it })
+            val data = snapshot("ada", listener, neededDays = days, needDays = { days.value = it }, waitMs = slowServerMs)
             val first = ready(data).snapshot
             val needed = data.builder.bookingsNeededFrom(first.input, period, first.todayKey)!!
             assertEquals("2026-11-30", needed)
             assertEquals(PayrunSnapshotBuilder.Bookings.Coming, data.builder.bookings(first, needed))
             data.need(needed)
             assertEquals(listOf("2026-11-30"), days.value)
-            val loaded = data.load.first { it is PayrunSnapshotLoad.Ready && it.snapshot.bookingsFrom?.let { from -> from <= needed } == true } as PayrunSnapshotLoad.Ready
+            val loaded = first(data) { it is PayrunSnapshotLoad.Ready && it.snapshot.bookingsFrom?.let { from -> from <= needed } == true } as PayrunSnapshotLoad.Ready
             if (data.builder.bookings(loaded.snapshot, needed) != PayrunSnapshotBuilder.Bookings.Here) return null
             return cells(data.builder.rows(loaded.snapshot.input, period, loaded.snapshot.unreadPersonIds)!!.first { it.row.personId == "ollie" })[0].take(2)
         }
@@ -334,7 +342,7 @@ class PayrunSnapshotDataTest {
     /** Profiles only the phone's cache can give are not to be had: the page says so, never "no profile". */
     @Test fun payProfilesThatCannotBeReadBlockThePage() = runTest(timeout = 120.seconds) {
         val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
-        val load = snapshot("ada", Listener(stored, fromCache = true), privatePay).load.first { it !is PayrunSnapshotLoad.Loading }
+        val load = snapshot("ada", Listener(stored, cached = setOf("payProfiles")), privatePay).load.first { it !is PayrunSnapshotLoad.Loading }
         assertEquals(PayrunSnapshotLoad.PayUnavailable(offline = true), load)
     }
 
@@ -394,9 +402,9 @@ class PayrunSnapshotDataTest {
      */
     @Test fun bookingsOrJobsOnlyFromThePhonesCopyStopThePage() = runTest(timeout = 120.seconds) {
         for (collections in listOf(setOf("projects"), setOf("bookings"))) {
-            val data = snapshot("ada", Listener(stored, cached = collections))
+            val data = snapshot("ada", Listener(stored, cached = collections), waitMs = slowServerMs)
             assertEquals("$collections", false, ready(data).snapshot.bookingsAnswered)
-            val stopped = data.load.first { it is PayrunSnapshotLoad.Stopped } as PayrunSnapshotLoad.Stopped
+            val stopped = first(data) { it is PayrunSnapshotLoad.Stopped } as PayrunSnapshotLoad.Stopped
             assertEquals("$collections", "Could not load bookings and jobs, so this report cannot be built yet. Try again.", stopped.message)
         }
     }
