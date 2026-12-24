@@ -72,7 +72,7 @@ class OwnSheetSignContentTest {
     private val changes = SheetChanges("Changed by your line manager", "4 bookings changed by Pat Lee", (1..4).map { change(it) }, 3, "Show all (4)")
 
     private fun sheet(signing: SheetSigning, managerSigned: Boolean = false, labour: SheetLabour = SheetLabour.Ready(
-        emptyList(), SheetLabourTotals("£510.00", "£12.00", "£522.00", false, "£5.00", "£7.00"), emptyList(), false,
+        emptyList(), SheetLabourTotals("£510.00", "£12.00", "£522.00", "Extras (price work & expenses)", "£5.00", "£7.00"), emptyList(), false,
     )) = SheetDetail(
         documentId = "timesheet_sam_1", personName = "Sam Self", startDayKey = "2026-12-01", endDayKey = "2026-12-15", revisionLabel = "",
         exists = true, bucket = "awaiting", operativeSigned = signing.offer == SignOffer.Signed, operativeSignedBy = "Sam Self", operativeSignedDayKey = "2026-12-16",
@@ -117,7 +117,7 @@ class OwnSheetSignContentTest {
 
     /** iOS: a self-signed person's sheet shows no line manager, nor one whose signature the changed bookings undid. */
     @Test fun aLineManagersOldSignatureIsNotShown() {
-        val reopened = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", true, "£0.00", "£0.00"), emptyList(), mustSignAgain = true, reopened = true)
+        val reopened = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", "Approved extras", "£0.00", "£0.00"), emptyList(), mustSignAgain = true, reopened = true)
         var shown by mutableStateOf(sheet(open(again = true), managerSigned = true, labour = reopened))
         rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
         onSheet("pay.sheet.sign")

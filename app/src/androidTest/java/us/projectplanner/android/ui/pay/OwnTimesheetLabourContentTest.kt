@@ -7,10 +7,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -24,11 +26,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourLine
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLineRate
 import us.projectplanner.android.data.SheetNotice
+import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.assertTextNotCut
@@ -65,8 +69,9 @@ class OwnTimesheetLabourContentTest {
             line("a"),
             line("b", rate = SheetLineRate.NotSet, overlapping = true),
             line("c", removed = true),
+            line("d", removed = true).copy(amount = "£0.00", amountWas = "£255.00", decision = "declined"),
         ),
-        totals = SheetLabourTotals("£510.00", "£12.00", "£522.00", managerSigned = true, priceWork = "£0.00", expenses = "£12.00"),
+        totals = SheetLabourTotals("£510.00", "£12.00", "£522.00", extrasLabel = "Approved extras", priceWork = "£0.00", expenses = "£12.00", extrasWas = "£20.00", note = "Includes line manager adjustments"),
         notices = listOf(SheetNotice("change", changed)),
         mustSignAgain = true,
     )
@@ -89,6 +94,31 @@ class OwnTimesheetLabourContentTest {
         rule.onNodeWithTag("pay.sheet.labourNotShown").assertDoesNotExist()
     }
 
+    /** What the line manager changed (known issue #403): the new amount under the old one, on the line, the entry and the totals. */
+    @Test fun theLineManagersChangesShowBothAmounts() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(reviewed), onBack = {}) }) {
+            listOf("pay.sheet.line.d.amount" to "was £255.00, now £0.00", "pay.sheet.extrasTotal.amount" to "was £20.00, now £12.00",
+                "pay.sheet.expenses.e1.amount" to "was £20.00, now £12.00").forEach { (tag, spoken) ->
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasAnyDescendant(hasTestTag(tag)))
+                rule.onNodeWithTag(tag).assertContentDescriptionEquals(spoken)
+                rule.assertTextsNotCut(tag)
+            }
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasAnyDescendant(hasTestTag("pay.sheet.totalNote")))
+            rule.onNodeWithTag("pay.sheet.totalNote").assertTextEquals("Includes line manager adjustments")
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasText("Expenses (after review)", ignoreCase = true))
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.expenses.e1"))
+            rule.onNode(hasText("Edited") and hasAnyAncestor(hasTestTag("pay.sheet.expenses.e1")), useUnmergedTree = true).assertIsDisplayed()
+            // iOS leaves a card with no entries out.
+            rule.onNodeWithTag("pay.sheet.priceWork").assertDoesNotExist()
+        }
+    }
+
+    private val reviewed get() = sheet(ready).copy(
+        managerSigned = true,
+        expenses = listOf(SheetEntry("e1", "Fuel", "Van to site", "2026-11-04", "£20.00", "edited", kind = "expense", shownAmount = "£12.00", shownAmountWas = "£20.00")),
+        entryTitles = TimesheetEntryListTitles("Price work (after review)", "Expenses (after review)"),
+    )
+
     @Test fun theAmountStandsBesideTheWordsAndIsReadAfterThem() {
         rule.setContent { SheetContent(PageState.Ready(sheet(ready)), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.a"))
@@ -105,7 +135,7 @@ class OwnTimesheetLabourContentTest {
     }
 
     @Test fun noBookingsSaysSo() {
-        val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", false, "£0.00", "£0.00"), emptyList(), false)
+        val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", "Extras (price work & expenses)", "£0.00", "£0.00"), emptyList(), false)
         rule.setContent { SheetContent(PageState.Ready(sheet(empty)), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.labour.empty"))
         rule.onNodeWithTag("pay.sheet.labour.empty").assertTextEquals(

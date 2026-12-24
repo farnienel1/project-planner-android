@@ -6,6 +6,8 @@ import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.material3.LocalTextStyle
@@ -69,10 +71,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -176,6 +180,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val signing by vm.signing.collectAsStateWithLifecycle()
             var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
+            val changing by vm.ownEntries.collectAsStateWithLifecycle()
+            OwnEntryFormRoute(vm, doc)
             SheetContent(
                 state,
                 onBack = nav::back,
@@ -184,6 +190,12 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     open = signOpen,
                     onOpen = { signOpen = it },
                     onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },
+                ),
+                entries = OwnEntriesActions(
+                    ui = changing.forSheet(doc),
+                    onAdd = { own, kind, late -> vm.openEntry(own, kind, late) },
+                    onEdit = { own, entry -> vm.openEntry(own, entry.kind, entry.late, entry) },
+                    onDelete = vm::deleteEntry,
                 ),
                 review = SheetReviewActions(
                     ui = review.forSheet(doc),
@@ -689,10 +701,15 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 @Composable
 internal fun SheetContent(
     state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
+    entries: OwnEntriesActions = OwnEntriesActions(),
 ) {
+    var ask by remember { mutableStateOf<EntryAsk?>(null) }
+    var viewing by rememberFileViewerRequest()
+    viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value
     ready?.let { ReviewAmountEdit(it, review) }
     SignTimesheetSheet(state, sign)
+    ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     PPPage(
         systemBar = true,
         title = stringResource(if (ready?.review != null) R.string.pay_review_title else R.string.pay_timesheet_title),
@@ -745,15 +762,21 @@ internal fun SheetContent(
                 reviewSignOff(sheet)
                 return@stateItems
             }
-            val reviewed = sheet.managerSigned
-            entriesCard(
-                if (reviewed) R.string.pay_price_work_after_review else R.string.pay_price_work,
-                sheet.priceWork, "pay.sheet.priceWork", Icons.Rounded.Bolt,
-            )
-            entriesCard(
-                if (reviewed) R.string.pay_expenses_after_review else R.string.pay_expenses,
-                sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
-            )
+            val titles = sheet.entryTitles
+            if (titles != null) {
+                ownEntries(sheet, titles, entries.ui.busy, onOpen = { viewing = it }) { ask = it }
+                sheet.ownEntries?.let { own -> ownEntriesAdding(own, entries.ui, onOpen = { viewing = it }) { ask = it } }
+            } else {
+                val reviewed = sheet.managerSigned
+                entriesCard(
+                    if (reviewed) R.string.pay_price_work_after_review else R.string.pay_price_work,
+                    sheet.priceWork, "pay.sheet.priceWork", Icons.Rounded.Bolt,
+                )
+                entriesCard(
+                    if (reviewed) R.string.pay_expenses_after_review else R.string.pay_expenses,
+                    sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
+                )
+            }
             sheet.managerNote?.let { note ->
                 item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
                 item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
@@ -804,8 +827,8 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
 
 /**
  * iOS `MyTimesheetView` "This period" card (InvoicingView.swift:3318–3455): each labour line (day, title, times, hours
- * and rate, overlap chip, amount), then Hours subtotal, extras and Total; a line manager's adjustments are not shown yet
- * (known issue #403). While the
+ * and rate, overlap chip, amount), then Hours subtotal, extras and Total. A line manager's change shows the new amount in
+ * the decision's colour under the old one, struck through ([AdjustedAmount]). While the
  * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
  */
 @Composable
@@ -904,7 +927,9 @@ private fun SheetLabourLineRow(line: SheetLabourLine) {
             }
         },
     ) {
-        Text(line.amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck, modifier = Modifier.testTag("pay.sheet.line.${line.id}.amount"))
+        val was = line.amountWas
+        if (was != null) AdjustedAmount(line.amount, was, line.decision, "pay.sheet.line.${line.id}.amount")
+        else Text(line.amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck, modifier = Modifier.testTag("pay.sheet.line.${line.id}.amount"))
     }
 }
 
@@ -952,9 +977,12 @@ private fun SheetLabourTotalsRows(totals: SheetLabourTotals) {
     }
     totals.extras?.let { extras ->
         TotalsRow(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp).testTag("pay.sheet.extrasTotal"), label = {
-            Text(stringResource(if (totals.managerSigned) R.string.pay_approved_extras else R.string.pay_extras_unreviewed), color = PPInk.Ink)
+            Text(totals.extrasLabel, color = PPInk.Ink)
         }) {
-            Text(extras, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            // iOS: what the person entered struck through above what the line manager approved, in green.
+            val was = totals.extrasWas
+            if (was != null) AmountOverOld(extras, was, PPInk.GreenText, "pay.sheet.extrasTotal.amount")
+            else Text(extras, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -963,6 +991,27 @@ private fun SheetLabourTotalsRows(totals: SheetLabourTotals) {
         Text(stringResource(R.string.pay_total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
     }) {
         Text(totals.total, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+    }
+    totals.note?.let {
+        Text(
+            it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp).testTag("pay.sheet.totalNote"),
+        )
+    }
+}
+
+/** iOS `TimesheetAdjustedAmountText`: the amount after the line manager's decision, in its colour, under the old one. */
+@Composable
+internal fun AdjustedAmount(amount: String, was: String, decision: String, tag: String) =
+    AmountOverOld(amount, was, PPInk.textFor(if (decision == "declined") PPInk.Red else PPInk.Blue), tag)
+
+/** [was] small, grey and struck through, above [amount] in [colour]; read out as "was …, now …". */
+@Composable
+private fun AmountOverOld(amount: String, was: String, colour: Color, tag: String) {
+    val spoken = stringResource(R.string.pay_amount_changed_spoken, was, amount)
+    Column(Modifier.testTag(tag).semantics(mergeDescendants = true) { contentDescription = spoken }, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(was, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough)
+        Text(amount, fontWeight = FontWeight.Bold, color = colour)
     }
 }
 
@@ -1023,7 +1072,7 @@ private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int,
 
 /** iOS `TimesheetManagerReviewSupport` decision labels (a pending decision reads as approved there too). */
 @Composable
-private fun DecisionLabel(decision: String) {
+internal fun DecisionLabel(decision: String) {
     val (text, colour) = when (decision) {
         "approved", "pending" -> stringResource(R.string.pay_decision_approved) to PPInk.Green
         "declined" -> stringResource(R.string.pay_decision_declined) to PPInk.Red

@@ -33,10 +33,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The line manager's sign-off: use the iPhone or web app (152).
 - Seeing, approving, declining or changing the hours on somebody else's timesheet: use the iPhone or web app; the total shows once it is signed
   off (152).
-- Adding price work, expenses or late extras to your own timesheet: use the iPhone or web app, before you sign (400).
+- Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
 - Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
-- Seeing on your own timesheet which lines your line manager declined, or whose amount they changed: use the iPhone or web app; the total is
-  right, and changed bookings do show when you sign (403).
 - The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
 - The list of a timesheet's earlier versions: use the iPhone or web app (623).
 - Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
