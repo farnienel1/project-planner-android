@@ -79,7 +79,7 @@ private fun DeadlineSave.words(): String = when (this) {
     is DeadlineSave.OnlineOnly -> message
     DeadlineSave.NotAllowed -> stringResource(R.string.deadline_not_allowed)
     is DeadlineSave.Failed -> stringResource(R.string.deadline_not_saved)
-    DeadlineSave.Unconfirmed -> stringResource(R.string.deadline_not_confirmed)
+    is DeadlineSave.Unconfirmed -> stringResource(R.string.deadline_not_confirmed)
     else -> stringResource(R.string.engine_failed)
 }
 
@@ -167,7 +167,7 @@ internal fun DeadlineFormContent(ui: DeadlineFormUi, onClose: () -> Unit, onChan
                 PPCard { Text(stringResource(R.string.deadline_form_no_people), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("deadlineForm.noPeople")) }
             } else Column {
                 SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople") { search = it }
-                val shown = ui.people.filter { it.name.contains(search.trim(), ignoreCase = true) }
+                val shown = ui.people.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
                 if (shown.isNotEmpty()) PPCard(tag = "deadlineForm.people") {
                     shown.forEachIndexed { index, person ->
                         if (index > 0) RowDivider(start = 48.dp)
@@ -179,7 +179,10 @@ internal fun DeadlineFormContent(ui: DeadlineFormUi, onClose: () -> Unit, onChan
                         ) {
                             Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null, tint = if (on) PPInk.Blue else PPInk.Ink3, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(12.dp))
-                            Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                            Column {
+                                Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                                if (person.line.isNotEmpty()) Text(person.line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                            }
                         }
                     }
                 }
@@ -293,9 +296,9 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
         item {
             PPCard(modifier = Modifier.padding(top = 12.dp), onClick = { picking = true }, tag = "deadlineMove.day") {
                 FlowRow(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    DayBlock(stringResource(R.string.deadline_move_currently), ui.currentText, PPInk.Ink2, "deadlineMove.from")
+                    DayBlock(stringResource(R.string.deadline_move_currently), ui.currentText, ui.currentWeek, PPInk.Ink2, "deadlineMove.from")
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
-                    DayBlock(stringResource(R.string.deadline_move_to), ui.dayText.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, moving, "deadlineMove.to")
+                    DayBlock(stringResource(R.string.deadline_move_to), ui.dayText.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, ui.dayWeek, moving, "deadlineMove.to")
                 }
                 RowDivider(start = 0.dp)
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -324,14 +327,28 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
 }
 
 @Composable
-private fun DayBlock(label: String, day: String, colour: Color, tag: String) {
+private fun DayBlock(label: String, day: String, week: String, colour: Color, tag: String) {
     Column {
         Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
         Text(day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colour, modifier = Modifier.testTag(tag))
+        if (week.isNotEmpty()) Text(stringResource(R.string.deadline_move_week, week), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.week"))
     }
 }
 
 // MARK: - What went wrong
+
+private val DeadlineField.label: Int
+    get() = when (this) {
+        DeadlineField.Title -> R.string.deadline_field_title
+        DeadlineField.Details -> R.string.deadline_field_details
+        DeadlineField.Floors -> R.string.deadline_field_floors
+        DeadlineField.Trade -> R.string.deadline_field_trade
+        DeadlineField.Start -> R.string.deadline_field_start
+        DeadlineField.Due -> R.string.deadline_field_due
+        DeadlineField.People -> R.string.deadline_field_people
+        DeadlineField.Critical -> R.string.deadline_field_critical
+        DeadlineField.Reminder -> R.string.deadline_field_reminder
+    }
 
 /** iOS alert "Deadlines". Without a rulebook answer: "Couldn't load the rules — try again", which tries again. */
 @Composable
@@ -341,6 +358,11 @@ internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, on
         DeadlineAlert.NotAllowed -> stringResource(R.string.deadline_not_allowed)
         DeadlineAlert.NotSaved -> stringResource(R.string.deadline_not_saved)
         DeadlineAlert.NotConfirmed -> stringResource(R.string.deadline_not_confirmed)
+        is DeadlineAlert.Newer -> listOfNotNull(
+            stringResource(if (alert.unconfirmed) R.string.deadline_newer_unconfirmed else R.string.deadline_newer),
+            if (alert.both.isEmpty()) null else stringResource(R.string.deadline_newer_both, alert.both.map { stringResource(it.label) }.joinToString(", ")),
+            stringResource(R.string.deadline_newer_check),
+        ).joinToString(" ")
         is DeadlineAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
     }
     AlertDialog(

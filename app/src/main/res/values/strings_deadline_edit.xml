@@ -68,4 +68,21 @@
     <string name="deadline_not_allowed">Only admins and managers can change deadlines.</string>
     <string name="deadline_not_saved">This change couldn\'t be saved. Check the connection and try again.</string>
     <string name="deadline_not_confirmed">The connection dropped before this change was confirmed, so it may already be saved. Check the connection and try again: it won\'t be saved twice.</string>
+
+    <!-- Somebody else changed the deadline while the form was open: the website's words. -->
+    <string name="deadline_newer">Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours.</string>
+    <string name="deadline_newer_unconfirmed">The connection dropped before this change was confirmed, and somebody else has changed this deadline since, so it may or may not be saved. The form now shows their changes and keeps yours.</string>
+    <string name="deadline_newer_both">You both changed: %1$s. Yours is shown, and saving again replaces theirs.</string>
+    <string name="deadline_newer_check">Check it, then save again.</string>
+    <string name="deadline_field_title">title</string>
+    <string name="deadline_field_details">details</string>
+    <string name="deadline_field_floors">floors</string>
+    <string name="deadline_field_trade">trade</string>
+    <string name="deadline_field_start">start date</string>
+    <string name="deadline_field_due">due date</string>
+    <string name="deadline_field_people">people</string>
+    <string name="deadline_field_critical">critical path</string>
+    <string name="deadline_field_reminder">reminder</string>
+    <!-- The week a day is in: "W/C Mon 7 Dec" (iOS `DLFormat.weekCommencing`). -->
+    <string name="deadline_move_week">W/C %1$s</string>
 </resources>

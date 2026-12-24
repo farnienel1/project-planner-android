@@ -271,7 +271,7 @@ internal fun DeadlineDetailContent(
                 header = {
                     // iOS `DLDetailHero`: the critical path flag, white on the header.
                     if (card?.critical == true) {
-                        CriticalFlag((ui as DeadlinesUi.Ready).words["criticalPath"].orEmpty(), "deadline.critical", Modifier.padding(top = 6.dp), ink = Color.White, ground = Color.White.copy(alpha = 0.22f))
+                        CriticalFlag(ui.words["criticalPath"].orEmpty(), "deadline.critical", Modifier.padding(top = 6.dp), ink = Color.White, ground = Color.White.copy(alpha = 0.22f))
                     }
                     // iOS `DLDetailHero`: the moved note under the due line when `movedNote` is not empty.
                     card?.movedNote?.takeIf { it.isNotEmpty() }?.let { moved ->

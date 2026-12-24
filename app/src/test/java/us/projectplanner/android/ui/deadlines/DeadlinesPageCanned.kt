@@ -71,6 +71,10 @@ internal class DeadlinesPageCanned {
         else -> a == b
     }
 
+    /** `organizationDayStartMs` of [dayKey], as recorded. */
+    fun dayStart(dayKey: String): JsonElement =
+        calls.first { it.text("function") == "organizationDayStartMs" && it.getValue("args").jsonArray[0].jsonPrimitive.content == dayKey }.getValue("answer")
+
     fun answer(function: String): JsonElement = calls.first { it.text("function") == function }.getValue("answer")
 
     /** Answers only what was recorded, with exactly those arguments; [without] have no answer. */

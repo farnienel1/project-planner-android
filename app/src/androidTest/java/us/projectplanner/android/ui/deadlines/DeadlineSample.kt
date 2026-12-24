@@ -59,12 +59,12 @@ internal object DeadlineSample {
             title = "1st fix", detail = "Sockets and lighting", floors = listOf("Ground Floor"), customFloor = true, customFloors = "Plant deck", trade = "General",
             hasStart = true, startDayKey = "2026-11-01", dueDayKey = "2026-12-10", people = listOf("u-al"), reminder = true,
         ),
-        trades = listOf("General", "Electrical"), people = listOf(DeadlinePerson("u-al", "Al Op"), DeadlinePerson("u-bo", "Bo Mason")), siteAudit = null,
+        trades = listOf("General", "Electrical"), people = listOf(DeadlinePerson("u-al", "Al Op", "Electrician"), DeadlinePerson("u-bo", "Bo Mason", "Bricklayer"), DeadlinePerson("u-al2", "Al Op", "al.op@example.test")), siteAudit = null,
         startText = "Sun 1 Nov 2026", dueText = "Thu 10 Dec 2026", hold = hold, busy = busy,
     )
 
     fun move(hold: DeadlineSave? = null, busy: Boolean = false) = DeadlineRescheduleUi(
-        opened = copy, job = job, title = "1st fix", currentText = "Thu 10 Dec", currentDayKey = "2026-12-10", dayKey = "2026-12-14", dayText = "Mon 14 Dec", movedNote = "Moved 4 days from 10 Dec",
+        opened = copy, job = job, title = "1st fix", currentText = "Thu 10 Dec", currentDayKey = "2026-12-10", dayKey = "2026-12-14", currentWeek = "Mon 7 Dec", dayText = "Mon 14 Dec", dayWeek = "Mon 14 Dec", movedNote = "Moved 4 days from 10 Dec",
         reasons = listOf("Materials", "Preceding trade", "Access", "Weather", "Other"), reason = "Weather", note = "Road closed", hold = hold, busy = busy,
     )
 }

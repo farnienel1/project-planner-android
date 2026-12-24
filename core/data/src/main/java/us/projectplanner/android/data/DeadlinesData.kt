@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.rosterSegments
 import us.projectplanner.android.rulebook.scopedDeadlines
+import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.text
 
@@ -182,7 +183,8 @@ class DeadlinesData(
     /**
      * What the form offers. Trades as the iPhone: "General", then the rulebook's trades (`STAFF_TRADE_TYPES`). People: the
      * roster (`rosterPeople`, one per email) that `rosterSegment` calls active, so also somebody with no app login, by the
-     * name a report gives them (`personSignatureName`). The rulebook has no function for either choice yet (web proposals
+     * name a report gives them (`personSignatureName`), with their trade under it (`staffTradeLabel`), else their email, as
+     * the website, so two people of one name are told apart. The rulebook has no function for either choice yet (web proposals
      * P631, P633), and both apps keep their own. Null: no answer.
      */
     suspend fun formChoices(state: DeadlinesState.Ready): DeadlineFormChoices? {
@@ -190,11 +192,12 @@ class DeadlinesData(
         val people = engine.rosterPeople(state.roster)?.people ?: return null
         val segments = engine.rosterSegments(people) ?: return null
         val active = people.zip(segments).filter { it.second == ACTIVE }.map { it.first }
+        val trade = engine.staffTradeLabels(active) ?: return null
         return DeadlineFormChoices(
             trades = (listOf(GENERAL_TRADE) + trades.map { it.label }).distinct(),
-            people = active.mapNotNull { person ->
+            people = active.zip(trade).mapNotNull { (person, trade) ->
                 val id = person.text("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                DeadlinePerson(id, engine.personSignatureName(person) ?: return null)
+                DeadlinePerson(id, engine.personSignatureName(person) ?: return null, trade.takeUnless { it == NO_TRADE } ?: person.text("email").orEmpty())
             }.filter { it.name.isNotBlank() }.sortedBy { it.name.lowercase() },
         )
     }
@@ -203,5 +206,8 @@ class DeadlinesData(
         /** The trade a new deadline opens with, first in the iPhone's and the website's list. */
         const val GENERAL_TRADE = "General"
         private const val ACTIVE = "active"
+
+        /** `staffTradeLabel`'s answer for somebody with no trade. */
+        private const val NO_TRADE = "—"
     }
 }

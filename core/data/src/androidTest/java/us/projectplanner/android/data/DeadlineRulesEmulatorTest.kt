@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -89,8 +90,11 @@ class DeadlineRulesEmulatorTest {
             val rosters = NoticeRosterSource { rig().roster() }
             val writer = rig().writer(who.db)
             val rows = BookingLeaveNotices(engine, writer, FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
-            val result = work(DeadlineEditor(engine, writer, MutableStateFlow(true), scope, DeadlineNotifier(engine, rosters, rows, scope)))
+            // The editor listens for the connection as long as its scope lives, so it has one of its own: only the notices are waited for.
+            val editing = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            val result = work(DeadlineEditor(engine, writer, MutableStateFlow(true), editing, DeadlineNotifier(engine, rosters, rows, scope)))
             scope.coroutineContext.job.children.toList().joinAll()
+            editing.cancel()
             return result
         }
 

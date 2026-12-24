@@ -232,6 +232,8 @@ class DeadlineChangeScreensTest {
         rule.setContent { DeadlineRescheduleContent(ui, { events += "close" }, { events += "day $it" }, { events += it }, { events += it }, { events += "confirm" }) }
         rule.onNodeWithTag("deadlineMove.from", useUnmergedTree = true).assertTextEquals("Thu 10 Dec")
         rule.onNodeWithTag("deadlineMove.to", useUnmergedTree = true).assertTextEquals("Mon 14 Dec")
+        rule.onNodeWithTag("deadlineMove.from.week", useUnmergedTree = true).assertTextEquals("W/C Mon 7 Dec")
+        rule.onNodeWithTag("deadlineMove.to.week", useUnmergedTree = true).assertTextEquals("W/C Mon 14 Dec")
         rule.onNodeWithTag("deadlineMove.note").assertTextEquals("Moved 4 days from 10 Dec")
         rule.onNodeWithTag("deadlineMove.confirm.hold").assertTextEquals("Choose a reason for the new date.")
         rule.onNodeWithTag("deadlineMove.confirm").assertIsNotEnabled()
@@ -252,6 +254,17 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("deadline.alert.retry").performClick()
         assertEquals(listOf("ok", "retry"), events)
+        // Somebody else changed it: what the form now shows, and what saving again would replace.
+        alert = DeadlineAlert.Newer(listOf(DeadlineField.Title, DeadlineField.Due), unconfirmed = false)
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals(
+            "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. " +
+                "You both changed: title, due date. Yours is shown, and saving again replaces theirs. Check it, then save again.",
+        )
+        alert = DeadlineAlert.Newer(emptyList(), unconfirmed = true)
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals(
+            "The connection dropped before this change was confirmed, and somebody else has changed this deadline since, so it may or may not be saved. " +
+                "The form now shows their changes and keeps yours. Check it, then save again.",
+        )
         // Not known is never worded as not saved.
         alert = DeadlineAlert.NotConfirmed
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("The connection dropped before this change was confirmed, so it may already be saved. Check the connection and try again: it won't be saved twice.")
@@ -294,6 +307,23 @@ class DeadlineChangeScreensTest {
             rule.assertTextsNotCut("deadline.progress")
             if (condition.dark) rule.onNodeWithTag("deadline.actions.blocked").assertStandsOutInDark()
         }
+    }
+
+    /** Two people of one name are told apart by the line under it, and either is found by it. */
+    @Test fun twoPeopleOfOneNameAreToldApart() {
+        var ui by mutableStateOf(DeadlineSample.form())
+        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onSave = {}) }
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.people"))
+        rule.onNodeWithTag("deadlineForm.person.u-al").assertTextEquals("Al Op", "Electrician")
+        rule.onNodeWithTag("deadlineForm.person.u-al2").assertTextEquals("Al Op", "al.op@example.test")
+        rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("al.op@")
+        rule.onNodeWithTag("deadlineForm.person.u-al").assertDoesNotExist()
+        rule.onNodeWithTag("deadlineForm.person.u-al2").performScrollTo().performClick()
+        rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("brick")
+        rule.onNodeWithTag("deadlineForm.person.u-bo").assertExists()
+        rule.onNodeWithTag("deadlineForm.person.u-al2").assertDoesNotExist()
+        rule.waitForIdle()
+        assertEquals(listOf("u-al", "u-al2"), ui.fields.people)
     }
 
     @Test fun theFormStaysUsableOnEveryPhone() {

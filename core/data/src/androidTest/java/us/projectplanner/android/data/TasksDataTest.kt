@@ -241,11 +241,15 @@ class TasksDataTest {
     /** What the New deadline form offers: "General" and the rulebook's trades, and the active people by name. */
     @Test fun theDeadlineFormsChoices() = runTest(timeout = 120.seconds) {
         val data = deadlines(world("admin-uid", "admin"), "p-booked")
-        val choices = data.formChoices(data.ready())!!
+        val state = data.ready()
+        val choices = data.formChoices(state)!!
         assertEquals("General", choices.trades.first())
         assertTrue("Electrician" in choices.trades)
-        assertEquals(choices.people.map { it.name }.sortedBy { it.lowercase() }, choices.people.map { it.name })
-        assertEquals(choices.people.map { it.id }.distinct(), choices.people.map { it.id })
+        // By name, with the email under it for somebody with no trade.
+        assertEquals(listOf(DeadlinePerson("op-uid", "Al Op", "op@example.test"), DeadlinePerson("admin-uid", "Bo Boss", "boss@example.test")), choices.people)
+        // Their trade when they have one.
+        val trained = state.copy(roster = state.roster.map { if (it.text("id") == "op-uid") JsonObject(it + ("tradeTypeCustom" to JsonPrimitive("Asbestos survey"))) else it })
+        assertEquals(listOf("Asbestos survey", "boss@example.test"), data.formChoices(trained)!!.people.map { it.line })
     }
 
     /**

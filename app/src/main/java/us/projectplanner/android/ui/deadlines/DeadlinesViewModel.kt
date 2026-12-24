@@ -167,6 +167,9 @@ class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor)
         choices.value = next
     }
 
+    /** The page was left, perhaps with its form open: a change whose answer never came is looked up, as nobody will press again. */
+    override fun onCleared() = editor.settleUnconfirmed()
+
     companion object {
         internal suspend fun present(
             state: DeadlinesState,

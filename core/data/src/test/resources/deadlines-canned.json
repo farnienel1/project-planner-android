@@ -940,6 +940,248 @@
      }
     ]
    }
+  ],
+  "afterEditTheirs": [
+   {
+    "id": "D-1",
+    "title": "First fix",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": "",
+    "start": {
+     "seconds": 1796083200,
+     "nanoseconds": 0
+    },
+    "due": {
+     "seconds": 1799366400,
+     "nanoseconds": 0
+    },
+    "completedAt": null,
+    "assignees": [
+     "Olly Operative",
+     "Max Manager"
+    ],
+    "assigneeUserIds": [
+     "u-olly",
+     "u-max"
+    ],
+    "company": "",
+    "status": "inProgress",
+    "progress": 1,
+    "isCritical": true,
+    "dependsOn": [],
+    "blockedReason": "",
+    "reminderDaysBefore": 2,
+    "originalDue": null,
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": "",
+    "fileName": "",
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging",
+    "history": [
+     {
+      "id": "O-1",
+      "at": {
+       "seconds": 1798102860,
+       "nanoseconds": 0
+      },
+      "author": "Pat Lee",
+      "type": "progress",
+      "progress": 100
+     },
+     {
+      "id": "N-1",
+      "at": {
+       "seconds": 1798102800,
+       "nanoseconds": 0
+      },
+      "author": "Mia Manager",
+      "type": "assigned",
+      "assignedTo": "Olly Operative, Max Manager"
+     },
+     {
+      "id": "P-2",
+      "at": {
+       "seconds": 1796893200,
+       "nanoseconds": 0
+      },
+      "author": "Mia Manager",
+      "type": "progress",
+      "progress": 50
+     },
+     {
+      "id": "P-1",
+      "at": {
+       "seconds": 1796029200,
+       "nanoseconds": 123000000
+      },
+      "author": "Mia Manager",
+      "type": "created",
+      "due": {
+       "seconds": 1799366400,
+       "nanoseconds": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "D-2",
+    "title": "Undated",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": "",
+    "assignees": [],
+    "assigneeUserIds": [],
+    "company": "",
+    "status": "notStarted",
+    "progress": 0,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": "",
+    "reminderDaysBefore": 2,
+    "contextKind": "Project",
+    "projectId": "JOB-1",
+    "createdByUserId": "u-mia",
+    "fileURL": "",
+    "fileName": "",
+    "siteAuditId": "",
+    "siteAuditTitle": "",
+    "history": [
+     {
+      "id": "P-9",
+      "at": {
+       "seconds": 1796198400,
+       "nanoseconds": 987654321
+      },
+      "author": "Pat Lee",
+      "type": "note",
+      "note": "Added"
+     }
+    ]
+   }
+  ],
+  "afterTitleTheirs": [
+   {
+    "id": "D-1",
+    "title": "First fix, level 3",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": "",
+    "start": {
+     "seconds": 1796083200,
+     "nanoseconds": 0
+    },
+    "due": {
+     "seconds": 1799366400,
+     "nanoseconds": 0
+    },
+    "completedAt": null,
+    "assignees": [
+     "Olly Operative"
+    ],
+    "assigneeUserIds": [
+     "u-olly"
+    ],
+    "company": "",
+    "status": "inProgress",
+    "progress": 1,
+    "isCritical": true,
+    "dependsOn": [],
+    "blockedReason": "",
+    "reminderDaysBefore": 2,
+    "originalDue": null,
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": "",
+    "fileName": "",
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging",
+    "history": [
+     {
+      "id": "O-5",
+      "at": {
+       "seconds": 1798102860,
+       "nanoseconds": 0
+      },
+      "author": "Pat Lee",
+      "type": "progress",
+      "progress": 100
+     },
+     {
+      "id": "P-2",
+      "at": {
+       "seconds": 1796893200,
+       "nanoseconds": 0
+      },
+      "author": "Mia Manager",
+      "type": "progress",
+      "progress": 50
+     },
+     {
+      "id": "P-1",
+      "at": {
+       "seconds": 1796029200,
+       "nanoseconds": 123000000
+      },
+      "author": "Mia Manager",
+      "type": "created",
+      "due": {
+       "seconds": 1799366400,
+       "nanoseconds": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "D-2",
+    "title": "Undated",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": "",
+    "assignees": [],
+    "assigneeUserIds": [],
+    "company": "",
+    "status": "notStarted",
+    "progress": 0,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": "",
+    "reminderDaysBefore": 2,
+    "contextKind": "Project",
+    "projectId": "JOB-1",
+    "createdByUserId": "u-mia",
+    "fileURL": "",
+    "fileName": "",
+    "siteAuditId": "",
+    "siteAuditTitle": "",
+    "history": [
+     {
+      "id": "P-9",
+      "at": {
+       "seconds": 1796198400,
+       "nanoseconds": 987654321
+      },
+      "author": "Pat Lee",
+      "type": "note",
+      "note": "Added"
+     }
+    ]
+   }
   ]
  },
  "said": {
@@ -13806,6 +14048,2792 @@
    }
   },
   {
+   "function": "deadlineFormSave",
+   "args": [
+    {
+     "existing": {
+      "id": "NEW-1",
+      "title": "Second fix",
+      "location": "1st Floor",
+      "locations": [
+       "1st Floor",
+       "Plant deck"
+      ],
+      "trade": "Electrician",
+      "detail": "Sockets",
+      "startMs": 1799625600000,
+      "startDayKey": "2027-01-11",
+      "dueMs": 1800576000000,
+      "dueDayKey": "2027-01-22",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative"
+      ],
+      "assigneeUserIds": [
+       "u-olly"
+      ],
+      "company": null,
+      "status": "notStarted",
+      "progress": 0,
+      "isCritical": true,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": null,
+      "history": [
+       {
+        "id": "N-2",
+        "atMs": 1798102800000,
+        "author": "Mia Manager",
+        "type": "assigned",
+        "dueMs": null,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": "Olly Operative",
+        "name": null
+       },
+       {
+        "id": "N-1",
+        "atMs": 1798102800000,
+        "author": "Mia Manager",
+        "type": "created",
+        "dueMs": 1800576000000,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "job-1",
+      "createdByUserId": "u-mia",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": null,
+      "siteAuditTitle": null
+     },
+     "form": {
+      "title": "Second fix",
+      "locations": [
+       "1st Floor",
+       "Plant deck"
+      ],
+      "trade": "Electrician",
+      "detail": "Sockets",
+      "dueDayKey": "2027-01-22",
+      "startDayKey": "2027-01-11",
+      "isCritical": true,
+      "reminder": true,
+      "assignees": [
+       {
+        "id": "u-olly",
+        "name": "Olly Operative"
+       }
+      ],
+      "siteAudit": null
+     },
+     "context": {
+      "id": "NEW-1",
+      "projectId": "job-1",
+      "contextKind": "Project",
+      "userId": "u-mia"
+     },
+     "by": {
+      "author": "Mia Manager",
+      "atMs": 1798102800000,
+      "newIds": [
+       "N-4",
+       "N-5",
+       "N-6"
+      ]
+     },
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "item": {
+     "id": "NEW-1",
+     "title": "Second fix",
+     "location": "1st Floor",
+     "locations": [
+      "1st Floor",
+      "Plant deck"
+     ],
+     "trade": "Electrician",
+     "detail": "Sockets",
+     "startMs": 1799625600000,
+     "startDayKey": "2027-01-11",
+     "dueMs": 1800576000000,
+     "dueDayKey": "2027-01-22",
+     "completedAtMs": null,
+     "assignees": [
+      "Olly Operative"
+     ],
+     "assigneeUserIds": [
+      "u-olly"
+     ],
+     "company": null,
+     "status": "notStarted",
+     "progress": 0,
+     "isCritical": true,
+     "dependsOn": [],
+     "blockedReason": null,
+     "reminderDaysBefore": 2,
+     "originalDueMs": null,
+     "history": [
+      {
+       "id": "N-2",
+       "atMs": 1798102800000,
+       "author": "Mia Manager",
+       "type": "assigned",
+       "dueMs": null,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": null,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": "Olly Operative",
+       "name": null
+      },
+      {
+       "id": "N-1",
+       "atMs": 1798102800000,
+       "author": "Mia Manager",
+       "type": "created",
+       "dueMs": 1800576000000,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": null,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      }
+     ],
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": null,
+     "fileName": null,
+     "siteAuditId": null,
+     "siteAuditTitle": null
+    },
+    "message": null
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123456000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ],
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      },
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "start": {
+        "seconds": 1799625600,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1800576000,
+        "nanoseconds": 0
+       },
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "N-2",
+         "at": {
+          "seconds": 1798102800,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "assigned",
+         "assignedTo": "Olly Operative"
+        },
+        {
+         "id": "N-1",
+         "at": {
+          "seconds": 1798102800,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1800576000,
+          "nanoseconds": 0
+         }
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "startMs": 1799625600000,
+       "startDayKey": "2027-01-11",
+       "dueMs": 1800576000000,
+       "dueDayKey": "2027-01-22",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "N-2",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "assigned",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": "Olly Operative",
+         "name": null
+        },
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1800576000000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "next": [
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "startMs": 1799625600000,
+       "startDayKey": "2027-01-11",
+       "dueMs": 1800576000000,
+       "dueDayKey": "2027-01-22",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "N-2",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "assigned",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": "Olly Operative",
+         "name": null
+        },
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1800576000000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "loaded": [
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "start": 1799625600000,
+       "due": 1800576000000,
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "N-2",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "assigned",
+         "assignedTo": "Olly Operative"
+        },
+        {
+         "id": "N-1",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "created",
+         "due": 1800576000000
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": false,
+    "rows": [
+     {
+      "source": "stored",
+      "index": 0
+     },
+     {
+      "source": "stored",
+      "index": 1
+     },
+     {
+      "source": "stored",
+      "index": 2
+     }
+    ],
+    "notApplied": [],
+    "message": null,
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "start": 1799625600000,
+       "due": 1800576000000,
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "N-2",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "assigned",
+         "assignedTo": "Olly Operative"
+        },
+        {
+         "id": "N-1",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "created",
+         "due": 1800576000000
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "startMs": 1799625600000,
+       "startDayKey": "2027-01-11",
+       "dueMs": 1800576000000,
+       "dueDayKey": "2027-01-22",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "N-2",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "assigned",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": "Olly Operative",
+         "name": null
+        },
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1800576000000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "next": [
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "startMs": 1799625600000,
+       "startDayKey": "2027-01-11",
+       "dueMs": 1800576000000,
+       "dueDayKey": "2027-01-22",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "N-2",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "assigned",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": "Olly Operative",
+         "name": null
+        },
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1800576000000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "loaded": [
+      {
+       "id": "NEW-1",
+       "title": "Second fix",
+       "location": "1st Floor",
+       "locations": [
+        "1st Floor",
+        "Plant deck"
+       ],
+       "trade": "Electrician",
+       "detail": "Sockets",
+       "start": 1799625600000,
+       "due": 1800576000000,
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "N-2",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "assigned",
+         "assignedTo": "Olly Operative"
+        },
+        {
+         "id": "N-1",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "created",
+         "due": 1800576000000
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": false,
+    "rows": [
+     {
+      "source": "stored",
+      "index": 0
+     }
+    ],
+    "notApplied": [],
+    "message": null,
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       },
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative",
+        "Max Manager"
+       ],
+       "assigneeUserIds": [
+        "u-olly",
+        "u-max"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 1,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "O-1",
+         "at": {
+          "seconds": 1798102860,
+          "nanoseconds": 0
+         },
+         "author": "Pat Lee",
+         "type": "progress",
+         "progress": 100
+        },
+        {
+         "id": "N-1",
+         "at": {
+          "seconds": 1798102800,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "assigned",
+         "assignedTo": "Olly Operative, Max Manager"
+        },
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123000000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ]
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799366400000,
+       "dueDayKey": "2027-01-08",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "next": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799366400000,
+       "dueDayKey": "2027-01-08",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative",
+        "Max Manager"
+       ],
+       "assigneeUserIds": [
+        "u-olly",
+        "u-max"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": "Olly Operative, Max Manager",
+         "name": null,
+         "type": "assigned"
+        },
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "loaded": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123456000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ],
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": false,
+    "rows": [
+     {
+      "source": "stored",
+      "index": 0
+     },
+     {
+      "source": "stored",
+      "index": 1
+     }
+    ],
+    "notApplied": [
+     {
+      "id": "D-1",
+      "title": "First fix"
+     }
+    ],
+    "message": "Not saved — changed or deleted on another device: First fix. Check it and try again.",
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-max",
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-max",
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-1",
+     "title": "First fix",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "",
+     "start": {
+      "seconds": 1796083200,
+      "nanoseconds": 0
+     },
+     "due": {
+      "seconds": 1799366400,
+      "nanoseconds": 0
+     },
+     "completedAt": null,
+     "assignees": [
+      "Olly Operative",
+      "Max Manager"
+     ],
+     "assigneeUserIds": [
+      "u-olly",
+      "u-max"
+     ],
+     "company": "",
+     "status": "inProgress",
+     "progress": 1,
+     "isCritical": true,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "originalDue": null,
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "A-1",
+     "siteAuditTitle": "Snagging",
+     "history": [
+      {
+       "id": "O-1",
+       "at": {
+        "seconds": 1798102860,
+        "nanoseconds": 0
+       },
+       "author": "Pat Lee",
+       "type": "progress",
+       "progress": 100
+      },
+      {
+       "id": "N-1",
+       "at": {
+        "seconds": 1798102800,
+        "nanoseconds": 0
+       },
+       "author": "Mia Manager",
+       "type": "assigned",
+       "assignedTo": "Olly Operative, Max Manager"
+      },
+      {
+       "id": "P-2",
+       "at": {
+        "seconds": 1796893200,
+        "nanoseconds": 0
+       },
+       "author": "Mia Manager",
+       "type": "progress",
+       "progress": 50
+      },
+      {
+       "id": "P-1",
+       "at": {
+        "seconds": 1796029200,
+        "nanoseconds": 123000000
+       },
+       "author": "Mia Manager",
+       "type": "created",
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-1",
+    "title": "First fix",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": null,
+    "startMs": 1796083200000,
+    "startDayKey": "2026-12-01",
+    "dueMs": 1799366400000,
+    "dueDayKey": "2027-01-08",
+    "completedAtMs": null,
+    "assignees": [
+     "Olly Operative",
+     "Max Manager"
+    ],
+    "assigneeUserIds": [
+     "u-olly",
+     "u-max"
+    ],
+    "company": null,
+    "status": "inProgress",
+    "progress": 1,
+    "isCritical": true,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": null,
+    "history": [
+     {
+      "id": "O-1",
+      "atMs": 1798102860000,
+      "author": "Pat Lee",
+      "type": "progress",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": 100,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "N-1",
+      "atMs": 1798102800000,
+      "author": "Mia Manager",
+      "type": "assigned",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": "Olly Operative, Max Manager",
+      "name": null
+     },
+     {
+      "id": "P-2",
+      "atMs": 1796893200000,
+      "author": "Mia Manager",
+      "type": "progress",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": 50,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-1",
+      "atMs": 1796029200123,
+      "author": "Mia Manager",
+      "type": "created",
+      "dueMs": 1799366400000,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging"
+   }
+  },
+  {
+   "function": "deadlineFormSave",
+   "args": [
+    {
+     "existing": {
+      "id": "D-1",
+      "title": "First fix",
+      "location": "Ground Floor",
+      "locations": [
+       "Ground Floor"
+      ],
+      "trade": "General",
+      "detail": null,
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799366400000,
+      "dueDayKey": "2027-01-08",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative"
+      ],
+      "assigneeUserIds": [
+       "u-olly"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": null,
+      "history": [
+       {
+        "id": "P-2",
+        "atMs": 1796893200000,
+        "author": "Mia Manager",
+        "type": "progress",
+        "dueMs": null,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": 50,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       },
+       {
+        "id": "P-1",
+        "atMs": 1796029200123,
+        "author": "Mia Manager",
+        "type": "created",
+        "dueMs": 1799366400000,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "JOB-1",
+      "createdByUserId": "u-mia",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "form": {
+      "title": "First fix, level 3",
+      "locations": [
+       "Ground Floor"
+      ],
+      "trade": "General",
+      "detail": "",
+      "dueDayKey": "2027-01-08",
+      "startDayKey": "2026-12-01",
+      "isCritical": true,
+      "reminder": true,
+      "assignees": [
+       {
+        "id": "u-olly",
+        "name": "Olly Operative"
+       }
+      ],
+      "siteAudit": {
+       "id": "A-1",
+       "title": "Snagging"
+      }
+     },
+     "context": {
+      "id": "D-1",
+      "projectId": "job-1",
+      "contextKind": "Project",
+      "userId": "u-mia"
+     },
+     "by": {
+      "author": "Mia Manager",
+      "atMs": 1798102800000,
+      "newIds": [
+       "N-1",
+       "N-2",
+       "N-3"
+      ]
+     },
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "item": {
+     "id": "D-1",
+     "title": "First fix, level 3",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": null,
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "dueMs": 1799366400000,
+     "dueDayKey": "2027-01-08",
+     "completedAtMs": null,
+     "assignees": [
+      "Olly Operative"
+     ],
+     "assigneeUserIds": [
+      "u-olly"
+     ],
+     "company": null,
+     "status": "inProgress",
+     "progress": 0.5,
+     "isCritical": true,
+     "dependsOn": [],
+     "blockedReason": null,
+     "reminderDaysBefore": 2,
+     "originalDueMs": null,
+     "history": [
+      {
+       "id": "P-2",
+       "atMs": 1796893200000,
+       "author": "Mia Manager",
+       "type": "progress",
+       "dueMs": null,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": 50,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      },
+      {
+       "id": "P-1",
+       "atMs": 1796029200123,
+       "author": "Mia Manager",
+       "type": "created",
+       "dueMs": 1799366400000,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": null,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      }
+     ],
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": null,
+     "fileName": null,
+     "siteAuditId": "A-1",
+     "siteAuditTitle": "Snagging"
+    },
+    "message": null
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123456000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ],
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799366400000,
+       "dueDayKey": "2027-01-08",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "next": [
+      {
+       "id": "D-1",
+       "title": "First fix, level 3",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799366400000,
+       "dueDayKey": "2027-01-08",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "loaded": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123456000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ],
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": true,
+    "rows": [
+     {
+      "source": "next",
+      "id": "D-1",
+      "item": {
+       "id": "D-1",
+       "title": "First fix, level 3",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "start": 1796083200000,
+       "due": 1799366400000,
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "due": 1799366400000
+        }
+       ]
+      },
+      "timestampFields": [
+       "start",
+       "due",
+       "history.0.at",
+       "history.1.at",
+       "history.1.due"
+      ]
+     },
+     {
+      "source": "stored",
+      "index": 1
+     }
+    ],
+    "notApplied": [],
+    "message": null,
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-1",
+     "title": "First fix, level 3",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "",
+     "start": 1796083200000,
+     "due": 1799366400000,
+     "completedAt": null,
+     "assignees": [
+      "Olly Operative"
+     ],
+     "assigneeUserIds": [
+      "u-olly"
+     ],
+     "company": "",
+     "status": "inProgress",
+     "progress": 0.5,
+     "isCritical": true,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "originalDue": null,
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "A-1",
+     "siteAuditTitle": "Snagging",
+     "history": [
+      {
+       "id": "P-2",
+       "at": 1796893200000,
+       "author": "Mia Manager",
+       "type": "progress",
+       "progress": 50
+      },
+      {
+       "id": "P-1",
+       "at": 1796029200123,
+       "author": "Mia Manager",
+       "type": "created",
+       "due": 1799366400000
+      }
+     ]
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-1",
+    "title": "First fix, level 3",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": null,
+    "startMs": 1796083200000,
+    "startDayKey": "2026-12-01",
+    "dueMs": 1799366400000,
+    "dueDayKey": "2027-01-08",
+    "completedAtMs": null,
+    "assignees": [
+     "Olly Operative"
+    ],
+    "assigneeUserIds": [
+     "u-olly"
+    ],
+    "company": null,
+    "status": "inProgress",
+    "progress": 0.5,
+    "isCritical": true,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": null,
+    "history": [
+     {
+      "id": "P-2",
+      "atMs": 1796893200000,
+      "author": "Mia Manager",
+      "type": "progress",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": 50,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-1",
+      "atMs": 1796029200123,
+      "author": "Mia Manager",
+      "type": "created",
+      "dueMs": 1799366400000,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging"
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "D-1",
+       "title": "First fix, level 3",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       },
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 1,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "O-5",
+         "at": {
+          "seconds": 1798102860,
+          "nanoseconds": 0
+         },
+         "author": "Pat Lee",
+         "type": "progress",
+         "progress": 100
+        },
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123000000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ]
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799366400000,
+       "dueDayKey": "2027-01-08",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "next": [
+      {
+       "id": "D-1",
+       "title": "First fix, level 3",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799366400000,
+       "dueDayKey": "2027-01-08",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": true,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "loaded": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123456000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ],
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": false,
+    "rows": [
+     {
+      "source": "stored",
+      "index": 0
+     },
+     {
+      "source": "stored",
+      "index": 1
+     }
+    ],
+    "notApplied": [
+     {
+      "id": "D-1",
+      "title": "First fix, level 3"
+     }
+    ],
+    "message": "Not saved — changed or deleted on another device: First fix, level 3. Check it and try again.",
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-1",
+     "title": "First fix, level 3",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "",
+     "start": {
+      "seconds": 1796083200,
+      "nanoseconds": 0
+     },
+     "due": {
+      "seconds": 1799366400,
+      "nanoseconds": 0
+     },
+     "completedAt": null,
+     "assignees": [
+      "Olly Operative"
+     ],
+     "assigneeUserIds": [
+      "u-olly"
+     ],
+     "company": "",
+     "status": "inProgress",
+     "progress": 1,
+     "isCritical": true,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "originalDue": null,
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "A-1",
+     "siteAuditTitle": "Snagging",
+     "history": [
+      {
+       "id": "O-5",
+       "at": {
+        "seconds": 1798102860,
+        "nanoseconds": 0
+       },
+       "author": "Pat Lee",
+       "type": "progress",
+       "progress": 100
+      },
+      {
+       "id": "P-2",
+       "at": {
+        "seconds": 1796893200,
+        "nanoseconds": 0
+       },
+       "author": "Mia Manager",
+       "type": "progress",
+       "progress": 50
+      },
+      {
+       "id": "P-1",
+       "at": {
+        "seconds": 1796029200,
+        "nanoseconds": 123000000
+       },
+       "author": "Mia Manager",
+       "type": "created",
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-1",
+    "title": "First fix, level 3",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": null,
+    "startMs": 1796083200000,
+    "startDayKey": "2026-12-01",
+    "dueMs": 1799366400000,
+    "dueDayKey": "2027-01-08",
+    "completedAtMs": null,
+    "assignees": [
+     "Olly Operative"
+    ],
+    "assigneeUserIds": [
+     "u-olly"
+    ],
+    "company": null,
+    "status": "inProgress",
+    "progress": 1,
+    "isCritical": true,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": null,
+    "history": [
+     {
+      "id": "O-5",
+      "atMs": 1798102860000,
+      "author": "Pat Lee",
+      "type": "progress",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": 100,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-2",
+      "atMs": 1796893200000,
+      "author": "Mia Manager",
+      "type": "progress",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": 50,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-1",
+      "atMs": 1796029200123,
+      "author": "Mia Manager",
+      "type": "created",
+      "dueMs": 1799366400000,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging"
+   }
+  },
+  {
    "function": "parseDeadlineItem",
    "args": [
     {
@@ -13876,6 +16904,148 @@
     "fileName": null,
     "siteAuditId": null,
     "siteAuditTitle": null
+   }
+  },
+  {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-1",
+     "title": "First fix, level 1",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "",
+     "assignees": [
+      "Olly Operative"
+     ],
+     "assigneeUserIds": [
+      "u-olly"
+     ],
+     "company": "",
+     "status": "inProgress",
+     "progress": 0.75,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "contextKind": "Project",
+     "projectId": "JOB-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "A-1",
+     "siteAuditTitle": "Snagging",
+     "history": [
+      {
+       "id": "P-2",
+       "at": {
+        "seconds": 1796893200,
+        "nanoseconds": 0
+       },
+       "author": "Mia Manager",
+       "type": "progress",
+       "progress": 50
+      },
+      {
+       "id": "P-1",
+       "at": {
+        "seconds": 1796029200,
+        "nanoseconds": 123456000
+       },
+       "author": "Mia Manager",
+       "type": "created",
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "start": {
+      "seconds": 1796083200,
+      "nanoseconds": 0
+     },
+     "due": {
+      "seconds": 1799366400,
+      "nanoseconds": 0
+     }
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-1",
+    "title": "First fix, level 1",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": null,
+    "startMs": 1796083200000,
+    "startDayKey": "2026-12-01",
+    "dueMs": 1799366400000,
+    "dueDayKey": "2027-01-08",
+    "completedAtMs": null,
+    "assignees": [
+     "Olly Operative"
+    ],
+    "assigneeUserIds": [
+     "u-olly"
+    ],
+    "company": null,
+    "status": "inProgress",
+    "progress": 0.75,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": null,
+    "history": [
+     {
+      "id": "P-2",
+      "atMs": 1796893200000,
+      "author": "Mia Manager",
+      "type": "progress",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": 50,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-1",
+      "atMs": 1796029200123,
+      "author": "Mia Manager",
+      "type": "created",
+      "dueMs": 1799366400000,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "JOB-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging"
    }
   },
   {

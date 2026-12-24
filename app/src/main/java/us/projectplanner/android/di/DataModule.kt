@@ -412,7 +412,9 @@ object DataModule {
             rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
             rows = notices,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            log = { Log.w("DeadlineNotices", it) },
         ),
+        signedIn = { auth.currentUid },
     )
 
     /**

@@ -1639,6 +1639,171 @@
    "answer": "Brought forward 4 days from 8 Jan"
   },
   {
+   "function": "organizationWeekDayKeys",
+   "args": [
+    "2027-01-08",
+    "Europe/London"
+   ],
+   "answer": {
+    "startDayKey": "2027-01-04",
+    "endDayKey": "2027-01-10",
+    "dayKeys": [
+     "2027-01-04",
+     "2027-01-05",
+     "2027-01-06",
+     "2027-01-07",
+     "2027-01-08",
+     "2027-01-09",
+     "2027-01-10"
+    ]
+   }
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-04",
+    false
+   ],
+   "answer": "Mon 4 Jan"
+  },
+  {
+   "function": "organizationWeekDayKeys",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": {
+    "startDayKey": "2027-01-11",
+    "endDayKey": "2027-01-17",
+    "dayKeys": [
+     "2027-01-11",
+     "2027-01-12",
+     "2027-01-13",
+     "2027-01-14",
+     "2027-01-15",
+     "2027-01-16",
+     "2027-01-17"
+    ]
+   }
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-11",
+    false
+   ],
+   "answer": "Mon 11 Jan"
+  },
+  {
+   "function": "organizationWeekDayKeys",
+   "args": [
+    "2027-01-04",
+    "Europe/London"
+   ],
+   "answer": {
+    "startDayKey": "2027-01-04",
+    "endDayKey": "2027-01-10",
+    "dayKeys": [
+     "2027-01-04",
+     "2027-01-05",
+     "2027-01-06",
+     "2027-01-07",
+     "2027-01-08",
+     "2027-01-09",
+     "2027-01-10"
+    ]
+   }
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-04",
+    false
+   ],
+   "answer": "Mon 4 Jan"
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": 1799971200000
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-04",
+    "Europe/London"
+   ],
+   "answer": 1799020800000
+  },
+  {
+   "function": "deadlineMovedNote",
+   "args": [
+    1799971200000,
+    1799020800000,
+    "Europe/London"
+   ],
+   "answer": "Brought forward 11 days from 15 Jan"
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": 1799971200000
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": 1799971200000
+  },
+  {
+   "function": "deadlineMovedNote",
+   "args": [
+    1799971200000,
+    1799971200000,
+    "Europe/London"
+   ],
+   "answer": ""
+  },
+  {
+   "function": "deadlineDisplay",
+   "args": [
+    {
+     "status": "notStarted",
+     "progress": 0,
+     "due": null,
+     "start": null,
+     "createdAt": null,
+     "completedAt": null,
+     "title": "Undated"
+    },
+    1798102800123,
+    "Europe/London"
+   ],
+   "answer": {
+    "status": "onTrack",
+    "statusLabel": "On track",
+    "tone": "primary",
+    "group": "later",
+    "tabs": [
+     "all"
+    ],
+    "daysRemaining": null,
+    "dueText": "No due date",
+    "pill": "—",
+    "progressPercent": 0,
+    "expectedPercent": null,
+    "paceText": null
+   }
+  },
+  {
    "function": "deadlineRescheduleReasonError",
    "args": [
     "Materials",

@@ -6,7 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -44,14 +46,16 @@ class DeadlineEditControllerTest {
         val answers = ArrayDeque<DeadlineSave>()
         val asked = mutableListOf<String>()
         val drafts = mutableListOf<DeadlineDraft>()
+        val opened = mutableListOf<DeadlineCopy>()
+        var settled = 0
+        override fun settleUnconfirmed() { settled++ }
         private fun next(what: String): DeadlineSave { asked += what; return answers.removeFirst() }
         override suspend fun blocked(session: Session) = if (connection.value) stop else DeadlineSave.OnlineOnly("Online only")
         override suspend fun formRefusal(session: Session, job: DeadlineJob, opened: DeadlineCopy?, id: String, draft: DeadlineDraft) = hold(draft)
         override suspend fun rescheduleRefusal(session: Session, opened: DeadlineCopy, dueDayKey: String?, reason: String?, note: String) = holdMove(dueDayKey, reason, note)
         override suspend fun create(session: Session, job: DeadlineJob, id: String, draft: DeadlineDraft): DeadlineSave { drafts += draft; return next("create $id ${job.id} ${job.name}") }
-        override suspend fun edit(session: Session, job: DeadlineJob, opened: DeadlineCopy, draft: DeadlineDraft): DeadlineSave { drafts += draft; return next("edit ${opened.item.text("id")}") }
-        override suspend fun reschedule(session: Session, job: DeadlineJob, opened: DeadlineCopy, dueDayKey: String?, reason: String?, note: String) =
-            next("move ${opened.item.text("id")} $dueDayKey $reason $note")
+        override suspend fun edit(session: Session, job: DeadlineJob, opened: DeadlineCopy, draft: DeadlineDraft): DeadlineSave { drafts += draft; this.opened += opened; return next("edit ${opened.item.text("id")}") }
+        override suspend fun reschedule(session: Session, job: DeadlineJob, opened: DeadlineCopy, dueDayKey: String?, reason: String?, note: String): DeadlineSave { this.opened += opened; return next("move ${opened.item.text("id")} $dueDayKey $reason $note") }
         override suspend fun progress(session: Session, job: DeadlineJob, opened: DeadlineCopy, percent: Int) = next("progress ${opened.item.text("id")} $percent")
         override suspend fun complete(session: Session, job: DeadlineJob, opened: DeadlineCopy) = next("complete ${opened.item.text("id")}")
         override suspend fun reopen(session: Session, job: DeadlineJob, opened: DeadlineCopy) = next("reopen ${opened.item.text("id")}")
@@ -171,7 +175,7 @@ class DeadlineEditControllerTest {
             DeadlineSave.OnlineOnly("Online only") to DeadlineAlert.Words("Online only"),
             DeadlineSave.NotAllowed to DeadlineAlert.NotAllowed,
             DeadlineSave.Failed("permission-denied") to DeadlineAlert.NotSaved,
-            DeadlineSave.Unconfirmed to DeadlineAlert.NotConfirmed,
+            DeadlineSave.Unconfirmed() to DeadlineAlert.NotConfirmed,
         ).forEach { (answer, alert) ->
             editing.answers += answer
             c.saveForm()
@@ -191,6 +195,70 @@ class DeadlineEditControllerTest {
         assertNull(c.alert.value)
     }
 
+    /** D-1 as somebody else has meanwhile changed it: another title and trade, a week later, Max on it. */
+    private fun newerD1(): DeadlineCopy {
+        val copy = page.state.rows.first { it.item.text("id") == "D-1" }.copy
+        return DeadlineCopy(JsonObject(copy.item + mapOf(
+            "title" to JsonPrimitive("First fix, block B"), "trade" to JsonPrimitive("Plumbing"),
+            "dueDayKey" to JsonPrimitive("2027-01-15"), "dueMs" to page.dayStart("2027-01-15"),
+            "assignees" to JsonArray(listOf(JsonPrimitive("Max Manager"))), "assigneeUserIds" to JsonArray(listOf(JsonPrimitive("u-max"))),
+        )), copy.raw)
+    }
+
+    /** As the website: the form moves on to the newer copy with what was typed kept, names what both changed, and saving again is made on it. */
+    @Test fun aFormSomebodyElseOvertookGoesOnFromTheirCopy() = runTest {
+        for (sent in listOf(false, true)) {
+            editing.asked.clear()
+            editing.opened.clear()
+            val c = controller()
+            c.openEdit("D-1")
+            runCurrent()
+            c.change(c.form.value!!.fields.copy(title = "First fix, level 2", detail = "Sockets and lights"))
+            runCurrent()
+            val newer = newerD1()
+            editing.answers += listOf(if (sent) DeadlineSave.Unconfirmed(newer) else DeadlineSave.Refused("Not saved", newer), DeadlineSave.Saved("D-1"))
+            c.saveForm()
+            runCurrent()
+            assertEquals(DeadlineAlert.Newer(listOf(DeadlineField.Title), unconfirmed = sent), c.alert.value)
+            val ui = c.form.value!!
+            assertFalse(ui.busy)
+            assertEquals("typed stays", "First fix, level 2" to "Sockets and lights", ui.fields.title to ui.fields.detail)
+            assertEquals("the rest is theirs", listOf("Plumbing", "2027-01-15", "Fri 15 Jan 2027"), listOf(ui.fields.trade, ui.fields.dueDayKey, ui.dueText))
+            assertEquals(listOf(DeadlinePerson("u-max", "Max Manager")), ui.draft.people)
+            assertTrue("Plumbing" in ui.trades)
+            assertEquals("the linked audit stays", DeadlineAudit("A-1", "Snagging"), ui.draft.siteAudit)
+            c.dismissAlert()
+            c.saveForm()
+            runCurrent()
+            assertNull(c.form.value)
+            assertEquals("the second save is made on their copy", newer, editing.opened.last())
+        }
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** What is kept and what is theirs, field by field; a new deadline's form was all typed. */
+    @Test fun whatWasTypedIsLaidOverTheirs() {
+        val before = DeadlineFormFields(title = "A", floors = listOf("Roof"), customFloor = true, customFloors = "Plant deck", trade = "General", hasStart = true, startDayKey = "2027-01-04", dueDayKey = "2027-01-08", people = listOf("a", "b"))
+        val theirs = before.copy(title = "B", customFloors = "Lift 2", hasStart = false, startDayKey = null, people = listOf("b", "a"), reminder = true)
+        assertEquals("nothing typed: all theirs", theirs to emptyList<DeadlineField>(), before.over(before, theirs))
+        val typed = before.copy(title = "C", startDayKey = "2027-01-05", dueDayKey = "2027-01-15", people = listOf("a"), critical = true)
+        assertEquals(
+            typed.copy(customFloors = "Lift 2", reminder = true) to listOf(DeadlineField.Title, DeadlineField.Start), typed.over(before, theirs),
+        )
+        assertEquals("the same change by both is no clash", emptyList<DeadlineField>(), before.copy(title = "B").over(before, theirs).second)
+        assertEquals("a new one: as typed", typed, typed.over(null, theirs).first)
+    }
+
+    /** Closing the form gives up on pressing again, so a save whose answer never came is looked up. */
+    @Test fun closingTheFormLooksUpALostSave() = runTest {
+        val c = controller()
+        c.openNew()
+        runCurrent()
+        assertEquals(0, editing.settled)
+        c.closeForm()
+        assertEquals(1, editing.settled)
+    }
+
     /** A new deadline keeps the id its form opened with: pressing again after a lost answer is the same deadline. */
     @Test fun aNewDeadlineKeepsItsIdUntilTheFormCloses() = runTest {
         var made = 0
@@ -199,7 +267,7 @@ class DeadlineEditControllerTest {
         )
         c.openNew()
         runCurrent()
-        editing.answers += listOf(DeadlineSave.Unconfirmed, DeadlineSave.Saved("NEW-1"))
+        editing.answers += listOf(DeadlineSave.Unconfirmed(), DeadlineSave.Saved("NEW-1"))
         c.saveForm()
         runCurrent()
         assertEquals(DeadlineAlert.NotConfirmed, c.alert.value)
@@ -251,10 +319,12 @@ class DeadlineEditControllerTest {
         val open = c.reschedule.value!!
         assertEquals(page.answer("DEADLINE_RESCHEDULE_REASONS").jsonArray.map { it.jsonPrimitive.content }, open.reasons)
         assertEquals("Fri 8 Jan" to "", open.currentText to open.movedNote)
+        assertEquals("the week each day is in", "Mon 4 Jan" to "Mon 4 Jan", open.currentWeek to open.dayWeek)
         assertEquals(DeadlineSave.Refused("Pick a different date to continue"), open.hold)
         c.pickDay("2027-01-15")
         runCurrent()
         assertEquals("Moved 7 days from 8 Jan" to true, c.reschedule.value!!.let { it.movedNote to it.later })
+        assertEquals("Mon 11 Jan", c.reschedule.value!!.dayWeek)
         c.pickDay("2027-01-04")
         runCurrent()
         assertEquals("Brought forward 4 days from 8 Jan" to false, c.reschedule.value!!.let { it.movedNote to it.later })
@@ -277,6 +347,36 @@ class DeadlineEditControllerTest {
         runCurrent()
         assertNull(c.reschedule.value)
         assertEquals(List(2) { "move D-1 2027-01-04 Weather Road closed" }, editing.asked)
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** Somebody else moved it meanwhile: the page shows the day it has now and keeps the day picked, the reason and the note. */
+    @Test fun aRescheduleSomebodyElseOvertookGoesOnFromTheirCopy() = runTest {
+        val c = controller()
+        c.openReschedule("D-1")
+        runCurrent()
+        c.pickDay("2027-01-04")
+        c.pickReason("Weather")
+        c.changeNote("Road closed")
+        runCurrent()
+        editing.answers += listOf(DeadlineSave.Refused("Changed meanwhile", newerD1()), DeadlineSave.Saved("D-1"))
+        c.confirmReschedule()
+        runCurrent()
+        assertEquals(DeadlineAlert.Words("Changed meanwhile"), c.alert.value)
+        val ui = c.reschedule.value!!
+        assertEquals(listOf("First fix, block B", "Fri 15 Jan", "Mon 11 Jan", "2027-01-04", "Weather", "Road closed"), listOf(ui.title, ui.currentText, ui.currentWeek, ui.dayKey, ui.reason, ui.note))
+        assertEquals("Brought forward 11 days from 15 Jan", ui.movedNote)
+        c.confirmReschedule()
+        runCurrent()
+        assertNull(c.reschedule.value)
+        assertEquals(newerD1(), editing.opened.last())
+        // With no other day picked, the page follows theirs.
+        c.openReschedule("D-1")
+        runCurrent()
+        editing.answers += DeadlineSave.Refused("Changed meanwhile", newerD1())
+        c.confirmReschedule()
+        runCurrent()
+        assertEquals("2027-01-15" to "", c.reschedule.value!!.let { it.dayKey to it.movedNote })
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 

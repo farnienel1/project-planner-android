@@ -25,22 +25,27 @@ fun interface DeadlineNotices {
  * [DeadlineNotices] through the rulebook (P242; iOS `NotificationService.notifyDeadlineAssigned`, web `lib/deadlines/notify.ts`):
  * `deadlineAssignedNotices` decides who is told and the words; each row is written by the notice writer every other
  * notice uses ([NoticeRowWriter]) under the id the rulebook gave it, so one sent again is the same notice. Best effort:
- * with no roster or no answer nobody is told, and the save stands.
+ * with no roster, no answer or a refused row nobody is told, the save stands, and [log] says so (counts and the reason, no
+ * names).
  */
 class DeadlineNotifier(
     private val engine: RulebookEngine,
     private val rosters: NoticeRosterSource,
     private val rows: NoticeRowWriter,
     private val scope: CoroutineScope,
+    private val log: (String) -> Unit = {},
 ) : DeadlineNotices {
     override fun assigned(session: Session, job: DeadlineJob, deadline: JsonObject, previousAssigneeIds: List<String>) {
         scope.launch {
             try {
-                sendAssigned(session, job, deadline, previousAssigneeIds)
+                val sent = sendAssigned(session, job, deadline, previousAssigneeIds)
+                if (sent.rulesUnavailable) log("deadline_assigned: no rulebook answer; not sent")
+                if (sent.notWritten > 0) log("deadline_assigned: ${sent.notWritten} not written")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Best effort, as web and iOS: the deadline is saved; its notice is not retried.
+                log("deadline_assigned: not sent (${e.javaClass.simpleName})")
             }
         }
     }

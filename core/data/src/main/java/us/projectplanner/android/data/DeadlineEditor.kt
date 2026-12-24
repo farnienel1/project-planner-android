@@ -2,9 +2,11 @@ package us.projectplanner.android.data
 
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -40,8 +42,8 @@ import us.projectplanner.android.rulebook.text
 /** The job a deadline is on: its stored id, which kind of job, and its name as a notice says it ("site · job number"). */
 data class DeadlineJob(val id: String, val smallWorks: Boolean, val name: String)
 
-/** Somebody picked on the form: the `users` id and the name shown. */
-data class DeadlinePerson(val id: String, val name: String)
+/** Somebody picked on the form: the `users` id, the name shown, and the [line] under it that tells two of one name apart. */
+data class DeadlinePerson(val id: String, val name: String, val line: String = "")
 
 /** The site audit a deadline is linked to: its id and the title stored with it. */
 data class DeadlineAudit(val id: String, val title: String)
@@ -94,14 +96,20 @@ sealed interface DeadlineSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : DeadlineSave
 
-    /** The rulebook refused it in its own [message]: something is missing, or somebody else changed that deadline meanwhile. */
-    data class Refused(val message: String) : DeadlineSave
+    /**
+     * The rulebook refused it in its own [message]: something is missing, or somebody else changed or deleted that deadline
+     * meanwhile. [newer]: the deadline as stored now, when it was changed.
+     */
+    data class Refused(val message: String, val newer: DeadlineCopy? = null) : DeadlineSave
 
     /** The server refused it, or it was never sent; [code] is Firestore's. Nothing was written. */
     data class Failed(val code: String?) : DeadlineSave
 
-    /** It was sent and no answer came back: it may or may not be saved. Pressing again is safe ([DeadlineEditor]). */
-    data object Unconfirmed : DeadlineSave
+    /**
+     * It was sent and no answer came back: it may or may not be saved. Pressing again is safe ([DeadlineEditor]).
+     * [newer]: the deadline as stored now, when somebody else has changed it since.
+     */
+    data class Unconfirmed(val newer: DeadlineCopy? = null) : DeadlineSave
 }
 
 /** The deadline screens' view of [DeadlineEditor], so they are tested with a fake. */
@@ -125,6 +133,9 @@ interface DeadlineEditing {
     suspend fun progress(session: Session, job: DeadlineJob, opened: DeadlineCopy, percent: Int): DeadlineSave
     suspend fun complete(session: Session, job: DeadlineJob, opened: DeadlineCopy): DeadlineSave
     suspend fun reopen(session: Session, job: DeadlineJob, opened: DeadlineCopy): DeadlineSave
+
+    /** The form was closed: finds out whether changes whose answer never came were saved, as nobody will press again. Returns at once. */
+    fun settleUnconfirmed()
 }
 
 /**
@@ -155,7 +166,10 @@ fun mayManageDeadlines(session: Session): Boolean = session.permissionLevel == "
  *   also when that commit was saved: `deadlineListSavePlan` then finds this very change stored, which is [DeadlineSave.Saved]
  *   with its notice, not "nothing to save". With no answer at all it is [DeadlineSave.Unconfirmed] and kept ([Attempt]): the
  *   same press again sends the same change (same history ids), and any other change to that deadline first finds out whether
- *   it was saved and is then made on it. Who is newly assigned is worked out from the copy before the change, never a later read.
+ *   it was saved and is then made on it. When nobody presses again it is looked up as the form closes and when the connection
+ *   returns ([settleUnconfirmed]), so its notice still goes. A deadline changed since by somebody else still carries our
+ *   change's history lines when ours was saved; without them it stays unconfirmed, never "not saved".
+ *   Who is newly assigned is worked out from the copy before the change, never a later read.
  *   The save runs in [scope] (the app's), so leaving the page meanwhile loses neither it nor its notice.
  * - **Notices** go out after the server has the save, for the form only: `deadlineAssignedNotices` ([DeadlineNotices]).
  * - Not here: the attached file's upload (known issue #155).
@@ -166,6 +180,8 @@ class DeadlineEditor(
     private val online: StateFlow<Boolean>,
     private val scope: CoroutineScope,
     private val notices: DeadlineNotices = DeadlineNotices.None,
+    /** The account signed in on this phone now: only its own changes are looked up again. */
+    private val signedIn: () -> String? = { null },
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : DeadlineEditing {
@@ -173,15 +189,37 @@ class DeadlineEditor(
 
     private val queues = ConcurrentHashMap<String, Mutex>()
 
-    /** A change that was sent with no answer: what was [asked] of the deadline as [opened], and what it was made on and into. */
-    private class Attempt(val asked: Any, val opened: DeadlineCopy?, val from: DeadlineCopy?, val changed: JsonObject, val tell: Boolean)
+    /** One change to the deadline [id] of [job]: what was [asked] of it as [opened], and what it was made on and into. */
+    private class Attempt(
+        val session: Session, val job: DeadlineJob, val path: String, val id: String,
+        val asked: Any, val opened: DeadlineCopy?, val from: DeadlineCopy?, val changed: JsonObject, val tell: Boolean,
+    ) {
+        val key get() = path to id
+        val settings get() = path.substringBeforeLast('/')
+
+        /** The history lines this change adds; their ids are made for it alone. */
+        private val lines = lineIds(changed) - lineIds(from?.item)
+
+        /** Is this change in the history of the [stored] row? */
+        fun isIn(stored: JsonObject): Boolean = lines.isNotEmpty() && lineIds(stored).containsAll(lines)
+
+        private fun lineIds(item: JsonObject?): Set<String> =
+            (item?.get("history") as? JsonArray)?.mapNotNull { (it as? JsonObject)?.text("id")?.let(::sameId) }?.toSet().orEmpty()
+    }
 
     /** The change of each deadline (document, id) whose answer never came. */
     private val unconfirmed = ConcurrentHashMap<Pair<String, String>, Attempt>()
 
+    /** New deadlines found saved by [settle] while their form may still be open: saving it again changes that one. */
+    private val arrived = ConcurrentHashMap<Pair<String, String>, DeadlineCopy>()
+
     /** What each deadline this phone saved over has become, by document and the copy it was made on. */
     private val saved = object : LinkedHashMap<Pair<String, JsonObject>, DeadlineCopy>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, JsonObject>, DeadlineCopy>?) = size > KEPT_COPIES
+    }
+
+    init {
+        scope.launch { online.collect { if (it) settleUnconfirmed() } }
     }
 
     override suspend fun blocked(session: Session): DeadlineSave? {
@@ -250,49 +288,58 @@ class DeadlineEditor(
         val none = DeadlineSave.RulesUnavailable
         val documentId = engine.deadlinesDocumentId(job.id, job.smallWorks)?.takeIf { it.isNotBlank() } ?: return none
         val author = engine.personSignatureName(signedInPerson(session)) ?: return none
-        val settings = "organizations/${session.organizationId}/settings"
-        val path = "$settings/$documentId"
-        return scope.async {
-            queues.getOrPut(path) { Mutex() }.withLock {
-                val key = path to id.trim().lowercase()
+        val path = "organizations/${session.organizationId}/settings/$documentId"
+        val key = path to sameId(id)
+        val work = scope.async {
+            queue(path).withLock {
                 val before = unconfirmed[key]
-                if (before != null && before.asked == asked && before.opened?.item == opened?.item) return@withLock send(session, job, settings, path, key, before, again = true)
-                val landed = if (before == null) null else when (val settled = settle(session, job, path, before)) {
-                    is Settled.Unknown -> return@withLock settled.answer
-                    is Settled.Known -> settled.copy.also { unconfirmed.remove(key) }
-                }
-                val from = opened?.let { newest(path, it) } ?: landed
+                if (before != null && before.asked == asked && before.opened?.item == opened?.item) return@withLock send(before, again = true)
+                if (before != null) settle(before)?.let { return@withLock it }
+                val from = (opened ?: arrived[key])?.let { newest(path, it) }
                 val changed = when (val made = make(from?.item, DeadlineChangeBy(author, nowMs(), List(HISTORY_IDS) { newId() }))) {
                     null -> return@withLock none
                     is DeadlineChange.Refused -> return@withLock DeadlineSave.Refused(made.message)
                     is DeadlineChange.Changed -> made.item
                 }
-                send(session, job, settings, path, key, Attempt(asked, opened, from, changed, tell), again = false)
+                send(Attempt(session, job, path, key.second, asked, opened, from, changed, tell), again = false)
             }
-        }.await()
+        }
+        try {
+            return work.await()
+        } catch (left: CancellationException) {
+            // The page was left while it was being saved, so nobody will press again.
+            scope.launch { work.join(); settleUnconfirmed() }
+            throw left
+        }
     }
 
+    private fun queue(path: String) = queues.getOrPut(path) { Mutex() }
+
     /** Sends [attempt]; [again]: it was sent before and never answered. */
-    private suspend fun send(session: Session, job: DeadlineJob, settings: String, path: String, key: Pair<String, String>, attempt: Attempt, again: Boolean): DeadlineSave {
+    private suspend fun send(attempt: Attempt, again: Boolean): DeadlineSave {
         val runs = Runs()
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { lay(settings, path, job, attempt, runs) }
+        val result = writer.transaction(attempt.session.uid, SyncWriteTrigger.USER_ACTION) { lay(attempt, runs) }
         // Found stored by a run whose own answer was then lost: it is saved.
         val laid = (result as? TransactionResult.Committed)?.value ?: runs.stored
         if (laid != null) {
-            unconfirmed.remove(key)
+            unconfirmed.remove(attempt.key)
             return when (laid) {
                 Laid.Nothing -> DeadlineSave.NothingToSave
-                is Laid.Refused -> DeadlineSave.Refused(laid.message)
+                is Laid.Refused -> {
+                    val newer = laid.stored?.let { read(attempt, it) }
+                    // Sent before with no answer: that one may have been saved before theirs, so this is no "not saved".
+                    if (again || runs.sent > 0) DeadlineSave.Unconfirmed(newer) else DeadlineSave.Refused(laid.message, newer)
+                }
                 is Laid.Saved -> {
-                    confirmed(session, job, path, attempt, laid.row)
+                    confirmed(attempt, laid)
                     DeadlineSave.Saved(attempt.changed.text("id").orEmpty())
                 }
             }
         }
         val refused = result is TransactionResult.Failed && result.code in REFUSED
         if (again || runs.sent > 1 || runs.sent == 1 && !refused) {
-            unconfirmed[key] = attempt
-            return DeadlineSave.Unconfirmed
+            unconfirmed[attempt.key] = attempt
+            return DeadlineSave.Unconfirmed()
         }
         return when (result) {
             is TransactionResult.Failed -> DeadlineSave.Failed(result.code)
@@ -301,40 +348,56 @@ class DeadlineEditor(
         }
     }
 
-    /** The server has [attempt] as [row]: the next change is made on it, and whoever it put on the deadline is told. */
-    private suspend fun confirmed(session: Session, job: DeadlineJob, path: String, attempt: Attempt, row: JsonObject): DeadlineCopy? {
-        val now = engine.parseDeadlineItems(listOf(row), job.id, session.timeZone)?.singleOrNull()
-        if (now != null && attempt.from != null && now.item != attempt.from.item) synchronized(saved) { saved[path to attempt.from.item] = now }
-        if (attempt.tell) notices.assigned(session, job, attempt.changed, attempt.from?.item?.texts("assigneeUserIds").orEmpty())
+    private suspend fun read(attempt: Attempt, row: JsonObject): DeadlineCopy? =
+        engine.parseDeadlineItems(listOf(row), attempt.job.id, attempt.session.timeZone)?.singleOrNull()
+
+    /** The server has [attempt]: the next change is made on it, and whoever it put on the deadline is told. The deadline as it left it. */
+    private suspend fun confirmed(attempt: Attempt, laid: Laid.Saved): DeadlineCopy? {
+        // Changed since by somebody else: nothing is kept, so a change still open here meets theirs instead of replacing it.
+        val now = laid.row?.let { read(attempt, it) }
+        if (now != null && attempt.from != null && now.item != attempt.from.item) synchronized(saved) { saved[attempt.path to attempt.from.item] = now }
+        if (attempt.tell) notices.assigned(attempt.session, attempt.job, attempt.changed, attempt.from?.item?.texts("assigneeUserIds").orEmpty())
         return now
     }
 
-    private sealed interface Settled {
-        /** [copy]: the deadline as that change left it; null when it was not saved, or is no longer what is stored. */
-        data class Known(val copy: DeadlineCopy?) : Settled
-        data class Unknown(val answer: DeadlineSave) : Settled
+    override fun settleUnconfirmed() {
+        if (unconfirmed.isEmpty()) return
+        scope.launch {
+            for (attempt in unconfirmed.values.toList()) queue(attempt.path).withLock {
+                if (unconfirmed[attempt.key] !== attempt) return@withLock
+                if (attempt.session.uid == signedIn()) settle(attempt) else unconfirmed.remove(attempt.key)
+            }
+        }
     }
 
-    /** Was [attempt] saved? Read from the server, nothing written. */
-    private suspend fun settle(session: Session, job: DeadlineJob, path: String, attempt: Attempt): Settled {
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path)?.get("items") as? JsonArray ?: JsonArray(emptyList())
-            val plan = plan(job, stored, attempt) ?: noAnswer()
-            if (plan.text("message") == null && plan.saysChanged() == false) rowOf(job, attempt) else null
+    /**
+     * Was [attempt] saved? Read from the server, nothing written. Null once that is known: its notice has gone if it was,
+     * and it is no longer kept. Else what to say, and it is asked again later.
+     */
+    private suspend fun settle(attempt: Attempt): DeadlineSave? {
+        val result = writer.transaction(attempt.session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = items(attempt)
+            landed(attempt, stored, plan(stored, attempt) ?: noAnswer())
         }
         return when (result) {
-            is TransactionResult.Committed -> Settled.Known(result.value?.let { confirmed(session, job, path, attempt, it) ?: return Settled.Unknown(DeadlineSave.RulesUnavailable) })
-            is TransactionResult.Failed -> Settled.Unknown(DeadlineSave.Failed(result.code))
-            else -> Settled.Unknown(DeadlineSave.RulesUnavailable)
+            is TransactionResult.Committed -> {
+                unconfirmed.remove(attempt.key)
+                val now = result.value?.let { confirmed(attempt, it) }
+                if (now != null && attempt.from == null) arrived[attempt.key] = now
+                null
+            }
+            is TransactionResult.Failed -> DeadlineSave.Unconfirmed()
+            else -> DeadlineSave.RulesUnavailable
         }
     }
 
     /** What one run of the transaction did. */
     private sealed interface Laid {
         data object Nothing : Laid
-        data class Refused(val message: String) : Laid
-        /** [row]: the changed deadline's row as written, its instants still epoch milliseconds. */
-        data class Saved(val row: JsonObject) : Laid
+        /** [stored]: the deadline as stored now, or null when it is gone. */
+        data class Refused(val message: String, val stored: JsonObject?) : Laid
+        /** [row]: the changed deadline's row as written, its instants still epoch milliseconds; null: somebody else has changed it since. */
+        data class Saved(val row: JsonObject?) : Laid
     }
 
     /** What the runs of one transaction came to so far. */
@@ -346,32 +409,45 @@ class DeadlineEditor(
         @Volatile var stored: Laid.Saved? = null
     }
 
-    private suspend fun plan(job: DeadlineJob, stored: JsonArray, attempt: Attempt): JsonObject? = engine.deadlineListSavePlan(
-        projectId = job.id, stored = stored, base = listOfNotNull(attempt.from?.item), next = listOf(attempt.changed), loaded = attempt.from?.let { listOf(it.raw) },
+    private suspend fun plan(stored: JsonArray, attempt: Attempt): JsonObject? = engine.deadlineListSavePlan(
+        projectId = attempt.job.id, stored = stored, base = listOfNotNull(attempt.from?.item), next = listOf(attempt.changed), loaded = attempt.from?.let { listOf(it.raw) },
     )
 
     private fun JsonObject.saysChanged(): Boolean? = (this["changed"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
 
+    /** The job's list as stored now. */
+    private suspend fun TransactionWriter.items(attempt: Attempt): JsonArray = read(attempt.path)?.get("items") as? JsonArray ?: JsonArray(emptyList())
+
+    /**
+     * [attempt] when it is what is stored ([plan] over [stored] finds nothing left to write), or when it was stored and
+     * somebody else has changed the deadline since. Null: it is not there, or changes nothing.
+     */
+    private suspend fun TransactionWriter.landed(attempt: Attempt, stored: JsonArray, plan: JsonObject): Laid.Saved? {
+        if (plan.text("message") != null) return if (stored.row(attempt.id)?.let(attempt::isIn) == true) Laid.Saved(null) else null
+        return if (plan.saysChanged() ?: noAnswer()) null else rowOf(attempt)?.let(Laid::Saved)
+    }
+
     /** The row [attempt] makes of the deadline it was made on; null when it changes nothing of it (the rulebook's comparison). */
-    private suspend fun TransactionWriter.rowOf(job: DeadlineJob, attempt: Attempt): JsonObject? {
-        val alone = plan(job, JsonArray(listOfNotNull(attempt.from?.raw)), attempt) ?: noAnswer()
+    private suspend fun TransactionWriter.rowOf(attempt: Attempt): JsonObject? {
+        val alone = plan(JsonArray(listOfNotNull(attempt.from?.raw)), attempt) ?: noAnswer()
         if (alone.saysChanged() ?: noAnswer() == false) return null
         return (alone["rows"] as? JsonArray)?.firstNotNullOfOrNull { row -> (row as? JsonObject)?.takeIf { it.text("source") == "next" }?.get("item") as? JsonObject } ?: noAnswer()
     }
 
     /** Reads the job's list, asks `deadlineListSavePlan` and writes exactly its answer. Run again when somebody else saved meanwhile. */
-    private suspend fun TransactionWriter.lay(settings: String, path: String, job: DeadlineJob, attempt: Attempt, runs: Runs): Laid {
-        val stored = read(path)?.get("items") as? JsonArray ?: JsonArray(emptyList())
-        val plan = plan(job, stored, attempt) ?: noAnswer()
-        plan.text("message")?.let { return Laid.Refused(it) }
-        // Nothing to write: the change makes no difference, or it is stored already (an earlier run or press whose answer was lost).
-        if (plan.saysChanged() ?: noAnswer() == false) return rowOf(job, attempt)?.let(Laid::Saved)?.also { runs.stored = it } ?: Laid.Nothing
+    private suspend fun TransactionWriter.lay(attempt: Attempt, runs: Runs): Laid {
+        val stored = items(attempt)
+        val plan = plan(stored, attempt) ?: noAnswer()
+        // Stored already: an earlier run or press whose answer was lost.
+        landed(attempt, stored, plan)?.let { runs.stored = it; return it }
+        plan.text("message")?.let { return Laid.Refused(it, stored.row(attempt.id)) }
+        if (plan.saysChanged() ?: noAnswer() == false) return Laid.Nothing
         val write = DeadlineListWrite.from(plan, stored, { ms -> timestampOf(ms) }, { seconds, nanos -> timestamp(seconds, nanos) }) ?: noAnswer()
         val people = plan["assignments"] as? JsonObject
-        val peoplePath = people?.let { "$settings/${it.text("documentId") ?: noAnswer()}" }
+        val peoplePath = people?.let { "${attempt.settings}/${it.text("documentId") ?: noAnswer()}" }
         val storedPeople = peoplePath?.let { read(it) }
 
-        setMerge(path, write.fields, withMetadata = true, serverTimeFields = plan.texts("serverTimeFields"), tokens = write.tokens)
+        setMerge(attempt.path, write.fields, withMetadata = true, serverTimeFields = plan.texts("serverTimeFields"), tokens = write.tokens)
         if (people != null && peoplePath != null) {
             val field = people.texts("fieldPath")
             val value = people["value"]
@@ -416,6 +492,12 @@ fun deadlineContextKind(smallWorks: Boolean): String = if (smallWorks) "Small Wo
 
 /** The signed-in person as a `users` row with its id, for the rules that take a person. */
 internal fun signedInPerson(session: Session) = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+
+/** One id however it is written (§1: trimmed, any letter case), as `deadlineListSavePlan` compares them. */
+private fun sameId(id: String): String = id.trim().lowercase()
+
+/** The row of the deadline [id] in a stored list. */
+private fun JsonArray.row(id: String): JsonObject? = firstNotNullOfOrNull { row -> (row as? JsonObject)?.takeIf { it.text("id")?.let(::sameId) == id } }
 
 private fun JsonObject.texts(name: String): List<String> =
     (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()

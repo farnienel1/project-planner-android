@@ -147,7 +147,7 @@ object FeedbackOutcomes {
     fun deadline(result: DeadlineSave): SaveFeedback? = when (result) {
         is DeadlineSave.Saved -> saved
         DeadlineSave.NothingToSave -> null
-        is DeadlineSave.OnlineOnly, DeadlineSave.NotAllowed, DeadlineSave.RulesUnavailable, is DeadlineSave.Refused, is DeadlineSave.Failed, DeadlineSave.Unconfirmed -> refused
+        is DeadlineSave.OnlineOnly, DeadlineSave.NotAllowed, DeadlineSave.RulesUnavailable, is DeadlineSave.Refused, is DeadlineSave.Failed, is DeadlineSave.Unconfirmed -> refused
     }
 
     /** iOS `DeleteMyAccountView`: `Feedback.saved(refusal: result.failureMessage)`. */
