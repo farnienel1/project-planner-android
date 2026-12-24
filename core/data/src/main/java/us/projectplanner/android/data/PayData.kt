@@ -309,6 +309,12 @@ data class SheetDetail(
     val managerSignedAtMs: Double? = null,
     /** The organisation's zone, for [operativeSignedAtMs] and [managerSignedAtMs]. */
     val timeZone: String = "",
+    /** What the cards of the person's own sheet are worked out from; null on anyone else's. */
+    val cardsInput: OwnCardsInput? = null,
+    /** The status, changes, versions and leave cards; null until they are read, or on anyone else's sheet. */
+    val cards: OwnSheetCards? = null,
+    /** "Payment Runs and Payouts" on the person's own sheet. */
+    val payRuns: SheetPayRuns? = null,
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -449,6 +455,8 @@ class PayData(
      * that decides on a pay type says the pay details could not be loaded.
      */
     private val platformConfig: Flow<PlatformConfigSnapshot>? = null,
+    /** The region's bank holidays, for the leave lines on the person's own sheet ([OwnSheetCards]). */
+    private val bankHolidays: BankHolidays? = null,
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
@@ -1005,7 +1013,7 @@ class PayData(
         val myIds = engine.personIdSet(session.user, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val own = ownsSheet(myIds, personId) && !reviewer && payVisible
         val labour: Flow<OwnLabourRead?> = if (own && platformConfig != null) ownLabourReads(b, person) else flowOf(null)
-        combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
+        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()
             .settled({ listOf(it.first) }) { (rows, read), offline ->
                 buildSheet(
@@ -1015,6 +1023,7 @@ class PayData(
                     signElsewhere = own && personId != session.uid,
                 )
             }
+        if (!own) page else OwnSheetCardReads(engine, org, listener, session, bankHolidays, offlineWaitMs).with(page, myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 
     /** The reads behind the person's own labour lines, or what stops them. */
@@ -1253,10 +1262,22 @@ class PayData(
                 operativeSignedAtMs = (fields["operativeSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 managerSignedAtMs = (fields["managerSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 timeZone = zone,
+                cardsInput = cardsInput(data, documentId, revisionLabel, sheetStart, sheetEnd, who, signerIds, labourRead, labour, b),
+                payRuns = if (labourRead == null) null else SheetPayRuns(b.run.label, b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank)),
             ),
             offline = b.offline || offline || labourOffline,
         )
     }
+
+    /** What [OwnSheetCards] is worked out from: the signed-in person's own sheet with its labour worked out, else null. */
+    private fun cardsInput(
+        data: JsonObject, documentId: String, revisionLabel: String, start: String?, end: String?, who: SheetReviewer, signerIds: List<String>?,
+        labourRead: OwnLabourRead?, labour: SheetLabour?, b: Base,
+    ): OwnCardsInput? = OwnCardsInput(
+        data, documentId, start ?: return null, end ?: return null, revisionLabel, who.subjectSelfSigned, signerIds ?: return null,
+        (labourRead as? OwnLabourRead.Ready)?.inputs ?: return null, labour as? SheetLabour.Ready ?: return null, b.currency ?: return null,
+        Instant.parse(b.nowIso).toEpochMilli(),
+    )
 
     // MARK: - Overtime
 

@@ -256,6 +256,32 @@ class PayDataTest {
         assertNull(sheet.total)
     }
 
+    /** Known issue #401: whose turn it is, the leave of the pay run and the payment run, on the person's own sheet. */
+    @Test fun thePersonsOwnSheetSaysWhoseTurnItIsAndShowsTheirLeave() = runBlocking<Unit> {
+        val leave = doc("h1", "userId" to "ollie", "startDate" to at("2026-12-01T00:00:00Z"), "endDate" to at("2026-12-02T00:00:00Z"), "status" to "Approved", "timeSlot" to "FULL DAY")
+        val waiting = leave.copy(id = "h2", data = JsonObject(leave.data + ("status" to JsonPrimitive("Pending"))))
+        val id = engine.timesheetDocumentId("ollie", "2026-11-30", zone)!!
+        suspend fun opened(change: Map<String, List<StoredDocument>>, person: String = "ollie") =
+            data(person, change = change).sheet(id, "ollie", null, null).first { it is PayLoad.RulesUnavailable || (it as? PayLoad.Ready)?.value?.let { s -> s.cards != null || person != "ollie" } == true }
+                .let { (it as PayLoad.Ready).value }
+
+        val sheet = opened(mapOf("holidayBookings" to listOf(leave, waiting)))
+        val cards = sheet.cards!!
+        assertEquals(OwnSheetStatus("Waiting for Mia Manager to sign off", "waiting"), cards.status)
+        assertEquals(listOf("2026-12-01", "2026-12-02"), cards.leave.map { it.dayKey })
+        assertEquals("Annual leave (full day) · 07:30–16:00", cards.leave.first().label)
+        assertEquals(false, cards.rulesUnavailable)
+        assertNull(cards.changes)
+        assertEquals(emptyList<EarlierVersion>(), cards.earlier)
+        assertEquals("Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec", sheet.payRuns!!.label)
+
+        val unsigned = doc(id, "userId" to "ollie", "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06")
+        assertEquals(OwnSheetStatus("Your turn: sign your timesheet", "action"), opened(mapOf("settings" to listOf(unsigned))).cards!!.status)
+        val theirs = opened(emptyMap(), person = "mia")
+        assertNull("a reviewer's page has its own cards", theirs.cards)
+        assertNull(theirs.payRuns)
+    }
+
     /** Known issue #575: My Timesheets opens a sheet kept under an older login as the person's own, so it can be signed. */
     @Test fun anOlderLoginsSheetOpensFromMyTimesheetsToBeSigned() = runBlocking<Unit> {
         val id = engine.timesheetDocumentId("old-ollie", "2026-11-30", zone)!!

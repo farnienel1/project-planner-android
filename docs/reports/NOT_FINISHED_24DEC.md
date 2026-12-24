@@ -37,9 +37,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
 - Seeing on your own timesheet which lines your line manager declined, or whose amount they changed: use the iPhone or web app; the total is
   right, and changed bookings do show when you sign (403).
-- The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
-- The list of a timesheet's earlier versions: use the iPhone or web app (623).
-- Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
+- Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
 - The company logo on the Weekly report PDF: use the iPhone if you need it (592).

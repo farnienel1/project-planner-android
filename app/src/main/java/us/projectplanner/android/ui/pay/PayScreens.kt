@@ -93,6 +93,7 @@ import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourLine
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLineRate
+import us.projectplanner.android.data.SheetLeaveLine
 import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
@@ -727,9 +728,10 @@ internal fun SheetContent(
             val labour = sheet.labour
             if (labour != null) {
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
-                (labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
+                ownSheetTopCards(sheet)
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
-                item { SheetLabourCard(labour) }
+                item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty()) }
+                sheet.payRuns?.let { runs -> item { SheetPayRunsCard(runs) } }
             } else {
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
@@ -815,7 +817,7 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
  * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
  */
 @Composable
-internal fun SheetLabourCard(labour: SheetLabour) {
+internal fun SheetLabourCard(labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList()) {
     PPCard(tag = "pay.sheet.labourCard") {
         when (labour) {
             is SheetLabour.Waiting -> Text(
@@ -825,7 +827,7 @@ internal fun SheetLabourCard(labour: SheetLabour) {
             )
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
-                if (labour.lines.isEmpty()) {
+                if (labour.lines.isEmpty() && leave.isEmpty()) {
                     Text(
                         stringResource(R.string.pay_no_bookings_period),
                         style = MaterialTheme.typography.bodySmall,
@@ -837,6 +839,7 @@ internal fun SheetLabourCard(labour: SheetLabour) {
                     if (i > 0) RowDivider()
                     SheetLabourLineRow(line)
                 }
+                SheetLeaveRows(leave, divider = labour.lines.isNotEmpty())
                 SheetLabourTotalsRows(labour.totals)
             }
         }
