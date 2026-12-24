@@ -6,12 +6,15 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -65,9 +68,31 @@ class JobVisibilityContentTest {
         rule.onNodeWithTag("projectVisibilitySettings.row.olga").assertIsDisplayed()
     }
 
+    /** iOS: Search shows "Search user"; it reads names and emails, whatever the case, within the filter; closing it clears it. */
+    @Test fun searchNarrowsTheRowsAndClosingItBringsThemBack() {
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.button").assertTextEquals("Search").performClick()
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextInput("ANN")
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextReplacement("ollie@")
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertDoesNotExist()
+        // Olga is inactive: the filter still holds.
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextReplacement("olga")
+        rule.onNodeWithTag("projectVisibilitySettings.list").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.button").performClick()
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.button").performClick()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsDisplayed()
+    }
+
     @Test fun notAllowedShowsNoList() {
         rule.setContent { JobVisibilityContent(PageState.Ready(page.copy(allowed = false, people = emptyList())), onBack = {}) }
         rule.onNodeWithTag("projectVisibilitySettings.filter").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.button").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.list").assertDoesNotExist()
     }
 
@@ -129,6 +154,10 @@ class JobVisibilityContentTest {
             rule.onNodeWithText("Hide this job from these operatives").assertUsable()
             rule.onNodeWithTag("projectVisibilitySettings.error").assertUsable().assertTextNotCut()
             // On the small, large-text phone the row starts below the fold, so the list has not drawn it yet.
+            rule.onNodeWithTag("projectVisibilitySettings.page").performScrollToNode(hasTestTag("projectVisibilitySettings.button"))
+            rule.onNodeWithTag("projectVisibilitySettings.button").assertUsable().performClick()
+            rule.onNodeWithTag("projectVisibilitySettings.page").performScrollToNode(hasTestTag("projectVisibilitySettings.searchUser"))
+            rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertUsable()
             rule.onNodeWithTag("projectVisibilitySettings.page").performScrollToNode(hasTestTag("projectVisibilitySettings.row.ann"))
             rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertUsable().performClick()
             if (condition.dark) rule.onNodeWithText("Ann Active", useUnmergedTree = true).assertStandsOutInDark()

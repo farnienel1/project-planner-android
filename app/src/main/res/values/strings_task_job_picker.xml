@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Which job a new task goes on, from the Tasks page (iOS SiteAuditProjectPickerView's words). -->
+<resources>
+    <string name="task_job_none_projects">No projects</string>
+    <string name="task_job_none_small_works">No small works</string>
+    <string name="task_job_none_all">Nothing is in this list.</string>
+    <string name="task_job_none_active">Nothing is active in this list. Try another filter.</string>
+    <string name="task_job_none_upcoming">Nothing is upcoming in this list. Try another filter.</string>
+    <string name="task_job_none_completed">Nothing is completed in this list. Try another filter.</string>
+</resources>

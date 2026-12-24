@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,6 +36,7 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -74,6 +77,49 @@ class TasksContentTest {
         }
         rule.onNodeWithText("Nothing assigned to you").assertIsDisplayed()
         rule.onNodeWithTag("tasks.scope.everyone").assertDoesNotExist()
+    }
+
+    private val street = TaskJobRow("j1", "P-104", "High Street", "1 High St, London")
+    private val projects = PageState.Ready(TaskJobChoices(listOf(street, TaskJobRow("j2", "P-9", "Old Mill", null)), mapOf("active" to setOf("j1"), "completed" to setOf("j2"))))
+    private val smallWorks = PageState.Ready(TaskJobChoices(listOf(TaskJobRow("s1", "S-3", "Tap", null)), mapOf("active" to setOf("s1"))))
+
+    /** Known issue #154: New task on the Tasks page itself, only for whoever may create one. */
+    @Test fun theHubsNewTaskIsForWhoeverMayCreateOne() {
+        val hub = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false)
+        val ui = mutableStateOf(hub)
+        rule.setContent { TasksHubContent(ui.value, {}, {}, {}, {}, onNewTask = { picked += "new" }) }
+        rule.onNodeWithTag("tasks.newTask").assertDoesNotExist()
+        rule.runOnIdle { ui.value = hub.copy(canCreate = true) }
+        rule.onNodeWithTag("tasks.newTask").assert(hasContentDescription("New task")).performClick()
+        assertEquals(listOf("new"), picked)
+    }
+
+    /** iOS `SiteAuditProjectPickerView`: Active first, the chips, Small works beside Projects, one tap picks. */
+    @Test fun theJobPickerListsProjectsAndSmallWorks() {
+        rule.setContent { TaskJobPickerContent(projects, smallWorks, onClose = { picked += "close" }, onPick = { picked += it }) }
+        rule.onNodeWithTag("taskJobPicker.title").assertTextEquals("Projects")
+        rule.onNodeWithTag("taskJobPicker.row.j1").assertIsDisplayed()
+        rule.onNodeWithText("P-104 · High Street").assertIsDisplayed()
+        rule.onNodeWithTag("taskJobPicker.row.j2").assertDoesNotExist()
+        rule.onNodeWithTag("taskJobPicker.filter.upcoming").performClick()
+        rule.onNodeWithText("No projects").assertIsDisplayed()
+        rule.onNodeWithText("Nothing is upcoming in this list. Try another filter.").assertIsDisplayed()
+        rule.onNodeWithTag("taskJobPicker.filter.all").performClick()
+        rule.onNodeWithTag("taskJobPicker.row.j2").performClick()
+        rule.onNodeWithTag("taskJobPicker.smallWorks").performClick()
+        rule.onNodeWithTag("taskJobPicker.title").assertTextEquals("Small works")
+        rule.onNodeWithTag("taskJobPicker.row.j1").assertDoesNotExist()
+        rule.onNodeWithTag("taskJobPicker.row.s1").performClick()
+        rule.onNodeWithTag("taskJobPicker.close").performClick()
+        assertEquals(listOf("j2", "s1", "close"), picked)
+    }
+
+    @Test fun theJobPickerNeverShowsAnUnknownListAsEmpty() {
+        rule.setContent { TaskJobPickerContent(PageState.RulesUnavailable, PageState.Loading, onClose = {}, onPick = {}) }
+        rule.onNodeWithTag("taskJobPicker.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("taskJobPicker.smallWorks").performClick()
+        rule.onNodeWithTag("taskJobPicker.loading").assertIsDisplayed()
+        rule.onNodeWithTag("taskJobPicker.empty").assertDoesNotExist()
     }
 
     @Test fun aJobsTasksPills() {
@@ -285,11 +331,12 @@ class TasksContentTest {
     @Test fun theTasksHubStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
             TasksHubContent(
-                TasksHubUi.Ready(listOf("mine" to "My tasks", "everyone" to "Everyone"), "everyone", tabs, "active", listOf(late), offline = false),
+                TasksHubUi.Ready(listOf("mine" to "My tasks", "everyone" to "Everyone"), "everyone", tabs, "active", listOf(late), offline = false, canCreate = true),
                 onBack = {}, onScope = { picked += "scope:$it" }, onTab = { picked += "tab:$it" }, onOpenTask = { picked += "open:$it" },
             )
         }) { condition ->
             rule.onNodeWithTag("tasks.back").assertUsable()
+            rule.onNodeWithTag("tasks.newTask").assertUsable()
             rule.onNodeWithTag("tasks.title").assertUsable().assertTextNotCut()
             listOf("active", "overdue", "completed").forEach { key ->
                 rule.onNodeWithTag("tasks.stat.$key").assertUsable()
@@ -312,6 +359,24 @@ class TasksContentTest {
             if (condition.dark) rule.textOf("tasks.row.t-late.due").assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { listOf("scope:mine", "tab:overdue", "open:t-late") }.flatten(), picked)
+    }
+
+    /** The job picker: the bar's Close, both segments, the chips and a job, drawn whole and pressable. */
+    @Test fun theJobPickerStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            TaskJobPickerContent(projects, smallWorks, onClose = { picked += "close" }, onPick = { picked += it })
+        }) { condition ->
+            rule.onNodeWithTag("taskJobPicker.title").assertUsable()
+            rule.onNodeWithTag("taskJobPicker.close").assertUsable().performClick()
+            listOf("all", "active", "upcoming", "completed").forEach { rule.onNodeWithTag("taskJobPicker.filter.$it").performScrollTo().assertUsable().assertTextNotCut() }
+            rule.onNodeWithTag("taskJobPicker.smallWorks").assertUsable().performClick()
+            rule.onNodeWithTag("taskJobPicker.projects").assertUsable().performClick()
+            rule.onNodeWithTag("taskJobPicker.page").performScrollToNode(hasTestTag("taskJobPicker.row.j1"))
+            rule.assertTextsNotCut("taskJobPicker.row.j1")
+            rule.onNodeWithTag("taskJobPicker.row.j1").assertUsable().performClick()
+            if (condition.dark) rule.onNodeWithText("P-104 · High Street", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("close", "j1") }.flatten(), picked)
     }
 
     /** A task's page: the status and priority capsules, the details, the removed note, the checklist and the file. */

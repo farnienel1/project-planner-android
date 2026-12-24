@@ -117,6 +117,13 @@ class JobFormViewModelTest {
     }
 
     /** The job document and the form's checks are the rulebook's since 1.128.0 (web P222–P224): the ways in are on. */
+    /** "Create client…" (iOS `CreateProjectView`, `CreateSmallWorksView`, `EditProjectView`): what was typed stays. */
+    @Test fun aNewClientIsChosenOnANewJobOnlyAndNothingTypedIsLost() {
+        val typed = full.copy(siteName = "Half typed", clientId = null)
+        assertEquals(typed.copy(clientId = "c-new"), JobFormViewModel.withNewClient(typed, "c-new", creating = true))
+        assertEquals(full, JobFormViewModel.withNewClient(full, "c-new", creating = false))
+    }
+
     @Test fun theWaysInAreOnNowTheRulebookBuildsTheJob() {
         assertTrue(JobEditFlags.ENABLED)
     }

@@ -181,8 +181,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         _clientEditor.value = ClientEditorController(
             clients, viewModelScope, session,
             user = { signedInSubject(shared.engine, shared.listener, session) },
-            // iOS chooses the new client on a new job only (`CreateProjectView`, `CreateSmallWorksView`; not `EditProjectView`).
-            onCreated = { id -> if (jobId == null) edit { it.copy(clientId = id) } },
+            onCreated = { id -> edit { withNewClient(it, id, creating = jobId == null) } },
         )
         val org = shared.organization(session)
         val catalogue = WorkCatalogueData(shared.engine, org, shared.listener, session, viewModelScope)
@@ -259,6 +258,13 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
     }
 
     companion object {
+        /**
+         * The form after "Create client…" made client [id]: chosen on a new job ([creating]), as iOS `CreateProjectView`
+         * and `CreateSmallWorksView`; left as it was on an edit (`EditProjectView`). Everything typed stays.
+         */
+        internal fun withNewClient(input: JobFormInput, id: String, creating: Boolean): JobFormInput =
+            if (creating) input.copy(clientId = id) else input
+
         private fun number(job: JsonObject, name: String): Double? = (job[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
         /**
