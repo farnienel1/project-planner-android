@@ -32,11 +32,17 @@
 
     <!-- Schedule options -->
     <string name="org_edit_office">Office</string>
-    <string name="org_edit_wfh">Working from home</string>
-    <string name="org_edit_site_survey">Site survey</string>
-    <string name="org_edit_new_item">New option</string>
+    <string name="org_edit_wfh">Working From Home</string>
+    <string name="org_edit_site_survey">Site Survey</string>
+    <!-- iOS `MyScheduleGeneralOptionsView`: the intro, the two groups and the pop-up behind "+". -->
+    <string name="org_schedule_intro">My Schedule: Add or remove admin/manager additional options within My Schedule. Office, Working From Home and Site Survey have been included as standard.</string>
+    <string name="org_schedule_additional">Additional Options</string>
+    <string name="org_schedule_custom">Custom Items</string>
+    <string name="org_edit_add_item_title">Add My Schedule Item</string>
+    <string name="org_edit_add_item_message">Create an extra booking option for admin/manager My Schedule.</string>
+    <string name="org_edit_new_item">Item name</string>
+    <string name="org_edit_remove_item">Remove %1$s</string>
     <string name="org_edit_add">Add</string>
-    <string name="org_edit_remove">Remove</string>
 
     <!-- Payment runs (iOS OrganisationInvoicingSettingsView) -->
     <string name="org_edit_pay_intro">Set your pay periods first, then the pay day. Warnings can use the end of the pay period for detection.</string>

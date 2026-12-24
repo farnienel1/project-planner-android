@@ -1,10 +1,10 @@
 # Google Play Data safety answers (Android)
 
-**Corrected:** 24 Dec 2026, against the code at batch 10 (056ed4e7), iOS cd9b924 and web c6b7e82 (both read only). First written 11 Dec (wave 8 slice 4).
+**Corrected:** 24 Dec 2026, against the code at batch 11 (9763be2c), iOS cd9b924 and web c6b7e82 (both read only). First written 11 Dec (wave 8 slice 4).
 
 **How to use this page:** O5 in `docs/release/RELEASE_GUIDE.md` tells you where to click. This page tells you what to answer, in the order Play Console asks. The app collects the data below to do its job; nothing is sold, shared, or used for ads or tracking.
 
-**Answers for you to confirm.** On 11 Dec you agreed the list for Q118 (the iPhone's list, plus files, financial info, device ids and diagnostics). The app has grown since. Three answers below are new, marked **New**: Emails, App interactions, and Other info. Section 6 says why, one line each. Saying "collected" when we need not is safe; leaving one out is not.
+**Already agreed:** the list for Q118 on 11 Dec (the iPhone's list, plus files, financial info, device ids and diagnostics). The app has grown since, so three more types are answered "Collected": Emails, App interactions and Other info. Section 6 gives the reason for each.
 
 **Tags:** [Certain] means the code shows it. [Likely] means the code shows it, but how Play counts it is our reading of Google's definitions. [Guessing] means we can't see it.
 
@@ -53,7 +53,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 | Race and ethnicity | **Not collected** | No such field | [Certain] | Same |
 | Political or religious beliefs | **Not collected** | No such field | [Certain] | Same |
 | Sexual orientation | **Not collected** | No such field | [Certain] | Same |
-| Other info | **New: Collected, optional** | Work details about a person: PAYE or self-employed (`data/AddUserData.kt:409`), trade (:420), line manager (:414), leave allowance and leave year (`data/LeaveEntitlementEdit.kt:72`); and a drawn signature on a timesheet (`data/OwnTimesheetSaver.kt:155`, `data/ManagerTimesheetSaver.kt:45`) or a toolbox talk (`data/ToolboxSigner.kt:171`). No date of birth, no national insurance number | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
+| Other info | **Collected, optional** | Work details about a person: PAYE or self-employed (`data/AddUserData.kt:409`), trade (:420), line manager (:414), leave allowance and leave year (`data/LeaveEntitlementEdit.kt:72`); and a drawn signature on a timesheet (`data/OwnTimesheetSaver.kt:155`, `data/ManagerTimesheetSaver.kt:45`) or a toolbox talk (`data/ToolboxSigner.kt:171`). No date of birth, no national insurance number | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
 
 ### Financial info
 
@@ -75,7 +75,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Emails | **New: Collected, optional** | The app sends three emails through our own server when a person presses the button: a material quote or order, with who it goes to and the items (`data/MaterialRequestEmail.kt:119` to :123), a timesheet export with its PDFs attached (`data/TimesheetExportEmail.kt:65` to :78), and an invitation (`data/FirebaseInviteEmailSender.kt:53` to :58). The app never reads anyone's inbox. "Email" on a wholesaler only opens the phone's mail app (`ui/materials/WholesalersScreens.kt:431`) | [Certain] that they are sent; [Likely] that Play counts them | **Different:** not declared |
+| Emails | **Collected, optional** | The app sends three emails through our own server when a person presses the button: a material quote or order, with who it goes to and the items (`data/MaterialRequestEmail.kt:119` to :123), a timesheet export with its PDFs attached (`data/TimesheetExportEmail.kt:65` to :78), and an invitation (`data/FirebaseInviteEmailSender.kt:53` to :58). The app never reads anyone's inbox. "Email" on a wholesaler only opens the phone's mail app (`ui/materials/WholesalersScreens.kt:431`) | [Certain] that they are sent; [Likely] that Play counts them | **Different:** not declared |
 | SMS or MMS | **Not collected** | None. "Send via WhatsApp" opens WhatsApp, and the person sends it there (`ui/materials/MaterialSendListScreens.kt:298`) | [Certain] | Same |
 | Other in-app messages | **Not collected** | There is no chat. Notes and comments are counted under Other user-generated content | [Likely] | Same |
 
@@ -116,7 +116,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| App interactions | **New: Collected, required** | "Last active". The app saves the time a person last had it open: when it starts, at sign-in, on return, and about every 15 minutes while it is open (`data/LastSeenHeartbeat.kt:119`, started at `ProjectPlannerApp.kt:86`). Their company sees it on the person's page (`ui/people/EditUserScreen.kt:345`). It can't be switched off. The app records no screens, taps or page views, and has no analytics library | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
+| App interactions | **Collected, required** | "Last active". The app saves the time a person last had it open: when it starts, at sign-in, on return, and about every 15 minutes while it is open (`data/LastSeenHeartbeat.kt:119`, started at `ProjectPlannerApp.kt:86`). Their company sees it on the person's page (`ui/people/EditUserScreen.kt:345`). It can't be switched off. The app records no screens, taps or page views, and has no analytics library | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
 | In-app search history | **Not collected** | Searches are not saved | [Likely] | Same |
 | Installed apps | **Not collected** | None | [Certain] | Same |
 | Other user-generated content | **Collected, required** | Bookings, timesheets, leave, claims, audits, tasks, variations, material lists, notes and comments (`data/write/FirestoreWriter.kt:255`), and a report about a file with its details (`data/FileReporter.kt:147`) | [Certain] | Same |
@@ -184,12 +184,17 @@ The website's page (`https://projectplanner.us/processors`, web `lib/legal/proce
 1. It still says the list "does not include … Crashlytics" (:101). Android now uses it, so the page should name it **before** the app is on Play.
 2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:90`). That service gets only a country and a year, so it changes no answer here.
 
-## 6. For you to confirm, or to check on the day
+## 6. Added since Q118, and two things to look for on the day
 
-1. **Emails (New):** I suggest Collected. The three emails go through our server with names, addresses and what was ordered.
-2. **App interactions (New):** I suggest Collected. "Last active" records when a person last used the app, and their company sees it.
-3. **Other info (New):** I suggest Collected. Employment type, trade and signatures are about a person and fit no other line.
-4. **1.3, account creation** [Likely]: Play words its choices its own way. Pick the one that says people can't create an account in the app. If it still asks for a deletion link, give the one in 1.4.
-5. **1.5, deleting some data** [Likely]: "No" is the safe answer.
+Added, because of what the app does now:
+
+1. **Emails:** a material order, a timesheet export and an invitation go through our own server, with names, addresses and what they contain.
+2. **App interactions:** the app saves when a person last used it, and their company sees that as "Last active".
+3. **Other info:** employment type, trade, line manager, leave allowance and a drawn signature are about a person, and fit no other line.
+
+On the day:
+
+1. **Account creation (1.3):** Google words its choices its own way. Pick the one that says people can't create an account in the app. If it still asks for a deletion link, give the one in 1.4.
+2. **Deleting some data (1.5):** "No". Our page offers deletion of the whole account, not parts of it.
 
 Google's own pages used, read 24 Dec 2026: `https://support.google.com/googleplay/android-developer/answer/10787469` (this form), `https://support.google.com/googleplay/android-developer/answer/13327111` (deletion), `https://firebase.google.com/docs/android/play-data-disclosure` (what Firebase collects).

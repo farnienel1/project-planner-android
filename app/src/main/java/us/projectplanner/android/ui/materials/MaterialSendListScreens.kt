@@ -611,6 +611,10 @@ private fun SendFooter(
                 Text(stringResource(R.string.materials_email_order), fontWeight = FontWeight.SemiBold)
             }
         }
+        // Why neither can be pressed, in the rulebook's words (the iPhone only greys them).
+        (email.refused ?: email.onlineOnly.takeIf { !online })?.let {
+            Text(it, fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("materialsSendList.emailHeld"))
+        }
         OutlinedButton(
             onClick = onWhatsApp,
             enabled = items > 0 && !email.sending,

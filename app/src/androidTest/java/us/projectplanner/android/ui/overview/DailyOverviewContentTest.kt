@@ -123,6 +123,7 @@ class DailyOverviewContentTest {
     @Test fun leaveThatCouldNotBeWorkedOutSaysSo() {
         show(OverviewUi.Ready(view(leave = null)))
         rule.onNodeWithTag("dailyOverview.leaveUnavailable").performScrollTo().assertIsDisplayed()
+            .assertTextEquals("Annual leave for this day could not be worked out. Try again shortly.")
     }
 
     @Test fun leaveRowsShowTheSlot() {

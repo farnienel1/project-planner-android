@@ -63,7 +63,7 @@
     <string name="pay_operative_signed">Operative signed</string>
     <string name="pay_awaiting_operative_signature">Awaiting operative signature</string>
     <string name="pay_this_period">THIS PERIOD</string>
-    <string name="pay_labour_not_shown">Hours from bookings are not shown on Android yet. Price work, expenses and signatures are below.</string>
+    <string name="pay_labour_not_shown">Hours from bookings can\'t be shown here. Price work, expenses and signatures are below.</string>
     <string name="pay_hours_subtotal">Hours subtotal</string>
     <!-- iOS MyTimesheetView "This period" (InvoicingView.swift:3322, :3373, :3412, :3445; InvoiceLineItem.timesheetRateAnnotation). -->
     <string name="pay_no_bookings_period">No bookings found for this payment period yet. Hours from site, office, site survey and other schedule entries will appear here automatically.</string>
@@ -105,7 +105,7 @@
     <string name="pay_review_approve">Approve %1$s</string>
     <string name="pay_review_decline">Decline %1$s</string>
     <string name="pay_review_edit">Edit amount of %1$s</string>
-    <string name="pay_review_held_for_booking_check">This timesheet has a record of the bookings the person signed. Android can\'t yet check whether they must sign changed bookings again, so approve or decline these lines from the iPhone or the web app.</string>
+    <string name="pay_review_held_for_booking_check">This timesheet has a record of the bookings the person signed. Whether they must sign changed bookings again can\'t be checked here, because the hours and pay behind it can\'t be shown. Approve or decline these lines from the iPhone or the web app.</string>
     <string name="pay_review_operative_line">Operative: %1$s · %2$s</string>
     <string name="pay_review_manager_line">Manager approved: %1$s · %2$s</string>
     <string name="pay_review_manager_signature">Manager signature</string>
@@ -123,7 +123,7 @@
     <string name="pay_review_cancel">Cancel</string>
     <string name="pay_review_save">Save</string>
     <string name="pay_review_amount_not_now">This timesheet changed meanwhile (signed off, exported or no longer signed), so the new amount was not saved.</string>
-    <string name="pay_review_amount_signed_copy">This timesheet is signed off, so a new amount can\'t be saved on Android yet. Change it from the iPhone or the web app.</string>
+    <string name="pay_review_amount_signed_copy">This timesheet is signed off, so a new amount can\'t be saved here. Change it from the iPhone or the web app.</string>
     <string name="pay_review_not_now">This timesheet changed meanwhile (signed off, exported or no longer signed), so the decision was not saved.</string>
 
     <!-- Overtime -->

@@ -8,7 +8,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.webkit.MimeTypeMap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -82,7 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -124,27 +128,43 @@ fun FileViewerDialog(request: FileViewerRequest, onClose: () -> Unit) {
     }
 }
 
-/** One viewer over [controller]: loads on first show, deletes its file when it leaves the screen. Tests drive this. */
+/**
+ * One viewer over [controller]: loads on first show, deletes its file when it leaves the screen. Tests drive this, with
+ * their own [openElsewhere] for the phone's other apps.
+ */
 @Composable
-fun FileViewerScreen(controller: FileViewerController, onClose: () -> Unit) {
+fun FileViewerScreen(
+    controller: FileViewerController,
+    onClose: () -> Unit,
+    openElsewhere: (Context, File, String) -> Boolean = ::openViewerFile,
+) {
     DisposableEffect(controller) {
         controller.load()
         onDispose { controller.close() }
     }
     val phase by controller.phase.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    FileViewerContent(controller.request, phase, onClose, onRetry = controller::load, onShare = { file, type ->
-        // A shared file is kept on close (the other app may still be reading it); the one-hour sweep removes it.
-        controller.shared()
-        shareViewerFile(context, file, type)
-    })
+    FileViewerContent(
+        controller.request,
+        phase,
+        onClose,
+        onRetry = controller::load,
+        onShare = { file, type ->
+            // A shared file is kept on close (the other app may still be reading it); the one-hour sweep removes it.
+            controller.shared()
+            shareViewerFile(context, file, type)
+        },
+        // The same for a file another app opened; one that no app took is deleted on close.
+        onOpen = { file, type -> openElsewhere(context, file, type).also { if (it) controller.shared() } },
+    )
 }
 
 /**
  * The viewer for one [phase] (no loading of its own). Document style: iOS `InAppRemoteDocumentViewer` — "Done", the
  * title, Share once the file is shown, "Loading {noun}…", the PDF's pages one under the other or the image fitted,
  * "Couldn’t open {noun}" with the reason. Attachment style: iOS `TaskAttachmentViewerSheet` — "Close", "Opening…",
- * "This file can't be opened. Check your connection and try again." with Try again.
+ * "This file can't be opened. Check your connection and try again." with Try again. A kind the app can't show itself
+ * (Quick Look can) goes to the phone's own app through [onOpen], which answers whether an app took it.
  */
 @Composable
 fun FileViewerContent(
@@ -153,6 +173,7 @@ fun FileViewerContent(
     onClose: () -> Unit,
     onRetry: () -> Unit,
     onShare: (File, String) -> Unit,
+    onOpen: (File, String) -> Boolean = { _, _ -> false },
 ) {
     val document = request.style == ViewerStyle.Document
     Surface(Modifier.fillMaxSize().testTag("fileViewer"), color = MaterialTheme.colorScheme.surface) {
@@ -173,7 +194,9 @@ fun FileViewerContent(
                 val shown = when (phase) {
                     is ViewerPhase.Pdf -> phase.file to "application/pdf"
                     is ViewerPhase.Image -> phase.file to phase.mimeType
-                    else -> null
+                    is ViewerPhase.OtherApp -> phase.file to phase.mimeType
+                    is ViewerPhase.Failed -> phase.file?.let { it to (phase.mimeType ?: "application/octet-stream") }
+                    ViewerPhase.Loading, ViewerPhase.RulesUnavailable -> null
                 }
                 if (shown != null) {
                     IconButton(onClick = { onShare(shown.first, shown.second) }, modifier = Modifier.align(Alignment.CenterEnd).testTag("fileViewer.share")) {
@@ -202,6 +225,7 @@ fun FileViewerContent(
                     } else {
                         Failure(request.noun, problemText(phase.problem, request.noun))
                     }
+                    is ViewerPhase.OtherApp -> InAnotherApp(request.ref, phase, onOpen, onShare)
                     is ViewerPhase.Pdf -> PdfPages(phase.file, phase.pages)
                     is ViewerPhase.Image -> FittedImage(phase.file) {
                         if (document) {
@@ -254,6 +278,45 @@ private fun Retry(message: String, tag: String, onRetry: () -> Unit) {
         Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPSystem.Orange, modifier = Modifier.size(28.dp))
         Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("fileViewer.message"))
         Button(onClick = onRetry, modifier = Modifier.testTag("fileViewer.retry")) { Text(stringResource(R.string.try_again)) }
+    }
+}
+
+/**
+ * Android's twin of Quick Look for a kind the app can't draw: [shown] opens in the phone's own app as soon as it has come
+ * (once: not again after a rotation or on the way back), with Open to go there again. When no app can open it, the page
+ * says so and offers Share.
+ */
+@Composable
+private fun InAnotherApp(ref: String, shown: ViewerPhase.OtherApp, onOpen: (File, String) -> Boolean, onShare: (File, String) -> Unit) {
+    // null: not tried yet; false: no app on the phone can open it.
+    var opened by rememberSaveable(ref) { mutableStateOf<Boolean?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(shown) {
+        // The person may have left the app while the file came: it opens when they are back, never over another app.
+        if (opened == null) lifecycle.withResumed { opened = onOpen(shown.file, shown.mimeType) }
+    }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp).testTag("fileViewer.otherApp"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        Icon(Icons.Rounded.Description, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(44.dp))
+        Text(
+            stringResource(if (opened == false) R.string.viewer_no_app else R.string.viewer_other_app),
+            style = MaterialTheme.typography.bodyMedium,
+            color = PPInk.Ink2,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("fileViewer.message"),
+        )
+        if (opened == false) {
+            Button(onClick = { onShare(shown.file, shown.mimeType) }, modifier = Modifier.testTag("fileViewer.otherApp.share")) {
+                Text(stringResource(R.string.viewer_share))
+            }
+        } else {
+            Button(onClick = { opened = onOpen(shown.file, shown.mimeType) }, modifier = Modifier.testTag("fileViewer.otherApp.open")) {
+                Text(stringResource(R.string.viewer_open))
+            }
+        }
     }
 }
 
@@ -431,7 +494,7 @@ internal fun decodeSampled(file: File, maxEdge: Int): ImageBitmap? = runCatching
     }.asImageBitmap()
 }.getOrNull()
 
-/** [FileInspector] on the phone: `PdfRenderer` for PDFs, the image header for images. */
+/** [FileInspector] on the phone: `PdfRenderer` for PDFs, the image header for images, its own list of file types. */
 object AndroidFileInspector : FileInspector {
     override fun pdfPages(file: File): Int? = runCatching {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
@@ -444,6 +507,10 @@ object AndroidFileInspector : FileInspector {
         BitmapFactory.decodeFile(file.path, bounds)
         return bounds.outWidth > 0 && bounds.outHeight > 0
     }
+
+    override fun typeOf(extension: String): String? = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+
+    override fun extensionOf(mimeType: String): String? = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
 }
 
 /**
@@ -476,6 +543,21 @@ fun shareViewerFile(context: Context, file: File, mimeType: String) {
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
         // No app can take it: nothing happens, as iOS's share sheet with no targets.
+    }
+}
+
+/** Opens [uri] in the phone's own app for [mimeType], which may read it and nothing else of the app's. */
+internal fun openViewerIntent(uri: Uri, mimeType: String): Intent =
+    Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+
+/** Hands a read-only copy of [file] to the phone's own app for it. False: no app on the phone can open it. */
+fun openViewerFile(context: Context, file: File, mimeType: String): Boolean {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file)
+    return try {
+        context.startActivity(openViewerIntent(uri, mimeType))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 }
 

@@ -1,6 +1,6 @@
 # Release guide for the owner: Google Play, upload key, Firebase
 
-**Corrected:** 24 Dec 2026, against the app at batch 10 (056ed4e7, rulebook 1.167.0). This page replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
+**Corrected:** 24 Dec 2026, against the app at batch 11 (9763be2c, rulebook 1.167.0). This page replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
 
 **Who does what.** You do every step here, in your own accounts, when you choose to. Claude never opens Play Console, never changes Firebase or Google Cloud settings, and never uploads a build.
 
@@ -14,29 +14,21 @@
 
 1. **Secrets stay with you.** The upload key file, its password, the reviewer account's password and the App Check debug token never go into chat, the repo, a doc, a commit or GitHub's secrets. Nothing on GitHub needs the upload key: GitHub builds the app unsigned, and you sign it on your Mac.
 2. **Internal testing only** until you say otherwise (Q121).
-3. **A broken test build can now be switched off.** The forced update ("Update required") is in the app since rulebook 1.129.0 (P1 is done), so the wait for it is over (Q122). Use "Before raising `minimumAndroidBuild`" below, never on its own.
+3. **A broken test build can now be switched off.** The forced update ("Update required") is in the app since rulebook 1.129.0 (P1 is done), so nothing waits for it any more (Q122). Use "Before raising `minimumAndroidBuild`" below, never on its own.
 4. **The API-key restriction (O3 step 5) comes last.** Do it only when you have all three SHA-1 fingerprints. With one missing, builds stop signing in, testers' phones included. O3 step 5 says how to undo it.
-5. **App Check stays on "Monitoring".** Never click Enforce until we have looked at a week of numbers together (Q123).
+5. **App Check stays on "Monitoring".** Never click Enforce. We look at a week of testers' numbers together first (Q123).
 
 ## Decisions already made for these steps
 
-- **Q118, Data safety:** the iPhone's list plus files, financial info, device ids and diagnostics. None shared, none for ads. Three answers are new since then and need your yes: `docs/release/PLAY_DATA_SAFETY.md`, section 6.
-- **Q119, reviewer account:** one account for Google's reviewers in your **test organisation**, with a manager role and made-up data. Never an account on the live organisation.
-- **Q120, target age:** "16–17" and "18 and over", nothing younger.
-- **Q121, first testers:** you and two or three people from the test organisation, each on their own Android phone.
-- **Crash reports:** Firebase Crashlytics (your choice, 23 Dec). You switch it on in O8.
-
-## Decide this first: a personal or an organisation account (Q126)
-
-This decides how soon the app can go public. Internal testing works at once with either.
-
-| | Personal account | Organisation account |
-|---|---|---|
-| Before going public | A closed test with at least 12 testers for 14 days in a row, if the account was made after 13 November 2023 | No such test asked for on Google's page [Likely] |
-| What you need | Your name and address | The company's D-U-N-S number. It is free, but can take up to 30 days if the company has none |
-| Shown on Google Play | Your name | The company's name |
-
-I suggest an **organisation** account, if the company already has a D-U-N-S number. With a new personal account, count at least two weeks from the start of the closed test before the app can be public. (Google's help pages 14151465 and 13628312, read 24 Dec 2026.)
+- **Your account is an organisation account**, confirmed 14 Dec, so no 14-day closed test is asked for (Q126).
+- **Testers first** (14 Dec): you and two or three people from the test organisation, each on their own Android phone (Q121).
+- **Reviewer account:** one account for Google's reviewers in your **test organisation**, with a manager role and made-up data. Never an account on the live organisation (Q119).
+- **Target age:** "16–17" and "18 and over", nothing younger (Q120).
+- **Data safety:** the answers are in `docs/release/PLAY_DATA_SAFETY.md` (Q118).
+- **Upload key:** on your Mac, with the password in your password manager and one offline copy (Q117).
+- **App Check:** stays on "Monitoring" while testers use the app (Q123).
+- **API key:** limited to our app's id and fingerprints (8 Dec). O3 step 5 does it.
+- **Crash reports:** Firebase Crashlytics (23 Dec). O8 switches it on.
 
 ## The order
 
@@ -50,7 +42,7 @@ I suggest an **organisation** account, if the company already has a D-U-N-S numb
 
 ## O1 — Play Console app (once; no upload yet)
 
-1. Open `https://play.google.com/console` and sign in with the Google account that will own the app. You should see the Play Console home, or "Create a developer account" if you have none (Q126 decides which kind).
+1. Open `https://play.google.com/console` and sign in with the Google account that will own the app. You should see the Play Console home, or "Create a developer account" if it isn't open yet: choose **An organisation**. That form asks for the company's D-U-N-S number.
 2. Click **Create app**. You should see a form asking for the app's name, language, type and price.
 3. Fill in the form, one box at a time:
    1. App name: type **Project Planner**.
@@ -63,7 +55,7 @@ I suggest an **organisation** account, if the company already has a D-U-N-S numb
 5. Click **Policy and programs**, then **App content**. You should see a list of forms, each with a **Start** button. Do them one at a time. After each one, click **Save** and go back to the list: it should show the form as done.
    1. **Privacy policy:** paste `https://projectplanner.us/privacy`.
    2. **Ads:** choose **No**.
-   3. **App access** (Google also calls it "Sign-in details"): choose "All or some functionality is restricted", then type the reviewer account from Q119. Its password goes into this form only.
+   3. **App access** (Google also calls it "Sign-in details"): choose "All or some functionality is restricted", then type the reviewer account's email and password. The password goes into this form only. If the account doesn't exist yet, invite it to the test organisation as a manager first, on the website.
    4. **Content rating:** answer the questions for a business app that people use inside their own company. You should see a rating at the end.
    5. **Target audience:** tick **16–17** and **18 and over** only.
    6. **Advertising ID:** choose **No**. (The check this waited for is in place: every pull request fails if the app gains an advertising ID.)
@@ -75,7 +67,9 @@ I suggest an **organisation** account, if the company already has a D-U-N-S numb
 6. Fill in the store page. Internal testing doesn't need it, so it can wait:
    1. Click **Grow users**, **Store presence**, then **Main store listing**. You should see boxes for the name and two descriptions.
    2. Copy each text from `docs/release/PLAY_STORE_LISTING.md` into its box, once you have approved the words. You should see each count stay under its limit.
-   3. Add the pictures when they exist: an icon of 512 by 512, a banner of 1024 by 500, and at least two phone screenshots [Likely: Google's sizes].
+   3. Drag `docs/release/play/icon-512.png` into the **App icon** box. You should see the iPhone app's icon.
+   4. Drag `docs/release/play/feature-1024x500.png` into the **Feature graphic** box. You should see the banner. It is a draft: replace it if you want another.
+   5. Add at least two phone screenshots, once I give them to you [Likely: Google's smallest number]. You should see them in a row.
 7. Stop here. Don't create a production, open or closed release.
 
 ## O2 — Upload key (on your Mac; never in the repo, chat, docs or commits)
@@ -157,7 +151,7 @@ You did part of this on 8 Dec, so some of it may be there already.
 
 **Fill it in now.** The page Google asks for is live: `https://projectplanner.us/account/delete`. Google doesn't ask for this form while the app is on internal testing only, so it never holds up a test build. It must be done before any wider release.
 
-Have `docs/release/PLAY_DATA_SAFETY.md` open beside it. First answer its section 6 (three new answers need your yes).
+Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
 
 1. In Play Console, click **Policy and programs**, then **App content**. You should see **Data safety** in the list.
 2. Click **Start** beside **Data safety**, then **Next**. You should see "Data collection and security".
@@ -180,7 +174,7 @@ Done already: the release build and its checks run on every pull request, the fo
 
 Still to do, in this order:
 
-1. I tell you that batch 10 is on `main` and every check is green.
+1. Wait until I tell you that the newest app is on `main` and every check is green.
 2. Run "Emulator check of the shrunk build", at the end of this page. The build you upload is made smaller than the one you use every day, and nothing has opened it on a phone or emulator yet (known issue #80).
 3. Try the app on a real Android phone, with a real notification:
    1. On the phone, turn on developer options and USB debugging, then plug it into your Mac. The phone should ask "Allow USB debugging?": tap **Allow**.
@@ -192,9 +186,9 @@ Still to do, in this order:
    7. Tap the notification. Project Planner should open on the page it is about, not just on Home.
    8. Try each thing you would do in a normal week, and the app lock. The list is at the top of `docs/HANDOVER.md`, "What the owner must do". Tell me anything that looks wrong.
 4. Do the same on the oldest phone you can borrow with Android 10, and on a cheap one: neither has been tried (known issues #3 and #5). Home should open within a few seconds.
-5. Send me the real app icon. The app still has a stand-in one (known issue #6).
+5. Look at the app's icon on the phone. It is the iPhone's icon now (known issue #6). Send me another only if you want to change it.
 6. Check that the reviewer account from O1 step 5 can sign in.
-7. Tell me yes. Nothing is uploaded before that.
+7. Tell me you are ready to upload. You do the upload yourself, in O6, and nothing goes to Google before that.
 
 ## O6 — Internal testing (only when you say so)
 

@@ -2,7 +2,8 @@
 
 **DRAFT for the owner to approve.** Nothing here has been sent to Google Play. Written 24 Dec 2026 from the app as it is
 on branch `finish-batch-10` (rulebook 1.167.0). It names only what the app does today; the table at the end says where
-each claim comes from. Pictures, the app icon and the feature graphic are not part of this page.
+each claim comes from. The icon and the banner are in `docs/release/play/`. Prices and the free trial are left out,
+because the app sells nothing and has no billing link (your decision of 8 Dec).
 
 Paste each block as it stands into Play Console, Store listing [Likely: Google renames its menus].
 
@@ -88,9 +89,7 @@ Needs Android 10 or later.
 ## Questions for the owner
 
 1. Are the name and the words right? Change anything you like.
-2. Prices and the free trial are left out on purpose: the app sells nothing, and Google has rules about pointing people
-   to a payment outside the app [Likely]. Leave them out?
-3. "Export signed timesheets by email", overtime and the weekly report are for managers and admins only. The text says
+2. "Export signed timesheets by email", overtime and the weekly report are for managers and admins only. The text says
    once that each role sees what it needs. Is that enough?
 
 ## Left out, because the app does not do it yet

@@ -17,6 +17,7 @@ import us.projectplanner.android.rulebook.WeeklyReportWords
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
 import us.projectplanner.android.rulebook.catalogueOperativeSubjects
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.parsePayProfiles
 import us.projectplanner.android.rulebook.payProfileReadPlan
 import us.projectplanner.android.rulebook.payRunsOverlapping
@@ -28,6 +29,7 @@ import us.projectplanner.android.rulebook.weeklyReportOrganization
 import us.projectplanner.android.rulebook.weeklyReportPersonName
 import us.projectplanner.android.rulebook.weeklyReportTimesheetReads
 import us.projectplanner.android.rulebook.weeklyReportWords
+import us.projectplanner.android.rulebook.withMemberNames
 
 /** What the app already holds live of the report's lists. */
 class WeeklyReportLists(
@@ -67,8 +69,9 @@ class WeeklyReportLists(
  * Every list must be the server's whole answer. One that is still the phone's copy, or was refused, stops the report
  * after [waitMs]: a report never leaves out a figure without saying so. Whose timesheets are read is
  * `weeklyReportTimesheetReads`, and whether the reads, the bookings and the jobs are enough `reportReadsCheck`. Bookings are loaded from the first
- * pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Two reads never stop
- * it, as on web and iPhone: the bank holidays (P620) and the names of deleted people (P621). Writes nothing.
+ * pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Three reads never stop
+ * it, as on web and iPhone: the bank holidays (P620), the names of deleted people (P621) and this company's own names for
+ * its people ([named]). Writes nothing.
  *
  * @param holidays the bank holidays of some years for an organisation's document ([BankHolidays.watch]).
  * @param needDays asks the booking download to hold these organisation days (`SessionDataViewModel.need`).
@@ -132,7 +135,8 @@ class WeeklyReportGenerator(
         val operatives = async { whole(wait, lists.operatives) }
         val users = async { stored(wait, lists.users) }
         val holidayKeys = async { bankHolidays(wait, document, range) }
-        val people = people(wait, roster(users.await(), document), operatives.await().stored, document, viewer)
+        val memberNames = async { reads.collection(orgId, engine.memberNamesCollection() ?: rules()) }
+        val people = named(people(wait, roster(users.await(), document), operatives.await().stored, document, viewer), memberNames.await())
 
         val timesheetUsers = builder.timesheetUsers(people.users) ?: rules()
         val wanted = engine.weeklyReportTimesheetReads(JsonObject(mapOf(
@@ -238,6 +242,17 @@ class WeeklyReportGenerator(
             is AnchoredPeopleRead.Stopped -> throw Stop(WeeklyReportResult.Stopped(answer.message))
             AnchoredPeopleRead.RulesUnavailable -> rules()
         }
+    }
+
+    /**
+     * [people] as this company names them (RULEBOOK §11 "Names per organisation", `applyMemberNames` over the folded roster,
+     * as `rosterMembersForOrganization`), so the report prints the name every other page shows. Somebody with no entry, and
+     * everybody while the entries cannot be read ([entries] null), keeps the name on their users document. iOS:
+     * `MemberNameOverlay` over `UserStore.organizationUsers`, which `WeeklyReportView` prints from.
+     */
+    private suspend fun named(people: WeeklyReportPeople, entries: List<StoredDocument>?): WeeklyReportPeople {
+        if (entries.isNullOrEmpty()) return people
+        return WeeklyReportPeople(engine.withMemberNames(people.users, entries) ?: rules(), people.operatives, people.userIdAliases)
     }
 
     /**
