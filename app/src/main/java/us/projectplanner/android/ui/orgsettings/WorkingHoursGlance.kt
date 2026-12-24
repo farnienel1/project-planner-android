@@ -49,6 +49,9 @@ import java.util.Locale
 // The two pictures of the draft at the top of Working hours (parity A72): iOS `dayTimelineCard` and
 // `weekAtAGlanceCard`. The times are the draft's own; every hour figure is the rulebook's ([HoursGlance]).
 
+/** A multiplier or days, to one decimal at most ("1.5", "28"): a full stop whatever the phone's language, as iOS's `String(format:)`. */
+internal fun oneDecimalText(value: Double): String = DecimalFormat("0.#", DecimalFormatSymbols(Locale.UK)).format(value)
+
 /** One line of "Week at a glance", its figures as text. */
 internal sealed interface GlanceLine {
     data class Weekday(val start: String, val end: String, val paid: String, val multiplier: String) : GlanceLine
@@ -64,12 +67,11 @@ internal data class DayBar(val start: Int, val end: Int, val breakStart: Int, va
 
 internal object HoursGlanceText {
     private const val NONE = "—"
-    private val multiplierFormat = DecimalFormat("0.#", DecimalFormatSymbols(Locale.UK))
 
     private fun JsonObject.at(name: String): JsonPrimitive? = (this[name] as? JsonPrimitive)?.takeUnless { it is JsonNull }
     private fun JsonObject.words(name: String): String = at(name)?.content?.trim().orEmpty()
     private fun JsonObject.flag(name: String): Boolean? = at(name)?.takeUnless { it.isString }?.booleanOrNull
-    private fun JsonObject.multiplier(name: String): String = at(name)?.takeUnless { it.isString }?.doubleOrNull?.let(multiplierFormat::format) ?: NONE
+    private fun JsonObject.multiplier(name: String): String = at(name)?.takeUnless { it.isString }?.doubleOrNull?.let(::oneDecimalText) ?: NONE
 
     /** The rulebook's hours with "h" ("7.25h"); "—" with no answer. */
     fun hours(hours: String?): String = hours?.let { "${it}h" } ?: NONE

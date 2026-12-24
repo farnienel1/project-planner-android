@@ -111,6 +111,8 @@ import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** One firm operative (contact) as the reader gives it. Names only: no logins. */
 data class FirmPersonUi(val id: String, val name: String, val trade: String?, val email: String?)
@@ -530,7 +532,14 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
 // MARK: Firm details (iOS SubcontractorFirmDetailView)
 
 @Composable
-fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, id: String, onBack: () -> Unit) {
+fun FirmScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: SubcontractorsViewModel,
+    id: String,
+    onBack: () -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "firm.refresh"),
+) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.firm.collectAsStateWithLifecycle()
     val documents by viewModel.documents.collectAsStateWithLifecycle()
@@ -552,7 +561,7 @@ fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: Subcon
             onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
             onEditExpiry = viewModel.docs::editExpiry,
             onRemove = viewModel.docs::remove,
-            onRetry = viewModel::retryDocuments,
+            onRetry = { refresher.refresh(viewModel::retryDocuments) },
         ),
     )
     // The rulebook's expiry label, kept once known: the sheets stay open if the documents drop to "Couldn't load the

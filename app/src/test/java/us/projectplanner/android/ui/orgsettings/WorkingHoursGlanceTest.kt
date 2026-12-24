@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.HoursGlance
+import java.util.Locale
 
 /** "Week at a glance" and the day's bar (parity A72), and the hub's "Since" month (A70): what the draft shows as text. */
 class WorkingHoursGlanceTest {
@@ -42,6 +43,19 @@ class WorkingHoursGlanceTest {
             assertEquals("—", (HoursGlanceText.week(draft, glance).weekday as GlanceLine.Weekday).paid)
         }
         assertEquals(DayBar(450, 960, 720, 750), HoursGlanceText.bar(policy))
+    }
+
+    /** iOS writes these with `String(format:)`, the same on every phone; a Polish phone would write "1,5". */
+    @Test fun aFigureHasAFullStopWhateverThePhonesLanguage() {
+        val phones = Locale.getDefault()
+        try {
+            for (language in listOf("en-GB", "pl-PL", "ar-EG")) {
+                Locale.setDefault(Locale.forLanguageTag(language))
+                assertEquals(language, listOf("1.5", "28", "2"), listOf(1.5, 28.0, 2.0).map(::oneDecimalText))
+            }
+        } finally {
+            Locale.setDefault(phones)
+        }
     }
 
     @Test fun sinceIsTheMonthAndTheShortYear() {

@@ -222,8 +222,8 @@ fun WorksListScreen(
     val shown = rememberWorksListVisit(visit)
     // The model outlives the tab, so it hears of each visit and drops the last one's tab and search.
     LaunchedEffect(visit, menuPicks) { viewModel.visited(visit, menuPicks, shown.query) }
-    // iOS `.refreshable { projectStore.loadData() }`: the jobs listener is live here and is kept (a restarted one starts
-    // with nothing held, known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    // iOS `.refreshable { projectStore.loadData() }`, and Retry: the live reads that failed are asked for again and what is
+    // waiting is sent (online only). A listener that works is kept (a restarted one starts with nothing held, known issue #85).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     WorksListContent(
         kind, ui, onChoose = viewModel::choose, onOpen = { id -> nav.open(Routes.JOB, "id" to id, "kind" to kind.key) },
@@ -252,10 +252,10 @@ fun WorksListScreen(
 @Composable
 internal fun WorksListContent(
     kind: WorksKind,
-    ui: WorksUi,
+    shown: WorksUi,
     onChoose: (String) -> Unit,
     onOpen: (String) -> Unit = {},
-    query: String = (ui as? WorksUi.Ready)?.query.orEmpty(),
+    query: String = (shown as? WorksUi.Ready)?.query.orEmpty(),
     onSearch: (String) -> Unit = {},
     onOpenPicker: () -> Unit = {},
     refresh: PageRefresh? = null,
@@ -268,9 +268,11 @@ internal fun WorksListContent(
      */
     operativeMode: Boolean = false,
 ) {
+    val ui = shown.whileAsking(refresh?.refreshing == true)
     // iOS `showsBlockingLoader`: nothing but the navy bar over the spinner.
     val bare = ui == WorksUi.Loading && !operativeMode
-    PPRefreshBox(refresh, kind.tag, Modifier.fillMaxSize()) {
+    // One spinner: the page's own while it shows its loading state.
+    PPRefreshBox(if (ui == WorksUi.Loading) refresh?.copy(refreshing = false) else refresh, kind.tag, Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier
                 .fillMaxSize()

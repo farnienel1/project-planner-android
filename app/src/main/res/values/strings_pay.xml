@@ -183,6 +183,11 @@
     <string name="pay_claims_keep_it">Keep it</string>
     <string name="pay_claims_deleting">Deleting…</string>
     <string name="pay_claims_save">Save</string>
+    <!-- AddPayeClaimSheet: the bar's button on a new one, and the grey words in its empty fields. -->
+    <string name="pay_claims_add">Add</string>
+    <string name="pay_claims_optional">Optional</string>
+    <string name="pay_claims_required">Required</string>
+    <string name="pay_claims_amount_hint">0.00</string>
     <string name="pay_claims_adding">Adding…</string>
     <string name="pay_claims_saving">Saving…</string>
     <string name="pay_claims_uploading">Uploading evidence %1$d of %2$d…</string>

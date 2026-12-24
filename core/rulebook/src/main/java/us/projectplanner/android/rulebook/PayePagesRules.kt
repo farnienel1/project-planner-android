@@ -64,3 +64,7 @@ suspend fun RulebookEngine.payePayrunPaidText(payDate: String): String? =
 suspend fun RulebookEngine.overtimeReportsNewestFirst(reports: List<JsonObject>): List<JsonObject>? =
     if (reports.size < 2) reports
     else (call("overtimeReportsNewestFirst", JsonArray(listOf(JsonArray(reports)))).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+/** `overtimeRequestTitle({ start, end })`: "Overtime request · 26 Oct – 25 Nov". iOS writes it in `OvertimeRangesView` and `requestReviewCard`. */
+suspend fun RulebookEngine.overtimeRequestTitle(start: String, end: String): String? =
+    call("overtimeRequestTitle", range(start, end), memo = true).valueOrNull().words()

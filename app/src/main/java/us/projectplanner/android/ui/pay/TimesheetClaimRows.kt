@@ -57,6 +57,9 @@ internal fun LazyListScope.timesheetClaimItems(claims: TimesheetClaims, empty: @
     }
 }
 
+/** Opening one piece of evidence (iOS `InAppRemoteDocumentViewer(title: "Evidence", noun: "evidence")`): never under the file's own name. */
+internal fun evidenceRequest(path: String) = FileViewerRequest(path, "Evidence", noun = "evidence")
+
 @Composable
 private fun TimesheetClaimCard(row: TimesheetClaim, tag: String, legacyReceiptNote: String?, onOpen: (FileViewerRequest) -> Unit) {
     PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = tag) {
@@ -76,7 +79,7 @@ private fun TimesheetClaimCard(row: TimesheetClaim, tag: String, legacyReceiptNo
             row.evidence.forEachIndexed { i, entry ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) { entry.text("path")?.let { onOpen(FileViewerRequest(it, entry.text("name").orEmpty())) } }
+                        .clickable(role = Role.Button) { entry.text("path")?.let { onOpen(evidenceRequest(it)) } }
                         .testTag("$tag.evidence.$i"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {

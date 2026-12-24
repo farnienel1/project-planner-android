@@ -48,6 +48,14 @@ sealed interface PayrunSnapshotUiState {
     /** Not everything could be read: why, in the rulebook's words, with Try again. */
     data class Stopped(val message: String) : PayrunSnapshotUiState
     data class Ready(val ui: PayrunSnapshotUi, val offline: Boolean) : PayrunSnapshotUiState
+
+    /** The page while Try again is [asking]: what could not be read is loading once more (iOS `payGate.status == .loading`). */
+    fun whileAsking(asking: Boolean): PayrunSnapshotUiState = when {
+        !asking -> this
+        this is Stopped || this == RulesUnavailable -> Loading
+        this is Ready && ui.rowsFailedMessage != null -> copy(ui = ui.copy(rowsFailedMessage = null, waitsForBookings = true))
+        else -> this
+    }
 }
 
 /** Where a cell opens: a route and its arguments, on Android's existing read-only pay pages. */

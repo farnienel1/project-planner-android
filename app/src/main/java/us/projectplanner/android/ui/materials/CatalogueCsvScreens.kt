@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,6 +68,7 @@ import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
 
@@ -153,7 +153,7 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
     val context = LocalContext.current
     // Each finished download is shared by the screen showing now; the view model keeps no screen.
     LaunchedEffect(c) { c.share.collect { openShareSheet(context, it) } }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) c.picked(PickedCsv(context.applicationContext, uri))
     }
     CatalogueCsvContent(

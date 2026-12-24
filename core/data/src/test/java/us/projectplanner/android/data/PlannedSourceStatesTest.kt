@@ -302,4 +302,20 @@ class PlannedSourceStatesTest {
         assertEquals(1, slots.states.rows().failedSources)
         assertTrue(slots.states.rows().fromCache)
     }
+
+    /** What a Retry asks again: a source that failed, and a job document that was refused or gone; never one that works. */
+    @Test
+    fun aFailedOrStoppedSourceIsKnownUntilItAnswers() {
+        val s = PlannedSourceStates(3)
+        (0..2).forEach(s::attached)
+        s.failed(0)
+        s.refused(1)
+        s.snapshot(2, docs("a"), fromCache = false, pendingWrites = false)
+        assertEquals(listOf(true, false, false), (0..2).map(s::isFailed))
+        assertEquals(listOf(false, true, false), (0..2).map(s::isStopped))
+        s.snapshot(0, docs("b"), fromCache = false, pendingWrites = false)
+        s.snapshot(1, docs("c"), fromCache = false, pendingWrites = false)
+        assertFalse(s.isFailed(0))
+        assertFalse(s.isStopped(1))
+    }
 }

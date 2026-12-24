@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.buffer
@@ -101,8 +102,16 @@ enum class SourceAnswer {
  *   `reloadOpenOrganizationData(claimsRefreshed: true)` → `PlannerStoreWiring.startOrgLiveListeners`
  *   (`ProjectPlannerRootView.swift` :90–112: a listener already attached is kept, one that failed is attached again,
  *   retries start afresh). A refused job document stays unlisted, as before.
+ * - Each Retry and pull to refresh ([ReadRetries]) does the same, and asks for a refused or gone job document again too
+ *   (iOS `ProjectStore.loadData()` reads every document of the plan again).
  */
 interface PlannedListener {
+    /**
+     * Said on each Retry and pull to refresh ([ReadRetries.asked]), so a list or page whose rulebook question had no answer
+     * can ask it again ([mapLatestAgain]). Null: nobody ever asks through this listener.
+     */
+    val retryAsks: Flow<Unit>? get() = null
+
     /** Live rows of a plan's queries under `organizations/{organizationId}`. */
     fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long? = null): Flow<PlannedRows>
 
@@ -138,7 +147,10 @@ class FirestorePlannedListener(
     private val db: FirebaseFirestore,
     /** Attach every failed source again now (see the class comment). */
     private val reattachNow: Flow<Any?> = emptyFlow(),
+    /** Retry and pull to refresh: attach every failed source again now and say when each has answered. */
+    private val retries: ReadRetries? = null,
 ) : PlannedListener {
+    override val retryAsks: Flow<Unit>? get() = retries?.asked
 
     override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
         val base = db.collection("organizations").document(organizationId)
@@ -179,7 +191,9 @@ class FirestorePlannedListener(
         val state = slots.states
         val registrations = arrayOfNulls<ListenerRegistration>(slots.all.size)
         // The pending retry of each failed source (null when it is attached), so a re-attach now can replace it.
-        val retries = arrayOfNulls<ScheduledFuture<*>>(slots.all.size)
+        val waits = arrayOfNulls<ScheduledFuture<*>>(slots.all.size)
+        // The sources a Retry asked again and still waits for.
+        val asks = AskedSources()
         // An old login's document the rules refused: answered, so no retry waits for it, but asked again on a re-attach.
         val refused = BooleanArray(slots.all.size)
         // Every callback, retry and the close run on this one background thread: the state has one owner, and turning a
@@ -197,8 +211,8 @@ class FirestorePlannedListener(
         lateinit var attachSource: (Int) -> Unit
 
         fun attach(index: Int, query: Query, fallback: Query?, attempt: Int) {
-            retries[index]?.cancel(false)
-            retries[index] = null
+            waits[index]?.cancel(false)
+            waits[index] = null
             registrations[index]?.remove()
             state.attached(index)
             registrations[index] = query.addSnapshotListener(events, MetadataChanges.INCLUDE) { snapshot, error ->
@@ -213,12 +227,14 @@ class FirestorePlannedListener(
                         if (instead != null) {
                             // Asked one by one now: nothing is sent until they answer. Left out: that is this source's answer.
                             if (instead.isEmpty()) emit() else instead.forEach(attachSource)
+                            asks.answered(index)
                             return@addSnapshotListener
                         }
                     }
                     val retry = state.queryStopped(index, refused = denied, refusalAnswers)
                     emit()
-                    if (retry) retries[index] = worker.schedule({ if (!closed) attach(index, query, fallback, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                    asks.answered(index)
+                    if (retry) waits[index] = worker.schedule({ if (!closed) attach(index, query, fallback, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -229,12 +245,13 @@ class FirestorePlannedListener(
                     pendingWrites = snapshot.metadata.hasPendingWrites(),
                 )
                 emit()
+                if (!snapshot.metadata.isFromCache) asks.answered(index)
             }
         }
 
         fun attachDocument(index: Int, source: PlannedSource.Doc, attempt: Int) {
-            retries[index]?.cancel(false)
-            retries[index] = null
+            waits[index]?.cancel(false)
+            waits[index] = null
             refused[index] = false
             registrations[index]?.remove()
             state.attached(index)
@@ -248,13 +265,14 @@ class FirestorePlannedListener(
                         // The organisation document: offline or refused for now; keep what we had and try again.
                         state.failed(index, denied = error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
                         emit()
-                        retries[index] = worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                        waits[index] = worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     } else {
                         // A job document: answered (refused or gone), simply not listed.
                         val denied = error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
                         state.refused(index, if (denied) SourceAnswer.Refused else SourceAnswer.Failed)
                         emit()
                     }
+                    asks.answered(index)
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -269,6 +287,7 @@ class FirestorePlannedListener(
                     liveMerge = !source.retry,
                 )
                 emit()
+                if (!snapshot.metadata.isFromCache) asks.answered(index)
             }
         }
 
@@ -284,18 +303,41 @@ class FirestorePlannedListener(
         // A query source restarts from its bounded query (attempt 0), not the unbounded fallback it may have been retrying,
         // so while Firestore is still building that index a re-attach can cost one extra FAILED_PRECONDITION before the
         // fallback is attached again. What the rules refused and was left out is asked again too: the new claims may allow it.
+        fun waitingToBeAsked(index: Int) = waits[index] != null || refused[index] || state.isSkipped(index)
         launch {
             reattachNow.collect {
                 try {
-                    worker.execute { if (!closed) slots.all.indices.filter { retries[it] != null || refused[it] || state.isSkipped(it) }.forEach(attachSource) }
+                    worker.execute { if (!closed) slots.all.indices.filter(::waitingToBeAsked).forEach(attachSource) }
                 } catch (_: RejectedExecutionException) {
                     // Closed meanwhile: nothing to attach.
                 }
             }
         }
+        // Retry: the same, and a job document that was refused or gone. One that failed and is being asked already is only
+        // waited for.
+        val open = ReadRetries.Reads {
+            val done = CompletableDeferred<Unit>()
+            try {
+                worker.execute {
+                    if (closed) {
+                        done.complete(Unit)
+                    } else {
+                        val again = slots.all.indices.filter { waitingToBeAsked(it) || (slots.all[it] is PlannedSource.Doc && state.isStopped(it)) }
+                        asks.ask((again + slots.all.indices.filter(state::isFailed)).toSet(), done)
+                        again.forEach(attachSource)
+                    }
+                }
+            } catch (_: RejectedExecutionException) {
+                done.complete(Unit)
+            }
+            done
+        }
+        retries?.add(open)
         awaitClose {
+            retries?.remove(open)
             worker.execute {
                 closed = true
+                asks.close()
                 registrations.forEach { it?.remove() }
                 worker.shutdownNow()
             }

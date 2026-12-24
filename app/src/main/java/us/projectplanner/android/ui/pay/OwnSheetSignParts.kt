@@ -86,6 +86,8 @@ internal data class SheetSignActions(
     /** The Sign Timesheet page is open. */
     val open: Boolean = false,
     val onOpen: (Boolean) -> Unit = {},
+    /** A save of the person's own on this sheet is under way: signing is not opened until it is answered. */
+    val waiting: Boolean = false,
     /** The confirm button: the page as it stood, and the drawing (base64 PNG). */
     val onSign: (SignPage, String) -> Unit = { _, _ -> },
 )
@@ -116,6 +118,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
         is SignOffer.Open -> item {
             Button(
                 onClick = { actions.onOpen(true) },
+                enabled = !actions.waiting,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("pay.sheet.sign"),

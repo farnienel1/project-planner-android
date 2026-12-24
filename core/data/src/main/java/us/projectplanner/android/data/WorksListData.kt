@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -152,7 +151,7 @@ class WorksListData(
      * (iOS `confirmedByServer`). No My list: an empty answer. No rulebook answer: `Live.RulesUnavailable`.
      */
     private val picks: Flow<Live?> = org.viewer
-        .mapLatest { viewer ->
+        .mapLatestAgain(listener.retryAsks, { it == PicksNeed.NoAnswer }) { viewer ->
             when (viewer) {
                 is ViewerState.Ready -> engine.hasMyWorksList(viewer.viewer.viewer)?.let { PicksNeed.Of(it) } ?: PicksNeed.NoAnswer
                 ViewerState.RulesUnavailable -> PicksNeed.NoAnswer
@@ -165,10 +164,11 @@ class WorksListData(
                 PicksNeed.Waiting -> flowOf(null)
                 PicksNeed.NoAnswer -> flowOf(Live.RulesUnavailable)
                 is PicksNeed.Of -> if (!need.hasList) flowOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0)) else flow {
-                    val path = engine.myWorksPicksPath(session.organizationId, session.uid)
-                    if (path.isNullOrBlank()) {
+                    var path = engine.myWorksPicksPath(session.organizationId, session.uid)
+                    while (path.isNullOrBlank()) {
                         emit(Live.RulesUnavailable)
-                        return@flow
+                        if (!listener.awaitAsk()) return@flow
+                        path = engine.myWorksPicksPath(session.organizationId, session.uid)
                     }
                     var served = false
                     val stored = listener.listenDocument(path).map { rows ->
@@ -208,7 +208,7 @@ class WorksListData(
     val list: Flow<WorksListState> = combine(
         listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, rosterUsers, midnight, picksWaited),
     ) { it.toList() }
-        .mapLatest { build(it) }
+        .mapLatestAgain(listener.retryAsks, { it == WorksListState.RulesUnavailable }) { build(it) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

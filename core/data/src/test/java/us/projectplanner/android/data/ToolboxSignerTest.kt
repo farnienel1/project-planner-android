@@ -94,6 +94,18 @@ class ToolboxSignerTest {
         assertEquals(1, sink.written.size)
     }
 
+    /** Each save adds a row to `signatures`: a second tap on Submit before the first answered adds no second one. */
+    @Test fun aSecondTapWhileItIsSavedWritesOneSignature() = runTest {
+        sink.answerAtOnce = null
+        val signer = signer()
+        val first = async { signer.sign(session, request) }
+        testScheduler.runCurrent()
+        assertEquals(ToolboxSignOutcome.AlreadySigning, signer.sign(session, request.copy(signatureImageBase64 = "b3RoZXI=")))
+        assertEquals(1, sink.written.size)
+        sink.finish!!(null)
+        assertEquals(ToolboxSignOutcome.Saved, first.await())
+    }
+
     @Test fun offlineNothingIsWrittenWhenTheRulebookKeepsItOnline() = runTest {
         online.value = false
         availability = "onlineOnly"

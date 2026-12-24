@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.jobedit
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,6 +15,7 @@ import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormContext
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.JobFormState
+import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
 
@@ -119,5 +124,28 @@ class JobFormViewModelTest {
     /** The job document and the form's checks are the rulebook's since 1.128.0 (web P222–P224): the ways in are on. */
     @Test fun theWaysInAreOnNowTheRulebookBuildsTheJob() {
         assertTrue(JobEditFlags.ENABLED)
+    }
+
+    /** A new job's id is made in the save: a second tap, while it saves or while the page closes, makes no second job. */
+    @Test fun aSecondTapOnSaveMakesOneJob() = runTest {
+        val saving = JobFormSaving()
+        var saves = 0
+        val first = async { saving.once { saves++; delay(100); JobSaveOutcome.Saved } }
+        runCurrent()
+        assertTrue(saving.busy.value)
+        assertNull("while it saves", saving.once { saves++; JobSaveOutcome.Saved })
+        assertEquals(JobSaveOutcome.Saved, first.await())
+        assertTrue(saving.closed.value)
+        assertNull("while the page closes", saving.once { saves++; JobSaveOutcome.Saved })
+        assertEquals(1, saves)
+    }
+
+    @Test fun aSaveThatFailedCanBePressedAgain() = runTest {
+        val saving = JobFormSaving()
+        assertEquals(JobSaveOutcome.Failed("no answer"), saving.once { JobSaveOutcome.Failed("no answer") })
+        assertFalse(saving.closed.value)
+        assertFalse(saving.busy.value)
+        assertEquals(JobSaveOutcome.PendingSync(null), saving.once { JobSaveOutcome.PendingSync(null) })
+        assertTrue(saving.closed.value)
     }
 }

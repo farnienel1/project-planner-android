@@ -176,6 +176,26 @@ class CatalogueEditorControllerTest {
      * Known issue #128: a sheet whose save waits for the server can be cancelled and another opened and saved. The first
      * save's late answer must not clear or close the second sheet; a late refusal of the first still says so.
      */
+    /** A new item's id is made in the save: while the server has not answered, another tap would add it again. */
+    @Test fun aTapWhileTheSaveWaitsForTheServerAddsNothingMore() = runTest {
+        val editing = FakeEditing()
+        val answer = CompletableDeferred<CatalogueSave>()
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { answer.await() })
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.editor.value!!.serverWait)
+        c.save()
+        runCurrent()
+        assertEquals(1, editing.created.size)
+        answer.complete(CatalogueSave.Saved)
+        advanceUntilIdle()
+        assertNull(c.editor.value)
+    }
+
     @Test fun aLateAnswerForAClosedSheetLeavesTheNewSheetAlone() = runTest {
         val editing = FakeEditing()
         val first = CompletableDeferred<CatalogueSave>()

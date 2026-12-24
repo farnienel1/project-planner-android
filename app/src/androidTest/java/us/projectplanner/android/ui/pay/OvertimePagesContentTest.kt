@@ -1,0 +1,111 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.OvertimeWaiting
+import us.projectplanner.android.data.PayRange
+import us.projectplanner.android.data.PayRanges
+import us.projectplanner.android.data.PersonRow
+import us.projectplanner.android.rulebook.PayePagesCopy
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/** Users' overtime with its search and filter, and the requests waiting on the ranges page (A68). */
+@RunWith(AndroidJUnit4::class)
+class OvertimePagesContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val people = listOf(PersonRow("ann", "Ann Paye", true), PersonRow("bob", "Bob Self", false), PersonRow("cat", "Cat Unknown"))
+
+    private fun assertListed(vararg ids: String) = people.forEach { person ->
+        val row = rule.onNodeWithTag("pay.overtimePeople.row.${person.id}")
+        if (person.id in ids) row.assertIsDisplayed() else row.assertDoesNotExist()
+    }
+
+    /** iOS `OvertimeUsersListView`: a search by name and Everyone / PAYE / Self-employed; somebody whose pay is not known is only under Everyone. */
+    @Test fun usersOvertimeIsSearchedAndFiltered() {
+        val opened = mutableListOf<String>()
+        rule.setContent { OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = { opened += it }) }
+        rule.onNodeWithTag("overtime.users.filter.0").assertIsSelected()
+        assertListed("ann", "bob", "cat")
+        rule.onNodeWithTag("pay.overtimePeople.row.ann.pay", useUnmergedTree = true).assertTextEquals("PAYE")
+        rule.onNodeWithTag("pay.overtimePeople.row.bob.pay", useUnmergedTree = true).assertTextEquals("Self-employed")
+        rule.onNodeWithTag("pay.overtimePeople.row.cat.pay", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("overtime.users.filter.1").performClick()
+        assertListed("ann")
+        rule.onNodeWithTag("overtime.users.filter.2").performClick()
+        assertListed("bob")
+        rule.onNodeWithTag("overtime.users.search").performTextReplacement(" ann ")
+        rule.onNodeWithText("Nobody to show.").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.users.filter.0").performClick()
+        assertListed("ann")
+        rule.onNodeWithTag("pay.overtimePeople.row.ann").performClick()
+        assertEquals(listOf("ann"), opened)
+    }
+
+    private val words = PayePagesCopy(
+        currentPayrun = "Current PAYE payrun", pastPayruns = "Past PAYE payruns", customRange = "Custom date range", noPastPayruns = "None yet", rangeStart = "Start", rangeEnd = "End",
+        savedOvertimeReports = "Saved overtime reports", savedReportsForRange = "Saved reports for this range", savedReportsFailed = "Not loaded", savedReportSaving = "saving…",
+        waitingForApproval = "Waiting for approval",
+    )
+    private val ranges = PayRanges(
+        "Pat Paye", visible = true, paye = true, current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
+        past = emptyList(), notSetMessage = "Ask an admin to set the PAYE payday", words = words, todayKey = "2026-12-08",
+    )
+    private val waiting = listOf(OvertimeWaiting("r1", "Overtime request · 1 Nov – 3 Dec", 2, "2026-11-01", "2026-12-03"))
+
+    /** iOS "WAITING FOR APPROVAL": each request opens its own days; a self-employed person has none. */
+    @Test fun theRequestsThatWaitOpenTheirOwnDays() {
+        val opened = mutableListOf<String>()
+        var shown by mutableStateOf(ranges)
+        rule.setContent { PayRangesContent(PageState.Ready(shown), "overtime", onBack = {}, onRange = { s, e -> opened += "$s..$e" }, waiting = waiting) }
+        rule.onNodeWithTag("pay.ranges.page").performScrollToNode(hasTestTag("overtime.waiting.r1"))
+        rule.onNodeWithText("Overtime request · 1 Nov – 3 Dec").assertIsDisplayed()
+        rule.onNodeWithText("2 line(s)").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.waiting.r1").performClick()
+        assertEquals(listOf("2026-11-01..2026-12-03"), opened)
+        shown = ranges.copy(paye = false)
+        rule.onNodeWithTag("overtime.waiting.r1").assertDoesNotExist()
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
+    @Test fun thePagesStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var page by mutableStateOf(0)
+        rule.showUnderEachCondition(content = {
+            if (page == 0) OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = {})
+            else PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }, waiting = waiting)
+        }) {
+            page = 0
+            rule.waitForIdle()
+            for (tag in listOf("overtime.users.filter.2", "pay.overtimePeople.row.bob")) {
+                rule.onNodeWithTag("pay.overtimePeople.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            page = 1
+            rule.waitForIdle()
+            rule.onNodeWithTag("pay.ranges.page").performScrollToNode(hasTestTag("overtime.waiting.r1"))
+            rule.onNodeWithTag("overtime.waiting.r1").assertUsable()
+            rule.assertTextsNotCut("overtime.waiting.r1")
+        }
+    }
+}

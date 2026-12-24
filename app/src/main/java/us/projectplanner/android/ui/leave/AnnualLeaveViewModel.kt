@@ -43,7 +43,6 @@ import us.projectplanner.android.data.leavePersonName
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
-import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
@@ -315,6 +314,13 @@ data class TeamTile(val key: String, val label: String, val value: String?)
 data class TeamHeroUi(val eyebrow: String, val awayToday: String, val awayTodayLabel: String, val ring: Float, val soonText: String, val tiles: List<TeamTile>)
 
 sealed interface LeaveUi {
+    /**
+     * The page while a Retry or a pull is [asking] again: iOS `loadData()` clears `errorMessage` first, so the "could not be
+     * synced" card goes; the refresh indicator shows the wait.
+     */
+    fun whileAsking(asking: Boolean): LeaveUi =
+        if (asking && this is Ready && leaveFailed) copy(leaveFailed = false, offline = false) else this
+
     data object Loading : LeaveUi
     data object RulesUnavailable : LeaveUi
     data class Ready(
@@ -363,7 +369,6 @@ class AnnualLeaveViewModel @Inject constructor(
     private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
     changer: OwnLeaveChanger,
-    private val readRetries: ReadRetries,
 ) : ViewModel() {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
@@ -512,11 +517,11 @@ class AnnualLeaveViewModel @Inject constructor(
     }
 
     /**
-     * Pull to refresh and Retry (iOS `holidayStore.loadData()`): a leave read that failed is attached again at once, and
-     * the bank holiday years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]).
+     * This page's own part of pull to refresh and Retry (iOS `reloadBankHolidays(forceRefresh: true)`): the bank holiday
+     * years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]). The reads that failed are
+     * the refresh's.
      */
     fun askAgain() {
-        readRetries.ask()
         data.value?.askBankHolidaysAgain()
     }
 

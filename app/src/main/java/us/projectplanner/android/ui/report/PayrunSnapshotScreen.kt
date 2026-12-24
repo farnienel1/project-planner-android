@@ -56,6 +56,8 @@ import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 @Composable
 fun PayrunSnapshotScreen(
@@ -63,13 +65,15 @@ fun PayrunSnapshotScreen(
     shared: SessionDataViewModel,
     viewModel: PayrunSnapshotViewModel,
     onClose: () -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "payrunSnapshot.refresh"),
     onOpen: (PayrunTarget) -> Unit,
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val asking by refresher.refreshing.collectAsStateWithLifecycle()
     // `canOpenWeeklyReport` false: the page closes, as the Weekly report.
     LaunchedEffect(ui) { if (ui == PayrunSnapshotUiState.Locked) onClose() }
-    PayrunSnapshotContent(ui, onClose, viewModel::retry, viewModel::pick, viewModel::pickCustom, onOpen)
+    PayrunSnapshotContent(ui.whileAsking(asking), onClose, { refresher.refresh(viewModel::retry) }, viewModel::pick, viewModel::pickCustom, onOpen)
 }
 
 private enum class PayrunPicking { None, Start, End }

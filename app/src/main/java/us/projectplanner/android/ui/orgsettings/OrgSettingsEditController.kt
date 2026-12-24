@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -499,8 +500,13 @@ class OrgSettingsEditController(
                 val now = currentSchedule() ?: return@launch
                 val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
                 val cleaned = saves.cleanedScheduleOptions(added)
-                // Discarded, or a save began, while the rulebook answered: the item is dropped.
-                if (generation != discards || mutable.value.saving != null) return@launch
+                // Discarded while the rulebook answered: the item is dropped.
+                if (generation != discards) return@launch
+                // A save began meanwhile: the item joins the page as the save leaves it, still to be saved.
+                if (mutable.value.saving != null) {
+                    mutable.first { it.saving == null }
+                    continue
+                }
                 if (cleaned == null) {
                     mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.Schedule to OrgNote.RulesUnavailable)) }
                     return@launch

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -536,6 +537,20 @@ class MaterialSendListControllerTest {
         assertEquals(list.deliveryAt, input.deliveryAt)
         assertEquals(SendConfirmation(MaterialRequestType.Order, itemCount = 2, recipientCount = 2), c.email.value.sent)
         assertFalse(c.email.value.sending)
+    }
+
+    @Test fun aTapAfterTheEmailWentSendsNoSecondOne() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertNotNull(c.email.value.sent)
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(1, email.sent.size)
     }
 
     @Test fun aSendThatDidNotGoShowsWhyAndStaysOnTheList() = runTest {

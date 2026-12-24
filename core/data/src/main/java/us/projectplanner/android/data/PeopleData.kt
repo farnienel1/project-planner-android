@@ -262,7 +262,7 @@ class PeopleData(
         .shareIn(scope, sharing, 1)
 
     private val lists: Flow<PeopleState> = combine(org.users, claimedEmails, org.storedRoster) { users, claims, roster -> Triple(users, claims, roster) }
-        .mapLatest { (users, claims, roster) -> buildPeople(users, claims, roster) }
+        .mapLatestAgain(org.asked, { it == PeopleState.RulesUnavailable }) { (users, claims, roster) -> buildPeople(users, claims, roster) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 

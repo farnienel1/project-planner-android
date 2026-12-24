@@ -19,6 +19,7 @@ import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.ui.pay.SharedPreferencesNoteDrafts
 import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
@@ -143,6 +144,8 @@ import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.OwnTimesheetNotes
+import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
@@ -1113,13 +1116,14 @@ object DataModule {
 
     /**
      * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
-     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry or a page's Refresh.
+     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry, pull to
+     * refresh and Warnings' Refresh ([ReadRetries]).
      */
     @Provides @Singleton
     fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, retries: ReadRetries): PlannedListener =
-        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds, retries))
+        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds), retries = retries)
 
-    /** Said each time Retry is pressed on a page whose read failed, or Refresh on a page (Warnings). */
+    /** The one way a page asks again: Retry, Try again and pull to refresh through `ConnectionRefresh`, and Warnings' Refresh. */
     @Provides @Singleton
     fun provideReadRetries(): ReadRetries = ReadRetries()
 
@@ -1259,6 +1263,19 @@ object DataModule {
         scope = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a timesheet entry save failed", it) },
         signedInUid = { auth.currentUid },
     )
+
+    /** The "Note to manager" while it is typed (parity A65): kept on this phone until it is saved, gone with the account ([ProjectPlannerApp]). */
+    @Provides @Singleton
+    fun provideOwnTimesheetNotes(@ApplicationContext context: Context, saver: OwnTimesheetEntriesSaver): OwnTimesheetNotes =
+        OwnTimesheetNotes(saver, SharedPreferencesNoteDrafts(context), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * The person's own update to an exported timesheet (parity A65; iOS `MyTimesheetView.createRevisionAndOpen`):
+     * `timesheetRevisionCreateFields` in one transaction, online only, finished in the app's scope.
+     */
+    @Provides @Singleton
+    fun provideOwnTimesheetRevisions(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): OwnTimesheetRevisions =
+        OwnTimesheetRevisions(engine, writer, gate, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
