@@ -486,8 +486,9 @@ class ComplianceControllerTest {
         // The copy is gone from the phone: what was typed is still there.
         file.source.file.delete()
         val without = rig()
-        without.controller.reopen(kept)
+        val gone = ComplianceProblem.Words("This file could not be read.")
+        without.controller.reopen(kept, gone)
         advanceUntilIdle()
-        assertEquals(r.controller.ui.value.form!!.copy(file = null), without.controller.ui.value.form)
+        assertEquals(r.controller.ui.value.form!!.copy(file = null, problem = gone), without.controller.ui.value.form)
     }
 }

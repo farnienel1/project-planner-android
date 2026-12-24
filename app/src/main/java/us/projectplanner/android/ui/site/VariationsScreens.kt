@@ -317,13 +317,14 @@ fun VariationsListScreen(
 @Composable
 internal fun variationEditorPage(controller: VariationEditorController?, state: SiteState<VariationsPage>): Boolean {
     val filled = rememberFilledForm { controller?.filled() }
+    val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val c = controller ?: return false
     val form by c.editor.collectAsStateWithLifecycle()
     val alert by c.alert.collectAsStateWithLifecycle()
     LaunchedEffect(state) {
         (state as? SiteState.Ready)?.let {
             c.setPage(it.value)
-            if (it.value.allowed) filled.take()?.let(c::reopen)
+            if (it.value.allowed) filled.take()?.let { kept -> c.reopen(kept, unreadable) }
         }
     }
     val open = form

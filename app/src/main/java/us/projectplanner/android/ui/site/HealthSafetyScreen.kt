@@ -501,7 +501,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         if (page != null && shownKey != null) {
             HsDocumentDialog(page, shownKey, HsDocumentActions(onClose = { documentKey = null }, onOpen = { viewing = it }, onShare = { shares?.start(it) }, onReport = { reporting = it }))
         }
-        uploading?.let { HealthSafetyUploading(it, onPicked = viewModel::uploadPicked) }
+        uploading?.let { HealthSafetyUploading(it, mayUpload = page?.operativeMode == false, onPicked = viewModel::uploadPicked) }
         issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
             SignTalkDialog(
