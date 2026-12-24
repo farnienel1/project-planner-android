@@ -156,6 +156,19 @@ class TasksDataTest {
         assertEquals(emptyList<String>(), ids(job.mine))
     }
 
+    /** A small work whose id a project has too, written alike or in other capitals: its Tasks page has the job's tasks, as the project's. */
+    @Test fun aSmallWorkStoredAsAProjectTooHasItsTasks() = runTest(timeout = 120.seconds) {
+        for (id in listOf("p-booked", "P-BOOKED")) {
+            val docs = stored + ("smallWorks" to listOf(doc(id, "jobNumber" to "S1", "siteName" to "Booked, small")))
+            val job = tasks(world("admin-uid", "admin", docs)).job(id, "smallWorks").first { it !is JobTasksState.Loading }
+            assertTrue("$id: got $job", job is JobTasksState.Ready)
+            job as JobTasksState.Ready
+            assertEquals(id, mapOf("active" to 2, "overdue" to 1, "completed" to 1), job.slice.counts)
+            assertEquals("S1", job.board.job(id, "smallWorks")?.text("jobNumber"))
+            assertEquals("P1", job.board.job("p-booked", "projects")?.text("jobNumber"))
+        }
+    }
+
     @Test fun aTaskPage() = runTest(timeout = 120.seconds) {
         val task = tasks(world("admin-uid", "admin")).task("t-late").first { it !is TaskDetailState.Loading }
         task as TaskDetailState.Ready

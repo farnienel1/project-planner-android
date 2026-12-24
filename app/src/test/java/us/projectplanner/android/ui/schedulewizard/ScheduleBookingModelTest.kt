@@ -561,6 +561,28 @@ open class ScheduleBookingModelTest {
         assertEquals(ScheduleBookingSelection(listOf(MONDAY, TUESDAY), listOf(ann, max), ScheduleHoursChoice("FULL DAY")), source.inputs.last().first)
     }
 
+    /** The booking names its job in other capitals: the same job to the rulebook (`normalizeDocumentId`), so the row still names it. */
+    @Test
+    fun aClashOnAJobWrittenInOtherCapitalsStillNamesTheJob() = runTest(UnconfinedTestDispatcher()) {
+        val ids = listOf("job-2", "JOB-2").associate { "normalizeDocumentId [\"$it\"]" to "\"job-2\"" }
+        suspend fun row(answers: Map<String, String>): WizardConflictRow? {
+            val saver = Saver(
+                plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" }.map { clash(input, it.dayKey) }) },
+                report = { BookingSaveReport(CONFIRMED) },
+            )
+            val h = backgroundScope.harness(Source().apply { existing = listOf(b9.copy(locationId = "JOB-2")) }, saver, engine = Canned(SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS + answers))
+            h.model.ready()
+            h.model.toggleDay(MONDAY)
+            advanceUntilIdle()
+            h.model.openPicker()
+            h.model.togglePicked(ann.key)
+            advanceUntilIdle()
+            return h.model.picker.value!!.rows.firstOrNull { it.person.key == ann.key }?.rows?.singleOrNull()
+        }
+        assertEquals("Already booked · 08:00–12:00 · C2 Two", row(ids)?.clashDetail)
+        assertNull("no answer: no row is worded without its job", row(emptyMap()))
+    }
+
     @Test
     fun aClashIsAcknowledgedOnSelectPeopleBeforeSaveAndItsDecisionGoesToThePlan() = runTest(UnconfinedTestDispatcher()) {
         val source = Source().apply { existing = listOf(b9) }

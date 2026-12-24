@@ -10,15 +10,14 @@ import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.materialAddedNotices
-import us.projectplanner.android.rulebook.text
 
 /** Who hears that a material was added to a job, told once it is saved. Returns at once and never holds up or fails the save. */
 fun interface MaterialNotices {
-    /** [materialName] as typed, [addedByName] as the line stores it (`addedBy`). */
-    fun added(session: Session, jobId: String, materialName: String, addedByName: String)
+    /** [materialName] as typed, [addedByName] as the line stores it (`addedBy`), [kind] the job's collection when it is known. */
+    fun added(session: Session, jobId: String, materialName: String, addedByName: String, kind: String?)
 
     companion object {
-        val None = MaterialNotices { _, _, _, _ -> }
+        val None = MaterialNotices { _, _, _, _, _ -> }
     }
 }
 
@@ -38,10 +37,10 @@ class MaterialNotifier(
     private val log: (String) -> Unit = {},
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
 ) : MaterialNotices {
-    override fun added(session: Session, jobId: String, materialName: String, addedByName: String) {
+    override fun added(session: Session, jobId: String, materialName: String, addedByName: String, kind: String?) {
         scope.launch {
             try {
-                val sent = sendAdded(session, jobId, materialName, addedByName)
+                val sent = sendAdded(session, jobId, materialName, addedByName, kind)
                 if (sent.rulesUnavailable) log("material_order_placed: no rulebook answer; not sent")
                 if (sent.notWritten > 0) log("material_order_placed: ${sent.notWritten} not written")
             } catch (e: CancellationException) {
@@ -52,9 +51,10 @@ class MaterialNotifier(
         }
     }
 
-    suspend fun sendAdded(session: Session, jobId: String, materialName: String, addedByName: String): NoticeReport {
-        val access = context.current(session.organizationId, session.uid)?.bookingAccess()
-        val job = access?.jobs?.firstOrNull { it.text("id") == jobId } ?: return NoticeReport(notWritten = 1)
+    suspend fun sendAdded(session: Session, jobId: String, materialName: String, addedByName: String, kind: String?): NoticeReport {
+        val access = context.current(session.organizationId, session.uid)?.bookingAccess() ?: return NoticeReport(notWritten = 1)
+        val job = (engine.jobWithId(access.jobsFor(kind), jobId) ?: return NoticeReport(rulesUnavailable = true)).value
+            ?: return NoticeReport(notWritten = 1)
         val roster = rosters.roster(session.organizationId) ?: return NoticeReport(notWritten = 1)
         val notices = engine.materialAddedNotices(session.organizationId, job, materialName, addedByName, session.uid, access.managers, roster)
             ?: return NoticeReport(rulesUnavailable = true)

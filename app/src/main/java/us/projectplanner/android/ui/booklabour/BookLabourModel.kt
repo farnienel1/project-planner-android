@@ -35,6 +35,7 @@ import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.ManagedJob
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.secondBookingPromptInput
@@ -431,7 +432,7 @@ class BookLabourModel(
         if (selfBooking && step == BookLabourStep.Destination) {
             // iOS `managedTargets`: "C1 One" and the client's name as the job stores them.
             managedJobs = listOf(false to snap.projects, true to snap.smallWorks).flatMap { (small, list) ->
-                list.filter { it.text("id") in snap.managedJobIds }.map { job ->
+                list.filter { managed(snap, it.text("id").orEmpty(), small) }.map { job ->
                     BookYourselfJobUi(
                         id = job.text("id") ?: return unavailable,
                         title = jobTitle(job),
@@ -600,13 +601,15 @@ class BookLabourModel(
     }
 
     /** Book yourself in: one of "My projects and small works" picked (iOS `managedTargets`' rows). */
-    fun pickManagedJob(id: String) {
+    fun pickManagedJob(id: String, smallWorks: Boolean) {
         val snap = snapshot ?: return
-        if (!selfBooking || draft.value.step != BookLabourStep.Destination || id !in snap.managedJobIds) return
-        val small = snap.smallWorks.any { it.text("id") == id }
-        val job = (if (small) snap.smallWorks else snap.projects).firstOrNull { it.text("id") == id } ?: return
-        toSlot(jobPlace(job, small), BookLabourStep.Destination)
+        if (!selfBooking || draft.value.step != BookLabourStep.Destination || !managed(snap, id, smallWorks)) return
+        val job = (if (smallWorks) snap.smallWorks else snap.projects).firstOrNull { it.text("id") == id } ?: return
+        toSlot(jobPlace(job, smallWorks), BookLabourStep.Destination)
     }
+
+    private fun managed(snap: BookLabourSnapshot, id: String, smallWorks: Boolean): Boolean =
+        ManagedJob(if (smallWorks) SMALL_WORKS else PROJECTS, id) in snap.managedJobs
 
     private fun jobTitle(job: JsonObject): String =
         listOf(job.text("jobNumber").orEmpty(), job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")

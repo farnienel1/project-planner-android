@@ -131,7 +131,8 @@ data class BookLabourActions(
     val onSlot: (String) -> Unit = {},
     val onCustom: () -> Unit = {},
     /** Book yourself in: a row of "My projects and small works". */
-    val onManagedJob: (String) -> Unit = {},
+    /** The job's id, and whether it is a small work. */
+    val onManagedJob: (String, Boolean) -> Unit = { _, _ -> },
     /** The clock page (one operative on a job). */
     val onClockQuick: (String) -> Unit = {},
     val onClockField: (TimeField) -> Unit = {},
@@ -591,7 +592,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: Bo
                 if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
                 ListRow(
                     tag = "bookYourself.myJob.${job.id}",
-                    onClick = { actions.onManagedJob(job.id) },
+                    onClick = { actions.onManagedJob(job.id, job.smallWorks) },
                     leading = {
                         if (job.smallWorks) IconTile(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, size = 32.dp)
                         else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)

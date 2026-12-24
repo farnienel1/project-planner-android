@@ -195,7 +195,7 @@ class BookingCancelledNotifier(
      */
     private suspend fun jobOf(org: String, jobId: String, row: JsonObject, access: ReplayBookingAccess?, zone: String): JsonObject? {
         val named = row.text("jobCollection")?.takeIf { it == PROJECTS || it == SMALL_WORKS }
-        val loaded = if (named == SMALL_WORKS) access?.twinSmallWorks.orEmpty() + access?.jobs.orEmpty() else access?.jobs.orEmpty()
+        val loaded = access?.jobsFor(named).orEmpty()
         val key = engine.normalizeDocumentId(jobId) ?: return null
         for (job in loaded) {
             val other = job.text("id")?.takeIf { it.isNotBlank() } ?: continue

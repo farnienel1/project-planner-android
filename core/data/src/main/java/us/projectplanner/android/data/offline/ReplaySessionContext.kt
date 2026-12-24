@@ -23,7 +23,14 @@ data class ReplayBookingAccess(
     val managers: List<JsonObject>,
     /** The small works whose id one of the [jobs] has too (`Live.Rows.twinSmallWorks`), for a notice about one of them. */
     val twinSmallWorks: List<JsonObject> = emptyList(),
-)
+) {
+    /**
+     * [jobs] to look one job up in by its id, when the booking, variation or material names the job's [collection]
+     * (`jobCollection`, as web's `firestore.rules` `callerManagesJobIn`): a small work whose id a project has too comes
+     * before that project. Null or `projects`: the project.
+     */
+    fun jobsFor(collection: String?): List<JsonObject> = if (collection == "smallWorks") twinSmallWorks + jobs else jobs
+}
 
 /**
  * What a replay pass may read of the session that is open now, the way iOS's replay reads its in-memory stores

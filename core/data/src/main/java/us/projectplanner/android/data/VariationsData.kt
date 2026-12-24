@@ -347,7 +347,7 @@ class VariationsData(
             if (managers is Live.RulesUnavailable) return SiteState.RulesUnavailable
             if (managers !is Live.Rows) return SiteState.Loading
             if (managers.failedSources > 0) offline = true
-            VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs.items, managers.items, merged, live, trackerRow, listTotals)
+            VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs, managers.items, merged, live, trackerRow, listTotals)
                 ?: return SiteState.RulesUnavailable
         } else null
         return SiteState.Ready(

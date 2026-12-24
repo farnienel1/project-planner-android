@@ -212,7 +212,7 @@ internal fun jobSiteAudits(engine: RulebookEngine, listener: PlannedListener, se
  * The job with [id] among [jobs], whichever case it is written in (`normalizeDocumentId`); [Answered.value] null when the
  * list does not hold it. Null without an answer.
  */
-internal suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? {
+suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? {
     jobs.firstOrNull { it.text("id") == id }?.let { return Answered(it) }
     val keys = normalizeDocumentIds(jobs.map { it.text("id").orEmpty() } + id) ?: return null
     return Answered(jobs.getOrNull(keys.dropLast(1).indexOf(keys.last())))

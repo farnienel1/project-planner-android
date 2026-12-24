@@ -357,7 +357,8 @@ internal class BookingReplay(
         val jobId = engine.bookingJobId(ref) ?: return null
         val job = jobId.value?.takeIf { it.isNotBlank() }?.let { id ->
             val key = engine.normalizeDocumentId(id) ?: return null
-            access.jobs.firstOrNull { job ->
+            // The job the booking names, as the security rules judge it (`callerManagesJobIn(jobCollection, …)`).
+            access.jobsFor(row.text("jobCollection")).firstOrNull { job ->
                 val other = job.text("id")?.takeIf { it.isNotBlank() } ?: return@firstOrNull false
                 (engine.normalizeDocumentId(other) ?: return null) == key
             } ?: return null
