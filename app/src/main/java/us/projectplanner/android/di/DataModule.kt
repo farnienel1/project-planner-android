@@ -127,6 +127,7 @@ import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
+import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.ProfilePhotoSaver
@@ -994,6 +995,14 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideStorageUploader(engine: RulebookEngine): StorageUploader = StorageUploader(engine, FirebaseObjectStore())
+
+    /**
+     * Files and photos put on a deadline or a task (parity A42, A43): the shared upload helper, then the file's download
+     * link. A file nothing uses is taken back from the app's scope, only while the person who sent it is signed in.
+     */
+    @Provides @Singleton
+    fun provideAttachmentUploader(engine: RulebookEngine, uploader: StorageUploader, links: FileLinks, auth: AuthRepository): AttachmentUploader =
+        AttachmentUploader(engine, uploader, links, afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "An unused upload was not taken back", it) }, { auth.currentUid })
 
     /** PAYE price work and expenses (parity A69, iOS `FirebaseBackend+PayeClaims.swift`): online only, server times, no notices. */
     @Provides @Singleton

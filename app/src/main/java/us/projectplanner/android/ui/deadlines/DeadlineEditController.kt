@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.deadlines
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -15,10 +16,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.AttachableAudit
+import us.projectplanner.android.data.AttachableAudits
+import us.projectplanner.android.data.AttachmentOutcome
+import us.projectplanner.android.data.AttachmentPlace
+import us.projectplanner.android.data.AttachmentUploads
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.DeadlineAudit
 import us.projectplanner.android.data.DeadlineDraft
 import us.projectplanner.android.data.DeadlineEditing
+import us.projectplanner.android.data.DeadlineFile
 import us.projectplanner.android.data.DeadlineFormChoices
 import us.projectplanner.android.data.DeadlineJob
 import us.projectplanner.android.data.DeadlinePerson
@@ -27,6 +34,8 @@ import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredUpload
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -41,6 +50,9 @@ import us.projectplanner.android.rulebook.organizationWeekStartDayKeyOf
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.PickResult
+import us.projectplanner.android.ui.files.PickedFile
 import java.util.UUID
 
 /** The job's name on the Deadlines pages and in the notice: "site · job number". */
@@ -82,7 +94,7 @@ data class DeadlineFormUi(
     val fields: DeadlineFormFields,
     val trades: List<String>,
     val people: List<DeadlinePerson>,
-    /** The linked site audit, saved back as it is (attaching one is not offered yet: known issue #604). */
+    /** The linked site audit: `deadlineSiteAuditTitle` is its title. */
     val siteAudit: DeadlineAudit?,
     val startText: String = "",
     val dueText: String = "",
@@ -91,7 +103,16 @@ data class DeadlineFormUi(
     /** Somebody else has saved the deadline since: this copy is never saved, whatever is typed, until the form is opened on theirs. */
     val overtaken: DeadlineSave? = null,
     val busy: Boolean = false,
+    /** The file picked and not saved yet. */
+    val picked: PickedFile? = null,
+    /** [picked] once it is up. It stays up while a refused save is tried again, so it is never sent twice. */
+    val stored: StoredUpload? = null,
+    /** [picked] is going up: the form can still be closed, which stops it. */
+    val uploading: Boolean = false,
 ) {
+    /** The file the deadline will have, by name; null: none. */
+    val fileName: String? get() = picked?.name ?: opened?.item?.text("fileName")?.takeIf { it.isNotBlank() }
+
     /** What is saved. The floors go as typed: the rulebook trims them and drops repeats. */
     val draft: DeadlineDraft
         get() = DeadlineDraft(
@@ -105,8 +126,12 @@ data class DeadlineFormUi(
             reminder = fields.reminder,
             people = people.filter { it.id in fields.people },
             siteAudit = siteAudit,
+            file = if (picked != null && stored != null) DeadlineFile(picked.name, stored.url) else null,
         )
 }
+
+/** What the form attaches with: the upload, a picked file's checks, and the job's site audits (null: none are offered). */
+class DeadlineAttaching(val uploads: AttachmentUploads, val intake: AttachmentIntake, val audits: Flow<AttachableAudits>?)
 
 /** The Reschedule page (iOS `DLRescheduleSheet`). */
 data class DeadlineRescheduleUi(
@@ -153,6 +178,9 @@ sealed interface DeadlineAlert {
     data object NotAllowed : DeadlineAlert
     data object NotSaved : DeadlineAlert
 
+    /** The file did not go up, so the deadline was not saved. */
+    data object FileNotAttached : DeadlineAlert
+
     /** Sent, but no answer came back: it may be saved already, and pressing again is safe. */
     data object NotConfirmed : DeadlineAlert
 
@@ -182,7 +210,15 @@ class DeadlineEditController(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /** The phone's clock (UTC ms); only ever turned into a day by the rulebook, in the organisation's zone. */
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Null: nothing can be attached here (tests of the rest of the form). */
+    private val attaching: DeadlineAttaching? = null,
 ) {
+    /** The job's site audits to attach, read while the choice is open; null: not offered. */
+    val audits: StateFlow<AttachableAudits>? = attaching?.audits?.stateIn(scope, SharingStarted.WhileSubscribed(5_000), AttachableAudits.Loading)
+
+    /** Links of files a save without an answer named: the deadline may have them, so they are never taken back. */
+    private val perhapsSaved = mutableSetOf<String>()
+
     private val _form = MutableStateFlow<DeadlineFormUi?>(null)
     val form: StateFlow<DeadlineFormUi?> = _form
 
@@ -200,6 +236,7 @@ class DeadlineEditController(
     val gate: StateFlow<DeadlineGate?> = editing.connection.map { DeadlineGate(editing.blocked(session)) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private var checking: Job? = null
+    private var saving: Job? = null
 
     private fun job(state: DeadlinesState.Ready) =
         DeadlineJob(state.job.text("id").orEmpty(), smallWorks = state.job.text("collection") == "smallWorks", name = jobLine(state.job))
@@ -236,6 +273,7 @@ class DeadlineEditController(
         open(::refreshForm) { state ->
             val next = filled(state, newer) ?: return@open rulesUnavailable(::refreshForm)
             _form.update { if (it?.overtaken === ui.overtaken) next else it }
+            dropFile(ui)
         }
     }
 
@@ -317,10 +355,78 @@ class DeadlineEditController(
         }
     }
 
+    // MARK: - Attach
+
+    /** Whether a file with this name, type and size may be picked; when not, it says why. */
+    suspend fun mayPick(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = attaching?.intake?.before(name, type, sizeBytes)) {
+        null -> true
+        else -> false.also { say(refused) {} }
+    }
+
+    /** A file or photo picked for the deadline, in place of the one picked before (iOS "File"). */
+    fun pickFile(source: UploadSource) {
+        val intake = attaching?.intake ?: return
+        val form = _form.value?.id
+        scope.launch {
+            val result = intake.take(source)
+            val now = _form.value?.takeIf { it.id == form && !it.busy }
+            when {
+                now == null -> intake.drop(source)
+                result is PickResult.Ready -> {
+                    _form.value = now.copy(picked = result.file, stored = null)
+                    dropFile(now)
+                }
+                else -> say(result) { pickFile(source) }
+            }
+        }
+    }
+
+    private fun say(result: PickResult, retry: () -> Unit) = when (result) {
+        is PickResult.Ready -> Unit
+        is PickResult.Refused -> pickFailed(result.message)
+        PickResult.RulesUnavailable -> rulesUnavailable(retry)
+    }
+
+    /** [message]: the picked file could not be read. */
+    fun pickFailed(message: String) {
+        _alert.value = DeadlineAlert.Words(message)
+    }
+
+    /** A site audit chosen for the deadline, or none (iOS `DLSiteAuditAttachSheet`). */
+    fun pickAudit(audit: AttachableAudit?) = _form.update { ui -> if (ui == null || ui.busy) ui else ui.copy(siteAudit = audit?.let { DeadlineAudit(it.id, it.title) }) }
+
+    /** [ui]'s picked file is not wanted any more: the app's copy goes, and the uploaded one unless a deadline may name it. */
+    private fun dropFile(ui: DeadlineFormUi) {
+        val from = attaching ?: return
+        ui.picked?.let { scope.launch { from.intake.drop(it.source) } }
+        ui.stored?.takeIf { it.url !in perhapsSaved }?.let { from.uploads.takeBack(session, listOf(it)) }
+    }
+
+    /** [ui] with its picked file up. Null: it is not, and why has been said. */
+    private suspend fun uploaded(ui: DeadlineFormUi): DeadlineFormUi? {
+        if (ui.picked == null || ui.stored != null || attaching == null) return ui
+        editing.blocked(session)?.let { tell(it, ::saveForm); return null }
+        _form.update { it?.copy(uploading = true) }
+        val outcome = attaching.uploads.upload(session, AttachmentPlace.Deadline(ui.job.id), ui.picked.source, STALL_MS)
+        val stored = (outcome as? AttachmentOutcome.Stored)?.file
+        _form.update { it?.copy(uploading = false, stored = stored) }
+        when (outcome) {
+            is AttachmentOutcome.Stored -> return ui.copy(stored = stored)
+            is AttachmentOutcome.Refused -> _alert.value = DeadlineAlert.Words(outcome.message)
+            AttachmentOutcome.RulesUnavailable -> rulesUnavailable(::saveForm)
+            is AttachmentOutcome.Failed -> _alert.value = DeadlineAlert.FileNotAttached
+        }
+        return null
+    }
+
+    /** Closes the form; while its file is going up that is stopped, and nothing is saved. */
     fun closeForm() {
-        if (_form.value?.busy == true) return
+        val ui = _form.value ?: return
+        if (ui.busy && !ui.uploading) return
+        saving?.cancel()
         checking?.cancel()
         _form.value = null
+        dropFile(ui)
         // A save whose answer never came: nobody presses again now, so find out and tell whoever it put on the deadline.
         editing.settleUnconfirmed()
     }
@@ -329,10 +435,19 @@ class DeadlineEditController(
         val ui = _form.value ?: return
         if (ui.busy || ui.overtaken != null) return
         _form.value = ui.copy(busy = true)
-        scope.launch {
-            val result = if (ui.opened == null) editing.create(session, ui.job, ui.id, ui.draft) else editing.edit(session, ui.job, ui.opened, ui.draft)
+        saving = scope.launch {
+            // The file first (iOS `commit`): a deadline is never saved naming a file that is not up.
+            val draft = uploaded(ui)?.draft
+            if (draft == null) {
+                _form.update { it?.copy(busy = false) }
+                return@launch
+            }
+            val result = if (ui.opened == null) editing.create(session, ui.job, ui.id, draft) else editing.edit(session, ui.job, ui.opened, draft)
             Feedback.saved(FeedbackOutcomes.deadline(result))
+            if (result is DeadlineSave.Unconfirmed) draft.file?.let { perhapsSaved += it.url }
             if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
+                draft.file?.let { perhapsSaved += it.url }
+                _form.value?.let(::dropFile)
                 _form.value = null
             } else {
                 // The form as it is now: a day picked just before Save has been put in words meanwhile.
@@ -482,4 +597,9 @@ class DeadlineEditController(
 
     private fun JsonObject.strings(name: String): List<String> =
         (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+
+    private companion object {
+        /** An upload that sends nothing for a minute is given up, as the iPhone's (`putStallWatched`). */
+        const val STALL_MS = 60_000L
+    }
 }
