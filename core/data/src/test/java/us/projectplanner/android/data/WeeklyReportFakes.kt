@@ -141,6 +141,16 @@ internal class ReportWorld {
         "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
         "PAY_RATE_HISTORY_COLLECTION" to { JsonPrimitive("operativeDayRateHistory") },
         "DELETED_PEOPLE_COLLECTION" to { JsonPrimitive("deletedPeople") },
+        "MEMBER_NAMES_COLLECTION" to { JsonPrimitive("memberNames") },
+        // By lower-case id, and the entry's name over the person's (`OrganizationRosterRulesTest` runs the script itself).
+        "parseMemberNameDocuments" to { args -> JsonObject(args[0].jsonArray.associate { (it.jsonObject.getValue("id") as JsonPrimitive).content.lowercase() to it.jsonObject.getValue("data") }) },
+        "applyMemberNames" to { args ->
+            JsonArray(args[0].jsonArray.map { person ->
+                val ids = listOf(person.jsonObject.getValue("id")) + (person.jsonObject["formerUserIds"] as? JsonArray).orEmpty()
+                val entry = ids.firstNotNullOfOrNull { args[1].jsonObject[(it as JsonPrimitive).content.lowercase()] as? JsonObject }
+                if (entry == null) person else JsonObject(person.jsonObject + entry)
+            })
+        },
         "parsePayProfileDocument" to { args -> figuresObj("subjectId" to args[0], "fields" to args[1]) },
         "personPayProfileIds" to { args -> JsonArray(listOf(args[0].jsonObject.getValue("id")) + ((args[0].jsonObject["formerUserIds"] as? JsonArray) ?: JsonArray(emptyList()))) },
         "personPayProfile" to { args -> args[1].jsonArray.firstOrNull() ?: JsonNull },
