@@ -71,6 +71,13 @@
             android:authorities="${applicationId}.overtimefiles"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- Parity A66: an exported timesheet's PDF goes to the share sheet as a read-only copy of cache/timesheets
+             (paths in res/xml/timesheet_file_paths.xml, passed by TimesheetFileProvider itself). -->
+        <provider
+            android:name=".ui.pay.TimesheetFileProvider"
+            android:authorities="${applicationId}.timesheetfiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>

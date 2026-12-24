@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- User Timesheets: Email and export, and Download PDF (parity A66). iPhone wording (InvoicingView
+     `OperativeTimesheetsView`, `TimesheetExportHelper`, `AppEmailClient`). Every other sentence is the rulebook's. -->
+<resources>
+    <plurals name="timesheet_export_button">
+        <item quantity="one">Email and export %1$d timesheet</item>
+        <item quantity="other">Email and export %1$d timesheets</item>
+    </plurals>
+    <string name="timesheet_export_sending">Sending timesheets…</string>
+    <string name="timesheet_export_pdf">PDF</string>
+    <string name="timesheet_export_pdf_label">Download PDF of %1$s, %2$s</string>
+    <string name="timesheet_export_pdf_label_revision">Download PDF of %1$s, %2$s, %3$s</string>
+    <string name="timesheet_export_rebuild_title">Rebuild this PDF?</string>
+    <string name="timesheet_export_rebuild">Rebuild PDF</string>
+    <string name="timesheet_export_cancel">Cancel</string>
+
+    <!-- What the export says when the rulebook has no words for it. -->
+    <string name="timesheet_export_read_failed">Couldn\'t check older timesheets — try again.</string>
+    <string name="timesheet_export_not_signed_off">Not exported — no longer signed off.</string>
+    <string name="timesheet_export_tax_ids_failed">Not exported — their UTR and VAT number couldn\'t be loaded. Try again, or switch that option off.</string>
+    <string name="timesheet_export_stamp_failed">Couldn\'t export %1$s\'s timesheet: %2$s</string>
+    <string name="timesheet_export_pdf_failed">the PDF could not be drawn</string>
+    <string name="timesheet_export_download_failed">Couldn\'t build the PDF for %1$s.</string>
+    <string name="timesheet_export_email_unconfirmed">the email service did not confirm the send — check your inbox before sending again</string>
+    <string name="timesheet_export_email_still_sending">this email is already being sent</string>
+    <string name="timesheet_export_email_no_connection">no connection</string>
+    <string name="timesheet_export_email_not_signed_in">sign in again and retry</string>
+    <string name="timesheet_export_email_not_configured">the email service is not configured</string>
+    <string name="timesheet_export_person_gone">This sheet was exported before signed copies were kept and its person is no longer in the organisation, so its PDF can\'t be rebuilt.</string>
+    <plurals name="timesheet_export_no_summary">
+        <item quantity="one">%1$d timesheet was exported, but the app couldn\'t say whether its email went. Check your inbox. Open Exported to download it again.</item>
+        <item quantity="other">%1$d timesheets were exported, but the app couldn\'t say whether their emails went. Check your inbox. Open Exported to download any of them again.</item>
+    </plurals>
+</resources>
