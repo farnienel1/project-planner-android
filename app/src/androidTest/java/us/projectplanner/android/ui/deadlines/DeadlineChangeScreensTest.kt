@@ -209,7 +209,7 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
         rule.onNodeWithTag("deadlineForm.name").performTextReplacement("2nd fix")
         val body = rule.onNodeWithTag("deadlineForm.page")
-        body.performScrollToNode(hasTestTag("deadlineForm.floor.Roof"))
+        body.performScrollToNode(hasTestTag("deadlineForm.floors"))
         rule.onNodeWithTag("deadlineForm.floor.Roof").performScrollTo().performClick()
         rule.onNodeWithTag("deadlineForm.floor.Ground Floor").performScrollTo().performClick()
         body.performScrollToNode(hasTestTag("deadlineForm.hasStart"))
@@ -240,6 +240,15 @@ class DeadlineChangeScreensTest {
             val square = rule.onNodeWithTag("$tag.icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertEquals("$tag's square", 36f to 36f, square.width.value.roundToInt().toFloat() to square.height.value.roundToInt().toFloat())
             assertEquals("$tag's square starts", 14f, (square.left - row.left).value, 0.6f)
+        }
+    }
+
+    /** iOS `DLFieldRow`: the small label over each value is in capitals. */
+    @Test fun theLabelsOverTheValuesAreInCapitals() {
+        rule.setContent { DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, {}, onFile = {}, onAudit = {}) }
+        for ((tag, label) in listOf("start" to "STARTS", "due" to "DUE", "trade" to "TRADE", "file" to "FILE", "audit" to "SITE AUDIT")) {
+            rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.$tag"))
+            rule.onNodeWithTag("deadlineForm.$tag").assertTextContains(label)
         }
     }
 
@@ -465,6 +474,8 @@ class DeadlineChangeScreensTest {
             // The iPhone's line under a name has no line limit (DLScreens.swift:1225), so an email wider than its place goes on on the next line.
             body.performScrollToNode(hasTestTag("deadlineForm.people"))
             rule.onNode(longEmail, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            // The page first, then the line of floors sideways: a scroll moves only what is nearest around it.
+            body.performScrollToNode(hasTestTag("deadlineForm.floors"))
             listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
                 body.performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()

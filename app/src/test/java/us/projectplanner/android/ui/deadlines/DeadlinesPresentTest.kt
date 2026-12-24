@@ -8,10 +8,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import us.projectplanner.android.data.DeadlineToFinishFirst
+import us.projectplanner.android.data.DeadlineLink
+import us.projectplanner.android.data.DeadlineLinks
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.rulebook.DeadlineCopy
-import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
@@ -40,15 +40,13 @@ class DeadlinesPresentTest {
             DeadlineHistoryLine("H-2", "Moved 3 days from 5 Jan → 8 Jan · Weather", "Mia Manager · 2 Dec, 09:00", "rescheduled"),
             DeadlineHistoryLine("H-1", "Created, due 5 Jan", "Mia Manager · 1 Dec, 09:00", "created"),
         )
-        val waiting = DeadlineDependants("1 deadline depends on this", listOf("· Steels — currently due 20 Dec"), "They are not moved automatically. Review them after saving.")
-        val first = listOf(DeadlineToFinishFirst("Steels", "Due in 3 days"))
-        val given = state.copy(rows = state.rows.map { if (it.item.text("id") == "D-1") it.copy(history = history, dependants = waiting, finishFirst = first) else it })
+        val links = DeadlineLinks(before = listOf(DeadlineLink("D-3", "Steels", "Due in 3 days", "20 Dec")), after = listOf(DeadlineLink("D-2", "Second fix", "No due date", opens = true)))
+        val given = state.copy(rows = state.rows.map { if (it.item.text("id") == "D-1") it.copy(history = history, links = links) else it })
         val ui = DeadlinesViewModel.present(given, null) { _, _ -> page.list("all") } as DeadlinesUi.Ready
         val shown = ui.all.first { it.id == "D-1" }
         assertEquals(history, shown.history)
-        assertEquals(waiting, shown.dependants)
-        assertEquals("what it waits on itself (known issue #603)", first, shown.finishFirst)
-        assertEquals("none of its own", emptyList<DeadlineHistoryLine>() to DeadlineDependants(), ui.all.first { it.id == "D-2" }.let { it.history to it.dependants })
+        assertEquals("what it waits on itself, and what waits on it (known issue #603)", links, shown.links)
+        assertEquals("none of its own", emptyList<DeadlineHistoryLine>() to DeadlineLinks(), ui.all.first { it.id == "D-2" }.let { it.history to it.links })
     }
 
     @Test fun theSectionsAndTheirOrderAreTheAnswers() = runTest {

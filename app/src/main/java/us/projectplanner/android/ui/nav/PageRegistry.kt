@@ -446,6 +446,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             // iOS `attachmentCard` opens the linked audit's `SiteAuditView`; Android's page for it is the job's audit page.
             // That page lists only the audits this person may see (`siteAuditsVisibleToViewer`).
             onOpenAudit = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
+            // That page finds the deadline among the ones this person may see (`scopedDeadlines`), as this one does.
+            onOpenDeadline = { other -> nav.open(Routes.DEADLINE, "id" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty(), "deadline" to other) },
         )
         Routes.PERSON_LEAVE -> PersonLeaveScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
