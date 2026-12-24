@@ -66,7 +66,7 @@ class OwnTimesheetLabourContentTest {
             line("b", rate = SheetLineRate.NotSet, overlapping = true),
             line("c", removed = true),
         ),
-        totals = SheetLabourTotals("£510.00", "£12.00", "£522.00", managerSigned = true),
+        totals = SheetLabourTotals("£510.00", "£12.00", "£522.00", managerSigned = true, priceWork = "£0.00", expenses = "£12.00"),
         notices = listOf(SheetNotice("change", changed)),
         mustSignAgain = true,
     )
@@ -105,7 +105,7 @@ class OwnTimesheetLabourContentTest {
     }
 
     @Test fun noBookingsSaysSo() {
-        val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", false), emptyList(), false)
+        val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", false, "£0.00", "£0.00"), emptyList(), false)
         rule.setContent { SheetContent(PageState.Ready(sheet(empty)), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.labour.empty"))
         rule.onNodeWithTag("pay.sheet.labour.empty").assertTextEquals(

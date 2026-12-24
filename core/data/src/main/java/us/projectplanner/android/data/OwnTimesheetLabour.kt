@@ -69,14 +69,14 @@ data class SheetLabourLine(
 /** The "This period" figures (`timesheetTotals`), formatted. */
 data class SheetLabourTotals(
     val labour: String,
-    /** Price work and expenses apart, as the Sign Timesheet page lists them (iOS `SignTimesheetView`). */
-    val priceWork: String,
-    val expenses: String,
     /** Null when the rulebook's extras and submitted extras are both 0. */
     val extras: String?,
     val total: String,
     /** The line manager has signed: "Approved extras". */
     val managerSigned: Boolean,
+    /** Price work and expenses apart, as the Sign Timesheet page lists them (iOS `SignTimesheetView`). */
+    val priceWork: String,
+    val expenses: String,
 )
 
 /** A notes-card row of the person's sheet (iOS `TimesheetNoticeRow`, amber). */
