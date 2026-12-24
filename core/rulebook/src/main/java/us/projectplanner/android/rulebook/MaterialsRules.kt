@@ -51,19 +51,19 @@ suspend fun RulebookEngine.canManageMaterialCatalogue(role: JsonElement): Boolea
 
 /** `parseMaterialLineDocument(id, data, { timeZone })` for each line; a line the reader rejects is left out. */
 suspend fun RulebookEngine.parseMaterialLines(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseMaterialLineDocument", documents, listOf(zone(timeZone)))
+    readEach("parseMaterialLineDocument", documents, listOf(zone(timeZone)), leaveOutOdd = true)
 
 /** `parseMaterialSendRecordDocument(id, data, { timeZone })`. iOS: `FirebaseBackend.materialSendRecord`. */
 suspend fun RulebookEngine.parseMaterialSendRecords(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseMaterialSendRecordDocument", documents, listOf(zone(timeZone)))
+    readEach("parseMaterialSendRecordDocument", documents, listOf(zone(timeZone)), leaveOutOdd = true)
 
 /** `parseMaterialCatalogueDocument(id, data)`. iOS: `FirebaseBackend.materialCatalogItem`. */
 suspend fun RulebookEngine.parseMaterialCatalogue(documents: List<StoredDocument>): List<JsonObject>? =
-    readEach("parseMaterialCatalogueDocument", documents)
+    readEach("parseMaterialCatalogueDocument", documents, leaveOutOdd = true)
 
 /** `parseWholesalerDocument(id, data)`: contacts with ids, exactly one primary. iOS: same name. */
 suspend fun RulebookEngine.parseWholesalers(documents: List<StoredDocument>): List<JsonObject>? =
-    readEach("parseWholesalerDocument", documents)
+    readEach("parseWholesalerDocument", documents, leaveOutOdd = true)
 
 // MARK: - Texts (§28)
 

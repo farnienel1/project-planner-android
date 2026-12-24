@@ -13,8 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Known issue #824: one stored record the reader fails on is left out and every other one stays, as on the iPhone. An
- * engine that gave no answer is still no list. The engine is canned: it fails on any record that carries `"odd": true`,
+ * Known issue #824: one stored record the reader fails on is left out of a list that feeds no figure and no check, and
+ * every other one stays. A list that feeds one is not read at all then: short of a record it would be wrong and nobody
+ * would see it. An engine that gave no answer is no list either way. The engine is canned: it fails on any record that carries `"odd": true`,
  * as the packed readers fail on a date no calendar has (checked on the emulator in `ReadPlanReadersTest`).
  */
 class OddRecordsTest {
@@ -44,31 +45,71 @@ class OddRecordsTest {
     private val documents = listOf(stored("a"), stored("b", odd = true), stored("c"))
     private fun List<JsonObject?>?.ids() = this?.map { it?.text("id") }
 
-    @Test fun anOddRecordLeavesTheRestOfTheListAlone() = runBlocking {
-        assertEquals(listOf("a", "c"), Engine().readEach("parseTaskDocument", documents).ids())
-        assertEquals(emptyList<String>(), Engine().readEach("parseTaskDocument", listOf(documents[1])).ids())
+    /** The lists that feed no figure and no check, each through the wrapper its page calls. */
+    private val tolerant: Map<String, suspend RulebookEngine.(List<StoredDocument>) -> List<JsonObject>?> = mapOf(
+        "jobs" to { parseJobs(it, "projects", ZONE) },
+        "tasks" to { parseTasks(it, ZONE) },
+        "material lines" to { parseMaterialLines(it, ZONE) },
+        "material send records" to { parseMaterialSendRecords(it, ZONE) },
+        "material catalogue" to { parseMaterialCatalogue(it) },
+        "wholesalers" to { parseWholesalers(it) },
+        "site audits" to { parseSiteAudits(it, ZONE) },
+        "personal site audits" to { parsePersonalSiteAudits(it, ZONE) },
+        "variations on the page" to { parseVariationDocuments(it, leaveOutOdd = true) },
+        "clients" to { parseClients(it) },
+        "notifications" to { parseNotifications(it, ZONE, "org") },
+    )
+
+    /** The lists that feed pay, overtime, a clash, a balance or another check. */
+    private val strict: Map<String, suspend RulebookEngine.(List<StoredDocument>) -> List<JsonObject>?> = mapOf(
+        "pay-rate history" to { parsePayRateHistoryDocuments(it, ZONE) },
+        "pay profiles" to { parsePayProfiles(it) },
+        "labour bookings" to { parseBookings(it, ZONE) },
+        "manager bookings" to { parseManagerSiteBookings(it, ZONE) },
+        "sub contractor bookings" to { parseSubcontractorBookings(it, ZONE) },
+        "leave" to { parseHolidays(it, ZONE) },
+        "leave adjustments" to { parseAnnualLeaveAdjustments(it) },
+        "price work" to { parsePayeClaims("priceWork", it, ZONE, "org") },
+        "expenses" to { parsePayeClaims("expense", it, ZONE, "org") },
+        "claim reviews" to { parsePayeClaimReviews(it) },
+        "claim reports" to { parsePayeClaimReports(it) },
+        "overtime requests" to { parseOvertimeRequests(it) },
+        "overtime reviews" to { parseOvertimeReviews(it) },
+        "overtime reports" to { parseOvertimeReports(it) },
+        "pay run sheets" to { parsePayrunSnapshotSheets(it, ZONE) },
+        "operatives" to { parseOperatives(it, ZONE) },
+        "managers" to { parseManagers(it) },
+        "sub contractors" to { parseSubcontractors(it) },
+        "former people" to { parseFormerPeople(it) },
+        "variations a number is checked against" to { parseVariationDocuments(it) },
+    )
+
+    @Test fun aListThatFeedsNoFigureKeepsEveryOtherRecord() = runBlocking {
+        for ((name, read) in tolerant) assertEquals(name, listOf("a", "c"), Engine().read(documents).ids())
     }
 
-    @Test fun leaveAndPayHistoryKeepEveryOtherRecord() = runBlocking {
-        assertEquals(listOf("a", "c"), Engine().parseHolidays(documents, "Europe/London").ids())
-        assertEquals(listOf("a", "c"), Engine().parsePayRateHistoryDocuments(documents, "Europe/London").ids())
-        // A list with nothing odd in it is still one question.
-        val engine = Engine()
-        assertEquals(listOf("a", "c"), engine.parseHolidays(listOf(documents[0], documents[2]), "Europe/London").ids())
-        assertEquals(1, engine.trips.size)
+    /** Every record failed: that is a list that was not read, never an empty page. */
+    @Test fun aListOfWhichNothingWasReadIsNoList() = runBlocking {
+        for ((name, read) in tolerant) assertNull(name, Engine().read(listOf(documents[1])))
+        assertNull(Engine().parseQualificationDocuments(listOf(documents[1])))
+        assertNull(Engine().parseDeadlineItems(listOf(documents[1].data), "job", ZONE))
+    }
+
+    @Test fun aListThatFeedsAFigureIsNotReadWithOneOddRecordInIt() = runBlocking {
+        for ((name, read) in strict) assertNull(name, Engine().read(documents))
+        assertNull("people", Engine().parseUsers(documents, null, ZONE))
+        assertEquals(listOf("a", "c"), Engine().parsePayRateHistoryDocuments(listOf(documents[0], documents[2]), ZONE).ids())
     }
 
     @Test fun qualificationsAndDeadlinesKeepEveryOtherRow() = runBlocking {
         assertEquals(listOf("a", null, "c"), Engine().parseQualificationDocuments(documents).ids())
         val items = listOf("a" to false, "b" to true, "c" to false).map { (id, odd) -> JsonObject(mapOf("id" to JsonPrimitive(id), "odd" to JsonPrimitive(odd))) }
-        assertEquals(listOf("a", "c"), Engine().parseDeadlineItems(items, "job", "Europe/London")?.map { it.item }.ids())
+        assertEquals(listOf("a", "c"), Engine().parseDeadlineItems(items, "job", ZONE)?.map { it.item }.ids())
     }
 
     /** Never a short list for the engine's own fault: the page says "Couldn't load the rules". */
     @Test fun anEngineThatGivesNoAnswerIsStillNoList() = runBlocking {
-        assertNull(Engine(down = true).readEach("parseTaskDocument", documents))
-        assertNull(Engine(down = true).parseHolidays(documents, "Europe/London"))
-        assertNull(Engine(down = true).parsePayRateHistoryDocuments(documents, "Europe/London"))
+        assertNull(Engine(down = true).readEach("parseTaskDocument", documents, leaveOutOdd = true))
         assertNull(Engine(down = true).parseQualificationDocuments(documents))
     }
 
@@ -79,5 +120,9 @@ class OddRecordsTest {
         assertEquals(large.map { it.id }, engine.readEach("parseTaskDocument", large).ids())
         assertTrue(engine.trips.filter { it.size > 1 }.all { trip -> trip.sumOf { it.args.toString().length } <= CHARS_PER_TRIP })
         assertEquals(listOf(13, 13, 13, 11, 1, 1), engine.trips.map { it.size })
+    }
+
+    private companion object {
+        const val ZONE = "Europe/London"
     }
 }

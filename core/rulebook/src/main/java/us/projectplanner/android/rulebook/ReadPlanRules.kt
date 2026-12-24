@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import android.util.Log
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -312,47 +313,42 @@ data class StoredDocument(val id: String, val data: JsonObject)
 
 /**
  * Runs one rulebook reader over many documents, in trips of [READ_EACH_PER_TRIP]: `reader(id, data, ...trailing)` per document.
- * A document the reader rejects (returns null) or fails on ([RuleAnswer.NoAnswer.threw]: a stored date no calendar has,
- * say) is left out, as on iOS and web, and every other one stays. Null when the engine itself gave no answer for any of
- * them: the list would be incomplete for no reason of the document's own.
+ * Null when the engine had no answer for any of them (the list would be incomplete). A document the reader
+ * rejects (returns null) is left out, as on iOS and web.
+ *
+ * A document the reader fails on ([RuleAnswer.NoAnswer.threw]: a stored date no calendar has, say) is no answer too, so
+ * the page says the rules could not be loaded: a pay, booking, leave or people list one record short gives a wrong
+ * figure or a wrong check that nobody sees. [leaveOutOdd] is only for a list that feeds neither (jobs, tasks, materials,
+ * site audits…): there that document is left out and the rest stay (known issue #824), and it is still no answer when
+ * nothing else was read ([restWasRead]).
  */
 suspend fun RulebookEngine.readEach(
     reader: String,
     documents: List<StoredDocument>,
     trailing: List<JsonElement> = emptyList(),
+    leaveOutOdd: Boolean = false,
 ): List<JsonObject>? {
     if (documents.isEmpty()) return emptyList()
     // In trips of READ_EACH_PER_TRIP, so one trip stays well inside the engine's per-call time limit.
     val answers = batchInTrips(documents.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
+    if (leaveOutOdd && !answers.restWasRead(reader)) return null
     return answers.mapNotNull { answer ->
-        if (answer.threw) return@mapNotNull null
+        if (leaveOutOdd && answer.threw) return@mapNotNull null
         val value = (answer as? RuleAnswer.Value ?: return null).json
         value as? JsonObject
     }
 }
 
 /**
- * A rulebook reader that takes the whole list, `reader([{ id, data }], ...trailing)`. When it fails on the list, each
- * document is tried alone with [one] (`one(id, data, ...trailing)`) and the list is read again without those it fails on,
- * as iOS reads them one at a time then (`FirebaseBackend.holidayBookings(fromDocuments:)`,
- * `operativeDayRateHistory(fromDocuments:)`): one odd record never hides the rest. Null: no answer.
+ * For a list that leaves out what [reader] fails on: false when it failed on some and read none of the others, which is
+ * a list that could not be read, never an empty one. Logs how many were left out, and nothing about them.
  */
-internal suspend fun RulebookEngine.readTogether(
-    reader: String,
-    one: String,
-    documents: List<StoredDocument>,
-    trailing: List<JsonElement>,
-): List<JsonObject>? {
-    suspend fun read(rows: List<StoredDocument>): RuleAnswer {
-        val docs = JsonArray(rows.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
-        return call(reader, JsonArray(listOf(docs) + trailing))
-    }
-    var answer = read(documents)
-    if (answer.threw) {
-        val alone = batchInTrips(documents.map { RuleCall(one, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
-        answer = read(documents.filterIndexed { i, _ -> !alone[i].threw })
-    }
-    return (answer.valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+internal fun List<RuleAnswer>.restWasRead(reader: String): Boolean {
+    val odd = count { it.threw }
+    if (odd == 0) return true
+    // A JVM test has no Android log.
+    runCatching { Log.w("Rulebook", "$reader failed on $odd of $size records") }
+    return any { it.valueOrNull() is JsonObject }
 }
 
 private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))
@@ -379,12 +375,13 @@ suspend fun RulebookEngine.parseSubcontractorBookings(documents: List<StoredDocu
 suspend fun RulebookEngine.parseSubcontractors(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseSubcontractorDocument", documents)
 
-/** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. */
+/** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. An odd one is left out. */
 suspend fun RulebookEngine.parseJobs(documents: List<StoredDocument>, collection: String, timeZone: String): List<JsonObject>? =
     readEach(
         "parseJobDocument",
         documents,
         listOf(JsonObject(mapOf("kind" to JsonPrimitive(collection), "timeZone" to JsonPrimitive(timeZone)))),
+        leaveOutOdd = true,
     )
 
 /** `parseOperativeDocument(id, data, timeZone)`. */
@@ -396,8 +393,11 @@ suspend fun RulebookEngine.parseManagers(documents: List<StoredDocument>): List<
     readEach("parseManagerDocument", documents)
 
 /**
- * `parseHolidayDocuments(docs, timeZone)`: the whole leave list in one call, without a record the reader fails on
- * ([readTogether]). iOS: `CanonicalBusinessEngine.parseHolidayDocuments`, then `parseHolidayDocument` one at a time.
+ * `parseHolidayDocuments(docs, timeZone)`: the whole leave list in one call (the reader looks across documents).
+ * iOS: `CanonicalBusinessEngine.parseHolidayDocuments`.
  */
-suspend fun RulebookEngine.parseHolidays(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readTogether("parseHolidayDocuments", "parseHolidayDocument", documents, listOf(JsonPrimitive(timeZone)))
+suspend fun RulebookEngine.parseHolidays(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? {
+    val docs = JsonArray(documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    val rows = call("parseHolidayDocuments", args(docs, JsonPrimitive(timeZone))).valueOrNull() as? JsonArray ?: return null
+    return rows.map { it as? JsonObject ?: return null }
+}

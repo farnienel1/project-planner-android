@@ -39,9 +39,12 @@ suspend fun RulebookEngine.variationParentIdForms(jobId: String): List<String>? 
     (call("variationParentIdForms", args(JsonPrimitive(jobId)), memo = true).valueOrNull() as? JsonArray)
         ?.map { it.textOrNull() ?: return null }?.takeIf { it.isNotEmpty() }
 
-/** `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`. */
-suspend fun RulebookEngine.parseVariationDocuments(documents: List<StoredDocument>): List<JsonObject>? =
-    readEach("parseVariationDocument", documents)
+/**
+ * `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`.
+ * [leaveOutOdd] (see [readEach]) is for the list on the page; a new order or number is checked against every one stored.
+ */
+suspend fun RulebookEngine.parseVariationDocuments(documents: List<StoredDocument>, leaveOutOdd: Boolean = false): List<JsonObject>? =
+    readEach("parseVariationDocument", documents, leaveOutOdd = leaveOutOdd)
 
 /** `parseVariationLogDocument(parentId, data)`: the variations of a job's `settings/variations_{id}` copy. iOS: same name. */
 suspend fun RulebookEngine.parseVariationLogDocument(parentId: String, data: JsonObject?): List<JsonObject>? =

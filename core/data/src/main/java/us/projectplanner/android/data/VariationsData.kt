@@ -240,14 +240,14 @@ class VariationsData(
         val jobStoredName = SiteJob.row(jobs.items, jobId)?.let { engine.variationParentName(job.jobNumber, job.siteName) ?: return SiteState.RulesUnavailable }
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
 
-        val fromCollection = engine.parseVariationDocuments(collectionRows.documents) ?: return SiteState.RulesUnavailable
+        val fromCollection = engine.parseVariationDocuments(collectionRows.documents, leaveOutOdd = true) ?: return SiteState.RulesUnavailable
         val fromFallback = engine.parseVariationLogDocument(jobId, fallbackRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
         // iOS reads every `settings` document with `recordType == variationItem` and keeps this job's; the id is the
         // stored `id`, else the document id without its `variationItem_` prefix (`observeVariations`).
         val items = itemRows.documents.filter { it.data.text("parentId") in forms }.map { doc ->
             StoredDocument(doc.data.text("id")?.takeIf { it.isNotEmpty() } ?: doc.id.removePrefix("variationItem_"), doc.data)
         }
-        val fromItems = engine.parseVariationDocuments(items) ?: return SiteState.RulesUnavailable
+        val fromItems = engine.parseVariationDocuments(items, leaveOutOdd = true) ?: return SiteState.RulesUnavailable
         val merged = engine.mergeVariationSources(fromCollection, fromFallback, fromItems) ?: return SiteState.RulesUnavailable
         val trackerRow = engine.parseVariationTrackerDocument(jobId, trackerRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
         val trackerOn = trackerRow.flag("enabled") ?: return SiteState.RulesUnavailable

@@ -172,12 +172,14 @@ suspend fun RulebookEngine.rateHistoryQueryPlan(viewer: JsonObject, subjects: Li
     ).valueOrNull() as? JsonObject
 
 /**
- * `parsePayRateHistoryDocuments(docs, timeZone)`: the pay-rate history rows, unreadable ones dropped, oldest first,
- * without a row the reader fails on ([readTogether]). iOS: `CanonicalBusinessEngine.parsePayRateHistoryDocuments`, then
- * `parsePayRateHistoryDocument` one at a time.
+ * `parsePayRateHistoryDocuments(docs, timeZone)`: the pay-rate history rows, unreadable ones dropped, oldest first.
+ * iOS: `CanonicalBusinessEngine.parsePayRateHistoryDocuments`.
  */
-suspend fun RulebookEngine.parsePayRateHistoryDocuments(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readTogether("parsePayRateHistoryDocuments", "parsePayRateHistoryDocument", documents, listOf(JsonPrimitive(timeZone)))
+suspend fun RulebookEngine.parsePayRateHistoryDocuments(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? {
+    val rows = JsonArray(documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    return (call("parsePayRateHistoryDocuments", args(rows, JsonPrimitive(timeZone))).valueOrNull() as? JsonArray)
+        ?.map { it as? JsonObject ?: return null }
+}
 
 /**
  * `parsePayrollTimePolicyState(orgDoc, timeZone)`: the organisation's working-hours state (`{ current, prior,

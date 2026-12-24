@@ -264,6 +264,7 @@ suspend fun RulebookEngine.parseNotifications(documents: List<StoredDocument>, t
         "parseNotificationDocument",
         documents,
         listOf(JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId)))),
+        leaveOutOdd = true,
     )
 
 /**
