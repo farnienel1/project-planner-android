@@ -168,7 +168,7 @@ class LargeFontDialogsTest {
         override fun confirmDelete() { calls += "confirmDelete" }
         override fun dismissConfirm() { calls += "dismissConfirm" }
         override fun openCog(item: OvertimeLineItem) = Unit
-        override fun openDeciderCog(booking: JsonObject, bookingId: String) = Unit
+        override fun openDeciderCog(booking: JsonObject, requestLine: JsonObject) = Unit
         override suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject =
             JsonObject(mapOf("beforeText" to JsonPrimitive("2h at ×1.5"), "afterText" to JsonPrimitive("2h 15m at ×1.5"), "changed" to JsonPrimitive(true)))
         override fun saveCog(start: String, end: String, multiplier: Double?) { calls += "saveCog" }
