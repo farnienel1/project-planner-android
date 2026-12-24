@@ -4,6 +4,7 @@
     <string name="viewer_done">Done</string>
     <string name="viewer_close">Close</string>
     <string name="viewer_share">Share</string>
+    <string name="viewer_more">More</string>
     <string name="viewer_loading">Loading %1$s…</string>
     <string name="viewer_opening">Opening…</string>
     <string name="viewer_couldnt_open">Couldn’t open %1$s</string>

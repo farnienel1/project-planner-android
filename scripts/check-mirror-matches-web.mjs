@@ -15,6 +15,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fetchAgain } from './lib/fetch-again.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // The web repo sits next to this one under the same GitHub owner: GitHub's own variable in CI, else this checkout's
@@ -44,7 +45,7 @@ const headers = { Accept: 'application/vnd.github+json' }
 if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
 
 async function get(url, binary = false) {
-  const res = await fetch(url, { headers })
+  const res = await fetchAgain(url, { headers })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${url}`)
   return binary ? Buffer.from(await res.arrayBuffer()) : res.json()
 }

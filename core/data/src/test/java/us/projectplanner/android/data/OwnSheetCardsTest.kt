@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -192,5 +193,79 @@ class OwnSheetCardsTest {
         source.value = Live.Rows(emptyList(), fromCache = true, failedSources = 1)
         runCurrent()
         assertEquals("failed", true, last!!.leaveNotLoaded)
+    }
+
+    // MARK: - The person's leave on their reviewer's page (known issue #152 (1))
+
+    private val request = ManagerSheetRequest(
+        "sheet1", "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30",
+        inputs.copy(person = json("""{"id":"u1","email":"sam@example.test","formerUserIds":["u1-invite"]}""")), SheetReviewer(reviewer = true, subjectSelfSigned = false), null,
+    )
+    private val reviewed = page.copy(labour = null, cardsInput = null, manager = ManagerSheet(
+        wait = null, lines = emptyList(), totals = null, notices = emptyList(), canReview = true, lateExtras = emptyList(), lateExtrasNote = null,
+        signOff = ManagerSignOff.Open(again = false, enabled = true, decisionsPending = false), signerName = "Pat", currency = "GBP", request = request, changes = BookingChanges.OPEN,
+    ))
+
+    /** The latest [ReviewLeave] beside [page] for [source], the reviewer reading [every]body's leave or only their own. */
+    private fun TestScope.reviewLeave(
+        source: MutableStateFlow<Live?>, every: Boolean? = true, rules: Map<String, (JsonArray) -> JsonElement> = answers(), page: SheetDetail = reviewed,
+    ): () -> SheetDetail {
+        var last = page
+        backgroundScope.launch {
+            ReviewSheetLeaveReads(CannedEngine(rules), source, flowOf(every), "Europe/London", null, offlineWaitMs = 1_000)
+                .with(flowOf(PayLoad.Ready(page, offline = false)), JsonObject(emptyMap()), emptyList())
+                .collect { last = (it as PayLoad.Ready).value }
+        }
+        runCurrent()
+        return { last }
+    }
+
+    @Test fun aReviewerSeesThePersonsApprovedLeave() = runTest {
+        val shown = reviewLeave(MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)))
+        assertEquals(ReviewLeave(listOf(SheetLeaveLine("h1|2026-11-18", "2026-11-18", "Annual leave (PM) · clock 705–clock 960"))), shown().reviewLeave)
+        assertEquals("the reviewed person, never the reviewer", json("""{"id":"u1","email":"sam@example.test","formerIds":["u1-invite"],"aliasIds":["u1","u1-old"]}"""), asked.getValue("leaveRecordsForAccount")[1])
+        assertEquals("the pay run", json("""{"startDayKey":"2026-11-16","endDayKey":"2026-11-30"}"""), asked.getValue("timesheetLeaveLines")[1])
+        assertEquals("the page itself is untouched", reviewed, shown().copy(reviewLeave = null))
+    }
+
+    /** The page never waits for the leave, and leave that is not in is said, never shown as none. */
+    @Test fun aReviewersPageSaysLeaveThatCouldNotBeRead() = runTest {
+        val source = MutableStateFlow<Live?>(null)
+        val shown = reviewLeave(source)
+        assertEquals(reviewed, shown())
+        advanceTimeBy(1_100)
+        assertEquals("late", true, shown().reviewLeave!!.notLoaded)
+        source.value = Live.Rows(leave, fromCache = false, failedSources = 0)
+        runCurrent()
+        assertEquals(false to 1, shown().reviewLeave!!.notLoaded to shown().reviewLeave!!.lines.size)
+        source.value = Live.Rows(emptyList(), fromCache = true, failedSources = 1)
+        runCurrent()
+        assertEquals("failed", true, shown().reviewLeave!!.notLoaded)
+        source.value = Live.RulesUnavailable
+        runCurrent()
+        assertEquals(ReviewLeave(rulesUnavailable = true), shown().reviewLeave)
+    }
+
+    /**
+     * Somebody at the operative level with `operativeOwnLeave` on may read only their own leave. No connection brings the person's, so
+     * nothing is said, as on the iPhone; a plan nobody has answered for is still a read that failed.
+     */
+    @Test fun aReviewerWhoMayReadOnlyTheirOwnLeaveIsToldNothing() = runTest {
+        val none = answers("leaveRecordsForAccount" to JsonArray(emptyList()))
+        for (source in listOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0), null)) {
+            val shown = reviewLeave(MutableStateFlow(source), every = false, rules = none)
+            advanceTimeBy(1_100)
+            assertEquals(ReviewLeave(), shown().reviewLeave)
+        }
+        val unknown = reviewLeave(MutableStateFlow(Live.Rows(emptyList(), fromCache = false, failedSources = 0)), every = null, rules = none)
+        advanceTimeBy(1_100)
+        assertEquals(ReviewLeave(notLoaded = true), unknown().reviewLeave)
+    }
+
+    @Test fun aReviewersLeaveIsNeverGuessed() = runTest {
+        for (name in listOf("leaveRecordsForAccount", "timesheetLeaveLines", "parsePayrollTimePolicyState", "leaveHalfDayWindows")) {
+            val shown = reviewLeave(MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)), rules = answers() - name)
+            assertEquals(name, ReviewLeave(rulesUnavailable = true), shown().reviewLeave)
+        }
     }
 }

@@ -16,4 +16,10 @@
     <string name="leave_pending_goes_to_approvers">This request goes to the people who approve this person\'s leave.</string>
     <string name="leave_request_approved">Request approved.</string>
     <string name="leave_request_declined">Request declined.</string>
+    <!-- The Tasks hub's section (iOS TasksDetailView holidayBannersSection, HolidayApprovalTaskCard). -->
+    <string name="leave_approvals_title">Annual leave approvals</string>
+    <string name="leave_approvals_request">Annual leave request</string>
+    <string name="leave_approvals_cancellation">Annual leave cancellation request</string>
+    <string name="leave_approvals_pending">Pending</string>
+    <string name="leave_approvals_someone">Operative</string>
 </resources>

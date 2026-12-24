@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.SiteAuditListStats
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.PersonalAuditItemView
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
@@ -41,6 +42,8 @@ import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.ViewerStyle
 import us.projectplanner.android.data.SiteAuditBrowse
 import us.projectplanner.android.data.SentMoment
 
@@ -130,13 +133,15 @@ class SiteAuditContentTest {
     }
 
     @Test fun theDetailShowsItemsAndOnlySafePhotos() {
-        val photos = mutableListOf<String>()
+        val photos = mutableListOf<FileViewerRequest>()
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = { photos += it }) }
         rule.onNodeWithText("1. Crack").assertExists()
         rule.onNodeWithText("2. Paint").assertExists()
         rule.onNodeWithTag("siteAuditDetail.item.i2.photo").assertDoesNotExist()
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performClick()
-        assertEquals(listOf("https://files.test/crack.jpg"), photos)
+        // The app's own viewer, with "Close" and no title, and what its "…" reports (SiteAuditView.swift:2297–2326).
+        val link = "https://files.test/crack.jpg"
+        assertEquals(listOf(FileViewerRequest(link, title = "", style = ViewerStyle.Attachment, report = FileReportTarget("site_audit", "a1", link, ""))), photos)
     }
 
     @Test fun theHubBrowsesAndOpensPersonal() {

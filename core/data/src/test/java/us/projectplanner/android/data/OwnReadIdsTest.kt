@@ -63,7 +63,7 @@ class OwnReadIdsTest {
         "bookingQueryPlan" to { a -> plan("bookings", "kind" to "own", "field" to "operativeId", "op" to "in", "values" to a.last().jsonObject["ownBookingIds"]) },
         "leaveQueryPlan" to { a ->
             val ids = a.last().jsonObject["ownIds"]
-            plan("holidayBookings", "kind" to "own", "anyOf" to listOf("userId", "operativeId").map { figuresObj("field" to it, "op" to "in", "values" to ids) })
+            JsonObject(plan("holidayBookings", "kind" to "own", "anyOf" to listOf("userId", "operativeId").map { figuresObj("field" to it, "op" to "in", "values" to ids) }) + ("readsEveryLeave" to JsonPrimitive(false)))
         },
         "parseHolidayDocuments" to { _ -> JsonArray(emptyList()) },
     ))

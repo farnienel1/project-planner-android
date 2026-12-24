@@ -22,6 +22,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -91,7 +92,7 @@ class MyScheduleBookingsCoverTest {
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
             "bookingQueryPlan" -> obj("queries" to listOf(obj("collection" to "bookings", "kind" to "all"), obj("collection" to "managerSiteBookings", "kind" to "all")))
             "jobQueryPlan" -> obj("queries" to listOf(obj("collection" to "projects", "kind" to "all"), obj("collection" to "smallWorks", "kind" to "all")))
-            "leaveQueryPlan" -> obj("queries" to listOf(obj("collection" to "holidayBookings", "kind" to "all")))
+            "leaveQueryPlan" -> obj("readsEveryLeave" to true, "queries" to listOf(obj("collection" to "holidayBookings", "kind" to "all")))
             "parseBookingDocument" -> {
                 val data = a[1].jsonObject
                 obj("ok" to true, "booking" to obj(
@@ -99,13 +100,22 @@ class MyScheduleBookingsCoverTest {
                     "timeSlot" to "FULL DAY", "status" to "Confirmed",
                 ))
             }
+            "parseManagerSiteBookingDocument" -> {
+                val data = a[1].jsonObject
+                // As the packed reader: a job's booking that names no collection is given its place's.
+                val kind = data.text("jobCollection") ?: if (data.text("locationType") == "small_work") "smallWorks" else "projects"
+                obj("ok" to true, "booking" to JsonObject(data + obj("id" to a[0], "dateMs" to startMs(data.text("date")!!), "timeSlot" to "FULL DAY", "jobCollection" to kind)))
+            }
+            "parseJobDocument" -> JsonObject(a[1].jsonObject + obj("id" to a[0], "collection" to a[2].jsonObject["kind"]))
+            "workDocuments" -> cannedWorkDocuments.second(a)
             "parseHolidayDocuments", "leaveRecordsForAccount" -> json(emptyList<Any>())
             "warningResolutionRecords", "resolvedWarningKeys", "approvedWarningKeys" -> json(emptyList<Any>())
             // The week's rows.
             "dailyOverviewSettings" -> obj("payrollPolicy" to obj("standardDayStart" to "07:30"), "payrollPolicyState" to obj("current" to obj("standardDayStart" to "07:30")))
             "bookingOccupiesDay" -> JsonPrimitive(true)
             "normalizeDocumentId" -> a[0]
-            "bookingJobId", "payrollMultipliedHours", "slotInterval" -> JsonNull
+            "bookingJobId" -> a[0].jsonObject.let { b -> json(b.text(if (b.text("collection") == "managerSiteBookings") "locationId" else "projectId")) }
+            "payrollMultipliedHours", "slotInterval" -> JsonNull
             "payrollHoursResult" -> obj("totalPaidHours" to 8)
             "bookingHoursLabel" -> obj("label" to "8h")
             "leaveDayKind" -> obj("kind" to "none", "recordId" to null)
@@ -141,11 +151,14 @@ class MyScheduleBookingsCoverTest {
     private inner class Listener : PlannedListener {
         val labour = MutableStateFlow(mapOf("2026-12-24" to server(friday)))
         val managers = MutableStateFlow<Map<String, PlannedRows>?>(null)
+        /** The jobs stored in `projects` and in `smallWorks`. */
+        val jobs = MutableStateFlow(emptyMap<String, List<StoredDocument>>())
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             val from = dateFromMs?.let { Instant.ofEpochMilli(it).toString().take(10) }
             return when (queries.single().collection) {
                 "bookings" -> labour.map { it[from] }.filterNotNull()
                 "managerSiteBookings" -> managers.map { all -> if (all == null) server() else all[from] }.filterNotNull()
+                "projects", "smallWorks" -> jobs.map { server(*it[queries.single().collection].orEmpty().toTypedArray()) }
                 else -> flowOf(server())
             }
         }
@@ -318,6 +331,46 @@ class MyScheduleBookingsCoverTest {
         rig.show("2026-12-24")
         assertEquals(true, rig.ready.fromCache)
         assertEquals(0, rig.ready.failedSources)
+    }
+
+    // MARK: - Who may change a booking on a job stored in both lists (known issue #842)
+
+    private fun job(id: String, manager: String) = StoredDocument(id, obj("jobNumber" to "", "siteName" to "Kept by $manager", "managerIds" to listOf(manager)))
+    private fun labour(id: String, jobId: String, jobCollection: String?) = StoredDocument(id, JsonObject(
+        obj("operativeId" to "u1", "date" to "2026-12-24", "projectId" to jobId) + (jobCollection?.let { obj("jobCollection" to it) } ?: obj()),
+    ))
+    private fun schedule(id: String, jobId: String, locationType: String, jobCollection: String?) = StoredDocument(id, JsonObject(
+        obj("userId" to "u1", "date" to "2026-12-24", "locationType" to locationType, "locationId" to jobId) + (jobCollection?.let { obj("jobCollection" to it) } ?: obj()),
+    ))
+
+    /** The managers Edit booking and the trash go by, for each booking of the week. */
+    private fun Rig.askedOf() = ready.bookingJobs.mapValues { (_, job) -> job.getValue("managerIds").jsonArray.joinToString { (it as JsonPrimitive).content } }
+
+    /**
+     * A job stored in both lists: a booking that names the small work is judged by the small work's managers, as Daily
+     * Overview and the security rules do; one that names the project, or none (even with a small work's place, which the
+     * booking reader turns into a collection), by the project's. The row's place stays the project's.
+     */
+    @Test fun aBookingIsJudgedByTheJobItNames() = runTest {
+        val rig = Rig(this)
+        rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")), "smallWorks" to listOf(job("job-1", "small")))
+        rig.listener.labour.value = mapOf("2026-12-24" to server(labour("l-small", "job-1", "smallWorks"), labour("l-project", "job-1", "projects"), labour("l-none", "job-1", null)))
+        rig.listener.managers.value = mapOf("2026-12-24" to server(schedule("m-small", "job-1", "small_work", "smallWorks"), schedule("m-project", "job-1", "project", "projects"), schedule("m-none", "job-1", "small_work", null)))
+        rig.show("2026-12-24")
+        assertEquals(
+            mapOf("l-small" to "small", "l-project" to "project", "l-none" to "project", "m-small" to "small", "m-project" to "project", "m-none" to "project"),
+            rig.askedOf(),
+        )
+        assertEquals("the place is the project's, as the iPhone", setOf("Kept by project"), rig.ready.places.values.toSet())
+    }
+
+    /** A job stored once, in either list: its own managers, whichever collection the booking names. */
+    @Test fun aBookingOnAJobStoredOnceGoesByThatJob() = runTest {
+        val rig = Rig(this)
+        rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")), "smallWorks" to listOf(job("job-2", "small")))
+        rig.listener.labour.value = mapOf("2026-12-24" to server(labour("p", "job-1", "projects"), labour("p-wrong", "job-1", "smallWorks"), labour("s", "job-2", "smallWorks"), labour("s-none", "job-2", null), labour("gone", "job-9", "smallWorks")))
+        rig.show("2026-12-24")
+        assertEquals(mapOf("p" to "project", "p-wrong" to "project", "s" to "small", "s-none" to "small"), rig.askedOf())
     }
 
     private companion object {

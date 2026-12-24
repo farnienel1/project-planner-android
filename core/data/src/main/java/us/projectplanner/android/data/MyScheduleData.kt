@@ -85,7 +85,7 @@ sealed interface MyScheduleState {
          */
         val labourDocuments: Map<String, JsonObject> = emptyMap(),
         val managerDocuments: Map<String, JsonObject> = emptyMap(),
-        /** The loaded job each booking names (`bookingJobId`), by booking id: `canWriteBooking`'s job. */
+        /** The loaded job each booking is on ([jobOfBooking]), by booking id: `canWriteBooking`'s job. */
         val bookingJobs: Map<String, JsonObject> = emptyMap(),
         /** The managers list rows (`canWriteBooking`). */
         val managers: List<JsonObject> = emptyList(),
@@ -268,18 +268,25 @@ class MyScheduleData(
 
         // Where each booking is (display only): the job's number and site name, or the location's name.
         val places = HashMap<String, String>()
+        // Who may change it goes by the job the booking itself names, as Daily Overview: the label keeps the project.
+        val labourDocuments = storedOf(bookings, mineLabour)
+        val managerDocuments = storedOf(managerBookings, mineSchedule)
         val bookingJobs = HashMap<String, JsonObject>()
         for (b in mineLabour) {
-            val jobId = sources.jobIdOf(b, "bookings") ?: return unavailable
-            val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
-            places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: PROJECT_BOOKING
-            if (job != null) bookingJobs[b.text("id").orEmpty()] = job
+            val id = b.text("id").orEmpty()
+            val jobId = (sources.jobIdOf(b, "bookings") ?: return unavailable).value
+            val job = jobId?.let { jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } }
+            places[id] = job?.let(::jobLabel) ?: PROJECT_BOOKING
+            val stored = labourDocuments[id]
+            if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
         }
         for (b in mineSchedule) {
-            val jobId = sources.jobIdOf(b, "managerSiteBookings") ?: return unavailable
-            val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
-            places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: locationLabel(b)
-            if (job != null) bookingJobs[b.text("id").orEmpty()] = job
+            val id = b.text("id").orEmpty()
+            val jobId = (sources.jobIdOf(b, "managerSiteBookings") ?: return unavailable).value
+            val job = jobId?.let { jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } }
+            places[id] = job?.let(::jobLabel) ?: locationLabel(b)
+            val stored = managerDocuments[id]
+            if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
         }
 
         // Leave: my records (`leaveRecordsForAccount`), the day's kind and record (`leaveDayKind`).
@@ -324,8 +331,8 @@ class MyScheduleData(
             places = places,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
-            labourDocuments = storedOf(bookings, mineLabour),
-            managerDocuments = storedOf(managerBookings, mineSchedule),
+            labourDocuments = labourDocuments,
+            managerDocuments = managerDocuments,
             bookingJobs = bookingJobs,
             managers = managers.items,
             viewer = read.viewer,

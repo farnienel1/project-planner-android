@@ -55,7 +55,7 @@ class TaskFilesContentTest {
         var enabled by mutableStateOf(true)
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { Section(files, enabled) } }
         listOf("camera", "library", "files", "site_audit").forEach { rule.onNodeWithTag("taskFiles.add.$it").performScrollTo().performClick() }
-        rule.onNodeWithTag("taskFiles.file.0.name", useUnmergedTree = true).assertTextEquals("Photo 1")
+        rule.onNodeWithTag("taskFiles.file.0.name", useUnmergedTree = true).assertTextEquals("Image 1")
         rule.onNodeWithTag("taskFiles.file.2.error").performScrollTo().assertTextEquals("Photo.jpg didn’t upload")
         rule.onNodeWithTag("taskFiles.file.2.retry").performClick()
         rule.onNodeWithTag("taskFiles.file.0.remove").performScrollTo().performClick()

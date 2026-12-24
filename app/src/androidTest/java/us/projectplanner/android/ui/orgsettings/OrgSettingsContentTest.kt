@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
+import us.projectplanner.android.data.PayRunChoices
 import us.projectplanner.android.data.PayRunsDraft
 import org.junit.Before
 import org.junit.Rule
@@ -37,6 +39,7 @@ import us.projectplanner.android.data.CurrencyView
 import us.projectplanner.android.data.CutOffDraft
 import androidx.compose.ui.test.performScrollTo
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.LineManagerReminderWords
 import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.OrgSettingsSave
@@ -80,7 +83,7 @@ class OrgSettingsContentTest {
         scheduleLocations = listOf("Office"),
         warnings = WarningsView("numberOfDays", 7, true, false, WeekendCoverView(false, null, null), WeekendCoverView(false, null, null), 0, null),
         cutOff = CutOffView(true, "14:00", false, false),
-        payRuns = PayRunsView(null, "date_ranges", listOf("1st – 15th"), listOf(1 to 15), "Monday", "Sunday", "specific_dates", listOf("20th"), "Friday", "Off", "", null, "PAYE help"),
+        payRuns = PayRunsView(null, "date_ranges", listOf("1st – 15th"), listOf(1 to 15), "Monday", "Sunday", "specific_dates", listOf("20th"), "Friday", "Off", "", null, PAYE_HELP),
     )
 
     @Test fun theHubOpensASection() {
@@ -394,7 +397,20 @@ class OrgSettingsContentTest {
     // MARK: Payment runs: how you run pay (A76, 1.146.0 P116)
 
     private val payRunsBase = warningsBase.copy(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5")))
-    private val payRunsState = OrgEditState(mayEdit = true)
+    /** As the rulebook answers (`payRunChoices`): checked against the real engine in OrganisationSettingsRulesTest. */
+    private val payChoices = PayRunChoices(
+        weekdays = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday").map { OrgChoice(it, it.replaceFirstChar(Char::uppercase)) },
+        reminderDays = listOf(1, 2, 3),
+        monthDays = (1..31).map { day -> OrgChoice("$day", "$day" + when (day) { 1, 21, 31 -> "st"; 2, 22 -> "nd"; 3, 23 -> "rd"; else -> "th" }) },
+        reminder = LineManagerReminderWords(
+            "Line manager sign-off reminder", "Days before payday",
+            "At 08:00 on this day, each line manager gets one reminder listing the timesheets of that payment run still waiting for their sign-off. " +
+                "Admins get one for people with no line manager. Nobody is reminded when nothing is waiting.",
+            "Admins are also reminded about people with no line manager, and about any timesheet still not signed off 24 hours before payday.",
+        ),
+        payeLabel = "Set PAYE payday", payeDays = (1..31).toList(),
+    )
+    private val payRunsState = OrgEditState(mayEdit = true, payChoices = payChoices)
 
     @Test fun howYouRunPayOffersBothModesAsIos() {
         val picked = mutableListOf<String>()
@@ -421,8 +437,9 @@ class OrgSettingsContentTest {
         rule.setContent {
             OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState.copy(payRunGlance = glance), OrgEditActions(), onBack = {})
         }
-        // The settings pages draw their section names in capitals (`GroupTitle`).
-        rule.onNodeWithText("AT A GLANCE").assertIsDisplayed()
+        // iOS `atAGlanceCard`: its title and what to set first are in the card.
+        rule.onNodeWithText("At a glance").assertIsDisplayed()
+        rule.onNodeWithText("Set your pay periods first, then the pay day. Warnings can use the end of the pay period for detection.").assertIsDisplayed()
         rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("Current run: Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan")
         glance = PayRunGlance.NotConfigured
         rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("No payment runs are set up for this company.")
@@ -468,6 +485,150 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag("orgSettings.payRuns.mode.recurring_timeframe"))
         rule.onNodeWithTag("orgSettings.payRuns.mode.recurring_timeframe").assertUsable()
         rule.assertTextsNotCut("orgSettings.payRuns.mode.recurring_timeframe")
+    }
+
+    // MARK: Payment runs: the iPhone's steps, menus and PAYE card (A76)
+
+    private fun payPage(edit: OrgEditState = payRunsState, runs: PayRunsDraft = payRunsBase.payRuns!!, view: PayRunsView = settings.payRuns, actions: OrgEditActions = OrgEditActions()): @Composable () -> Unit = {
+        OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase.copy(payRuns = runs), payRuns = view), edit, actions, onBack = {})
+    }
+
+    /** iOS `numberedStep` 1 to 7: each title with what it is for; step 5's words are the rulebook's. */
+    @Test fun everyStepSaysWhatItIsFor() {
+        var runs by mutableStateOf(payRunsBase.payRuns!!)
+        rule.setContent { payPage(runs = runs)() }
+        fun step(n: Int, vararg words: String) {
+            scrollPay("orgSettings.payRuns.step.$n")
+            rule.onNodeWithTag("orgSettings.payRuns.step.$n").assertTextEquals("$n", *words)
+        }
+        step(1, "How you run pay", "Pick how your pay periods are set up.")
+        step(2, "Pay periods", "Both runs together must cover days 1–31 with no gaps or overlaps, e.g. run 1: 1–15, run 2: 16–31.")
+        step(3, "Pay day", "When operatives are paid for each run.")
+        step(4, "Timesheet reminders", "One reminder per payment run. Changing the payment day refreshes these times unless you have customised that row.")
+        step(5, payChoices.reminder.label, payChoices.reminder.help)
+        step(6, "Note to operatives", "Shown on operative timesheet pages. Add anything specific, e.g. submit price work by Thursday.")
+        step(7, "PAYE payday", PAYE_HELP)
+        runs = runs.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
+        step(2, "Pay periods", "The working week each payment covers.")
+    }
+
+    /** iOS `paymentRunRangeRow` / `monthDayMenuRow`: the days are picked from a menu, never typed. */
+    @Test fun theDaysOfARunAndOfAPaymentArePickedFromAMenu() {
+        val drafts = mutableListOf<PayRunsDraft>()
+        val dates = mutableListOf<Pair<Int, String>>()
+        val runs = payRunsBase.payRuns!!.copy(paymentDates = listOf("20", ""))
+        rule.setContent(payPage(runs = runs, actions = OrgEditActions(payRuns = { drafts += it }, paymentDate = { i, day -> dates += i to day })))
+        scrollPay("orgSettings.payRuns.run.1.end")
+        rule.onNodeWithTag("orgSettings.payRuns.run.0.end").assertTextEquals("End day", "15th").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.run.0.end.14").performScrollTo().assertTextEquals("14th").performClick()
+        assertEquals(listOf("1" to "14", "16" to "31"), drafts.single().ranges)
+        scrollPay("orgSettings.payRuns.payDate.1")
+        rule.onNodeWithTag("orgSettings.payRuns.payDate.0").assertTextEquals("Payment date 1", "20th")
+        rule.onNodeWithTag("orgSettings.payRuns.payDate.1").assertTextEquals("Payment date 2", "Select").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.payDate.1.5").performScrollTo().performClick()
+        assertEquals(listOf(1 to "5"), dates)
+    }
+
+    @Test fun aWeeklyPayDayReadsEveryFriday() {
+        val picked = mutableListOf<String>()
+        val weekly = payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
+        rule.setContent(payPage(runs = weekly, actions = OrgEditActions(recurringPayDay = { picked += it })))
+        scrollPay("orgSettings.payRuns.payDay")
+        rule.onNodeWithTag("orgSettings.payRuns.payDay").assertTextEquals("Recurring payment date", "Every Friday").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.payDay.thursday").assertTextEquals("Every Thursday").performClick()
+        assertEquals(listOf("thursday"), picked)
+    }
+
+    /** iOS `lineManagerReminderSection`: the days, the rulebook's summary and its note to admins. */
+    @Test fun theReminderCardHasTheRulebooksWords() {
+        rule.setContent(payPage(payRunsState.copy(reminderSummary = "Sent at 08:00, 2 days before payday.")))
+        scrollPay("orgSettings.payRuns.reminderNote")
+        rule.onNodeWithTag("orgSettings.payRuns.reminder").assertTextEquals("Days before payday", "2 days")
+        rule.onNodeWithTag("orgSettings.payRuns.reminderSummary").assertTextEquals("Sent at 08:00, 2 days before payday.")
+        rule.onNodeWithTag("orgSettings.payRuns.reminderNote").assertTextEquals(payChoices.reminder.adminNote)
+    }
+
+    /** iOS `payePaydaySection`: the banner while none is set, a tap on a day, and the way back until Save. */
+    @Test fun aPaydayIsPickedOnTheGridAndCanBeDropped() {
+        val saved = payRunsBase.payRuns!!.copy(payePayday = "25")
+        var edit by mutableStateOf(payRunsState)
+        var runs by mutableStateOf(payRunsBase.payRuns!!)
+        var view by mutableStateOf(settings.payRuns.copy(payeBanner = PAYE_BANNER))
+        rule.setContent { payPage(edit, runs, view, OrgEditActions(payRuns = { edit = edit.copy(payRuns = it) }))() }
+        scrollPay("orgSettings.payRuns.paye")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.banner").assertTextEquals(PAYE_BANNER)
+        rule.onNodeWithTag("orgSettings.payRuns.paye.payrun").assertTextEquals("No PAYE payday set.")
+        rule.onNodeWithTag("orgSettings.payRuns.paye").assertTextEquals("Set PAYE payday", "Not set")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.next").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.28").performScrollTo().assertIsNotSelected().performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.28").assertIsSelected()
+        rule.onNodeWithTag("orgSettings.payRuns.paye").assertTextEquals("Set PAYE payday", "Day 28")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.next").performScrollTo().assertTextEquals("Press Save to apply it from the next PAYE payrun.")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.drop").performScrollTo().assertTextEquals("Clear — leave Not set").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.paye").assertTextEquals("Set PAYE payday", "Not set")
+
+        rule.runOnIdle { runs = saved; edit = payRunsState; view = settings.payRuns.copy(paye = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec") }
+        rule.onNodeWithTag("orgSettings.payRuns.paye.banner").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.payrun").assertTextEquals("PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.25").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.1").performScrollTo().performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.drop").performScrollTo().assertTextEquals("Keep Day 25").performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.drop").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.25").assertIsSelected()
+    }
+
+    /** iOS `inlineValidationError`: said while the choices are changed, and only until a save has said something itself. */
+    @Test fun whatStopsASaveIsSaidOnThePage() {
+        val refused = "Payment run 2 must end on day 31 so all days of the month are covered."
+        var edit by mutableStateOf(payRunsState.copy(payRunCheck = PayRunCheck.Refused(refused)))
+        rule.setContent { payPage(edit)() }
+        scrollPay("orgSettings.payRuns.check")
+        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals(refused)
+        rule.runOnIdle { edit = edit.copy(payRunCheck = PayRunCheck.RulesUnavailable) }
+        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals("Couldn't load the rules — try again")
+        rule.runOnIdle { edit = edit.copy(notes = mapOf(OrgSettingsSave.PayRuns to OrgNote.Failed(refused))) }
+        rule.onNodeWithTag("orgSettings.payRuns.check").assertDoesNotExist()
+    }
+
+    /** No choices or words from the rulebook: every card that needs them says so, and nothing is guessed. */
+    @Test fun withoutTheRulebooksChoicesTheCardsSaySo() {
+        rule.setContent(payPage(payRunsState.copy(payChoices = null)))
+        for (card in listOf("periods", "payDay", "reminder", "paye")) {
+            scrollPay("orgSettings.payRuns.$card.noRules")
+            rule.onNodeWithTag("orgSettings.payRuns.$card.noRules").assertTextEquals("Couldn't load the rules — try again")
+        }
+    }
+
+    @Test fun thePaymentRunsPageFitsEveryPhone() = rule.showUnderEachCondition(content = {
+        payPage(
+            payRunsState.copy(
+                payRuns = payRunsBase.payRuns!!.copy(payePayday = "28"), payRunGlance = PayRunGlance.Current("Wed 16 Dec – Thu 31 Dec · paid Wed 20 Jan"),
+                reminderSummary = "Sent at 08:00, 2 days before payday.", payRunCheck = PayRunCheck.Refused("Payment runs must not overlap — run 2 should start the day after run 1 ends (e.g. 1–15 then 16–31)."),
+            ),
+            view = settings.payRuns.copy(payeBanner = PAYE_BANNER, paye = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
+        )()
+    }) {
+        val steps = (1..7).map { "step.$it" }
+        for (part in steps + listOf("current", "run.0", "run.1", "payDate.0", "reminder", "reminderSummary", "reminderNote", "paye", "paye.banner", "paye.payrun", "paye.1", "paye.28", "paye.31", "paye.drop", "paye.next", "check")) {
+            val tag = "orgSettings.payRuns.$part"
+            scrollPay(tag)
+            rule.onNodeWithTag(tag).assertUsable()
+            rule.assertTextsNotCut(tag)
+        }
+        for (box in listOf("run.0.start", "run.0.end", "payDate.1")) {
+            scrollPay("orgSettings.payRuns.$box")
+            rule.onNodeWithTag("orgSettings.payRuns.$box").assertUsable()
+        }
+    }
+
+    @Test fun aWeeklyRunsRowsFitEveryPhone() = rule.showUnderEachCondition(content = {
+        payPage(runs = payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringStart = "wednesday", recurringEnd = "wednesday", recurringPayDay = "wednesday"))()
+    }) {
+        for (row in listOf("start", "end", "payDay")) {
+            scrollPay("orgSettings.payRuns.$row")
+            rule.onNodeWithTag("orgSettings.payRuns.$row").assertUsable()
+            rule.assertTextsNotCut("orgSettings.payRuns.$row")
+        }
     }
 
     // MARK: Annual leave and the cut-off time (A73, A75)
@@ -641,12 +802,35 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.payRuns.deadlines.empty").assertTextEquals("Couldn't load the rules — try again")
     }
 
-    @Test fun theDeadlinesFitEveryPhone() = rule.showUnderEachCondition(content = {
-        OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState.copy(deadlines = Answered(deadlineRows)), OrgEditActions(), onBack = {})
+    /** The rulebook's own words (`timesheetSubmissionNoticeCopy`, `monthDayOrdinal`, "Wednesday"), at their longest. */
+    private val monthlyDeadlines = deadlineRows.map { row ->
+        if (row.paidOn == null) row else row.copy(
+            deadlineMinutes = 1005, deadlineTime = "16:45", preview = "Timesheets need to be submitted by 16:45 on the 19th for payment on the 20th.",
+        )
+    }
+    private val weeklyDeadlines = listOf(
+        SheetDeadlineRow("Wednesday", 0, "wednesday", 17 * 60, "17:00", 0, "wednesday", 8 * 60, "08:00", customised = true, preview = "Please issue timesheets for the previous payment run by close of play Wednesday, to be paid on Wednesday."),
+    )
+
+    private fun deadlinesFit(runs: PayRunsDraft, rows: List<SheetDeadlineRow>) = rule.showUnderEachCondition(content = {
+        payPage(payRunsState.copy(deadlines = Answered(rows)), runs)()
     }) {
-        scrollPay("orgSettings.payRuns.deadline.0")
-        listOf("day", "time", "notifyDay", "notifyTime", "reset").forEach { name ->
-            rule.onNodeWithTag("orgSettings.payRuns.deadline.0.$name").performScrollTo().assertUsable()
+        rows.forEachIndexed { index, row ->
+            val names = listOf("paid", "day", "time", "notifyDay", "notifyTime") + listOfNotNull("preview".takeIf { row.preview.isNotEmpty() }, "reset".takeIf { row.customised })
+            for (name in names) {
+                val tag = "orgSettings.payRuns.deadline.$index.$name"
+                scrollPay(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
         }
     }
+
+    @Test fun theDeadlinesFitEveryPhone() = deadlinesFit(payRunsBase.payRuns!!, monthlyDeadlines)
+
+    @Test fun theWeeklyDeadlineFitsEveryPhone() = deadlinesFit(payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringPayDay = "wednesday"), weeklyDeadlines)
 }
+
+/** The rulebook's `PAYE_PAYDAY_HELP` and `PAYE_PAYDAY_MISSING_BANNER`, word for word: a shorter stand-in hides a text that does not fit. */
+private const val PAYE_HELP = "The day of the month PAYE staff are paid. A payday of the 29th–31st is the last day of shorter months; paydays never move off weekends. A change applies from the next payrun."
+private const val PAYE_BANNER = "No PAYE payday is set. Set it in Settings → Payment runs and timesheets so PAYE overtime, price work and expenses can use payruns."

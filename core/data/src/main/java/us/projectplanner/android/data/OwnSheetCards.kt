@@ -135,6 +135,27 @@ internal fun sheetChangesOf(answer: JsonObject): SheetChanges? = SheetChanges(
     showAllLabel = answer.text("showAllLabel"),
 )
 
+/**
+ * iOS `TimesheetPayrollCollector.leaveLines`: the approved leave of [account] (as `leaveRecordsForAccount` takes one) in the
+ * pay run, a bank holiday left out. For the person's own sheet and their reviewer's page. Null: no rulebook answer.
+ */
+internal suspend fun sheetLeaveLines(
+    engine: RulebookEngine, timeZone: String, leave: List<JsonObject>, account: JsonObject, operatives: List<JsonObject>,
+    organization: JsonObject, startDayKey: String, endDayKey: String, nonWorkingDayKeys: List<String>,
+): List<SheetLeaveLine>? {
+    val mine = engine.leaveRecordsForAccount(leave, account, operatives) ?: return null
+    if (mine.isEmpty()) return emptyList()
+    val lines = engine.timesheetLeaveLines(mine, startDayKey, endDayKey, timeZone, nonWorkingDayKeys) ?: return null
+    val state = engine.parsePayrollTimePolicyState(organization, timeZone) ?: return null
+    val days = lines.map { (it.text("dayKey") ?: return null) to it.text("timeSlot").orEmpty() }
+    val clocks = engine.leaveSlotClockRanges(days, state, timeZone) ?: return null
+    // iOS `CanonicalTimesheetLeaveLine.displayLabel`.
+    return lines.mapIndexed { i, line -> SheetLeaveLine(line.text("id") ?: return null, days[i].first, "${line.text("label") ?: return null} · ${clocks[i]}") }
+}
+
+/** The years a pay run touches, for its bank holidays. */
+private fun yearsOf(startDayKey: String, endDayKey: String): Set<Int> = listOf(startDayKey, endDayKey).mapNotNull { it.take(4).toIntOrNull() }.toSet()
+
 /** Works the cards out with the rulebook. Kotlin passes inputs and shapes answers; null means the engine had no answer. */
 internal class OwnSheetCardBuilder(
     private val engine: RulebookEngine,
@@ -145,7 +166,7 @@ internal class OwnSheetCardBuilder(
     private val operatives: List<JsonObject>,
 ) {
     suspend fun build(input: OwnCardsInput, reads: OwnCardsReads): OwnSheetCards? {
-        val leave = leave(input, reads) ?: return null
+        val leave = sheetLeaveLines(engine, timeZone, reads.leave, account, operatives, input.inputs.organization, input.startDayKey, input.endDayKey, reads.nonWorkingDayKeys) ?: return null
         val sheet = engine.timesheetLoadedSheet(input.data, input.documentId, timeZone, input.ownerUserIds, input.nowMs) ?: return null
         val bookings = engine.timesheetBookingDocuments(
             JsonArray(input.inputs.bookings.map(OwnTimesheetLabour::withInstants)),
@@ -184,18 +205,6 @@ internal class OwnSheetCardBuilder(
             earlierTitle = engine.textConstant("TIMESHEET_EARLIER_VERSIONS_LABEL") ?: return null,
             earlier = earlier(chain) ?: return null,
         )
-    }
-
-    /** iOS `TimesheetPayrollCollector.leaveLines`: the person's approved leave in the pay run, a bank holiday left out. */
-    private suspend fun leave(input: OwnCardsInput, reads: OwnCardsReads): List<SheetLeaveLine>? {
-        val mine = engine.leaveRecordsForAccount(reads.leave, account, operatives) ?: return null
-        if (mine.isEmpty()) return emptyList()
-        val lines = engine.timesheetLeaveLines(mine, input.startDayKey, input.endDayKey, timeZone, reads.nonWorkingDayKeys) ?: return null
-        val state = engine.parsePayrollTimePolicyState(input.inputs.organization, timeZone) ?: return null
-        val days = lines.map { (it.text("dayKey") ?: return null) to it.text("timeSlot").orEmpty() }
-        val clocks = engine.leaveSlotClockRanges(days, state, timeZone) ?: return null
-        // iOS `CanonicalTimesheetLeaveLine.displayLabel`.
-        return lines.mapIndexed { i, line -> SheetLeaveLine(line.text("id") ?: return null, days[i].first, "${line.text("label") ?: return null} · ${clocks[i]}") }
     }
 
     private suspend fun details(input: OwnCardsInput, sheet: JsonObject, bookings: JsonArray, jobs: List<JsonObject>): JsonObject? {
@@ -283,6 +292,9 @@ internal class OwnSheetCardBuilder(
     }
 }
 
+/** The server has answered for the leave. The person's own request still waiting to send is not a missing answer ([Live.Rows.serverAnswered]). */
+private fun leaveLoaded(leave: Live?): Boolean = leave is Live.Rows && leave.serverAnswered && leave.failedSources == 0
+
 /** The cards beside [page], read after it: the person's other versions, their leave and the region's bank holidays. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class OwnSheetCardReads(
@@ -310,7 +322,7 @@ internal class OwnSheetCardReads(
             users, operatives,
         )
         val years = MutableStateFlow<Set<Int>>(emptySet())
-        val sheet = page.onEach { load -> (load as? PayLoad.Ready)?.value?.cardsInput?.let { years.value = yearsOf(it) } }
+        val sheet = page.onEach { load -> (load as? PayLoad.Ready)?.value?.cardsInput?.let { years.value = yearsOf(it.startDayKey, it.endDayKey) } }
         val holidays: Flow<List<String>> = bankHolidays?.watch(flowOf(organization), years)?.mapLatest { it.dayKeys } ?: flowOf(emptyList())
         val waited = flow { emit(false); delay(offlineWaitMs); emit(true) }
         val reads: Flow<Reads?> = combine(
@@ -323,8 +335,7 @@ internal class OwnSheetCardReads(
                     versions = versions.documents.takeIf { versions.failedSources == 0 }?.map { StoredDocument(it.id, it.data) },
                     leave = (leave as? Live.Rows)?.items.orEmpty(),
                     nonWorkingDayKeys = days,
-                    // The person's own request still waiting to send is not a missing answer ([Live.Rows.serverAnswered]).
-                    leaveNotLoaded = leave !is Live.Rows || !leave.serverAnswered || leave.failedSources > 0,
+                    leaveNotLoaded = !leaveLoaded(leave),
                 ))
             }
         }
@@ -336,10 +347,56 @@ internal class OwnSheetCardReads(
         }
     }
 
-    private fun yearsOf(input: OwnCardsInput): Set<Int> = listOf(input.startDayKey, input.endDayKey).mapNotNull { it.take(4).toIntOrNull() }.toSet()
-
     private sealed interface Reads {
         data object RulesUnavailable : Reads
         data class Ready(val reads: OwnCardsReads) : Reads
     }
+}
+
+/** The reviewed person's approved leave in the pay run, among the lines of Review Timesheet (iOS `reviewBreakdownCard`). */
+data class ReviewLeave(
+    val lines: List<SheetLeaveLine> = emptyList(),
+    /**
+     * The server has not answered for the leave: [lines] may be short, and the page says so. Never for a reviewer who may read only
+     * their own leave: there is nothing to load again, and the iPhone shows nothing.
+     */
+    val notLoaded: Boolean = false,
+    /** The rules gave no answer: the page says so in place of [lines]. */
+    val rulesUnavailable: Boolean = false,
+)
+
+/** [ReviewLeave] beside a reviewer's page, read after it: the page never waits for the leave. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ReviewSheetLeaveReads(
+    private val engine: RulebookEngine,
+    /** The leave the reviewer may read ([OrganizationData.leave]; null: nothing yet). */
+    private val leave: Flow<Live?>,
+    /** Whether that is everybody's ([OrganizationData.readsEveryLeave]; null: not known yet, or no rulebook answer). */
+    private val readsEveryLeave: Flow<Boolean?>,
+    private val timeZone: String,
+    /** The region's bank holidays; null (no source given) counts none, as iOS does until they have loaded. */
+    private val bankHolidays: BankHolidays?,
+    private val offlineWaitMs: Long,
+) {
+    fun with(page: Flow<PayLoad<SheetDetail>>, organization: JsonObject, operatives: List<JsonObject>): Flow<PayLoad<SheetDetail>> {
+        val years = MutableStateFlow<Set<Int>>(emptySet())
+        val sheet = page.onEach { load -> (load as? PayLoad.Ready)?.value?.manager?.request?.let { years.value = yearsOf(it.startDayKey, it.endDayKey) } }
+        val holidays: Flow<List<String>> = bankHolidays?.watch(flowOf(organization), years)?.mapLatest { it.dayKeys } ?: flowOf(emptyList())
+        val waited = flow { emit(false); delay(offlineWaitMs); emit(true) }
+        val reads: Flow<Read?> = combine(leave, readsEveryLeave, holidays, waited) { leave, every, days, late ->
+            if ((!leaveLoaded(leave) || every == null) && leave !is Live.RulesUnavailable && !late) null
+            else Read(leave, notLoaded = every != false && !(leaveLoaded(leave) && every == true), days)
+        }
+        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatest { (shown, read) ->
+            val request = (shown as? PayLoad.Ready)?.value?.manager?.request
+            if (shown !is PayLoad.Ready || request == null || read == null) return@mapLatest shown
+            val lines = if (read.leave is Live.RulesUnavailable) null else sheetLeaveLines(
+                engine, timeZone, (read.leave as? Live.Rows)?.items.orEmpty(), reviewedAccount(request), operatives, organization,
+                request.startDayKey, request.endDayKey, read.nonWorkingDayKeys,
+            )
+            shown.copy(value = shown.value.copy(reviewLeave = if (lines == null) ReviewLeave(rulesUnavailable = true) else ReviewLeave(lines, notLoaded = read.notLoaded)))
+        }
+    }
+
+    private data class Read(val leave: Live?, val notLoaded: Boolean, val nonWorkingDayKeys: List<String>)
 }

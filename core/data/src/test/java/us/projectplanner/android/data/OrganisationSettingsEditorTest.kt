@@ -24,6 +24,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.LineManagerReminderWords
 
 /*
  * The Organisation settings saves' routing (wave 6 slice 1) with a stand-in engine (WriteFakes.kt, OutboxFakes.kt). The
@@ -721,6 +722,42 @@ class OrganisationSettingsEditorTest {
         // No date ranges typed: the rule reads its default two, so there is still a current run.
         assertEquals(Answered("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), editor().payRunCurrent(payRuns.copy(ranges = emptyList()), "Europe/London"))
         assertNull(editor(engine(silent = setOf("activePaymentRunSummary"))).payRunCurrent(payRuns, "Europe/London"))
+    }
+
+    /** The words and numbers of the page's cards, as the packed rulebook has them (checked on the emulator in OrganisationSettingsRulesTest). */
+    private val pageWords = mapOf<String, (JsonArray) -> JsonElement>(
+        "LINE_MANAGER_REMINDER_DAYS_OPTIONS" to { _ -> json("""{"days":[1,2,3]}""")["days"]!! },
+        "LINE_MANAGER_REMINDER_LABEL" to { _ -> JsonPrimitive("LABEL") },
+        "LINE_MANAGER_REMINDER_DAYS_LABEL" to { _ -> JsonPrimitive("DAYS") },
+        "LINE_MANAGER_REMINDER_HELP" to { _ -> JsonPrimitive("HELP") },
+        "LINE_MANAGER_REMINDER_ADMIN_NOTE" to { _ -> JsonPrimitive("NOTE") },
+        "PAYE_PAYDAY_CONTROL_LABEL" to { _ -> JsonPrimitive("SET") },
+        "PAYE_PAYDAY_MIN" to { _ -> JsonPrimitive(3) },
+        "PAYE_PAYDAY_MAX" to { _ -> JsonPrimitive(5) },
+    )
+
+    @Test fun thePagesChoicesAndWordsAreTheRulebooks() = runTest {
+        val choices = editor(CannedEngine(builders + pageWords)).payRunChoices()!!
+        assertEquals(OrgChoice("friday", "Friday"), choices.weekdays[4])
+        assertEquals(listOf(1, 2, 3), choices.reminderDays)
+        assertEquals("every day of a month, in its words", (1..31).map { OrgChoice("$it", "${it}th") }, choices.monthDays)
+        assertEquals(LineManagerReminderWords("LABEL", "DAYS", "HELP", "NOTE"), choices.reminder)
+        assertEquals("the rulebook's own first and last day", "SET" to listOf(3, 4, 5), choices.payeLabel to choices.payeDays)
+        for (missing in pageWords.keys + "monthDayOrdinal" + "capitalizeTimesheetWeekday") {
+            assertNull("$missing has no answer", editor(CannedEngine(builders + pageWords - missing)).payRunChoices())
+        }
+    }
+
+    /** iOS `inlineValidationError`: the page's check of the unsaved choices is the one Save makes, asked before Save. */
+    @Test fun theUnsavedChoicesAreCheckedByTheRuleSaveUses() = runTest {
+        assertEquals(Answered<String>(null), editor().payRunCheck(payRuns))
+        val short = payRuns.copy(ranges = listOf("1" to "15", "16" to "30"))
+        assertEquals(Answered("Payment run 2 must end on day 31 so all days of the month are covered."), editor().payRunCheck(short))
+        val given = asked.getValue("validateInvoicingSettings").last()[0].jsonObject
+        assertEquals("days as numbers", JsonPrimitive(30), (given["paymentRunDateRanges"] as JsonArray)[1].jsonObject["endDay"])
+        assertEquals("date_ranges" to "specific_dates", given["paymentRunMode"]!!.jsonPrimitive.content to given["paymentDateMode"]!!.jsonPrimitive.content)
+        assertNull(editor(engine(silent = setOf("validateInvoicingSettings"))).payRunCheck(payRuns))
+        assertTrue("nothing is written", sink.written.isEmpty())
     }
 
     @Test fun anUnswitchedSaveStillWritesTheRulebooksSavedSettings() = runTest {

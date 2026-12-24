@@ -698,18 +698,25 @@ class OrganizationData(
 
     // MARK: Annual leave (iOS HolidayStore)
 
-    private val leavePlan: Flow<Planned> = combine(viewer, askRounds) { viewer, _ ->
+    /** `leaveQueryPlan`'s reads, with its own `readsEveryLeave` (null until it has answered). */
+    private val leavePlan: Flow<Pair<Planned, Boolean?>> = combine(viewer, askRounds) { viewer, _ ->
         when (viewer) {
-            ViewerState.Loading -> Planned.Loading
-            ViewerState.RulesUnavailable -> Planned.RulesUnavailable
+            ViewerState.Loading -> Planned.Loading to null
+            ViewerState.RulesUnavailable -> Planned.RulesUnavailable to null
             is ViewerState.Ready -> engine.leaveQueryPlan(
                 viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
-            )?.let { Planned.Ready(it, null) } ?: Planned.RulesUnavailable
+            )?.let { Planned.Ready(it.queries, null) to it.readsEveryLeave } ?: (Planned.RulesUnavailable to null)
         }
     }.distinctUntilChanged()
 
     /** Leave documents that arrived but none could be read keep the leave held (iOS HolidayStore.swift:452-460). */
-    val leave: Flow<Live?> = leavePlan.rows({ true }, refuseUnread = true) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
+    val leave: Flow<Live?> = leavePlan.map { it.first }.distinctUntilChanged().rows({ true }, refuseUnread = true) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
+
+    /**
+     * Whether [leave] is everybody's (`leaveQueryPlan`'s `readsEveryLeave`): false for a viewer who may read only their own, null
+     * while that is not known.
+     */
+    val readsEveryLeave: Flow<Boolean?> = leavePlan.map { it.second }.distinctUntilChanged()
 
     // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
 

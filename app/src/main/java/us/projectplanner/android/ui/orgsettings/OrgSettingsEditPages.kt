@@ -23,12 +23,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import us.projectplanner.android.ui.theme.PPColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -83,6 +87,7 @@ import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SaveNoteLine
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
+import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.settings.StickySaveBar
 import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.settings.ValueRow
@@ -594,29 +599,17 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
 // MARK: Payment runs & timesheets
 
 private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
-    val d = edit.payRuns ?: base.payRuns ?: return
+    val saved = base.payRuns ?: return
+    val d = edit.payRuns ?: saved
     val enabled = edit.saving == null
-    val weekdays = edit.payChoices?.weekdays.orEmpty()
-    // iOS `atAGlanceCard` (`currentRunLine` over the unsaved choices): the read-only page's card, from the draft.
-    item { GroupTitle(stringResource(R.string.org_pay_at_a_glance)) }
-    item {
-        SettingsCard {
-            val line = when (val glance = edit.payRunGlance) {
-                is PayRunGlance.Current -> stringResource(R.string.org_pay_current, glance.label)
-                PayRunGlance.NotConfigured -> stringResource(R.string.org_pay_not_configured)
-                PayRunGlance.RulesUnavailable -> stringResource(R.string.engine_failed)
-                null -> ""
-            }
-            Text(
-                line,
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                color = if (edit.payRunGlance == PayRunGlance.RulesUnavailable) PPInk.RedText else PPInk.Ink,
-                modifier = Modifier.padding(16.dp).testTag("$tag.current"),
-            )
-        }
-    }
-    item { SettingsFooter(stringResource(R.string.org_edit_pay_intro)) }
-    item { GroupTitle("1. " + stringResource(R.string.org_pay_how)) }
+    // Null: one of the rulebook's choices or words had no answer; the cards that need them say so.
+    val choices = edit.payChoices
+    val weekdays = choices?.weekdays.orEmpty()
+    val weekly = d.runMode == RUN_RECURRING
+    fun step(n: Int) = "$tag.step.$n"
+    // iOS `atAGlanceCard` (`currentRunLine` over the unsaved choices).
+    item { PayRunsGlanceCard(edit.payRunGlance, tag) }
+    item { NumberedStep(1, stringResource(R.string.org_pay_how), stringResource(R.string.org_edit_pay_how_detail), step(1)) }
     item {
         // iOS `paymentRunModeButton`: the two ways to run pay; choosing one asks `paymentRunSettingsAfterModeChange`.
         Column(Modifier.padding(horizontal = 16.dp)) {
@@ -627,78 +620,106 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
             Spacer(Modifier.heightIn(min = 10.dp))
             RunModeOption(
                 stringResource(R.string.org_pay_mode_recurring), stringResource(R.string.org_pay_mode_recurring_description),
-                stringResource(R.string.org_pay_mode_recurring_example), d.runMode == RUN_RECURRING, "$tag.mode.$RUN_RECURRING", enabled,
+                stringResource(R.string.org_pay_mode_recurring_example), weekly, "$tag.mode.$RUN_RECURRING", enabled,
             ) { actions.payRunMode(RUN_RECURRING) }
         }
     }
-    item { GroupTitle("2. " + stringResource(R.string.org_pay_periods)) }
+    item {
+        NumberedStep(
+            2, stringResource(R.string.org_pay_periods),
+            stringResource(if (weekly) R.string.org_edit_pay_periods_detail_recurring else R.string.org_edit_pay_periods_detail_ranges), step(2),
+        )
+    }
     item {
         SettingsCard {
-            if (d.runMode == RUN_RECURRING) {
-                ChoiceRow(stringResource(R.string.org_pay_start_day), weekdays, d.recurringStart, "$tag.start", enabled) { actions.payRuns(d.copy(recurringStart = it)) }
-                CardDivider()
-                ChoiceRow(stringResource(R.string.org_pay_end_day), weekdays, d.recurringEnd, "$tag.end", enabled) { actions.payRuns(d.copy(recurringEnd = it)) }
-            } else {
-                d.ranges.forEachIndexed { index, (start, end) ->
+            when {
+                choices == null -> NoRulesLine("$tag.periods.noRules")
+                weekly -> {
+                    ChoiceRow(stringResource(R.string.org_pay_start_day), weekdays, d.recurringStart, "$tag.start", enabled, valueColor = MenuBlue) { actions.payRuns(d.copy(recurringStart = it)) }
+                    ChoiceRow(stringResource(R.string.org_pay_end_day), weekdays, d.recurringEnd, "$tag.end", enabled, valueColor = MenuBlue) { actions.payRuns(d.copy(recurringEnd = it)) }
+                }
+                else -> d.ranges.forEachIndexed { index, (start, end) ->
                     if (index > 0) CardDivider()
-                    Text(stringResource(R.string.org_pay_run_n, index + 1), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(start = 16.dp, top = 10.dp))
                     fun withRange(pair: Pair<String, String>) = d.copy(ranges = d.ranges.toMutableList().also { it[index] = pair })
-                    NumberText(stringResource(R.string.org_edit_pay_start), start, "$tag.run.$index.start", enabled) { actions.payRuns(withRange(it to end)) }
-                    NumberText(stringResource(R.string.org_edit_pay_end), end, "$tag.run.$index.end", enabled) { actions.payRuns(withRange(start to it)) }
+                    RunDaysRow(
+                        index, choices.monthDays, start, end, "$tag.run.$index", enabled,
+                        onStart = { actions.payRuns(withRange(it to end)) }, onEnd = { actions.payRuns(withRange(start to it)) },
+                    )
                 }
             }
         }
     }
-    item { GroupTitle("3. " + stringResource(R.string.org_pay_day)) }
+    item { NumberedStep(3, stringResource(R.string.org_pay_day), stringResource(R.string.org_edit_pay_day_detail), step(3)) }
     item {
         SettingsCard {
             // The payment date setting goes with the run mode (`paymentRunSettingsAfterModeChange`); shown by its rows.
-            if (d.payDateMode == "specific_dates") {
-                repeat(maxOf(d.ranges.size, d.paymentDates.size)) { index ->
-                    NumberText(stringResource(R.string.org_pay_date_n, index + 1), d.paymentDates.getOrElse(index) { "" }, "$tag.payDate.$index", enabled) { actions.paymentDate(index, it) }
+            when {
+                choices == null -> NoRulesLine("$tag.payDay.noRules")
+                d.payDateMode == "specific_dates" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(maxOf(d.ranges.size, d.paymentDates.size)) { index ->
+                        DayBox(
+                            stringResource(R.string.org_pay_date_n, index + 1), choices.monthDays, d.paymentDates.getOrElse(index) { "" },
+                            "$tag.payDate.$index", enabled, Modifier.fillMaxWidth(),
+                        ) { actions.paymentDate(index, it) }
+                    }
                 }
-            } else {
-                ChoiceRow(stringResource(R.string.org_pay_day), weekdays, d.recurringPayDay, "$tag.payDay", enabled, onPick = actions.recurringPayDay)
+                else -> ChoiceRow(
+                    stringResource(R.string.org_edit_pay_day_recurring), weekdays.map { it.copy(title = stringResource(R.string.org_pay_every, it.title)) },
+                    d.recurringPayDay, "$tag.payDay", enabled, valueColor = MenuBlue, onPick = actions.recurringPayDay,
+                )
             }
         }
     }
     // iOS `timesheetSubmissionSection`: when timesheets are due and when people are reminded, for each run.
-    item { GroupTitle("4. " + stringResource(R.string.org_edit_deadline_title)) }
-    item { SettingsFooter(stringResource(if (d.runMode == RUN_RECURRING) R.string.org_edit_deadline_intro_recurring else R.string.org_edit_deadline_intro_ranges)) }
+    item {
+        NumberedStep(
+            4, stringResource(R.string.org_edit_deadline_title),
+            stringResource(if (weekly) R.string.org_edit_deadline_intro_recurring else R.string.org_edit_deadline_intro_ranges), step(4),
+        )
+    }
     item {
         SettingsCard {
             val deadlines = edit.deadlines
-            val rows = deadlines?.value.orEmpty()
+            // A weekly run's rows are picked from the rulebook's weekdays.
+            val rows = deadlines?.value.orEmpty().takeUnless { weekly && choices == null }.orEmpty()
             if (rows.isEmpty()) {
                 Text(
-                    stringResource(if (deadlines != null && deadlines.value == null) R.string.engine_failed else R.string.org_edit_deadline_empty),
+                    stringResource(if ((deadlines != null && deadlines.value == null) || (weekly && choices == null)) R.string.engine_failed else R.string.org_edit_deadline_empty),
                     style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.deadlines.empty"),
                 )
             }
             rows.forEachIndexed { index, row ->
                 if (index > 0) CardDivider()
-                DeadlineRowEditor(row, index, d.runMode == RUN_RECURRING, weekdays, edit.cutOffTimes.orEmpty(), enabled, actions, "$tag.deadline.$index")
+                DeadlineRowEditor(row, index, weekly, weekdays, edit.cutOffTimes.orEmpty(), enabled, actions, "$tag.deadline.$index")
             }
         }
     }
-    item { GroupTitle("5. " + stringResource(R.string.org_pay_line_manager)) }
+    // iOS `lineManagerReminderSection`: every word is the rulebook's (§4.5, 1.78.0).
+    item { NumberedStep(5, choices?.reminder?.label ?: stringResource(R.string.org_pay_line_manager), choices?.reminder?.help, step(5)) }
     item {
         SettingsCard {
-            ReminderRow(edit.payChoices?.reminderDays.orEmpty(), d.reminderDays, "$tag.reminder", enabled) { actions.payRuns(d.copy(reminderDays = it)) }
+            if (choices == null) NoRulesLine("$tag.reminder.noRules")
+            else {
+                ReminderRow(choices.reminder.daysLabel, choices.reminderDays, d.reminderDays, "$tag.reminder", enabled) { actions.payRuns(d.copy(reminderDays = it)) }
+                edit.reminderSummary?.let {
+                    Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp).testTag("$tag.reminderSummary"))
+                }
+                Text(
+                    choices.reminder.adminNote, style = SettingsText.Footnote, color = PPInk.Ink2,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("$tag.reminderNote"),
+                )
+            }
         }
     }
-    edit.reminderSummary?.let { item { SettingsFooter(it, "$tag.reminderSummary") } }
-    item { GroupTitle("6. " + stringResource(R.string.org_pay_note)) }
-    item { SettingsCard { EditField(stringResource(R.string.org_pay_note), d.note, "$tag.note", enabled, singleLine = false) { actions.payRuns(d.copy(note = it)) } } }
-    item { GroupTitle("7. " + stringResource(R.string.org_pay_paye)) }
+    item { NumberedStep(6, stringResource(R.string.org_pay_note), stringResource(R.string.org_edit_pay_note_detail), step(6)) }
+    item { SettingsCard { EditField(stringResource(R.string.org_pay_note), d.note, "$tag.note", enabled, singleLine = false, minLines = 4) { actions.payRuns(d.copy(note = it)) } } }
+    item { NumberedStep(7, stringResource(R.string.org_pay_paye), settings.payRuns.payeHelp, step(7)) }
     item {
-        SettingsCard {
-            Text(settings.payRuns.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
-            NumberText(stringResource(R.string.org_pay_paye), d.payePayday, "$tag.paye", enabled) { actions.payRuns(d.copy(payePayday = it)) }
-        }
+        if (choices == null) SettingsCard { NoRulesLine("$tag.paye.noRules") }
+        else PayePaydayCard(settings.payRuns, choices, saved.payePayday, d.payePayday, "$tag.paye", enabled) { actions.payRuns(d.copy(payePayday = it)) }
     }
-    item { SettingsFooter(stringResource(R.string.org_edit_paye_short_month)) }
-    item { SettingsFooter(stringResource(R.string.org_edit_paye_next)) }
+    // iOS: the check of the unsaved choices shows only while no save has said something itself.
+    edit.payRunCheck?.takeIf { edit.notes[OrgSettingsSave.PayRuns] == null }?.let { item { PayRunCheckBox(it, "$tag.check") } }
 }
 
 // MARK: Rows
@@ -745,6 +766,7 @@ private fun EditField(
     keyboard: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = true,
     padded: Boolean = true,
+    minLines: Int = 1,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -753,17 +775,13 @@ private fun EditField(
         label = { Text(label) },
         enabled = enabled,
         singleLine = singleLine,
+        minLines = minLines,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = (if (padded) Modifier.padding(horizontal = 16.dp, vertical = 6.dp) else Modifier).fillMaxWidth().testTag(tag),
     )
 }
-
-/** A whole-number field kept as typed; the rulebook checks it on Save. */
-@Composable
-private fun NumberText(label: String, value: String, tag: String, enabled: Boolean, onChange: (String) -> Unit) =
-    EditField(label, value, tag, enabled, KeyboardType.Number, onChange = onChange)
 
 internal fun typedNumber(text: String): JsonPrimitive {
     val t = text.trim()
@@ -797,18 +815,30 @@ private fun ChoiceRow(
     enabled: Boolean,
     /** What to show for a saved value that is not one of [choices]. */
     chosenTitle: String? = null,
+    /** iOS `dayMenuRow` and its like: the value in this colour, semibold, with the up and down arrows of a menu. */
+    valueColor: Color? = null,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val value = choices.firstOrNull { it.id == selected }?.title ?: chosenTitle ?: stringResource(R.string.org_edit_choose)
+    // A long title and its value do not fit beside each other in large text: a menu row puts the value under it.
+    val stacked = valueColor != null && LocalDensity.current.fontScale > 1.3f
     Box {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled && choices.isNotEmpty()) { open = true }
                 .padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            Spacer(Modifier.width(12.dp).weight(1f))
-            Text(choices.firstOrNull { it.id == selected }?.title ?: chosenTitle ?: stringResource(R.string.org_edit_choose), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            // A menu's value is a word or two and stays whole: on a small phone the title wraps beside it.
+            Column(if (valueColor != null) Modifier.weight(1f) else Modifier) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                if (stacked) MenuValue(value, valueColor, enabled)
+            }
+            if (!stacked) {
+                Spacer(if (valueColor != null) Modifier.width(12.dp) else Modifier.width(12.dp).weight(1f))
+                if (valueColor == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                else MenuValue(value, valueColor, enabled)
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { c ->
@@ -817,6 +847,19 @@ private fun ChoiceRow(
         }
     }
 }
+
+/** What a menu row has chosen, with the menu's up and down arrows: [color], or grey while it cannot be opened. */
+@Composable
+private fun MenuValue(value: String, color: Color?, enabled: Boolean) {
+    val shown = if (enabled && color != null) color else PPInk.Ink2
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown)
+        Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = shown, modifier = Modifier.padding(start = 6.dp).size(18.dp))
+    }
+}
+
+/** iOS `.foregroundStyle(PPColor.brand)` on a menu's value: the brand blue as words (known issue #23). */
+private val MenuBlue: Color get() = PPInk.textFor(PPColor.Brand)
 
 /** One run's timesheet deadline and reminder (iOS `timesheetRowEditor`). [times] are the half-hour choices; a stored time in between still shows. */
 @Composable
@@ -835,7 +878,7 @@ private fun DeadlineRowEditor(
     val paid = row.paidOn
     Column(Modifier.padding(top = 10.dp).testTag(tag)) {
         if (!weekly) {
-            Text(stringResource(R.string.org_pay_run_n, index + 1), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(horizontal = 16.dp))
+            RunPill(index, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
         }
         Text(
             when {
@@ -843,28 +886,31 @@ private fun DeadlineRowEditor(
                 weekly -> stringResource(R.string.org_edit_deadline_paid_every, paid)
                 else -> stringResource(R.string.org_edit_deadline_paid_on, paid)
             },
-            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp).testTag("$tag.paid"),
+            style = SettingsText.Body, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.padding(horizontal = 16.dp).testTag("$tag.paid"),
         )
         val by = stringResource(R.string.org_edit_deadline_by)
         val send = stringResource(R.string.org_edit_deadline_notify)
         if (weekly) {
-            ChoiceRow(by, weekdays, row.deadlineWeekday, "$tag.day", enabled) { actions.deadline(index, SheetDeadlineEdit(deadlineWeekday = it)) }
+            ChoiceRow(by, weekdays, row.deadlineWeekday, "$tag.day", enabled, valueColor = MenuBlue) { actions.deadline(index, SheetDeadlineEdit(deadlineWeekday = it)) }
         } else {
-            ChoiceRow(by, monthDays, row.deadlineDay.toString(), "$tag.day", enabled) { actions.deadline(index, SheetDeadlineEdit(deadlineDay = it.toIntOrNull())) }
+            ChoiceRow(by, monthDays, row.deadlineDay.toString(), "$tag.day", enabled, valueColor = MenuBlue) { actions.deadline(index, SheetDeadlineEdit(deadlineDay = it.toIntOrNull())) }
         }
-        ChoiceRow(stringResource(R.string.org_edit_deadline_time), times, row.deadlineMinutes.toString(), "$tag.time", enabled, chosenTitle = row.deadlineTime) {
+        ChoiceRow(stringResource(R.string.org_edit_deadline_time), times, row.deadlineMinutes.toString(), "$tag.time", enabled, chosenTitle = row.deadlineTime, valueColor = MenuBlue) {
             actions.deadline(index, SheetDeadlineEdit(deadlineMinutes = it.toIntOrNull()))
         }
         if (weekly) {
-            ChoiceRow(send, weekdays, row.notifyWeekday, "$tag.notifyDay", enabled) { actions.deadline(index, SheetDeadlineEdit(notifyWeekday = it)) }
+            ChoiceRow(send, weekdays, row.notifyWeekday, "$tag.notifyDay", enabled, valueColor = MenuBlue) { actions.deadline(index, SheetDeadlineEdit(notifyWeekday = it)) }
         } else {
-            ChoiceRow(send, monthDays, row.notifyDay.toString(), "$tag.notifyDay", enabled) { actions.deadline(index, SheetDeadlineEdit(notifyDay = it.toIntOrNull())) }
+            ChoiceRow(send, monthDays, row.notifyDay.toString(), "$tag.notifyDay", enabled, valueColor = MenuBlue) { actions.deadline(index, SheetDeadlineEdit(notifyDay = it.toIntOrNull())) }
         }
-        ChoiceRow(stringResource(R.string.org_edit_deadline_notify_time), times, row.notifyMinutes.toString(), "$tag.notifyTime", enabled, chosenTitle = row.notifyTime) {
+        ChoiceRow(stringResource(R.string.org_edit_deadline_notify_time), times, row.notifyMinutes.toString(), "$tag.notifyTime", enabled, chosenTitle = row.notifyTime, valueColor = MenuBlue) {
             actions.deadline(index, SheetDeadlineEdit(notifyMinutes = it.toIntOrNull()))
         }
         if (row.preview.isNotEmpty()) {
-            Text(row.preview, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("$tag.preview"))
+            Text(
+                row.preview, style = SettingsText.Subheadline, color = PPInk.Ink,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PPInk.Page).padding(10.dp).testTag("$tag.preview"),
+            )
         }
         if (row.customised) {
             TextButton(onClick = { actions.deadlineReset(index) }, enabled = enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.reset")) {
@@ -880,7 +926,7 @@ private fun DeadlineRowEditor(
 }
 
 @Composable
-private fun ReminderRow(options: List<Int>, selected: Int, tag: String, enabled: Boolean, onPick: (Int) -> Unit) {
+private fun ReminderRow(title: String, options: List<Int>, selected: Int, tag: String, enabled: Boolean, onPick: (Int) -> Unit) {
     val choices = options.map { OrgChoice(it.toString(), pluralStringResource(R.plurals.org_edit_pay_reminder_days, it, it)) }
-    ChoiceRow(stringResource(R.string.org_pay_line_manager), choices, selected.toString(), tag, enabled) { id -> id.toIntOrNull()?.let(onPick) }
+    ChoiceRow(title, choices, selected.toString(), tag, enabled, valueColor = PPInk.Ink) { id -> id.toIntOrNull()?.let(onPick) }
 }

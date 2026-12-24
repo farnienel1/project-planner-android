@@ -660,16 +660,8 @@ class WarningsData(
 
     /** What the cards' buttons need, from the lists this scan read: [rows] in [build]'s order. */
     private suspend fun context(read: ReadViewer, orgData: JsonObject, rows: List<Live.Rows>, active: List<WarningRow>): WarningsContext {
-        val stored = mapOf(BookingCollection.LABOUR to rows[4], BookingCollection.MANAGER_SCHEDULE to rows[5])
-        val bookings = HashMap<Pair<String, String>, JsonObject>()
-        val jobs = HashMap<Pair<String, String>, JsonObject>()
-        for (booking in active.filterIsInstance<ClashCard>().flatMap { it.bookings }) {
-            val key = booking.collection to booking.id
-            val list = stored[booking.collection] ?: continue
-            bookings[key] = list.stored.firstOrNull { it.id == booking.id }?.data ?: continue
-            val jobId = list.items.firstOrNull { it.text("id") == booking.id }?.let { sources.jobIdOf(it, booking.collection)?.value } ?: continue
-            for (job in rows[6].items) if (sources.sameId(job.text("id"), jobId) == true) { jobs[key] = job; break }
-        }
+        val lists = mapOf(BookingCollection.LABOUR to rows[4], BookingCollection.MANAGER_SCHEDULE to rows[5])
+        val (bookings, jobs) = engine.clashBookings(active.filterIsInstance<ClashCard>().flatMap { it.bookings }, lists, rows[6], sources::jobIdOf)
         return WarningsContext(
             viewer = read.viewer,
             viewerIds = (listOf(sources.session.uid) + (read.viewer["ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }).distinct(),
