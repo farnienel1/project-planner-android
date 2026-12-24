@@ -118,7 +118,7 @@ class SiteAuditSenderTest {
         "fileDeletePermission" to { a -> obj("allowed" to JsonPrimitive(mayDelete(a.toString()))) },
     )
 
-    private inner class Rig(test: TestScope, online: Boolean = true, var signedIn: String? = "u1", photoLimitMs: Long = SiteAuditSender.PHOTO_LIMIT_MS) {
+    private inner class Rig(test: TestScope, online: Boolean = true, var signedIn: String? = "u1", photoLimitMs: Long = SiteAuditSender.PHOTO_LIMIT_MS, retry: suspend (Int) -> Long? = { null }) {
         private val dispatcher = UnconfinedTestDispatcher(test.testScheduler)
         val engine = CannedEngine(answers())
         val sink = FakeSink()
@@ -136,7 +136,7 @@ class SiteAuditSenderTest {
                 override suspend fun serverOnly(path: String): DocumentRead = read
             },
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
-            drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs,
+            drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs, retryDelayMs = retry,
         )
 
         fun state(id: String = "A1") = sender.states.value[id]
@@ -245,6 +245,43 @@ class SiteAuditSenderTest {
         assertEquals(listOf("5000.jpg", "5001.jpg", "5001.jpg"), r.objects.puts.map { it.substringAfter("u1_") })
     }
 
+    /** iOS `OutboxRetryPolicy.shouldKeepRetrying` counts queued audits: a weak signal often never reports the connection going. */
+    @Test fun anAuditThatFailedIsTriedAgainOnTheTimerWithGrowingWaits() = runTest {
+        val minute = 60_000L
+        val r = Rig(this, retry = { pass -> listOf(1, 2, 5).getOrElse(pass) { 10 } * minute })
+        r.objects.failing = "5000.jpg"
+        r.link = { null }
+        r.sender.submit(session, r.draft(r.item("I1", 0)))
+        assertEquals(1, r.sender.waiting.value)
+        assertEquals(1, r.objects.puts.size)
+        advanceTimeBy(minute + 1)
+        assertEquals("after a minute", 2, r.objects.puts.size)
+        advanceTimeBy(minute)
+        assertEquals("then after two", 2, r.objects.puts.size)
+        advanceTimeBy(minute)
+        assertEquals(3, r.objects.puts.size)
+        r.online.value = false
+        advanceTimeBy(5 * minute)
+        assertEquals("not offline", 3, r.objects.puts.size)
+        r.objects.failing = null
+        r.link = { "https://files.test/$it" }
+        r.online.value = true
+        assertEquals("saved once the connection is back", SiteAuditSendState.Saved, r.state())
+        assertEquals(0, r.sender.waiting.value)
+        advanceTimeBy(60 * minute)
+        assertEquals("nothing waits: the timer has stopped", 4, r.objects.puts.size)
+    }
+
+    @Test fun retryNowTriesEveryWaitingAuditAndReturnsOnceTried() = runTest {
+        val r = Rig(this)
+        r.objects.failing = "5000.jpg"
+        r.link = { null }
+        r.sender.submit(session, r.draft(r.item("I1", 0)))
+        r.sender.sendAll()
+        assertEquals(2, r.objects.puts.size)
+        assertEquals(1, r.sender.waiting.value)
+    }
+
     /** Storage refuses a second photo at a name: when that very photo is there, the first answer was only lost. */
     @Test fun aPhotoThatIsAlreadyThereCountsAsSent() = runTest {
         val r = Rig(this)
@@ -349,7 +386,7 @@ class SiteAuditSenderTest {
         val other = SiteAuditDraftOwner("u2", "org1")
         r.drafts.save(other, r.draft().copy(id = "B1"))
         r.drafts.save(owner.copy(organizationId = "org2"), r.draft().copy(id = "A2"))
-        assertEquals(2, r.sender.draftCount())
+        assertEquals("the submitted one waits, the other is a draft", 1 to 1, r.sender.waiting.value to r.sender.draftCount())
         r.sender.clearOnSignOut()
         assertEquals(0, r.sender.draftCount())
         assertEquals(listOf("5000.jpg", "5001.jpg"), r.objects.deletes.map { it.substringAfter("u1_") })

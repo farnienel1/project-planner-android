@@ -9,8 +9,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -21,7 +24,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.AlsoWaiting
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OutboxRetryTimer
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
@@ -119,7 +124,9 @@ interface SiteAuditSending {
  *    `writeMetadataFields(uid, 'android')`, only when `siteAudits/{id}` is not there yet. So a lost answer or a second try
  *    never writes it again over what somebody has changed since.
  * 4. **Saved**, the copy on the phone goes. Anything else keeps it as not sent, with Retry and Discard. It is also tried
- *    again when the connection returns and when that person opens the app ([sendWaiting]). One audit at a time.
+ *    again when the connection returns, when that person opens the app ([sendWaiting]) and, while the app is open and online,
+ *    on the queue's own timer ([OutboxRetryTimer]; iOS `OutboxRetryPolicy.shouldKeepRetrying` counts queued audits too): a
+ *    weak signal often never reports the connection going. One audit at a time.
  *
  * Discard deletes the photos already up only where `fileDeletePermission` allows and only when the server says the audit
  * was not saved. Photos and documents are only ever sent as the person who made the audit ([signedIn]).
@@ -138,7 +145,9 @@ class SiteAuditSender(
     private val signedIn: () -> String?,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val photoLimitMs: Long = PHOTO_LIMIT_MS,
-) : SiteAuditSending {
+    /** The wait before timer pass n (`offlineRetryDelaySeconds`), in milliseconds; null without an answer. */
+    retryDelayMs: suspend (pass: Int) -> Long? = { null },
+) : SiteAuditSending, AlsoWaiting {
     private val _states = MutableStateFlow<Map<String, SiteAuditSendState>>(emptyMap())
     override val states: StateFlow<Map<String, SiteAuditSendState>> = _states
 
@@ -151,8 +160,19 @@ class SiteAuditSender(
     /** Who [sendWaiting] was last called for: tried again when the connection returns. */
     @Volatile private var session: Session? = null
 
+    /** Submitted and not saved yet, those being sent now included, so the timer's waits grow over failed tries. */
+    override val waiting: StateFlow<Int> = _states.map { states -> states.values.count { it != SiteAuditSendState.Saved } }
+        .stateIn(scope, SharingStarted.Eagerly, 0)
+
     init {
         scope.launch { online.collect { if (it) session?.let(::sendWaiting) } }
+        OutboxRetryTimer(waiting, online, retryDelayMs) { session?.let(::sendWaiting) }.start(scope)
+    }
+
+    override suspend fun sendAll() {
+        val open = session ?: return
+        sendEach(open)
+        synchronized(sends) { sends.values.toList() }.joinAll()
     }
 
     override fun drafts(session: Session): Flow<List<SiteAuditDraft>> = store.drafts(SiteAuditDraftOwner(session))
@@ -220,10 +240,12 @@ class SiteAuditSender(
         this.session = session
         scope.launch {
             store.sweep(SiteAuditDraftOwner(session), nowMs() - DAY_MS)
-            store.drafts(SiteAuditDraftOwner(session)).first().filter { it.submitted }
-                .forEach { start(session, it.id, SyncWriteTrigger.OFFLINE_REPLAY) }
+            sendEach(session)
         }
     }
+
+    private suspend fun sendEach(session: Session) = store.drafts(SiteAuditDraftOwner(session)).first().filter { it.submitted }
+        .forEach { start(session, it.id, SyncWriteTrigger.OFFLINE_REPLAY) }
 
     private fun start(session: Session, id: String, trigger: String) {
         synchronized(sends) {
@@ -376,8 +398,11 @@ class SiteAuditSender(
         synchronized(sends) { sends[id] }?.cancelAndJoin()
     }
 
-    /** How many drafts the person signed in has on this phone: what their sign-out deletes (`signOutConfirmationText`). */
-    suspend fun draftCount(): Int = signedIn()?.let { store.count(it) } ?: 0
+    /**
+     * How many drafts the person signed in has on this phone: what their sign-out deletes (`signOutConfirmationText`). A
+     * submitted audit in [waiting] is counted there, so it is not said twice.
+     */
+    suspend fun draftCount(): Int = signedIn()?.let { (store.count(it) - waiting.value).coerceAtLeast(0) } ?: 0
 
     /**
      * A sign-out the person chose, before Firebase signs out (RULEBOOK §29 "Sign-out and old copies"): sends stop, and every
