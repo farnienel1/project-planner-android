@@ -277,9 +277,11 @@ data class SheetDetail(
     val currencySymbol: String = "",
     /**
      * Signing the person's own sheet ([OwnSheetSigning]): only the signed-in person's own `users/{uid}` sheet. Null on a
-     * reviewer's page, and on a sheet kept under an older login id of theirs (known issue #575).
+     * reviewer's page, and on a sheet kept under an older login id of theirs ([signElsewhere]).
      */
     val signing: SheetSigning? = null,
+    /** The person's own sheet, kept under an older login id of theirs: Android can't sign it (known issue #575), and the page says so. */
+    val signElsewhere: Boolean = false,
     /** When each signature was made (`parseTimesheetStatusFields`), shown in the organisation's zone. */
     val operativeSignedAtMs: Double? = null,
     val managerSignedAtMs: Double? = null,
@@ -879,6 +881,7 @@ class PayData(
                     rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read, revision,
                     // Only the signed-in person's own users id is signed for here (known issue #575: an older login id).
                     signerIds = myIds.takeIf { own && personId == session.uid },
+                    signElsewhere = own && personId != session.uid,
                 )
             }
     }.distinctUntilChanged()
@@ -986,7 +989,7 @@ class PayData(
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
         payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
-        signerIds: List<String>? = null,
+        signerIds: List<String>? = null, signElsewhere: Boolean = false,
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
@@ -1115,6 +1118,7 @@ class PayData(
                 labour = labour,
                 currencySymbol = symbol,
                 signing = signing,
+                signElsewhere = signElsewhere,
                 operativeSignedAtMs = (fields["operativeSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 managerSignedAtMs = (fields["managerSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 timeZone = zone,

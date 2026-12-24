@@ -28,8 +28,8 @@ class InboxTargetTest {
         assertEquals(InboxTarget.Tab("AnnualLeave"), inboxTarget(destination("kind" to "annualLeavePending")))
     }
 
-    /** Clients is not built on Android: its notices open nothing (never a "coming later" page). */
-    @Test fun clientsOpensNothingWhileThePageIsNotBuilt() {
-        assertEquals(null, inboxTarget(destination("kind" to "clients")))
+    /** Clients is not built on Android: its notices say where to look (never a "coming later" page). */
+    @Test fun clientsSaysWhereToLookWhileThePageIsNotBuilt() {
+        assertEquals(InboxTarget.ClientsElsewhere, inboxTarget(destination("kind" to "clients")))
     }
 }

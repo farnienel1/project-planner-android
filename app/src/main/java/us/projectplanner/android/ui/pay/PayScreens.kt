@@ -773,6 +773,8 @@ internal fun SheetContent(
                             )
                         } else {
                             Text(stringResource(R.string.pay_operative_not_signed), color = PPInk.AmberText, modifier = Modifier.testTag("pay.sheet.notSigned"))
+                            // Kept under a login they had before: no button here (known issue #575), so the page says where to sign.
+                            if (sheet.signElsewhere) Text(stringResource(R.string.pay_sign_elsewhere), color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.signElsewhere"))
                         }
                         if (sheet.managerSigned) {
                             Text(
