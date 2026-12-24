@@ -13,6 +13,7 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
@@ -74,6 +75,7 @@ import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.OrganisationSettingsEditor
 import us.projectplanner.android.data.OrgSettingsSaves
+import us.projectplanner.android.data.HealthSafetyUploads
 import us.projectplanner.android.data.HttpDownloader
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.StoredFileFetcher
@@ -100,13 +102,16 @@ import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.MaterialLineEditor
+import us.projectplanner.android.data.MaterialNotifier
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
+import us.projectplanner.android.data.TaskNotifier
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.ToolboxIssuer
+import us.projectplanner.android.data.ToolboxRecipientRemover
 import us.projectplanner.android.data.ToolboxReminderSender
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
@@ -121,6 +126,9 @@ import us.projectplanner.android.data.offline.OfflineSyncResultStore
 import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
 import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
+import us.projectplanner.android.data.reminders.LocalReminderSchedule
+import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
+import us.projectplanner.android.ui.reminders.AndroidReminderPoster
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
@@ -135,6 +143,7 @@ import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.QualificationsEditor
 import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
@@ -155,8 +164,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.rulebook.lastSeenTimings
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.data.VariationEditor
 import us.projectplanner.android.data.VariationNotices
@@ -223,6 +234,11 @@ object DataModule {
         currentUid = { Firebase.auth.currentUser?.uid },
     )
 
+    /** Whether a push that arrives while the app is open is shown (parity A15). */
+    @Provides @Singleton
+    fun provideOpenAppPush(engine: RulebookEngine, reader: DocumentReader): OpenAppPush =
+        OpenAppPush(engine, reader) { Firebase.auth.currentUser?.uid }
+
     @Provides @Singleton
     fun provideDocumentReader(): DocumentReader = FirestoreDocumentReader(Firebase.firestore)
 
@@ -235,7 +251,17 @@ object DataModule {
         reader: DocumentReader,
         store: SessionStore,
         legalPack: LegalPack,
-    ): SessionRepository = SessionRepository(engine, reader, store, legalPack.version)
+        memberships: OrganizationMemberships,
+    ): SessionRepository = SessionRepository(engine, reader, store, legalPack.version, companies = { uid, id -> memberships.load(uid, id, null) })
+
+    /** Follows the open session's own documents, so changed access shows at once (known issue #93). Read only. */
+    @Provides @Singleton
+    fun provideSessionAccessWatch(
+        engine: RulebookEngine,
+        listener: PlannedListener,
+        reader: DocumentReader,
+        sessions: SessionRepository,
+    ): SessionAccessWatch = SessionAccessWatch(engine, listener, reader, sessions::reopen)
 
     /** The reads that find a person's companies (iOS `fetchOrganizationsForCurrentUser`). */
     @Provides @Singleton
@@ -479,9 +505,12 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
         lateRefusals: LateRefusals,
+        replayer: OutboxReplayer,
     ): OwnLeaveChanger = OwnLeaveChanger(
         engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         lateRefused = lateRefusals::refused,
+        // A request made without a signal is taken out of this phone's queue, never sent (known issue #382).
+        queued = replayer,
     )
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
@@ -554,6 +583,15 @@ object DataModule {
     fun provideAppIconNumber(@ApplicationContext context: Context): AppIconNumber =
         AppIconNumber(AndroidPostedNotifications(context))
 
+    /** The reminders this phone sets on itself (parity A77), kept in the app's private files across restarts. */
+    @Provides @Singleton
+    fun provideLocalReminderSchedule(@ApplicationContext context: Context, iconNumber: AppIconNumber): LocalReminderSchedule =
+        LocalReminderSchedule(
+            AtomicOutboxFile(File(context.filesDir, "phone-reminders.json")),
+            AndroidReminderAlarm(context),
+            AndroidReminderPoster(context, iconNumber),
+        )
+
     /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
     @Provides @Singleton
     fun provideOfflineSyncControl(
@@ -614,6 +652,7 @@ object DataModule {
     /**
      * A job's material lines (parity A48): Add material, Edit material and Delete, online only, through
      * `materialQuantityError`, `materialContentError`, `materialLineFields`, `materialLineWriteFields` and the writer.
+     * "Material added" goes to the job's managers once a new line is saved ([MaterialNotifier]).
      */
     @Provides @Singleton
     fun provideMaterialLineEditor(
@@ -621,7 +660,20 @@ object DataModule {
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
-    ): MaterialLineEditor = MaterialLineEditor(engine, writer, reader, connectivity.isOnline)
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): MaterialLineEditor = MaterialLineEditor(
+        engine, writer, reader, connectivity.isOnline,
+        MaterialNotifier(
+            engine = engine,
+            context = replayContext,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            log = { Log.w("MaterialNotices", it) },
+        ),
+    )
 
     /**
      * Signing a toolbox talk or RAMS (parity A54): `healthSafetySignatureWriteFields` through the writer, allowed offline
@@ -659,6 +711,25 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
     ): ToolboxReminderSender = ToolboxReminderSender(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * A new RAMS, H&S document or company toolbox talk on a job (parity A54; iOS `uploadHealthSafetyFile` and
+     * `saveHealthSafetyData`): online only, through `healthSafetyFileStoragePath` and `healthSafetyDocumentWriteFields`.
+     */
+    @Provides @Singleton
+    fun provideHealthSafetyUploads(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): HealthSafetyUploads = HealthSafetyUploads(engine, writer, reader, uploader, links, gate, connectivity.isOnline)
+
+    /** One person taken off a scheduled toolbox talk (known issue #580; iOS `removeRecipient`). */
+    @Provides @Singleton
+    fun provideToolboxRecipientRemover(engine: RulebookEngine, writer: FirestoreWriter): ToolboxRecipientRemover = ToolboxRecipientRemover(engine, writer)
 
     /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,
@@ -813,6 +884,7 @@ object DataModule {
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through
      * the rulebook's `taskAccess`, `taskFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
+     * "New Task Assigned" and "Task Completed" go out once the task is saved ([TaskNotifier]).
      */
     @Provides @Singleton
     fun provideTaskEditor(
@@ -820,7 +892,20 @@ object DataModule {
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
-    ): TaskEditor = TaskEditor(engine, writer, reader, connectivity.isOnline)
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): TaskEditor = TaskEditor(
+        engine, writer, reader, connectivity.isOnline,
+        TaskNotifier(
+            engine = engine,
+            context = replayContext,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            log = { Log.w("TaskNotices", it) },
+        ),
+    )
 
     /** The catalogue CSV download and the picked file's checks (parity A50), read on the phone only. */
     @Provides @Singleton
@@ -935,8 +1020,8 @@ object DataModule {
      * device-owned write (RULEBOOK §1) through [FirestoreWriter.deviceOwnedTransaction].
      */
     @Provides @Singleton
-    fun provideLastSeenHeartbeat(writer: FirestoreWriter): LastSeenHeartbeat =
-        LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) })
+    fun provideLastSeenHeartbeat(writer: FirestoreWriter, engine: RulebookEngine): LastSeenHeartbeat =
+        LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) }, timings = { engine.lastSeenTimings() })
 
     /**
      * Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`), and on the
@@ -1161,6 +1246,21 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
     ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /** A person's qualifications, expiry dates and certificates, and deleting from the company's library (parity A59): online only. */
+    @Provides @Singleton
+    fun provideQualificationsEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): QualificationsEditor = QualificationsEditor(
+        engine, writer, reader, uploader, links, gate, connectivity.isOnline,
+        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A held qualifications save failed", it) },
+    )
 
     /**
      * My Profile's photo Change (parity A18, RULEBOOK §12 P58; iOS `UserStore.updateUserProfilePhoto`): the shared upload

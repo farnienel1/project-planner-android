@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Help
@@ -28,7 +30,7 @@ import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Construction
@@ -73,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -97,10 +100,13 @@ import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
+import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.theme.ppDynamic
 
 // Home's Quick actions (iOS `HomeView.quickActionsHeaderRow`, `quickActionsIconGrid`, `quickActionCustomizeTile`,
 // `HomeQuickActionAddSheet`, `PPQuickActionTile`) and the admins' task-limit banner (`taskLimitWarningBanner`). Drawing
@@ -440,63 +446,77 @@ private fun QuickActionTile(
 @Composable
 internal fun HomeQuickActionAddSheetHost(addable: List<HomeQuickTile>, onPick: (String) -> Unit, onCancel: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheet, containerColor = PPInk.Page, modifier = Modifier.testTag("homeQuickActionAdd")) {
+    ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheet, containerColor = PPInk.Page, dragHandle = null, modifier = Modifier.testTag("homeQuickActionAdd")) {
         HomeQuickActionAddContent(addable, onPick, onCancel)
     }
 }
 
 /**
- * The "+" sheet's content: a list of the tiles (the rulebook's words on one line, the tile's symbol), each adding it at
- * the end; with none left, iOS's "No more actions".
+ * The "+" sheet's content (iOS `HomeQuickActionAddSheet`): Cancel, the large title, then a list of the tiles (the
+ * rulebook's words on one line beside the tile's plain symbol in its own colour), each adding it at the end; with none
+ * left, iOS's "No more actions".
  */
 @Composable
 internal fun HomeQuickActionAddContent(addable: List<HomeQuickTile>, onPick: (String) -> Unit, onCancel: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCancel, modifier = Modifier.testTag("homeQuickActionAdd.cancel")) { Text(stringResource(R.string.cancel)) }
-            Text(
-                stringResource(R.string.home_quick_add_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = PPInk.Ink,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("homeQuickActionAdd.title"),
-            )
-            // Balances Cancel so the title sits in the middle, as iOS's inline title.
-            Spacer(Modifier.width(72.dp))
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        TextButton(onClick = onCancel, modifier = Modifier.padding(horizontal = 4.dp).testTag("homeQuickActionAdd.cancel")) {
+            Text(stringResource(R.string.cancel), style = SettingsText.Body)
         }
+        Text(
+            stringResource(R.string.home_quick_add_title),
+            style = SettingsText.LargeTitle.copy(fontFamily = null),
+            color = PPInk.Ink,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp).testTag("homeQuickActionAdd.title"),
+        )
         if (addable.isEmpty()) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp).testTag("homeQuickActionAdd.empty"),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(40.dp))
-                Text(stringResource(R.string.home_quick_add_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                Text(stringResource(R.string.home_quick_add_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                Icon(Icons.Rounded.CheckCircleOutline, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(48.dp))
+                Text(stringResource(R.string.home_quick_add_empty_title), style = SettingsText.Title2, color = PPInk.Ink, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.home_quick_add_empty_body), style = SettingsText.Subheadline, color = PPInk.Ink2, textAlign = TextAlign.Center)
             }
         } else {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                addable.forEach { tile ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.Card)) {
+                addable.forEachIndexed { index, tile ->
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = 48.dp)
                             .clickable(role = Role.Button, onClick = { onPick(tile.id) })
-                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                             .testTag("homeQuickActionAdd.${tile.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconTile(quickActionIcon(tile.id), quickActionFamily(tile.id), size = 31.dp)
-                        Spacer(Modifier.width(13.dp))
-                        Text(spokenTitle(tile.title), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+                        Icon(quickActionIcon(tile.id), contentDescription = null, tint = quickActionTint(tile.id), modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Text(spokenTitle(tile.title), style = SettingsText.Body, color = PPInk.Ink)
                     }
+                    if (index < addable.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(0.5.dp).background(PPSystem.Separator))
                 }
             }
         }
     }
+}
+
+/**
+ * iOS `HomeQuickActionRegistry`'s fixed colour of a tile's symbol in the "+" list. They are dark colours, drawn lighter
+ * in dark mode so each symbol still stands out from its row.
+ */
+@Composable
+private fun quickActionTint(id: String): Color {
+    val light = when (id) {
+        "staff-daily", "staff-managers", "staff-add-user" -> Color(0xFF534AB7)
+        "op-projects", "staff-projects", "staff-operatives", "staff-map", "staff-create-project", "staff-job-types" -> Color(0xFF0F6E56)
+        "op-small", "staff-small", "staff-create-small" -> Color(0xFF854F0B)
+        "op-schedule", "staff-schedule" -> Color(0xFF993556)
+        "op-leave", "staff-leave" -> Color(0xFF993C1D)
+        "op-settings", "staff-settings", "staff-subs", "staff-wholesalers", "staff-help" -> Color(0xFF6B737D)
+        else -> Color(0xFF185FA5)
+    }
+    return ppDynamic(light, lerp(light, Color.White, 0.45f))
 }
 
 /** iOS's first-time "Quick actions" alert when Customise opens. */

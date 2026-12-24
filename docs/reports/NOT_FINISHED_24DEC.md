@@ -12,7 +12,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Changing a whole group booking in one go: change it on the iPhone, or change each booking on Android (92, 139).
 - Choosing people by trade when you book: search for the trade instead, or use the iPhone (139).
 - The figures for the week at the top of My Schedule (bookings, hours, days booked): see them on the iPhone (330).
-- A booking changed without a signal shows "Pending sync" and its old details until it is sent; the iPhone shows the change at once (53).
+- A booking changed without a signal says what will change under its old details; the iPhone moves the booking at once. Its hours and totals change once it is sent (53).
 
 ## Warnings
 - Deleting a clashing booking straight from the warning: delete it from the schedule (67).
@@ -26,7 +26,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - "Remaining after" on a request, and "Days booked" for the team: see them on the iPhone (482).
 - Changing a person's allowance from the leave report: use the iPhone or web app, or "Adjust leave for this year" on the person's leave page (28).
 - Changing the company's leave defaults: use the iPhone or web app (73).
-- Taking back a request made without a signal, before it is sent: wait until it is sent (382).
 
 ## Timesheets and pay
 - The line manager's sign-off: use the iPhone or web app (152).
@@ -40,8 +39,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The list of a timesheet's earlier versions: use the iPhone or web app (623).
 - Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
-- With the "enforced reads" switch on, an operative who has two people records on one email may see no bookings and can't sign their
-  timesheet, on the iPhone too: use the web app, and check the timesheet for missing days (722).
+- An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
+  apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
   have them sign before you change their level (733).
 - Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
@@ -50,9 +49,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## Health & Safety
 - Downloading a Library talk or the blank template as a PDF: use the iPhone or web app (650).
 - A signed talk as a PDF: use the iPhone or web app (371).
-- Reading a library talk as a page before you sign it: use the iPhone or web app (260).
-- Uploading a talk, a RAMS or another document: use the iPhone or web app (372, 374).
-- Taking one person off a scheduled talk: use the iPhone, or remove the talk and issue it again (580).
+- Sending a new RAMS out to be signed: use the iPhone (706).
 
 ## Site audits and the map
 - Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).
@@ -90,9 +87,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
-- Adding, changing or removing qualifications, expiry dates and certificates: use the iPhone or web app (252).
+- Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
 - Adding or changing a sub contractor and its operatives: use the iPhone or web app (76, 630).
 - Sending a failed set-up email again: use the iPhone or web app (151).
+- Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 
 ## Company settings
 - The time of the material cut-off: use the iPhone or web app (73).
@@ -100,20 +98,16 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
 
 ## The phone itself
-- Reminders for the material cut-off and for deadlines: only the iPhone app sends them, and it sets a deadline's only once
-  somebody opens that job's Deadlines on an iPhone (156, 600, 630).
-- The number of unread notices on the app's icon when a push arrives: open the app (81).
+- The reminder to submit your timesheet: only the iPhone app sends it (156). The material cut-off, a qualification about to run
+  out and deadlines now remind on an Android phone too, once each person has opened the app there; they may come a few minutes
+  late, and a deadline's reminder is not listed in Notifications (665, 666, 667, 668).
+- The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
 - The app's real icon is still to come from you, before testers get the build (6).
 
 ## Still visible but not working
 **On the screen, and nothing explains it**
-1. Payrun Snapshot: a timesheet whose bookings changed after signing still says "Signed" (70).
-2. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
-3. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
+1. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
 
 **Works, but somebody is not told, and the screen doesn't say so**
-4. A new or finished task: the people on it get no notice (154).
-5. A material added to a job: its managers get no notice (240).
-6. A decision on leave: the person is told, their other line managers are not (203).
-7. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
-8. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
+2. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
+3. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).

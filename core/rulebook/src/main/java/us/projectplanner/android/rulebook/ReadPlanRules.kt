@@ -93,8 +93,17 @@ sealed interface PlannedQuery {
     /** Single documents by id (an operative's jobs). */
     data class Documents(override val collection: String, val ids: List<String>) : PlannedQuery
 
-    /** `field in values` (or `==` when [op] is "=="). */
-    data class Where(override val collection: String, val field: String, val op: String, val values: List<String>) : PlannedQuery
+    /** `field in values` (or `==` when [op] is "=="), all of them or only the [newest]. */
+    data class Where(
+        override val collection: String,
+        val field: String,
+        val op: String,
+        val values: List<String>,
+        val newest: Newest? = null,
+    ) : PlannedQuery
+
+    /** Only the [limit] newest rows by the stored moment [field], newest first (the inbox: RULEBOOK §1 "newest 150 rows"). */
+    data class Newest(val field: String, val limit: Int)
 
     /** `a in [...] OR b in [...]` (own leave). Parts with no values are left out by the caller. */
     data class AnyOf(override val collection: String, val parts: List<Pair<String, List<String>>>) : PlannedQuery

@@ -59,6 +59,11 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /**
+     * A notice's job, found first, then its page and section (iOS `openWorkCatalogueDetail`): args `id` (a job) or
+     * `variation` (a variation of it), `section` (a `JobTile` name) and, when the notice says it, `kind`.
+     */
+    const val NOTICE_JOB = "noticeJob"
     /** Create project / Create small works (A40): arg `kind` (`projects` or `smallWorks`). */
     const val JOB_CREATE = "jobCreate"
     /** Edit a project or small work (A40): args `id` and `kind`. */
@@ -90,6 +95,8 @@ object Routes {
     const val PERSON = "person"
     /** Edit user (parity A56): arg `id` (users document id), opened from the profile summary's Edit profile. */
     const val EDIT_USER = "editUser"
+    /** Someone else's qualifications, from Edit user (parity A59): arg `id` (users document id). */
+    const val PERSON_QUALIFICATIONS = "personQualifications"
     /** Pay (ui/pay): My Timesheets. */
     const val MY_TIMESHEETS = "myTimesheets"
     /** One timesheet, read only: args `doc` (a rulebook id), `person`, `start`, `end`. */

@@ -47,7 +47,7 @@
     <string name="deadline_form_critical">On the critical path</string>
     <string name="deadline_form_critical_why">Slipping this pushes the whole programme</string>
     <string name="deadline_form_remind">Remind me</string>
-    <string name="deadline_form_remind_why">2 days before, and on the day. The iPhone app sends these; Android does not yet.</string>
+    <string name="deadline_form_remind_why">2 days before, and on the day</string>
     <string name="deadline_form_add">Add deadline</string>
     <string name="deadline_form_save">Save changes</string>
     <string name="deadline_form_saving">Saving…</string>

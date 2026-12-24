@@ -39,7 +39,7 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 /*
  * The manager's Library tab and a talk's own page (parity A54). iOS: `ProjectHealthSafetyView.swift` `managerLibrary`
  * (:1609) and `HSToolboxTalkDetailView` (:2335), `HSComponents.swift` `HSLibraryRow`. The list, chips, count and words are
- * `toolboxTalkPicker`'s. Not here: a talk as a PDF and the blank template (web proposal P471), and uploading a talk (P473).
+ * `toolboxTalkPicker`'s. Not here: a talk as a PDF and the blank template (web proposal P471).
  */
 
 /** What the Library tab shows and does; [page] is loading until the tab is opened. */

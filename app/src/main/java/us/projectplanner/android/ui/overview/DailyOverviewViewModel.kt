@@ -79,6 +79,8 @@ import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.effectivePermissions
 import java.time.Instant
 import javax.inject.Inject
+import us.projectplanner.android.ui.booking.PendingChangeUi
+import us.projectplanner.android.ui.booking.pendingChange
 
 /** What the Daily Overview screen and Home's today card show. */
 sealed interface OverviewUi {
@@ -373,7 +375,7 @@ class DailyOverviewViewModel @Inject constructor(
                 if (slot == Slot.HISTORIC) shownHistoric = session to state else shown = session to state
                 editableRows(session, state)
             } else emptySet()
-            val pendingRows = if (withEdits) pendingRows(session, state, queued) else emptySet()
+            val pendingRows = if (withEdits) pendingRows(session, state, queued) else emptyMap()
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
             val pendingLabel = if (pendingRows.isEmpty()) null else engine.offlinePendingSyncLabel()
             // No label or no hours texts (`formatOverviewHours` inside `dailyOverviewDay`): "Couldn't load the rules".
@@ -381,19 +383,20 @@ class DailyOverviewViewModel @Inject constructor(
             // cards' "Book labour" is `canScheduleOperatives`. No answer: no button. A viewer whose warning scope cannot
             // list unbooked labour is told so on the page (`warningScopeListsUnbookedLabour`, 1.146.0).
             val canBookLabour = withEdits && engine.canScheduleOperatives(session.userDocument) == true
-            val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel, canBookLabour) }
+            val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows.keys, pendingLabel, canBookLabour) }
+                ?.copy(pendingChanges = if (pendingLabel == null) emptyMap() else pendingChanges(pendingRows, queued))
             if (view == null) OverviewUi.RulesUnavailable else OverviewUi.Ready(view)
         }
     }
 
     /**
-     * The rows (their `id`) whose stored booking still has a change on this phone the server has not confirmed (RULEBOOK
-     * §2 "Pending sync"), as iOS `DailyOverviewView` marks them: By project labour and manager rows
+     * The rows (their `id`, with the booking's) whose stored booking still has a change on this phone the server has not
+     * confirmed (RULEBOOK §2 "Pending sync"), as iOS `DailyOverviewView` marks them: By project labour and manager rows
      * (`PendingSyncIndicator(booking:)` / `(managerBooking:)`), and the manager rows of Other and Site survey
      * (`managerBookingRevampRow`). A row whose stored booking is not loaded, or a firm's row, has no mark.
      */
-    private fun pendingRows(session: Session, state: DailyOverviewState.Ready, queued: BookingPendingSync): Set<String> {
-        val out = HashSet<String>()
+    private fun pendingRows(session: Session, state: DailyOverviewState.Ready, queued: BookingPendingSync): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
         fun mark(row: JsonObject, labourToo: Boolean) {
             val rowId = row.text("id") ?: return
             val bookingId = row.text("bookingId") ?: return
@@ -402,11 +405,18 @@ class DailyOverviewViewModel @Inject constructor(
                 "manager" -> BookingCollection.MANAGER_SCHEDULE.takeIf { bookingId in state.managerDocuments }
                 else -> null
             } ?: return
-            if (queued.isPending(session.organizationId, collection, bookingId)) out += rowId
+            if (queued.isPending(session.organizationId, collection, bookingId)) out[rowId] = bookingId
         }
         for (card in state.day.objects("jobCards")) for (row in card.objects("people")) mark(row, labourToo = true)
         for (group in state.day.objects("otherGroups")) for (row in group.objects("rows")) mark(row, labourToo = false)
         for (row in state.day.objects("siteSurveyRows")) mark(row, labourToo = false)
+        return out
+    }
+
+    /** What the queue will do to each pending row's booking, by row `id` ([PendingChangeUi]). */
+    private suspend fun pendingChanges(rows: Map<String, String>, queued: BookingPendingSync): Map<String, PendingChangeUi> {
+        val out = HashMap<String, PendingChangeUi>()
+        for ((rowId, bookingId) in rows) engine.pendingChange(queued.change(bookingId))?.let { out[rowId] = it }
         return out
     }
 
@@ -477,7 +487,7 @@ class DailyOverviewViewModel @Inject constructor(
 
     private suspend fun open(rowId: String, siteSurveyPlace: String, historic: Boolean) {
         val (session, state) = (if (historic) shownHistoric else shown) ?: return
-        val edit = editRows(state).firstOrNull { it.row.text("id") == rowId } ?: return
+        val edit = editRows(state).firstOrNull { it.row.text("id") == rowId }?.let { it.copy(booking = bookingEditor.withUnsentEdits(session, it.booking)) } ?: return
         val viewer = state.viewer ?: return
         val access = BookingAccess(viewer, edit.job, state.managers)
         // No answer for the day's rules: the screen says so rather than opening an editor that would guess.

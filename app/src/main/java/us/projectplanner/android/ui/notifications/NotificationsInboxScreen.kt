@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.Box
+import android.text.format.DateFormat
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,12 +52,14 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountData
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.InboxRow
+import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.leave.AnnualLeaveDeepLink
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.Page
@@ -118,10 +126,14 @@ class NotificationsInboxViewModel @Inject constructor(
     }
 }
 
-/** Where a row opens: a page, or a main tab (by `MainTab` name). */
+/**
+ * Where a row opens: a page, or a main tab (by `MainTab` name). [Open.over] are the pages the iPhone opens on top of it
+ * (Timesheets, then My timesheets), so Back goes through the same pages. [Tab.then] is the page opened on the tab;
+ * [Tab.teamLeave] shows Annual leave's Team page (iOS `openHoliday`'s `showRequests`).
+ */
 sealed interface InboxTarget {
-    data class Open(val route: String, val args: Map<String, String> = emptyMap()) : InboxTarget
-    data class Tab(val name: String) : InboxTarget
+    data class Open(val route: String, val args: Map<String, String> = emptyMap(), val over: List<Page> = emptyList()) : InboxTarget
+    data class Tab(val name: String, val then: Page? = null, val teamLeave: Boolean = false) : InboxTarget
 }
 
 /**
@@ -132,17 +144,34 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
     val kind = destination?.text("kind") ?: return null
     val related = destination.text("relatedId")?.trim()?.ifEmpty { null }
     val dayKey = destination.text("dayKey")
-    fun job(kind: String?): InboxTarget? = related?.let { id ->
-        InboxTarget.Open(Routes.JOB, mapOf("id" to id, "kind" to (kind ?: destination.text("catalogue") ?: "projects")))
+    val userId = destination.text("userId")?.trim()?.ifEmpty { null }
+    // iOS `openJob`: the job, then its section ([JobTile] name) when this person has that tile, and the notice's day.
+    fun job(kind: String, section: JobTile? = null): InboxTarget? = related?.let { id ->
+        InboxTarget.Open(Routes.JOB, listOfNotNull("id" to id, "kind" to kind, section?.let { "section" to it.name }, dayKey?.let { "dayKey" to it }).toMap())
     }
+    // A notice that may not name the job's collection (or names a variation, not a job): the page finds the job first.
+    fun findJob(id: Pair<String, String>?, section: JobTile): InboxTarget? = id?.let {
+        InboxTarget.Open(Routes.NOTICE_JOB, listOfNotNull(it, destination.text("catalogue")?.let { kind -> "kind" to kind }, "section" to section.name).toMap())
+    }
+    val jobsTab = InboxTarget.Tab(if (destination.text("catalogue") == "smallWorks") "SmallWorks" else "Projects")
+    // iOS opens Timesheets, then the surface on top of it (`InvoicingView.captureTimesheetDeepLink`).
+    fun timesheets(route: String, vararg args: Pair<String, String>) = InboxTarget.Open(Routes.TIMESHEETS, over = listOf(Page(route, args.toMap())))
     return when (kind) {
         "dailyOverviewDay" -> InboxTarget.Open(Routes.DAILY_OVERVIEW, listOfNotNull(dayKey?.let { "dayKey" to it }).toMap())
         "mySchedule" -> InboxTarget.Open(Routes.MY_SCHEDULE, listOfNotNull(dayKey?.let { "dayKey" to it }).toMap())
-        "annualLeave", "annualLeavePending", "annualLeavePerson" -> InboxTarget.Tab("AnnualLeave")
-        "projectDetail", "projectScheduling" -> job("projects") ?: InboxTarget.Tab("Projects")
-        "smallWorksDetail", "smallWorksScheduling" -> job("smallWorks") ?: InboxTarget.Tab("SmallWorks")
-        "jobMaterials", "healthSafety", "variations" -> job(null) ?: InboxTarget.Tab("Projects")
-        "variationDetail", "projectsList" -> InboxTarget.Tab("Projects")
+        "annualLeave" -> InboxTarget.Tab("AnnualLeave")
+        "annualLeavePending" -> InboxTarget.Tab("AnnualLeave", teamLeave = true)
+        "annualLeavePerson" -> InboxTarget.Tab("AnnualLeave", then = (userId ?: related)?.let { Page(Routes.PERSON_LEAVE, mapOf("id" to it)) }, teamLeave = true)
+        "projectDetail" -> job("projects") ?: InboxTarget.Tab("Projects")
+        "projectScheduling" -> job("projects", JobTile.Scheduling) ?: InboxTarget.Tab("Projects")
+        "smallWorksDetail" -> job("smallWorks") ?: InboxTarget.Tab("SmallWorks")
+        "smallWorksScheduling" -> job("smallWorks", JobTile.Scheduling) ?: InboxTarget.Tab("SmallWorks")
+        "jobMaterials" -> findJob(related?.let { "id" to it }, JobTile.Materials) ?: jobsTab
+        "healthSafety" -> findJob(related?.let { "id" to it }, JobTile.HealthSafety) ?: jobsTab
+        "variations" -> findJob(related?.let { "id" to it }, JobTile.Variations) ?: jobsTab
+        // The variation's own job, read from the variation (iOS `FirebaseBackend.variationParent`).
+        "variationDetail" -> findJob(related?.let { "variation" to it }, JobTile.Variations) ?: jobsTab
+        "projectsList" -> InboxTarget.Tab("Projects")
         "smallWorksList" -> InboxTarget.Tab("SmallWorks")
         "home" -> InboxTarget.Tab("Home")
         "warnings" -> InboxTarget.Open(Routes.WARNINGS)
@@ -152,7 +181,12 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
         "userEdit" -> InboxTarget.Open(Routes.MANAGE_USERS, listOfNotNull(related?.let { "id" to it }).toMap())
         "tasks" -> InboxTarget.Open(Routes.TASKS)
         "qualifications" -> InboxTarget.Open(Routes.QUALIFICATIONS)
-        "timesheetMine", "timesheetTeamAwaiting", "timesheetTeamSigned", "overtimeMine", "overtimeUser" -> InboxTarget.Open(Routes.TIMESHEETS)
+        // iOS also passes the week, and for a team notice the person and the list; these pages take none yet (known issue #220).
+        "timesheetMine" -> timesheets(Routes.MY_TIMESHEETS)
+        "timesheetTeamAwaiting", "timesheetTeamSigned" -> timesheets(Routes.USER_TIMESHEETS)
+        // No person: the signed-in one ([Routes.OVERTIME_PERSON] without `person`).
+        "overtimeMine" -> timesheets(Routes.OVERTIME_PERSON)
+        "overtimeUser" -> userId?.let { timesheets(Routes.OVERTIME_PERSON, "person" to it) } ?: InboxTarget.Open(Routes.TIMESHEETS)
         else -> null
     }
 }
@@ -186,9 +220,22 @@ fun NotificationsInboxScreen(
  */
 internal fun Navigator.openFromInbox(target: InboxTarget?) {
     when (target) {
-        is InboxTarget.Open -> openPush(Page(target.route, target.args))
-        is InboxTarget.Tab -> showTab(target.name)
+        is InboxTarget.Open, is InboxTarget.Tab -> openNotice(target)
         null -> Unit
+    }
+}
+
+/** Opens a notice's page (Home first, [Navigator.openPush]) with the pages over it, or its tab. Shared by the inbox and a tapped push. */
+internal fun Navigator.openNotice(target: InboxTarget) {
+    when (target) {
+        is InboxTarget.Open -> {
+            openPush(Page(target.route, target.args))
+            target.over.forEach(::open)
+        }
+        is InboxTarget.Tab -> {
+            if (target.teamLeave) AnnualLeaveDeepLink.showTeam()
+            showTab(target.name, target.then)
+        }
     }
 }
 
@@ -199,16 +246,23 @@ internal fun NotificationsInboxContent(
     timeZone: String,
     onBack: () -> Unit,
     refresh: PageRefresh? = null,
+    twentyFourHour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
     onOpen: (InboxRow) -> Unit,
 ) {
     // iOS `createdAt.formatted(date: .abbreviated, time: .shortened)` in British English ("8 Dec 2026 at 09:00"), in the
-    // organisation's zone (never the phone's). Display only.
-    val format = DateTimeFormatter.ofPattern(INBOX_DATE_PATTERN, Locale.UK).withZone(ZoneId.of(timeZone))
+    // organisation's zone (never the phone's). 12 or 24 hours as the phone is set, as iOS. Display only.
+    val format = DateTimeFormatter.ofPattern(if (twentyFourHour) INBOX_DATE_PATTERN else INBOX_DATE_PATTERN_12, Locale.UK).withZone(ZoneId.of(timeZone))
     // iOS: the inline "Notifications" in the navy bar, the navy band under it and the light sheet over it
     // (`.navigationBarTitleDisplayMode(.inline)`, `notificationsNavyBand`, `.ppContentSheet()`).
     PPPage(
-        title = stringResource(R.string.inbox_title), tag = "notifications", onBack = onBack, refresh = refresh,
+        title = stringResource(R.string.inbox_title), tag = "notifications", onBack = null, refresh = refresh,
         inlineTitle = true, contentSheet = true,
+        // iOS: a sheet with "Done" on the right and no back chevron; the phone's Back closes it too.
+        actions = {
+            TextButton(onClick = onBack, modifier = Modifier.testTag("notifications.done")) {
+                Text(stringResource(R.string.inbox_done), color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            }
+        },
     ) {
         stateItems(inbox.asPageState(), "notifications") { rows ->
             if (rows.isEmpty()) {
@@ -218,7 +272,11 @@ internal fun NotificationsInboxContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        FamilyTile(Icons.Rounded.NotificationsOff, PPFamily.System, 58.dp)
+                        // iOS `PPIconTile(lifted: true)`: a soft shadow in the family's own colour (35 %, radius 7).
+                        val lift = PPFamily.System.bottom.copy(alpha = 0.35f)
+                        Box(Modifier.shadow(7.dp, RoundedCornerShape(58.dp * 0.29f), ambientColor = lift, spotColor = lift)) {
+                            FamilyTile(Icons.Rounded.NotificationsOff, PPFamily.System, 58.dp)
+                        }
                         // iOS: `.title3` rounded semibold (NotificationsView.swift:24–26).
                         Text(stringResource(R.string.inbox_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                         Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
@@ -273,3 +331,6 @@ private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
 
 /** iOS `.abbreviated` date and `.shortened` time in British English, joined by "at" ("8 Dec 2026 at 09:00"). */
 internal const val INBOX_DATE_PATTERN = "d MMM yyyy 'at' HH:mm"
+
+/** The same on a phone set to the 12-hour clock ("8 Dec 2026 at 9:00 am"). */
+internal const val INBOX_DATE_PATTERN_12 = "d MMM yyyy 'at' h:mm a"
