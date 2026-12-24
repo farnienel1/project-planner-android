@@ -504,20 +504,22 @@ class MyProfileFiguresData(
             return@flow
         }
         emit(LeaveEmploymentRead.Waiting)
-        combine(paths.map { listener.listenDocument(it!!) }) { it.toList() }
+        listener.listenPayProfiles(paths.filterNotNull())
             .mapLatest(::payRecordOf)
             .orAfter(waitMs, LeaveEmploymentRead.PayRecord(null, read = false)) { it !is LeaveEmploymentRead.Waiting }
             .collect { emit(it) }
     }
 
-    private suspend fun payRecordOf(reads: List<PlannedRows>): LeaveEmploymentRead {
-        // A path only the phone's cache has answered is not known yet: a cache miss is never "no pay record".
-        if (reads.any { it.failedSources == 0 && it.fromCache }) return LeaveEmploymentRead.Waiting
-        // Every path failed: iOS `payProfileRead` false (the rulebook decides what that means for the figure).
-        if (reads.none { it.failedSources == 0 }) return LeaveEmploymentRead.PayRecord(null, read = false)
-        val stored = reads.firstNotNullOfOrNull { it.documents.firstOrNull() }
-        val profile = stored?.let { engine.parsePayProfileDocument(it.id, it.data) ?: return LeaveEmploymentRead.RulesUnavailable }
-        return LeaveEmploymentRead.PayRecord(profile, read = true)
+    private suspend fun payRecordOf(reads: List<PlannedRows>): LeaveEmploymentRead = when (val answer = payProfileAnswer(reads)) {
+        PayProfileAnswer.Waiting -> LeaveEmploymentRead.Waiting
+        // iOS `payProfileRead` false (the rulebook decides what that means for the figure).
+        PayProfileAnswer.Unread -> LeaveEmploymentRead.PayRecord(null, read = false)
+        is PayProfileAnswer.Answered -> {
+            val stored = answer.document
+            if (stored == null) LeaveEmploymentRead.PayRecord(null, read = true)
+            else engine.parsePayProfileDocument(stored.id, stored.data)?.let { LeaveEmploymentRead.PayRecord(it, read = true) }
+                ?: LeaveEmploymentRead.RulesUnavailable
+        }
     }
 
     /**

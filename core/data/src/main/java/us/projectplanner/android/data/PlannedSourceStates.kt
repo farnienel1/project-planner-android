@@ -63,10 +63,13 @@ internal class PlannedSourceStates(private val size: Int) {
         return !answered
     }
 
-    /** Refused, or a single job document that is gone: answered, simply not listed, never retried. */
+    /**
+     * Refused, or a single job document (or one kept under an old login) that is refused or gone: answered, simply not
+     * listed, never retried.
+     */
     fun refused(index: Int) {
-        latest[index] = emptyList()
         failed[index] = false
+        latest[index] = emptyList()
         pending[index] = false
         cached[index] = false
         server[index] = true

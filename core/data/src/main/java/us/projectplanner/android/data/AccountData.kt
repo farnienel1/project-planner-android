@@ -331,7 +331,7 @@ class AccountData(
         val employment = labels.text(if (type == "paye") "paye" else "selfEmployed") ?: return unavailable
 
         // The person's own catalogue rows: the `operatives` rows whose id is one of their booking ids (`bookingIdsForAccount`).
-        val own = viewer.viewer.ownBookingIds.toSet()
+        val own = viewer.viewer.allOwnBookingIds.toSet()
         val rows = operatives.items.filter { it.text("id") in own }
         val qualifications = engine.personQualifications(rows, session.uid)?.mapNotNull { it.text("name")?.takeIf(String::isNotBlank) } ?: return unavailable
 

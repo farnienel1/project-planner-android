@@ -4,9 +4,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -167,6 +166,30 @@ sealed interface EditUserState {
 internal fun withoutOrganization(fromCache: Boolean, failedSources: Int, offline: Boolean): EditUserState =
     if (fromCache && failedSources == 0 && !offline) EditUserState.Loading else EditUserState.RulesUnavailable
 
+/** The person's tax ids document (`users/{id}/private/taxIds`). */
+internal sealed interface SensitiveRead {
+    data object Unread : SensitiveRead
+    data object RulesUnavailable : SensitiveRead
+
+    /** This viewer may not see it (`canViewSensitiveProfile`), so it was not asked for: the page says an admin holds it. */
+    data object NotAsked : SensitiveRead
+    data class Read(val data: JsonObject?) : SensitiveRead
+}
+
+/** [id]'s tax ids for the signed-in viewer, read only when `canViewSensitiveProfile` says they may see them: the security rules refuse everyone else. */
+internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, session: Session, id: String): Flow<SensitiveRead> = flow {
+    val allowed = engine.taskViewerRole(session.userDocument)?.let { engine.canViewSensitiveProfile(session.uid, id, it) }
+    val path = if (allowed == true) engine.sensitiveProfileDocPath(id) else null
+    when {
+        allowed == false -> emit(SensitiveRead.NotAsked)
+        path == null -> emit(SensitiveRead.RulesUnavailable)
+        else -> {
+            emit(SensitiveRead.Unread)
+            emitAll(listener.listenDocument(path).map { SensitiveRead.Read(it.documents.firstOrNull()?.data) })
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
     private val engine: RulebookEngine,
@@ -186,12 +209,7 @@ class EditUserData(
             .distinctUntilChanged()
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
-        val sensitiveDoc: Flow<SensitiveRead> = flow { emit(engine.sensitiveProfileDocPath(id)) }
-            .flatMapLatest { path ->
-                if (path == null) flowOf(SensitiveRead.RulesUnavailable)
-                else listener.listenDocument(path).map<PlannedRows, SensitiveRead> { SensitiveRead.Read(it.documents.firstOrNull()?.data) }
-                    .onStart { emit(SensitiveRead.Unread) }
-            }
+        val sensitiveDoc = sensitiveRead(engine, listener, session, id)
         // The person's own roster row's inputs (1.146.0, P303): read alongside, never holding the page back.
         val rowInputs: Flow<RowInputs> = combine(org.operatives.onStart<Live?> { emit(null) }, org.privatePay) { rows, privatePay -> RowInputs(rows, privatePay) }
         val sensitiveAndRows = combine(sensitiveDoc, rowInputs) { sensitive, rows -> sensitive to rows }
@@ -200,12 +218,6 @@ class EditUserData(
         }
             .mapLatest { build(id, it) }
             .distinctUntilChanged()
-    }
-
-    private sealed interface SensitiveRead {
-        data object Unread : SensitiveRead
-        data object RulesUnavailable : SensitiveRead
-        data class Read(val data: JsonObject?) : SensitiveRead
     }
 
     /** The `operatives` rows (null: not read yet) and `privatePay` (null: no answer). */
@@ -293,7 +305,7 @@ class EditUserData(
         val sensitive = if (engine.canViewSensitiveProfile(session.uid, id, role) ?: return unavailable) {
             val doc = when (val s = inputs.sensitive) {
                 SensitiveRead.Unread -> return EditUserState.Loading
-                SensitiveRead.RulesUnavailable -> return unavailable
+                SensitiveRead.RulesUnavailable, SensitiveRead.NotAsked -> return unavailable
                 is SensitiveRead.Read -> s.data
             }
             val resolved = engine.resolveSensitiveProfile(doc, stored) ?: return unavailable
