@@ -248,6 +248,17 @@ class SiteDataTest {
         ),
     )
 
+    /** An older iPhone build stored the job's id in capitals: `jobIdQueryValues` asks for both, so those audits are listed too. */
+    @Test fun anAuditStoredWithTheJobsIdInCapitalsIsListed() = runTest(timeout = 120.seconds) {
+        val old = doc("a-capitals", "projectId" to "P-NOW", "type" to "Snags", "createdByUserId" to "admin-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
+        val w = world(mapOf("siteAudits" to listOf(old)))
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-capitals"), page.audits.map { it.id })
+        assertEquals("P1", page.job.jobNumber)
+        // Opened by the capital form itself, the job is still the job.
+        assertEquals("P1", ready(SiteAuditData(engine, w.org, w.listener, w.session, "P-NOW", "projects", w.scope).page).job.jobNumber)
+    }
+
     @Test fun aJobsAuditsNewestFirstWithSafePhotoLinks() = runTest(timeout = 120.seconds) {
         val w = world(audits)
         val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)

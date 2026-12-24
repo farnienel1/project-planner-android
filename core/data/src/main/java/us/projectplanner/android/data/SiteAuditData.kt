@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
 import us.projectplanner.android.rulebook.parseSiteAudits
@@ -121,7 +122,7 @@ data class PersonalAuditsPage(val label: String, val note: String, val audits: L
  *
  * Which audits an operative sees (visible to operatives, or their own: iOS `siteAuditsForCurrentUser`) is Swift only, with
  * no rulebook function. Android does not guess it: in operative mode the page shows "Couldn't load the rules — try again"
- * until the rule is in the rulebook (web proposal). iOS also queries the job's legacy UUID spelling (`JobKeys.queryValues`).
+ * until the rule is in the rulebook (web proposal). The job is asked for under every spelling of its id ([jobSiteAudits]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SiteAuditData(
@@ -133,29 +134,45 @@ class SiteAuditData(
     private val kind: String,
     scope: CoroutineScope,
 ) {
-    private val audits = listener.listen(session.organizationId, listOf(PlannedQuery.Where("siteAudits", "projectId", "==", listOf(jobId))))
-
-    val page: Flow<SiteState<SiteAuditsPage>> = combine(org.viewer, org.jobs, audits) { viewer, jobs, rows -> Triple(viewer, jobs, rows) }
+    val page: Flow<SiteState<SiteAuditsPage>> = combine(org.viewer, org.jobs, jobSiteAudits(engine, listener, session, jobId)) { viewer, jobs, rows -> Triple(viewer, jobs, rows) }
         .mapLatest { (viewer, jobs, rows) -> build(viewer, jobs, rows) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(viewer: ViewerState, jobs: Live?, rows: PlannedRows): SiteState<SiteAuditsPage> {
-        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable) return SiteState.RulesUnavailable
-        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return SiteState.Loading
+    private suspend fun build(viewer: ViewerState, jobs: Live?, rows: Live): SiteState<SiteAuditsPage> {
+        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || rows is Live.RulesUnavailable) return SiteState.RulesUnavailable
+        if (viewer !is ViewerState.Ready || jobs !is Live.Rows || rows !is Live.Rows) return SiteState.Loading
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
         if (role.flag("isOperativeMode") != false) return SiteState.RulesUnavailable
-        val parsed = engine.parseSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
-        val views = siteAuditViews(engine, parsed) ?: return SiteState.RulesUnavailable
+        val views = siteAuditViews(engine, rows.items) ?: return SiteState.RulesUnavailable
+        val job = (engine.jobWithId(jobs.items, jobId) ?: return SiteState.RulesUnavailable).value
         return SiteState.Ready(
             SiteAuditsPage(
-                SiteJob.find(jobs.items, jobId, kind),
+                SiteJob(jobId, kind, job?.text("jobNumber").orEmpty(), job?.text("siteName").orEmpty()),
                 views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE },
-                siteAuditReportJob(jobs.items.firstOrNull { it.text("id") == jobId }),
+                siteAuditReportJob(job),
             ),
             offline = rows.failedSources > 0 || jobs.failedSources > 0,
         )
     }
+}
+
+/**
+ * A job's `siteAudits`, live, each through `parseSiteAuditDocument`: `projectId in jobIdQueryValues([jobId])`, because an
+ * older iPhone build stored the job's id in capitals (iOS `JobKeys.queryValues(for:)`; web compares without case). Asked
+ * with the id as stored alone, a job's older audits were missing.
+ */
+internal fun jobSiteAudits(engine: RulebookEngine, listener: PlannedListener, session: Session, jobId: String): Flow<Live> =
+    listener.readRows(session.organizationId, jobQueries(engine, "siteAudits", jobId)) { engine.parseSiteAudits(it, session.timeZone) }
+
+/**
+ * The job with [id] among [jobs], whichever case it is written in (`normalizeDocumentId`); [Answered.value] null when the
+ * list does not hold it. Null without an answer.
+ */
+internal suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? {
+    jobs.firstOrNull { it.text("id") == id }?.let { return Answered(it) }
+    val keys = normalizeDocumentIds(jobs.map { it.text("id").orEmpty() } + id) ?: return null
+    return Answered(jobs.getOrNull(keys.dropLast(1).indexOf(keys.last())))
 }
 
 /** The audits with each item's photo link checked by `safeExternalUrl`. Null when the engine had no answer. */
