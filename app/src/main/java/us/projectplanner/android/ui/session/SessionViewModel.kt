@@ -22,6 +22,7 @@ import us.projectplanner.android.data.reminders.LocalReminderSchedule
 import us.projectplanner.android.ui.applock.AppLockService
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.ui.push.PushTapInbox
+import us.projectplanner.android.ui.reminders.endsReminders
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -97,11 +98,7 @@ class SessionViewModel @Inject constructor(
                     emit(if (switching) SessionUi.Switching else SessionUi.Checking)
                     val gate = sessions.open(user, pending?.organizationId)
                     if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
-                    when (gate) {
-                        // The company may not be opened any more: its reminders stop on this phone too (A77).
-                        is SessionGate.Deactivated, is SessionGate.OrganizationDeleted, is SessionGate.SubscriptionLapsed, SessionGate.NoOrganization -> reminders.clear()
-                        else -> Unit
-                    }
+                    if (gate.endsReminders()) reminders.clear()
                     emit(SessionUi.SignedIn(user, gate))
                 }
             }

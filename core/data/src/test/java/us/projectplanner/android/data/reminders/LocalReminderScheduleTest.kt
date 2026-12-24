@@ -109,6 +109,21 @@ class LocalReminderScheduleTest {
         assertEquals(8_000L, phone.alarmAt)
     }
 
+    /** "Deadline due today" on the wrong day would be untrue: once its day has ended it goes unshown; one that names its day stays. */
+    @Test fun oneWhoseDayHasEndedIsDroppedUnshown() = runTest {
+        val schedule = schedule()
+        schedule.open(pat)
+        schedule.replace(pat, ReminderKind.DEADLINE, listOf(deadline("due", 2_000).copy(endsAtMs = 3_000), deadline("named", 2_000)))
+        schedule.replace(pat, ReminderKind.MATERIAL_CUT_OFF, listOf(cutOff(4_000).copy(endsAtMs = 5_000)))
+        now = 3_000
+        schedule.wake("u-pat")
+        assertEquals(listOf("named"), phone.shown.map { it.key })
+        assertEquals(4_000L, phone.alarmAt)
+        now = 4_999 // Late, but still its day.
+        schedule.wake("u-pat")
+        assertEquals(listOf("named", "cut-off"), phone.shown.map { it.key })
+    }
+
     @Test fun signingOutCancelsThemAndALatePlanIsNotTaken() = runTest {
         val schedule = schedule()
         schedule.open(pat)

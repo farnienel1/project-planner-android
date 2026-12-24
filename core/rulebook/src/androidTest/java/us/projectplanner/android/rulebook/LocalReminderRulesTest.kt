@@ -107,6 +107,17 @@ class LocalReminderRulesTest {
         assertEquals(listOf("2026-03-30T19:30:00.000Z"), engine.organizationClockInstants(listOf("2026-03-30"), 15 * 60 + 30, "America/New_York"))
     }
 
+    /** The organisation's next midnight, on and around the day the clocks change, never the phone's or UTC's. */
+    @Test fun aMomentsDayEndsAtTheOrganisationsMidnight() = runTest {
+        fun ms(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
+        assertEquals(
+            listOf(ms("2026-03-29T00:00:00Z"), ms("2026-03-29T23:00:00Z"), ms("2026-03-30T23:00:00Z")),
+            engine.organizationDayEnds(listOf("2026-03-28T15:30:00.000Z", "2026-03-29T07:00:00.000Z", "2026-03-30T07:00:00.000Z"), zone),
+        )
+        assertEquals(listOf(ms("2026-03-31T04:00:00Z")), engine.organizationDayEnds(listOf("2026-03-30T12:00:00.000Z"), "America/New_York"))
+        assertEquals(emptyList<Long>(), engine.organizationDayEnds(emptyList(), zone))
+    }
+
     /**
      * Nobody is told twice (§13): the server pushes none of the types this phone sets its own alert for, and each follows
      * its My notifications toggle. The ones it does push are not set here.

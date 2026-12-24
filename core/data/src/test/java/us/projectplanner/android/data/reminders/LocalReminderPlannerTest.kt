@@ -54,6 +54,7 @@ class LocalReminderPlannerTest {
         "parseUserNotificationPreferences" to { it[0].let { raw -> if (raw is JsonNull) JsonObject(emptyMap()) else raw } },
         // The test's toggles are filed by type; which toggle a type follows is the rulebook's.
         "notificationPreferenceAllowsDelivery" to { JsonPrimitive(it[0].jsonObject[it[1].jsonPrimitive.content]?.jsonPrimitive?.booleanOrNull ?: true) },
+        "notificationDeliversDevicePush" to { JsonPrimitive(false) },
         "materialCutOffReminderPlan" to { args ->
             val input = args[0].jsonObject
             if (input["user"]?.jsonObject?.text("role") == "operative" || input["materialCutOff"] is JsonNull) JsonNull
@@ -140,6 +141,7 @@ class LocalReminderPlannerTest {
         assertTrue(ms("2026-03-28T15:30:00Z") in moments) // Saturday, before the clocks change
         assertFalse(ms("2026-03-29T14:30:00Z") in moments) // Sunday is not one of the plan's days
         assertTrue(ms("2026-03-30T14:30:00Z") in moments) // Monday, 15:30 by the new clock
+        assertEquals("each until its own day ends", moments.map { ms(Instant.ofEpochMilli(it).toString().take(10) + "T00:00:00Z") + 86_400_000 }, cutOff.map { it.endsAtMs })
         assertEquals("a tap only opens the app, as on the iPhone", setOf(emptyMap<String, String>()), cutOff.map { it.tap }.toSet())
     }
 
@@ -149,6 +151,9 @@ class LocalReminderPlannerTest {
         assertEquals(JsonObject(emptyMap()), asked.last { it.first == "materialCutOffReminderPlan" }.second[0].jsonObject["materialCutOff"])
         asked.clear()
         organization.value = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        assertNull(plan()[ReminderKind.MATERIAL_CUT_OFF])
+        // Nor is one only this phone's saved copy knows: the cut-off may have changed since.
+        organization.value = live("""{"settings":{}}""", server = false)
         assertNull(plan()[ReminderKind.MATERIAL_CUT_OFF])
         assertFalse(asked.any { it.first == "materialCutOffReminderPlan" })
     }
@@ -177,6 +182,7 @@ class LocalReminderPlannerTest {
         assertEquals(listOf("Lancelot Place: First fix is due 30 Mar", "Lancelot Place: First fix"), got.map { it.body })
         assertEquals(listOf(ms("2026-03-28T08:00:00Z"), ms("2026-03-30T07:00:00Z")), got.map { it.fireAtMs })
         assertEquals(mapOf("type" to "deadline_due", "relatedId" to "D1", "userId" to "u-pat", "organizationId" to "org1"), got.last().tap)
+        assertEquals("due today is true until midnight; the one that names the day stays true", listOf(null, ms("2026-03-31T00:00:00Z")), got.map { it.endsAtMs })
         assertFalse("a job that does not name them is not read", listener.heard.keys.any { "j-other" in it })
         // Every id the person goes by.
         assertEquals(json("""["u-pat","old-pat"]"""), asked.last { it.first == "deadlineAssignedProjectIds" }.second[1])
@@ -198,6 +204,14 @@ class LocalReminderPlannerTest {
         assertEquals(listOf("deadline_due/D1"), plans.getValue(ReminderKind.DEADLINE).map { it.key })
     }
 
+    /** Should the server ever push one of these types, this phone stops setting its own. */
+    @Test fun aTypeTheServerPushesIsNotSetHereToo() = runTest {
+        val plans = plan(CannedEngine(answers + ("notificationDeliversDevicePush" to { args: JsonArray -> JsonPrimitive(args[0].jsonPrimitive.content != "deadline_reminder") })))
+        assertEquals(emptyList<LocalReminder>(), plans[ReminderKind.MATERIAL_CUT_OFF])
+        assertEquals(emptyList<LocalReminder>(), plans[ReminderKind.QUALIFICATION])
+        assertEquals(listOf("deadline_reminder/D1"), plans.getValue(ReminderKind.DEADLINE).map { it.key })
+    }
+
     /** Offline or while the lists load, nothing is planned, so what the phone already holds stays. */
     @Test fun rowsTheServerHasNotAnsweredForChangeNothing() = runTest {
         users.value = live("""{"id":"u-pat"}""", server = false)
@@ -210,12 +224,14 @@ class LocalReminderPlannerTest {
 
     /** No answer from the rulebook: never a guess, and the reminders already set stay. */
     @Test fun withoutARulebookAnswerNothingIsPlanned() = runTest {
-        for (name in listOf("notificationPreferenceAllowsDelivery", "parseUserNotificationPreferences")) assertEquals(name, emptySet<ReminderKind>(), plan(CannedEngine(answers - name)).keys)
+        for (name in listOf("notificationPreferenceAllowsDelivery", "parseUserNotificationPreferences", "notificationDeliversDevicePush")) assertEquals(name, emptySet<ReminderKind>(), plan(CannedEngine(answers - name)).keys)
         val each = mapOf(
             "materialCutOffReminderPlan" to ReminderKind.MATERIAL_CUT_OFF, "materialDeliveryInstant" to ReminderKind.MATERIAL_CUT_OFF,
             "qualificationExpiryReminders" to ReminderKind.QUALIFICATION,
             "deadlineAssignedProjectIds" to ReminderKind.DEADLINE, "filterDeadlines" to ReminderKind.DEADLINE, "deadlineReminderNotices" to ReminderKind.DEADLINE,
         )
         for ((name, kind) in each) assertEquals(name, ReminderKind.entries.toSet() - kind, plan(CannedEngine(answers - name)).keys)
+        // Without the day's end, neither of the two that are only true for a day.
+        assertEquals(setOf(ReminderKind.QUALIFICATION), plan(CannedEngine(answers - "organizationDayStartMs")).keys)
     }
 }

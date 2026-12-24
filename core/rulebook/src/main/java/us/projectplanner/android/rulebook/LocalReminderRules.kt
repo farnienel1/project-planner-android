@@ -57,6 +57,19 @@ suspend fun RulebookEngine.organizationClockInstants(dayKeys: List<String>, cloc
     batchInTrips(dayKeys.map { RuleCall("materialDeliveryInstant", args(JsonPrimitive(it), JsonPrimitive(clockMinutes), JsonPrimitive(timeZone))) })
         .map { it.valueOrNull().asText() ?: return null }
 
+/**
+ * For each moment (ISO-8601 UTC), when its organisation day ends: `dayKeyInOrganizationZone`, `addCalendarDayKeys` by one
+ * and `organizationDayStartMs`, the organisation's next midnight, never the phone's. A reminder about that day alone is not
+ * shown after it (web proposal P681 asks for this moment in the plans). iOS sets none and leaves a missed one to the phone.
+ */
+suspend fun RulebookEngine.organizationDayEnds(moments: List<String>, timeZone: String): List<Long>? {
+    val days = batchInTrips(moments.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
+        .map { it.valueOrNull().asText() ?: return null }
+    val next = addCalendarDayKeysEach(days.map { it to 1 }) ?: return null
+    return batchInTrips(next.map { RuleCall("organizationDayStartMs", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
+        .map { it.valueOrNull().asNumber()?.toLong() ?: return null }
+}
+
 /** One of `qualificationExpiryReminders`: [key] is one per qualification, window and audience. */
 data class QualificationReminder(val key: String, val title: String, val body: String, val fireAtMs: Long)
 

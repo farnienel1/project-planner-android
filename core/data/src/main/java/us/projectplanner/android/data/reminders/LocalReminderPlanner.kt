@@ -35,7 +35,9 @@ import us.projectplanner.android.rulebook.deadlinesDocumentId
 import us.projectplanner.android.rulebook.deadlinesResponsibleFor
 import us.projectplanner.android.rulebook.materialCutOffReminderPlan
 import us.projectplanner.android.rulebook.notificationAlertAllowed
+import us.projectplanner.android.rulebook.notificationDeliversDevicePush
 import us.projectplanner.android.rulebook.organizationClockInstants
+import us.projectplanner.android.rulebook.organizationDayEnds
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.organizationWeekStartDayKeyOf
 import us.projectplanner.android.rulebook.parseDeadlineItems
@@ -106,7 +108,7 @@ class LocalReminderPlanner(
 
     private suspend fun cutOff(user: JsonObject, organization: Live): List<LocalReminder>? {
         if (!(allowed(user, CUT_OFF) ?: return null)) return emptyList()
-        val document = (organization as? Live.Rows)?.items?.firstOrNull() ?: return null
+        val document = organization.known()?.firstOrNull() ?: return null
         val stored = (document["settings"] as? JsonObject)?.get("materialCutOff") as? JsonObject
         val plan = (engine.materialCutOffReminderPlan(person(user), stored ?: JsonObject(emptyMap())) ?: return null).value ?: return emptyList()
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), zone) ?: return null
@@ -114,8 +116,10 @@ class LocalReminderPlanner(
         // The plan's days are ISO weekdays, so they are steps from the organisation's Monday.
         val dayKeys = engine.addCalendarDayKeysEach((0 until WEEKS_AHEAD).flatMap { week -> plan.isoWeekdays.map { monday to week * 7 + it - 1 } }) ?: return null
         val moments = engine.organizationClockInstants(dayKeys, plan.hour * 60 + plan.minute, zone) ?: return null
-        // One key: a phone that was off shows the latest one, not one for each day.
-        return moments.map { LocalReminder(CUT_OFF, ReminderKind.MATERIAL_CUT_OFF, plan.title, plan.body, Instant.parse(it).toEpochMilli()) }
+        val ends = engine.organizationDayEnds(moments, zone) ?: return null
+        return moments.zip(ends) { at, end ->
+            LocalReminder(CUT_OFF, ReminderKind.MATERIAL_CUT_OFF, plan.title, plan.body, Instant.parse(at).toEpochMilli(), endsAtMs = end)
+        }
     }
 
     // MARK: A qualification about to run out
@@ -164,6 +168,9 @@ class LocalReminderPlanner(
             (engine.deadlinesResponsibleFor(items, session.uid, roster, nowMs(), zone) ?: return null).map { DeadlineOfJob(it, job.name) }
         }
         val notices = engine.deadlineReminderNotices(mine, zone) ?: return null
+        // "Due today" is only true until that day ends.
+        val due = notices.flatten().filter { it.type == DEADLINE_DUE }.map { it.fireAtMs }.distinct()
+        val ends = due.zip(engine.organizationDayEnds(due.map(DailyOverviewInput::iso), zone) ?: return null).toMap()
         return mine.zip(notices).flatMap { (of, list) ->
             val id = of.deadline.text("id") ?: return null
             list.filter { it.type in wanted }.map { notice ->
@@ -171,13 +178,17 @@ class LocalReminderPlanner(
                     "${notice.type}/$id", ReminderKind.DEADLINE, notice.title, notice.message, notice.fireAtMs,
                     // As iOS `NotificationDeepLink.userInfo(type:relatedId:userId:)`, with the company, as a push has it.
                     mapOf("type" to notice.type, "relatedId" to id, "userId" to session.uid, "organizationId" to session.organizationId),
+                    endsAtMs = if (notice.type == DEADLINE_DUE) ends[notice.fireAtMs] else null,
                 )
             }
         }
     }
 
-    private suspend fun allowed(user: JsonObject, type: String): Boolean? =
-        engine.notificationAlertAllowed(user["notificationPreferences"] as? JsonObject, type)
+    /** Not one the server pushes itself, should it ever start to (nobody is told twice), and let through by My notifications. */
+    private suspend fun allowed(user: JsonObject, type: String): Boolean? {
+        if (engine.notificationDeliversDevicePush(type) ?: return null) return false
+        return engine.notificationAlertAllowed(user["notificationPreferences"] as? JsonObject, type)
+    }
 
     private fun person(user: JsonObject) = JsonObject(user + ("id" to JsonPrimitive(session.uid)))
 

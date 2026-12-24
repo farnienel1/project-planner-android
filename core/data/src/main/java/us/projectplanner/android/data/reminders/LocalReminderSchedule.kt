@@ -26,6 +26,8 @@ data class LocalReminder(
     val body: String,
     val fireAtMs: Long,
     val tap: Map<String, String> = emptyMap(),
+    /** From here on it is no longer true ("due today") and is dropped unshown; null: it stays true. The rulebook's moment. */
+    val endsAtMs: Long? = null,
 )
 
 /** Whose reminders they are: one person in one company. */
@@ -110,11 +112,11 @@ class LocalReminderSchedule(
 
     private suspend fun locked(block: () -> Unit) = withContext(io) { mutex.withLock { block() } }
 
-    /** Shows the due ones, the newest of each [LocalReminder.key], and gives back the rest. */
+    /** Shows the due ones that are still true, the newest of each [LocalReminder.key], and gives back the later ones. */
     private fun show(reminders: List<LocalReminder>): List<LocalReminder> {
         val now = nowMs()
         val (due, later) = reminders.partition { it.fireAtMs <= now }
-        due.sortedBy { it.fireAtMs }.associateBy { it.key }.values.forEach(poster::post)
+        due.filter { it.endsAtMs == null || now < it.endsAtMs }.sortedBy { it.fireAtMs }.associateBy { it.key }.values.forEach(poster::post)
         return later
     }
 

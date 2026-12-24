@@ -9,11 +9,14 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SwitchTarget
 import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.reminders.LocalReminder
@@ -82,6 +85,18 @@ class PhoneRemindersTest {
         switches.value = SwitchTarget("u-pat", "org2", 2)
         runCurrent()
         assertNull(alarmAt)
+    }
+
+    /** Somebody removed from a company must not keep getting its deadlines and colleagues' names. */
+    @Test fun everyGateThatEndsTheCompanyEndsItsReminders() {
+        val session = Session("u-pat", null, "org1", "Acme", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val ends = listOf(
+            SessionGate.OrganizationRefused("Not a member", "org1"), SessionGate.OrganizationNotFound, SessionGate.Deactivated("org1"),
+            SessionGate.OrganizationDeleted("Acme", "Deleted"), SessionGate.SubscriptionLapsed("Lapsed"), SessionGate.NoOrganization,
+        )
+        assertEquals(ends, ends.filter { it.endsReminders() })
+        val keeps = listOf(SessionGate.Open(session), SessionGate.LegalTerms(session, isSuperAdmin = false), SessionGate.RulesUnavailable, SessionGate.Unreadable)
+        assertEquals(emptyList<SessionGate>(), keeps.filter { it.endsReminders() })
     }
 
     @Test fun theAlarmWaitsAMomentForTheAccountAndShowsNothingWithoutOne() = runTest {
