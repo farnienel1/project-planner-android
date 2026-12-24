@@ -93,7 +93,7 @@ class AccountActionsControllerTest {
     }
 
     private fun ready(ghost: Boolean = false, passwordSet: Boolean = true, canEdit: Boolean = true, level: String = "operative", superAdmin: Boolean = false, admin: Boolean = true, change: SuperAdminChange? = null): EditUserState.Ready {
-        val person = json("""{"id":"o1","email":"${if (ghost) "" else "o1@x.test"}","passwordSet":$passwordSet,"inviteEmailHint":"hint@x.test"}""")
+        val person = json("""{"id":"o1","displayName":"Gus Ghost","email":"${if (ghost) "" else "o1@x.test"}","passwordSet":$passwordSet,"inviteEmailHint":"hint@x.test"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
@@ -266,6 +266,40 @@ class AccountActionsControllerTest {
         giving.hold!!.complete(Unit)
         runCurrent()
         assertEquals(1, giving.finished)
+    }
+
+    /** The page left before the answer: what did not go is told over the page the person is on, naming whose invitation. */
+    @Test
+    fun aFailureAfterThePageIsLeftIsToldWithWhoseInvitationItWas() = runTest {
+        val unsent = given.copy(emailProblem = "500")
+        for ((answer, why) in listOf(unsent to "email not sent: 500", AppAccessResult.Refused("EMAIL IN USE") to "EMAIL IN USE", given to null)) for (page in listOf("open", "left", "session over")) {
+            val giving = Giving(answer).apply { hold = CompletableDeferred() }
+            val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+            var open = true
+            val late = mutableListOf<Pair<String, String>>()
+            val c = AccountActionsController(
+                scope, session, Engine(true), MutableStateFlow(ready(ghost = true)), giving, { AuthResult.Done }, MutableStateFlow(true), Words,
+                pageOpen = { open }, late = { person, said -> late += person to said },
+            )
+            runCurrent()
+            c.openAppAccess()
+            c.giveAppAccess()
+            runCurrent()
+            c.closeAppAccess()
+            if (page == "left") open = false
+            if (page == "session over") scope.cancel()
+            giving.hold!!.complete(Unit)
+            runCurrent()
+            assertEquals("$answer, $page", listOfNotNull(why?.takeIf { page != "open" }?.let { "Gus Ghost" to it }), late)
+            if (page != "session over") assertEquals("the page still says so when it is opened again", why ?: "invited gus@x.test", c.ui.value.note)
+            if (page == "left" && answer == unsent) {
+                giving.resendProblem = "501"
+                c.sendSetupEmailAgain()
+                runCurrent()
+                assertEquals("the email sent again", "Gus Ghost" to "email not sent: 501", late.last())
+            }
+            scope.cancel()
+        }
     }
 
     @Test

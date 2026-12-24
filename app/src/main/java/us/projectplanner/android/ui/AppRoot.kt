@@ -92,6 +92,7 @@ import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.help.HelpScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
+import us.projectplanner.android.ui.people.LateInvitationAlertHost
 import us.projectplanner.android.ui.people.RosterScreen
 import us.projectplanner.android.ui.people.RosterViewModel
 import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
@@ -439,6 +440,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                         AppIconNumberHost(session)
                         LocalRemindersHost(session)
                         NotSyncedHost(sync)
+                        LateInvitationAlertHost(session)
                     },
                 )
                 NotificationPermissionPrompt()
