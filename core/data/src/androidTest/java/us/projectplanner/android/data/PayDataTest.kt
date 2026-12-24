@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -263,6 +264,20 @@ class PayDataTest {
             // The landing's button says it too (iOS `ownSheetTriangleMessage`).
             assertEquals(words, ready(pay.landing.filter { it !is PayLoad.Ready || it.value.mineChange != null }).mineChange)
         }
+    }
+
+    /** iOS `ownSheetTriangleMessage`: no booking moved, but the server marked that the pay did. The landing says that; the list has one sentence for every change. */
+    @Test fun theLandingSaysWhenOnlyThePayOfAnOwnSheetChanged() = runTest(timeout = 240.seconds) {
+        val week = olliesSignedWeek("2026-12-01", exported = false)
+        val marker = doc("x", "payChangeMarker" to mapOf(
+            "forSignedAtMs" to Instant.parse("2026-12-07T09:00:00Z").toEpochMilli(), "forManagerSignedAtMs" to 0, "waitingFor" to "person",
+            "dayKeys" to listOf("2026-12-01"), "source" to "payRate", "sourceId" to "rate-2",
+        )).data
+        val pay = data("ollie", change = week + ("settings" to week.getValue("settings").map { StoredDocument(it.id, JsonObject(it.data + marker)) }))
+        val change = ready(pay.landing.filter { it !is PayLoad.Ready || it.value.mineChange != null }).mineChange
+        assertEquals("Bookings changed since you signed" to engine.textConstant("SIGNED_TIMESHEET_PAY_CHANGED_MESSAGE"), change?.let { it.label to it.message })
+        val mine = ready(pay.myTimesheets.filter { it !is PayLoad.Ready || it.value.pending.any { row -> row.change != null } })
+        assertEquals(listOf(engine.textConstant("SIGNED_TIMESHEET_CHANGED_MESSAGE")), mine.pending.map { it.change?.message })
     }
 
     /** RULEBOOK §8 (1.11.0): Pat, PAYE until 2 December, has no timesheet for the runs before that day. */

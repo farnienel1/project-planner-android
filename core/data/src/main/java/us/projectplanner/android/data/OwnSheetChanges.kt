@@ -2,14 +2,20 @@ package us.projectplanner.android.data
 
 import java.time.Instant
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.ListedSheet
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.signedTimesheetActions
+import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.timesheetLoadedSheetsForList
 import us.projectplanner.android.rulebook.timesheetRevisionDue
 
 /**
@@ -60,6 +66,29 @@ internal class OwnSheetChanges(private val engine: RulebookEngine, private val s
         val actions = engine.signedTimesheetActions(change) ?: return null
         if (!actions.personMaySignAgain) return Answered(null)
         return words("SIGNED_TIMESHEET_CHANGED_STATUS", "SIGNED_TIMESHEET_CHANGED_LABEL", "SIGNED_TIMESHEET_CHANGED_MESSAGE")
+    }
+
+    /**
+     * What the landing's button says of [sheet]'s change: the change's own message (`signedTimesheetChangeForPeriod`), so one of
+     * the pay alone says so (iOS `ownSheetTriangleMessage`); null when it has none. Pay is not compared, as in [changes].
+     */
+    suspend fun message(b: PayData.Base, sheet: PayData.Sheet, selfSigned: Boolean, live: SheetBookings?, profile: JsonObject?): Answered<String?>? {
+        val zone = session.timeZone
+        // Read as `payrunSnapshotBookingChanges` reads each sheet.
+        val stored = engine.timesheetLoadedSheetsForList(listOf(ListedSheet(sheet.documentId, sheet.data, emptyList())), zone, Instant.parse(b.nowIso).toEpochMilli())?.single() ?: return null
+        val policyState = engine.parsePayrollTimePolicyState(b.organization, zone) ?: return null
+        val inputs = OwnLabourInputs(
+            person = session.user, payProfile = profile, aliasUserIds = null,
+            roster = b.users.map { user -> JsonObject(listOf("id", "email").associateWith { user[it] ?: JsonNull }) },
+            bookings = live?.labour.orEmpty(), managerSiteBookings = live?.site.orEmpty(), operatives = b.operatives, jobs = live?.jobs.orEmpty(),
+            payRateHistory = emptyList(), organization = b.organization, bookingsLoaded = live != null, bookingsFailed = false,
+            bookingsFromServer = live != null, payProfileLoaded = true, rateHistoryLoaded = false,
+        )
+        val lines = OwnTimesheetLabour(engine, zone).linesInput(inputs, policyState, sheet.start, sheet.end)
+        val change = engine.signedTimesheetChangeForPeriod(JsonObject(ManagerSheetBuilder.changeInput(lines, stored, selfSigned) + mapOf(
+            "liveLoaded" to JsonPrimitive(live != null && live.from <= sheet.start), "payLoaded" to JsonPrimitive(false),
+        ))) ?: return null
+        return Answered((change as? JsonObject)?.text("message"))
     }
 
     private suspend fun words(status: String, label: String, message: String): Answered<OwnSheetChange>? =

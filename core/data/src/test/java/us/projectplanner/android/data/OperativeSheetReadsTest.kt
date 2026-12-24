@@ -691,6 +691,9 @@ class OperativeSheetReadsTest {
                 "unreadPersonIds" to empty, "unread" to empty,
             )
         },
+        // What one sheet's change says of itself, for the landing's button.
+        "timesheetLoadedSheet" to { a -> a[0] },
+        "signedTimesheetChangeForPeriod" to { a -> changeSaidOf += a[0].jsonObject; a[0].jsonObject.getValue("sheet").jsonObject.let { it["late"] ?: it["moved"] } ?: JsonNull },
         "signedTimesheetActions" to { a ->
             val person = a[0].jsonObject["waitingFor"] == JsonPrimitive("person")
             json("""{"personMaySignAgain":$person,"lineManagerMayCounterSign":${!person},"mayExport":false,"mayGenerateInvoice":false,"rebuildSnapshot":true}""")
@@ -702,6 +705,7 @@ class OperativeSheetReadsTest {
     ) + listOf("SIGNED_TIMESHEET_CHANGED_STATUS", "SIGNED_TIMESHEET_CHANGED_LABEL", "SIGNED_TIMESHEET_CHANGED_MESSAGE", "TIMESHEET_REVISION_DUE_STATUS", "TIMESHEET_REVISION_DUE_NOTICE_TITLE", "TIMESHEET_REVISION_DUE_MESSAGE")
         .associateWith { name -> { _: JsonArray -> JsonPrimitive(name) } }
     private val changesAskedWith = mutableListOf<JsonObject>()
+    private val changeSaidOf = mutableListOf<JsonObject>()
     private fun sheet(person: String, start: String, end: String, state: String = "unsigned", more: String = """"note":"" """) =
         StoredDocument("timesheet_${person}_$start", json("""{"userId":"$person","weekStartKey":"$start","weekEndKey":"$end","state":"$state",$more}"""))
 
@@ -879,6 +883,7 @@ class OperativeSheetReadsTest {
         "OVERTIME_HUB_LABEL" to { JsonPrimitive("Overtime") },
         "exportedTimesheetHistorySubjects" to { empty },
         "userTimesheetQueue" to { empty },
+        "capitalizeTimesheetWeekday" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.replaceFirstChar(Char::uppercase)) },
     )
 
     /** The landing once My Timesheets is on it, and [ok]. */
@@ -908,6 +913,29 @@ class OperativeSheetReadsTest {
         val before = pages("sam", Rules("sam", on, data = stored + ("settings" to sheets.takeLast(1))), on, listed + landingRules)
         val older = mine(before) { it.pending.isNotEmpty() }.value
         assertEquals("the list says it of an older run, the button looks at the last six only", listOf("SIGNED_TIMESHEET_CHANGED_STATUS", null), listOf(older.pending.single().change?.status, older.newestChange))
+        assertEquals("an exported sheet's words are the update's", emptyList<JsonObject>(), changeSaidOf)
+    }
+
+    /**
+     * iOS `ownSheetTriangleMessage` (`reopened.message`): when only the pay changed, the landing says so; the list says the
+     * bookings' sentence of every change, as the iPhone's. Fails without the fix: the landing said the bookings had changed.
+     */
+    @Test fun theLandingSaysThatOnlyThePayChanged() = switchOffAndOn { on ->
+        fun pay(message: String) = """"moved":{"reopened":true,"changed":true,"waitingFor":"person","payChangeMarked":true,"message":$message}"""
+        suspend fun said(message: String): List<String?> {
+            val sheets = listOf(sheet("sam", "2026-11-30", "2026-12-06", "awaiting", pay(message)), sheet("sam", "2026-11-23", "2026-11-29", "signed", pay("null")))
+            val sam = pages("sam", Rules("sam", on, data = stored + ("settings" to sheets)), on, listed + landingRules)
+            val change = landing(sam) { it.mineChange != null }.mineChange
+            return listOf(change?.label, change?.message) + mine(sam) { it.pending.size == 2 }.value.pending.map { it.change?.message }
+        }
+        changeSaidOf.clear()
+        val list = List(2) { "SIGNED_TIMESHEET_CHANGED_MESSAGE" }
+        assertEquals(listOf("SIGNED_TIMESHEET_CHANGED_LABEL", "Your pay changed.") + list, said("\"Your pay changed.\""))
+        val asked = changeSaidOf.last()
+        assertEquals("the newest sheet only, over its own pay run", setOf(json("""{"startDayKey":"2026-11-30","endDayKey":"2026-12-06"}""")), changeSaidOf.map { it["period"] }.toSet())
+        assertEquals("a list compares no pay", listOf(JsonPrimitive(true), JsonPrimitive(false), JsonPrimitive(false)), listOf(asked["liveLoaded"], asked["payLoaded"], asked["selfSigned"]))
+        assertEquals("sam" to listOf("b-sam", "b-sam-row"), asked.getValue("person").id() to asked.getValue("bookings").jsonArray.map { it.id() })
+        assertEquals("a change without words of its own", listOf("SIGNED_TIMESHEET_CHANGED_LABEL", "SIGNED_TIMESHEET_CHANGED_MESSAGE") + list, said("null"))
     }
 
     /** A manager's landing holds the company's bookings already (iOS `BookingStore`): their own signed sheet is checked against those, from its first day. */
@@ -978,6 +1006,48 @@ class OperativeSheetReadsTest {
         changePeople("eve")
         assertEquals("what was kept is not shown again after that", listOf(PayLoad.RulesUnavailable, PayLoad.Loading), lists.take(2))
         assertEquals(listOf("SIGNED_TIMESHEET_CHANGED_STATUS"), lists.last().pending())
+    }
+
+    /**
+     * Sam closes the list, a booking changes, he signs the sheet again and opens the list while his bookings are slow to
+     * come. The bookings kept from before are older than that signature, so his sheet is not checked against them, as on
+     * first open; another sheet still as it was keeps its triangle. Fails without the fix: "Bookings changed — sign again".
+     */
+    @Test fun aSheetSignedSinceIsNotCheckedAgainstTheBookingsFromBefore() = switchOffAndOn { on ->
+        // A sheet's `signed` and a booking's `now` stand for how the booking was when it was signed, and is.
+        val answers = listed + landingRules + ("payrunSnapshotBookingChanges" to { a: JsonArray ->
+            val input = a[0].jsonObject
+            val now = input.getValue("bookings").jsonArray.firstNotNullOfOrNull { it.jsonObject["now"] }
+            obj("unreadPersonIds" to empty, "unread" to empty, "sheets" to JsonArray(input.getValue("sheets").jsonArray.map { row ->
+                val moved = input["bookingsLoadedFrom"] != JsonNull && row.jsonObject.getValue("sheet").jsonObject["signed"] != now
+                JsonObject(row.jsonObject - "sheet" + if (moved) mapOf("bookingsChange" to json("""{"reopened":true,"changed":true,"waitingFor":"person"}""")) else emptyMap())
+            }))
+        })
+        fun bookings(now: String) = stored.getValue("bookings").map { StoredDocument(it.id, JsonObject(it.data + ("now" to JsonPrimitive(now)))) }
+        fun sheets(signed: String) = listOf(
+            sheet("sam", "2026-11-30", "2026-12-06", "signed", """"signed":"$signed" """), sheet("sam", "2026-11-23", "2026-11-29", "signed", """"signed":"long ago" """),
+        )
+        val data = (stored + mapOf("bookings" to bookings("Monday"), "settings" to sheets("Monday"))).toMutableMap()
+        val sam = pages("sam", SlowServer(Rules("sam", on, data = data), setOf("bookings")), on, answers)
+        val seen = mutableListOf<List<String>>()
+        fun open() = backgroundScope.launch {
+            sam.pay.myTimesheets.collect { load -> (load as? PayLoad.Ready)?.value?.takeIf { it.ownPay == null }?.let { page -> seen += page.pending.map { it.startDayKey } } }
+        }
+        fun closeAndOpenWith(open: Job, change: Map<String, List<StoredDocument>>): Job {
+            open.cancel()
+            advanceTimeBy(60_000)
+            data += change
+            seen.clear()
+            return open().also { advanceTimeBy(60_000) }
+        }
+
+        val list = open()
+        advanceTimeBy(60_000)
+        assertEquals(listOf("2026-11-23"), seen.last())
+        val again = closeAndOpenWith(list, mapOf("bookings" to bookings("Tuesday"), "settings" to sheets("Tuesday")))
+        assertEquals("only the sheet as it was keeps its triangle, all the time", setOf(listOf("2026-11-23")), seen.toSet())
+        closeAndOpenWith(again, mapOf("bookings" to bookings("Wednesday")))
+        assertEquals("a booking that changes after it says so once it is here", listOf(listOf("2026-11-23"), listOf("2026-11-30", "2026-11-23")), seen.distinct())
     }
 
     /** What was kept is of one pay type: once the pay profile says another, the runs it listed are not shown while the sheets are read. */
