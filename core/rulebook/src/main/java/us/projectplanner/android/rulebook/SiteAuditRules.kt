@@ -59,15 +59,6 @@ suspend fun RulebookEngine.siteAuditListStats(audits: List<JsonObject>): SiteAud
     )
 }
 
-/**
- * `siteAuditsVisibleToViewer(audits, { operativeMode, viewerIds })`: an operative sees the audits marked visible to
- * operatives and the ones they wrote under any id they go by; everyone else sees every audit. iOS: `siteAuditsForCurrentUser` (Swift).
- */
-suspend fun RulebookEngine.siteAuditsVisibleToViewer(audits: List<JsonObject>, operativeMode: Boolean, viewerIds: List<String>): List<JsonObject>? {
-    val viewer = JsonObject(mapOf("operativeMode" to JsonPrimitive(operativeMode), "viewerIds" to JsonArray(viewerIds.map(::JsonPrimitive))))
-    return call("siteAuditsVisibleToViewer", args(JsonArray(audits), viewer)).valueOrNull().objects()
-}
-
 /** `siteAuditAuthoredJobIds(audits, viewerIds)`: the jobs of the audits the person wrote (an operative's extra jobs in the audit hub). */
 suspend fun RulebookEngine.siteAuditAuthoredJobIds(audits: List<JsonObject>, viewerIds: List<String>): List<String>? =
     call("siteAuditAuthoredJobIds", args(JsonArray(audits), JsonArray(viewerIds.map(::JsonPrimitive)))).valueOrNull().texts()
