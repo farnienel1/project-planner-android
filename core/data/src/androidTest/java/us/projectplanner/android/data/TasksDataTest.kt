@@ -195,7 +195,7 @@ class TasksDataTest {
         assertTrue(JobTile.Scheduling !in state.tiles)
         assertTrue(JobTile.ActiveUsers !in state.tiles)
         assertTrue(JobTile.Deadlines in state.tiles)
-        // Which site audits an operative may see has no rulebook function yet (known issue #25): no tile that could only fail.
+        // `canOpenSiteAudit`: only with the Site audit toggle (iOS `canViewSiteAudit()`).
         assertTrue(JobTile.SiteAudit !in state.tiles)
     }
 

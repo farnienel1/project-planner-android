@@ -5,6 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -63,6 +67,20 @@ class EditUserLeaveContentTest {
         rule.onNodeWithTag("editUser.remainingLeave").performScrollTo().assertTextContains("21.5 days")
         rule.onNodeWithTag("editUser.startDate.clear").performScrollTo().performClick()
         assertEquals(listOf("days ", "days 28", "start 4", "end 3", "carry true", "date null"), calls)
+    }
+
+    /** A save empties the draft: the box follows the stored figure again, so somebody else's later change shows. */
+    @Test fun afterASaveTheBoxFollowsTheStoredFigure() {
+        var shown by mutableStateOf(ui)
+        rule.setContent { Card(shown) }
+        rule.onNodeWithTag("editUser.leaveDays").performTextReplacement("28")
+        shown = ui.copy(daysText = "28", daysEdited = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.leaveDays").assertTextContains("28")
+        shown = ui.copy(daysText = "28")
+        rule.waitForIdle()
+        shown = ui.copy(daysText = "30")
+        rule.onNodeWithTag("editUser.leaveDays").assertTextContains("30")
     }
 
     @Test fun theStartDateIsPickedOnTheCalendar() {

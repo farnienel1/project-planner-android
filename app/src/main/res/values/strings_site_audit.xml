@@ -53,4 +53,86 @@
     <string name="personal_audit_pdf_failed">The PDF could not be made.</string>
     <!-- iOS's words for a photo that cannot be read (PersonalSiteAuditViews.swift); on the audit's page iOS draws nothing. -->
     <string name="personal_audit_photo_failed">This photo could not be read.</string>
+
+    <!-- A new site audit on a job (iOS SiteAuditCreateFlowView, SiteAuditAddItemView, SiteAuditHubView) -->
+    <string name="site_audit_start">Start</string>
+    <string name="site_audit_new">New site audit</string>
+    <string name="site_audit_new_subtitle">Start a new walkthrough</string>
+    <string name="site_audit_drafts">Drafts on this phone</string>
+    <string name="site_audit_drafts_note">Kept only on this phone until you submit. Signing out removes them.</string>
+    <string name="site_audit_no_job">No job picked</string>
+    <string name="site_audit_draft_saved">%1$s · saved %2$s</string>
+    <string name="site_audit_delete_draft">Delete draft</string>
+    <string name="site_audit_delete_draft_question">Delete this draft?</string>
+    <string name="site_audit_delete_draft_body">Its items and photos are removed from this phone. Nothing was sent, so nothing else changes.</string>
+    <string name="site_audit_discard">Discard</string>
+    <string name="site_audit_discard_question">Discard this audit?</string>
+    <string name="site_audit_discard_body">It was not saved to your company. Its items and photos are removed from this phone.</string>
+    <string name="site_audit_create_title">New audit</string>
+    <string name="site_audit_preview_title">Audit preview</string>
+    <string name="site_audit_next">Next</string>
+    <string name="site_audit_preview">Preview</string>
+    <string name="site_audit_type">Type</string>
+    <string name="site_audit_details">Details</string>
+    <string name="site_audit_project">Project</string>
+    <string name="site_audit_job_field">Project or Small works</string>
+    <string name="site_audit_job_pick">Select Project/Small Works</string>
+    <string name="site_audit_visibility">Visibility</string>
+    <string name="site_audit_visible">Visible to operatives</string>
+    <string name="site_audit_visible_note">Ops working on this job can view it</string>
+    <string name="site_audit_no_projects">No projects in this list. Try another filter.</string>
+    <string name="site_audit_no_small_works">No small works in this list. Try another filter.</string>
+    <string name="site_audit_add_item">Add item</string>
+    <string name="site_audit_multi_add">Multi-add</string>
+    <string name="site_audit_no_items">No items yet</string>
+    <string name="site_audit_no_items_note">Tap Add item for one entry, or Multi-add to pick several photos at once.</string>
+    <string name="site_audit_saved_here">%1$s · Draft saved on this phone</string>
+    <string name="site_audit_untitled_item">Untitled item</string>
+    <string name="site_audit_item_number">#%1$d %2$s</string>
+    <string name="site_audit_delete_item">Delete item %1$d</string>
+    <string name="site_audit_new_item">New item</string>
+    <string name="site_audit_edit_item">Edit item</string>
+    <string name="site_audit_photo">Photo</string>
+    <string name="site_audit_add_photo">Add photo</string>
+    <string name="site_audit_retake">Retake</string>
+    <string name="site_audit_library">Library</string>
+    <string name="site_audit_item_title_hint">Front courtyard</string>
+    <string name="site_audit_item_assignee_hint">Name</string>
+    <string name="site_audit_item_location_hint">e.g. Front entrance courtyard</string>
+    <string name="site_audit_save_item">Save</string>
+    <string name="site_audit_report">Site audit report</string>
+    <string name="site_audit_edit">Edit</string>
+    <string name="site_audit_submit">Submit</string>
+    <string name="site_audit_working">Working…</string>
+    <string name="site_audit_not_kept">Could not keep this audit on the phone. Nothing was sent; your work is still here.</string>
+    <string name="site_audit_photo_not_kept">This photo could not be kept on the phone, so it was not added. Try again.</string>
+    <string name="site_audit_submitted">Audit submitted</string>
+    <string name="site_audit_saved">Saved</string>
+    <string name="site_audit_uploading">Uploading photo %1$d of %2$d…</string>
+    <string name="site_audit_saving">Saving the audit…</string>
+    <string name="site_audit_waiting">Waiting to upload — will upload when online</string>
+    <string name="site_audit_not_uploaded">Not uploaded — tap Retry upload</string>
+    <string name="site_audit_last_error">Last error: %1$s</string>
+    <string name="site_audit_kept_note">It is kept on this phone until it uploads, even if you close the app.</string>
+    <string name="site_audit_retry_upload">Retry upload</string>
+    <string name="site_audit_open">Open audit</string>
+    <string name="site_audit_open_note">Open the audit to share its PDF.</string>
+    <string name="site_audit_add">+ Add</string>
+    <string name="site_audit_add_label">Add site audit</string>
+    <string name="site_audits_empty_note">Create your first audit for this project.</string>
+    <string name="site_audits_all">All</string>
+    <string name="site_audits_chip">%1$s %2$d</string>
+    <string name="site_audit_reference">Reference</string>
+    <plurals name="site_audit_loading_photos">
+        <item quantity="one">Loading %d photo — you can edit the others meanwhile.</item>
+        <item quantity="other">Loading %d photos — you can edit the others meanwhile.</item>
+    </plurals>
+    <plurals name="site_audit_item_total">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="site_audit_photo_items">
+        <item quantity="one">%d photo item</item>
+        <item quantity="other">%d photo items</item>
+    </plurals>
 </resources>

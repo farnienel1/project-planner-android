@@ -284,7 +284,7 @@ class ToolboxIssueContentTest {
     @Test fun everyOutcomeIsSaid() {
         var end by mutableStateOf(ToolboxIssueEnd(ToolboxIssueOutcome.Refused("Choose a toolbox talk."), emptyList()))
         rule.setContent { ToolboxIssueOutcomeAlert(end, onClose = {}) }
-        fun says(next: ToolboxIssueOutcome, words: String, rulebook: List<String>? = emptyList()) {
+        fun says(next: ToolboxIssueOutcome, words: String, rulebook: List<String> = emptyList()) {
             rule.runOnIdle { end = ToolboxIssueEnd(next, rulebook) }
             rule.onNodeWithTag("toolboxIssue.outcome").assertTextEquals(words)
         }
@@ -298,7 +298,6 @@ class ToolboxIssueContentTest {
         says(ToolboxIssueOutcome.Unconfirmed, "Not confirmed.", listOf("Not confirmed."))
         says(ToolboxIssueOutcome.Saved("I1", notTold = 2), "Two not told.", listOf("Two not told."))
         says(ToolboxIssueOutcome.AlreadySent("I1", addedNow = true, notTold = 1), "Already sent.\n\nOne not told.", listOf("Already sent.", "One not told."))
-        says(ToolboxIssueOutcome.Unconfirmed, "Couldn't load the rules — try again", null)
     }
 
     // MARK: Phone conditions

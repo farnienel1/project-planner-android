@@ -243,7 +243,7 @@ class JobTasksViewModel @Inject constructor(
         _controller.value = TaskEditController(
             shared.engine, editing, viewModelScope, session,
             latestTasks = { (board.value as? TaskBoardState.Ready)?.allTasks },
-            attaching = attaching.of(shared.engine, shared.listener, session),
+            attaching = attaching.of(shared.engine, shared.listener, session, shared.organization(session).viewer),
         )
         viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
     }
@@ -380,7 +380,7 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
         if (source.value != null) return
         source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to taskId
         engine.value = shared.engine
-        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session, attaching = attaching.of(shared.engine, shared.listener, session))
+        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session, attaching = attaching.of(shared.engine, shared.listener, session, shared.organization(session).viewer))
     }
 
     /** Try again on the buttons' "Couldn't load the rules — try again". */

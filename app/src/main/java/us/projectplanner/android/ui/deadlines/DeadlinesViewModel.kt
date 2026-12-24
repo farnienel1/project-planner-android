@@ -173,7 +173,7 @@ class DeadlinesViewModel @Inject constructor(
                 shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices,
                 attaching = DeadlineAttaching(
                     uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Deadline(jobId).kind),
-                    audits = attachableAudits(shared.engine, shared.listener, session, jobId),
+                    audits = attachableAudits(shared.engine, shared.listener, session, shared.organization(session).viewer, jobId),
                 ),
             )
         }

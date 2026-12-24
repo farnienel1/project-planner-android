@@ -60,8 +60,9 @@ class UserEditorLeaveTest {
     private val notAYear = "The leave year must be 12 months: it ends the month before it starts."
 
     private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+        "lineManagerRequiredError" to { _ -> JsonNull },
         "addUserLeaveDays" to { a ->
-            when (a[0].jsonPrimitive.content) { "22,5" -> JsonPrimitive(22.5); "28" -> JsonPrimitive(28); else -> a[1] }
+            when (a[0].jsonPrimitive.content) { "22,5" -> JsonPrimitive(22.5); "28" -> JsonPrimitive(28); else -> a[1].jsonObject.getValue("daysPerYear") }
         },
         "validateLeaveYearMonths" to { a -> if (a == JsonArray(listOf(JsonPrimitive(4), JsonPrimitive(3)))) JsonNull else JsonPrimitive(notAYear) },
         // The builder: what is given and differs is set, null takes the field off.
