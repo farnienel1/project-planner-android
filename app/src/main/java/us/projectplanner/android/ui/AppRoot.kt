@@ -407,6 +407,8 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                                     RosterScreen(
                                         session, hiltViewModel(), hiltViewModel<RosterViewModel>(key = "tab.$kind").startsAgainOnTab(sessionData.openPages, "$visit"), kind, onBack = home,
                                         onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                                        // iOS `OperativesView`'s "+" (`AddUserView(mode: .managerAddingOperative)`); `ManagersView` has none.
+                                        onAdd = if (shown == MainTab.Operatives) ({ nav.open(Routes.ADD_USER, "mode" to "operative") }) else null,
                                     )
                                 }
                                 MainTab.AnnualLeave -> AnnualLeaveScreen(
