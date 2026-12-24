@@ -46,8 +46,10 @@ import java.time.Instant
  * document names another company ([AnchoredPeople]). When any of them could not be read there is no Snapshot, and
  * `reportReadsCheck` says whose or what (RULEBOOK §7, known issue #570); they are read again when the signal goes while
  * the page is open, so it then stops the same way. While `privatePay` is on the pay profiles
- * `payProfileReadPlan` names are read too ([RosterPayOverlay]). Bookings and jobs are this phone's loaded ones
+ * `payProfileReadPlan` names are read too ([RosterPayOverlay]). Bookings and jobs are the app's live ones
  * (`OrganizationData`), as iOS passes its stores' bookings; a period that needs earlier ones asks for them ([need]).
+ * When all there is of them is this phone's own copy ([payrunBookingsFailed]) the page stops too, in the same words
+ * (`reportReadsCheck` `bookingsFailed`, 1.166.0).
  * A signed sheet whose bookings changed since is `payrunSnapshotBookingChanges`' answer (RULEBOOK §7, P84), read only
  * from bookings the server gave. Writes nothing.
  *
@@ -149,7 +151,8 @@ class PayrunSnapshotData(
             kept.value = null
             readPayrunRecords(engine, reads, orgId, owners).also { if (it is PayrunRecords.Read) kept.value = Kept(owners, it.stored) }
         }
-        return combine(listOf(records, profiles(b), org.bookings, org.managerBookings, org.jobs, org.downloadStartUnanswered)) { it.toList() }
+        val failed = payrunBookingsFailed(online, listOf(org.bookings, org.managerBookings, org.jobs), waitMs)
+        return combine(listOf(records, profiles(b), org.bookings, org.managerBookings, org.jobs, org.downloadStartUnanswered, failed)) { it.toList() }
             .mapLatest { values -> build(b, values, texts, periods, organization, subjects) }
     }
 
@@ -157,12 +160,11 @@ class PayrunSnapshotData(
         b: PayData.Base, values: List<Any?>, texts: PayrunSnapshotTexts, periods: PayrunPeriods,
         organization: JsonObject, subjects: List<String>,
     ): PayrunSnapshotLoad {
-        val stored = when (val records = values[0] as PayrunRecords?) {
-            null -> return PayrunSnapshotLoad.Loading
-            PayrunRecords.RulesUnavailable -> return PayrunSnapshotLoad.RulesUnavailable
-            is PayrunRecords.Stopped -> return PayrunSnapshotLoad.Stopped(records.message)
-            is PayrunRecords.Read -> records.stored
-        }
+        val records = values[0] as PayrunRecords? ?: return PayrunSnapshotLoad.Loading
+        // Null: the server may still give them.
+        val bookingsFailed = values[6] as Boolean?
+        if (records !is PayrunRecords.Read || bookingsFailed == true) return engine.payrunStopped(records, bookingsFailed)
+        val stored = records.stored
         val profiles = values[1] as RosterPayProfiles
         val lists = values.subList(2, 5).map { it as Live? }
         if (profiles is RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return PayrunSnapshotLoad.RulesUnavailable
@@ -189,13 +191,10 @@ class PayrunSnapshotData(
         ) ?: return PayrunSnapshotLoad.RulesUnavailable
         val input = builder.input(organization, people, viewer, subjects, changes.sheets, stored, labour.items, site.items, jobs.items, b.operatives, orgId)
             ?: return PayrunSnapshotLoad.RulesUnavailable
-        // "Last updated" while the bookings or jobs are not the server's answer yet, as the other pages' `fromCache`.
-        // `reportReadsCheck` has no input for them before rulebook 1.166.0 (known issue #646).
-        val cached = listOf(labour, site, jobs).any { it.fromCache || it.failedSources > 0 }
         return PayrunSnapshotLoad.Ready(
             PayrunSnapshot(texts, periods, b.today, input, changes.unreadPersonIds, downloaded.value,
-                downloadUnanswered = values[5] as Boolean, bookingsAnswered = labour.serverAnswered && site.serverAnswered),
-            offline = b.offline || cached,
+                downloadUnanswered = values[5] as Boolean, bookingsAnswered = bookingsFailed == false),
+            offline = b.offline,
         )
     }
 
@@ -229,10 +228,44 @@ internal suspend fun RulebookEngine.payrunSnapshotPeople(people: List<JsonObject
 internal sealed interface PayrunRecords {
     class Read(val stored: PayrunSnapshotBuilder.Stored) : PayrunRecords
 
-    /** Something could not be read: `reportReadsCheck`'s message. */
-    data class Stopped(val message: String) : PayrunRecords
+    /** Something could not be read: `reportReadsCheck`'s message, and what it was told ([names], [recordsFailed]). */
+    data class Stopped(val message: String, val names: List<String>, val recordsFailed: Boolean) : PayrunRecords
     data object RulesUnavailable : PayrunRecords
 }
+
+/**
+ * Why there is no Snapshot, from [records] and whether the bookings or jobs failed ([payrunBookingsFailed]): one message of
+ * `reportReadsCheck` that names all of it. While the server may still give the bookings it waits, so the message is whole.
+ */
+internal suspend fun RulebookEngine.payrunStopped(records: PayrunRecords, bookingsFailed: Boolean?): PayrunSnapshotLoad {
+    val lacking = records as? PayrunRecords.Stopped
+    if (records is PayrunRecords.RulesUnavailable) return PayrunSnapshotLoad.RulesUnavailable
+    if (bookingsFailed == null) return PayrunSnapshotLoad.Loading
+    if (!bookingsFailed) return lacking?.let { PayrunSnapshotLoad.Stopped(it.message) } ?: PayrunSnapshotLoad.RulesUnavailable
+    val check = reportReadsCheck(timesheetsFailedNames = lacking?.names.orEmpty(), payrunRecordsFailed = lacking?.recordsFailed == true, bookingsFailed = true)
+    return check?.message?.let(PayrunSnapshotLoad::Stopped) ?: PayrunSnapshotLoad.RulesUnavailable
+}
+
+/**
+ * Whether the bookings or the jobs ([lists]) are only this phone's own copy: true when a read of them failed, when there is
+ * no connection ([online]) to answer a list still waiting, or when the server has not answered one within [waitMs]. Null
+ * while it still may; false once it has answered them all.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun payrunBookingsFailed(online: Flow<Boolean>, lists: List<Flow<Live?>>, waitMs: Long): Flow<Boolean?> =
+    combine(online, combine(lists) { all -> all.filterIsInstance<Live.Rows>() }) { on, rows ->
+        when {
+            rows.any { it.failedSources > 0 } -> true
+            rows.any { !it.serverAnswered } -> if (on) null else true
+            else -> false
+        }
+    }.distinctUntilChanged().transformLatest { failed ->
+        emit(failed)
+        if (failed == null) {
+            delay(waitMs)
+            emit(true)
+        }
+    }
 
 private enum class BookingSignal { Answered, Unanswered, Gone }
 
@@ -313,12 +346,12 @@ internal suspend fun readPayrunRecords(engine: RulebookEngine, reads: UserDelete
     val records = names.map { async { reads.collection(organizationId, it) } }.awaitAll()
     val timesheets = sheets.await()
     val nameOf = people.associate { it.id to it.name }
-    val check = engine.reportReadsCheck(
-        timesheetsFailedNames = timesheets.failedPersonIds.map(nameOf::getValue),
-        payrunRecordsFailed = records.any { it == null },
-    ) ?: return@coroutineScope unavailable
-    val read = records.map { it ?: return@coroutineScope check.message?.let(PayrunRecords::Stopped) ?: unavailable }
-    if (!check.ready) return@coroutineScope check.message?.let(PayrunRecords::Stopped) ?: unavailable
+    val failedNames = timesheets.failedPersonIds.map(nameOf::getValue)
+    val recordsFailed = records.any { it == null }
+    val check = engine.reportReadsCheck(timesheetsFailedNames = failedNames, payrunRecordsFailed = recordsFailed) ?: return@coroutineScope unavailable
+    val stopped = check.message?.let { PayrunRecords.Stopped(it, failedNames, recordsFailed) } ?: unavailable
+    val read = records.map { it ?: return@coroutineScope stopped }
+    if (!check.ready) return@coroutineScope stopped
     PayrunRecords.Read(PayrunSnapshotBuilder.Stored(
         sheets = timesheets.documents, overtimeRequests = read[0], overtimeReviews = read[1], overtimeReports = read[2],
         payeClaimReports = read[3], priceWork = read[4], expenses = read[5],

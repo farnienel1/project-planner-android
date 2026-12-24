@@ -41,17 +41,25 @@ import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxIssueCopy
+import us.projectplanner.android.rulebook.toolboxIssueOutcomeCopy
 import us.projectplanner.android.rulebook.toolboxRecipientsSelectedText
 import us.projectplanner.android.rulebook.toolboxScheduleDefaults
 import us.projectplanner.android.rulebook.toolboxScheduleTime
 import us.projectplanner.android.rulebook.toolboxTalkById
 import us.projectplanner.android.rulebook.toolboxTalkDetailText
+import us.projectplanner.android.rulebook.toolboxTalkNotNotifiedText
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.toolboxTalkRecipientChoices
 import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
 import us.projectplanner.android.ui.components.PageState
 import java.util.Locale
 import java.util.UUID
+
+/**
+ * What a press came to, and the rulebook's sentences for it (`TOOLBOX_ISSUE_COPY`, `toolboxTalkNotNotifiedText`): empty when
+ * it has none of its own (a refusal carries its message), null when they could not be loaded.
+ */
+data class ToolboxIssueEnd(val outcome: ToolboxIssueOutcome, val words: List<String>?)
 
 /** What the open "Issue toolbox talk" or "Send to further operatives" page holds: only what the person typed and picked. */
 data class ToolboxIssueForm(
@@ -140,10 +148,10 @@ class ToolboxIssueController(
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending
 
-    private val _outcome = MutableStateFlow<ToolboxIssueOutcome?>(null)
+    private val _outcome = MutableStateFlow<ToolboxIssueEnd?>(null)
 
     /** The last press the page still has to word (an alert); null when there is nothing to say. */
-    val outcome: StateFlow<ToolboxIssueOutcome?> = _outcome
+    val outcome: StateFlow<ToolboxIssueEnd?> = _outcome
 
     private val open: Flow<ToolboxIssueForm> = form.filterNotNull()
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -348,27 +356,47 @@ class ToolboxIssueController(
         val ready = (built.value as? PageState.Ready)?.value?.takeIf { it.issueId == form.issueId } ?: return
         if (!_sending.compareAndSet(expect = false, update = true)) return
         scope.launch {
-            val outcome = try {
-                submit(form, ready)
+            val end = try {
+                submit(form, ready).let { ToolboxIssueEnd(it, words(it)) }
             } finally {
                 _sending.value = false
             }
+            val outcome = end.outcome
             onOutcome(outcome)
             when (outcome) {
                 is ToolboxIssueOutcome.Saved -> {
                     _form.value = null
-                    if (outcome.notTold > 0) _outcome.value = outcome
+                    if (outcome.notTold > 0) _outcome.value = end
                     onSent(null)
                 }
                 is ToolboxIssueOutcome.AlreadySent -> {
                     _form.update { if (outcome.sameTalk) null else it?.copy(issueId = newId()) }
-                    _outcome.value = outcome
+                    _outcome.value = end
                     if (outcome.sameTalk) onSent(outcome.issueId)
                 }
-                else -> _outcome.value = outcome
+                else -> _outcome.value = end
             }
         }
     }
+
+    /** [ToolboxIssueEnd.words]: null when the rulebook gave none. */
+    private suspend fun words(outcome: ToolboxIssueOutcome): List<String>? = when (outcome) {
+        is ToolboxIssueOutcome.Saved -> notTold(outcome.notTold, outcome.scheduled)
+        is ToolboxIssueOutcome.AlreadySent -> engine.toolboxIssueOutcomeCopy()?.let { copy ->
+            val said = when {
+                !outcome.sameTalk -> copy.otherTalkSent
+                outcome.scheduled -> if (outcome.addedNow) copy.alreadyScheduledAdded else copy.alreadyScheduled
+                else -> if (outcome.addedNow) copy.alreadySentAdded else copy.alreadySent
+            }
+            notTold(outcome.notTold, outcome.scheduled)?.let { listOf(said) + it }
+        }
+        ToolboxIssueOutcome.NobodyNew -> engine.toolboxIssueOutcomeCopy()?.let { listOf(it.nobodyNew) }
+        ToolboxIssueOutcome.Unconfirmed -> engine.toolboxIssueOutcomeCopy()?.let { listOf(it.notConfirmed) }
+        is ToolboxIssueOutcome.Refused, is ToolboxIssueOutcome.Offline, ToolboxIssueOutcome.RulesUnavailable, is ToolboxIssueOutcome.Failed -> emptyList()
+    }
+
+    private suspend fun notTold(count: Int, scheduled: Boolean): List<String>? =
+        if (count > 0) engine.toolboxTalkNotNotifiedText(count, scheduled)?.let(::listOf) else emptyList()
 
     private suspend fun submit(form: ToolboxIssueForm, ready: Built): ToolboxIssueOutcome {
         val people = form.chosen.filter { it in ready.eligible }

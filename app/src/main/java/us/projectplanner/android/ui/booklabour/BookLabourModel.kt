@@ -116,6 +116,8 @@ data class BookLabourClockUi(
     val end: String,
     val startMinutes: Int,
     val endMinutes: Int,
+    /** The End wheel has 24:00 at its end (`midnightFinish`): only while the finish is 24:00. */
+    val midnightFinish: Boolean = false,
     val openField: TimeField?,
     val showBreakToggle: Boolean,
     val breakRemoved: Boolean,
@@ -487,7 +489,8 @@ class BookLabourModel(
             start = draft.start,
             end = draft.end,
             startMinutes = BookingEditorController.minutesOf(wheels.start) ?: return null,
-            endMinutes = BookingEditorController.minutesOf(wheels.end) ?: return null,
+            endMinutes = BookingEditorController.finishMinutes(wheels) ?: return null,
+            midnightFinish = wheels.midnightFinish,
             openField = d.clockField,
             showBreakToggle = draft.showBreakToggle,
             breakRemoved = draft.isBreakRemoved,

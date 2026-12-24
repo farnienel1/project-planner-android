@@ -37,6 +37,13 @@ sealed interface AttachableAudits {
 }
 
 /**
+ * Does this person see every site audit of a job? Admins and managers do (RULEBOOK §29), by the rulebook's own level
+ * (`permissionLevelOf`, [Session.permissionLevel]). Which ones an operative may see is `siteAuditsVisibleToViewer`'s to
+ * say; a task does not offer them any yet (known issue #154).
+ */
+fun seesEverySiteAudit(session: Session): Boolean = session.permissionLevel == "admin" || session.permissionLevel == "manager"
+
+/**
  * The site audits of job [jobId], live, newest first: iOS `loadSiteAudits(projectId:)` → `WorkAccess.siteAuditRef`. For the
  * people who may change deadlines and tasks, who see every audit of the job (RULEBOOK §29).
  */

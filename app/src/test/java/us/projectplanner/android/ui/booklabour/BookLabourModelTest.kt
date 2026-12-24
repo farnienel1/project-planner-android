@@ -115,10 +115,15 @@ class BookLabourModelTest {
                 RuleAnswer.Value(breakWarning?.let(::JsonPrimitive) ?: JsonNull)
             }
             "bookingHoursBreakdownDays" -> RuleAnswer.Value(JsonNull)
-            // The wheels stand where the times are (nothing between quarter hours here).
-            "bookingWheelTimes" -> RuleAnswer.Value(JsonObject(mapOf(
-                "start" to args[0], "end" to args[1], "startMoved" to JsonPrimitive(false), "endMoved" to JsonPrimitive(false),
-            )))
+            // The wheels stand where the times are (nothing between quarter hours here), but 24:00 is 23:45 and
+            // `midnightFinish` (1.166.0; core:rulebook BookingWizardHoursRulesTest asks the real engine).
+            "bookingWheelTimes" -> {
+                val midnight = args[1] == JsonPrimitive("24:00")
+                RuleAnswer.Value(JsonObject(mapOf(
+                    "start" to args[0], "end" to if (midnight) JsonPrimitive("23:45") else args[1],
+                    "startMoved" to JsonPrimitive(false), "endMoved" to JsonPrimitive(midnight), "midnightFinish" to JsonPrimitive(midnight),
+                )))
+            }
             else -> values[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
         }
         override suspend fun batch(calls: List<RuleCall>) = calls.map { c -> values[c.function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(c.function) }
@@ -818,6 +823,24 @@ class BookLabourModelTest {
         clock = h.model.ready().clock!!
         assertTrue(clock.breakRemoved)
         assertNull(clock.shortfall)
+    }
+
+    /** 24:00 is offered only while it is the finish (1.166.0, owner 24 Dec): a new booking's wheel ends at 23:45. */
+    @Test
+    fun theEndWheelOffersMidnightOnlyWhenItIsTheFinish() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val h = backgroundScope.harness(source, noClash())
+        assertFalse(annOnTheJob(h).clock!!.midnightFinish)
+        h.model.clockEnd(23 * 60 + 45)
+        advanceUntilIdle()
+        assertFalse(h.model.ready().clock!!.midnightFinish)
+        h.model.clockEnd(24 * 60)
+        advanceUntilIdle()
+        val clock = h.model.ready().clock!!
+        assertEquals(Triple("24:00", 24 * 60, true), Triple(clock.end, clock.endMinutes, clock.midnightFinish))
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertEquals("24:00", source.inputs.single().second.end)
     }
 
     @Test

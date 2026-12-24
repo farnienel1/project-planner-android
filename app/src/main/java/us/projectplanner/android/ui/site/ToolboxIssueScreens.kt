@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -535,26 +534,17 @@ internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> U
 
 // MARK: - What a press came to
 
-/** The alert after a press that is not simply saved. Every refusal is the rulebook's own sentence. */
+/** The alert after a press that is not simply saved. What it came to and every refusal are the rulebook's own sentences. */
 @Composable
-internal fun ToolboxIssueOutcomeAlert(outcome: ToolboxIssueOutcome, onClose: () -> Unit) {
-    val lines = when (outcome) {
-        is ToolboxIssueOutcome.Saved -> listOfNotNull(notTold(outcome.notTold, outcome.scheduled))
-        is ToolboxIssueOutcome.AlreadySent -> {
-            val words = when {
-                !outcome.sameTalk -> R.string.tbi_other_talk_sent
-                outcome.scheduled -> if (outcome.addedNow) R.string.tbi_already_scheduled_added else R.string.tbi_already_scheduled
-                else -> if (outcome.addedNow) R.string.tbi_already_sent_added else R.string.tbi_already_sent
-            }
-            listOfNotNull(stringResource(words), notTold(outcome.notTold, outcome.scheduled))
-        }
-        ToolboxIssueOutcome.NobodyNew -> listOf(stringResource(R.string.tbi_nobody_new))
+internal fun ToolboxIssueOutcomeAlert(end: ToolboxIssueEnd, onClose: () -> Unit) {
+    val lines = when (val outcome = end.outcome) {
+        is ToolboxIssueOutcome.Saved, is ToolboxIssueOutcome.AlreadySent, ToolboxIssueOutcome.NobodyNew, ToolboxIssueOutcome.Unconfirmed ->
+            end.words ?: listOf(stringResource(R.string.engine_failed))
         is ToolboxIssueOutcome.Refused -> listOf(outcome.message)
         is ToolboxIssueOutcome.Offline -> listOf(outcome.message)
         ToolboxIssueOutcome.RulesUnavailable -> listOf(stringResource(R.string.engine_failed))
         is ToolboxIssueOutcome.Failed ->
             listOf(outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tbi_not_sent_reason, it) } ?: stringResource(R.string.tbi_not_sent))
-        ToolboxIssueOutcome.Unconfirmed -> listOf(stringResource(R.string.tbi_unconfirmed))
     }
     if (lines.isEmpty()) return
     AlertDialog(
@@ -564,7 +554,3 @@ internal fun ToolboxIssueOutcomeAlert(outcome: ToolboxIssueOutcome, onClose: () 
         confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("toolboxIssue.outcome.ok")) { Text(stringResource(R.string.ok)) } },
     )
 }
-
-@Composable
-private fun notTold(count: Int, scheduled: Boolean): String? =
-    if (count > 0) pluralStringResource(if (scheduled) R.plurals.tbi_not_told_scheduled else R.plurals.tbi_not_told, count, count) else null

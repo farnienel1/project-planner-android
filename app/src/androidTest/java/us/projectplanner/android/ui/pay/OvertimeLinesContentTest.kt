@@ -396,6 +396,24 @@ class OvertimeLinesContentTest {
         assertEquals("saveCog:17:00-19:00-2.0", calls.calls.last())
     }
 
+    /** Finish ends with 24:00 only for a booking that finishes then (`midnightFinish`); Start never has it. */
+    @Test fun midnightIsTheLastFinishOnlyWhenTheBookingFinishesThen() {
+        val quarters = 96
+        assertEquals(quarters, clockChoices("19:00").size)
+        assertEquals("23:45", clockChoices("19:00").last())
+        val midnight = cogTarget.copy(start = OvertimeCogStart("17:00", "24:00", null, "Organisation rate", listOf(1.5, 2.0), midnightFinish = true))
+        val calls = show(mine().copy(cog = midnight), Recorder(json("beforeText" to "2h at ×1.5", "changed" to true)))
+        rule.onNodeWithTag("overtime.cog.finish").assertTextEquals("Finish", "24:00").performClick()
+        rule.onNodeWithTag("overtime.cog.finish.option.$quarters").performScrollTo().assertTextEquals("24:00").assertIsSelected()
+        rule.onNodeWithTag("overtime.cog.finish.option.${quarters - 1}").performScrollTo().assertTextEquals("23:45").performClick()
+        rule.onNodeWithTag("overtime.cog.finish").assertTextEquals("Finish", "23:45").performClick()
+        rule.onNodeWithTag("overtime.cog.finish.option.$quarters").performScrollTo().performClick()
+        rule.onNodeWithTag("overtime.cog.save").performClick()
+        assertEquals("saveCog:17:00-24:00-null", calls.calls.last())
+        rule.onNodeWithTag("overtime.cog.start").performClick()
+        rule.onNodeWithTag("overtime.cog.start.option.$quarters").assertDoesNotExist()
+    }
+
     /** A stored rate that is not one of the steps is still offered, and shown as the current one (iOS `rateChoices`). */
     @Test fun aStoredRateThatIsNotAStepIsOfferedAndTicked() {
         val stored = cogTarget.copy(start = OvertimeCogStart("17:00", "19:00", 1.75, "Organisation rate", listOf(1.5, 2.0)))

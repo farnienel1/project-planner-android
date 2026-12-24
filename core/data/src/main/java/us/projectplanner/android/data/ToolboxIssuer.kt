@@ -114,13 +114,14 @@ sealed interface ToolboxIssueOutcome {
  *   `toolboxTalkIssueWrite` as `stored`, with the sender's own names as `issuer`; its answer is written as it says
  *   ([SavePlanWrite]: stored instants stay Timestamps, server times, the write metadata). `create` is a merge, for a job
  *   whose document does not exist yet.
- * - **The same `issueId` again** answers `none`: nothing is written and only the stored talk's people are told. People
- *   picked since the first press are then sent the stored talk through `toolboxTalkAddRecipientsWrite` in the same
- *   transaction, when it is the talk that was picked; another talk is never sent to them under this name.
+ * - **The same `issueId` again** answers `none`: nothing is written and only the stored talk's people are told. The answer
+ *   says how this press differs from what is stored: people picked since (`notOnIssueUserIds`) are sent the stored talk
+ *   through `toolboxTalkAddRecipientsWrite` in the same transaction when it is the talk that was picked (`sameTalk`);
+ *   another talk is never sent to them under this name.
  * - **A lost answer.** Firestore can apply a save and lose the reply; it then runs the transaction again, or the person
- *   presses again, and the rulebook, seeing the people stored, answers `none` with nobody to tell. So each write is kept
- *   ([Carried]) from the moment it is handed over until its answer is known: found stored later, it counts as saved and
- *   its own notices are sent.
+ *   presses again. So each write is kept ([Carried]) from the moment it is handed over until its answer is known: found
+ *   stored later, it counts as saved and its people are told. Who a lost add put on the talk is given back to the rulebook
+ *   (`earlierTry`), which tells them under the ids of the first try.
  * - **More people** (`toolboxTalkAddRecipientsWrite`) are added on the copy of the document that holds the talk: the
  *   shared one, else the older one (`missingIssue` on a copy: the next is asked).
  * - **Notices** are the rulebook's rows, one per person, written only once the server has the save. Their ids are fixed,
@@ -139,18 +140,19 @@ class ToolboxIssuer(
     private val gate = OfflineGate(engine)
 
     /**
-     * What a transaction came to: the outcome before the notices, the notices of the write it made, and [late] ones: of
+     * What a transaction came to: the outcome before the notices, the [notices] nobody has sent yet, and [late] ones: of
      * a save found stored already, which may have been sent before.
      */
     private data class Step(val outcome: ToolboxIssueOutcome, val notices: List<JsonObject> = emptyList(), val late: List<JsonObject> = emptyList())
 
-    /** One write handed to the server: the [people] it adds to the talk (`normalizeDocumentId`), and whom to tell of it. */
-    private class Carried(
-        val people: Set<String>,
-        val notices: List<JsonObject>,
-        /** The whole press it answers; null when it only added people to the talk stored already. */
-        val request: ToolboxIssueRequest? = null,
-    )
+    /** One write handed to the server: the [people] it adds to the talk (`normalizeDocumentId`). */
+    private sealed class Carried(val people: Set<String>)
+
+    /** A whole press of Issue, and whom to tell of it. */
+    private class Issued(people: Set<String>, val request: ToolboxIssueRequest, val notices: List<JsonObject>) : Carried(people)
+
+    /** People added to a talk stored already: `addedUserIds` of the answer, and when the first try of the press was made. */
+    private class Added(people: Set<String>, val userIds: List<String>, val firstTryMs: Long) : Carried(people)
 
     /** One press while it is being sent. */
     private class Press(earlier: List<Carried>) {
@@ -162,6 +164,9 @@ class ToolboxIssuer(
 
         /** The open writes that are stored after all: everybody they added is on the talk now. */
         fun landed(onTheTalk: Set<String>): List<Carried> = before.filter { onTheTalk.containsAll(it.people) }
+
+        /** The tries of adding people whose answer never came, the first one first. */
+        val earlierAdds: List<Added> get() = before.filterIsInstance<Added>()
     }
 
     /** The open writes by talk ([key]), from one press to the next. Kept while the app runs, as the form is. */
@@ -186,7 +191,7 @@ class ToolboxIssuer(
             ToolboxWriteAction.NONE -> already(paths.first(), stored ?: noAnswer(), session, request, plan, at, press)
             else -> {
                 val issued = issueRow(plan.plan["update"] as? JsonObject, request.issueId)
-                press.open = press.before + Carried(people(issued), plan.notices, request)
+                press.open = press.before + Issued(people(issued), request, plan.notices)
                 write(paths.first(), plan)
                 Step(ToolboxIssueOutcome.Saved(request.issueId, scheduled = issued?.text("status") == SCHEDULED), plan.notices)
             }
@@ -199,7 +204,7 @@ class ToolboxIssuer(
         val copies = paths.map { it to read(it) }
         var refused: ToolboxTalkWrite? = null
         for ((path, stored) in copies) {
-            val plan = addPlan(stored, session, request.job, request.issueId, request.talkTitle, request.userIds, request.roster, at) ?: noAnswer()
+            val plan = addPlan(stored, session, request.job, request.issueId, request.talkTitle, request.userIds, request.roster, at, press) ?: noAnswer()
             when (plan.action) {
                 ToolboxWriteAction.REFUSED -> {
                     if (refused == null) refused = plan
@@ -207,19 +212,23 @@ class ToolboxIssuer(
                 }
                 ToolboxWriteAction.NONE -> {
                     val landed = press.landed(people(issueRow(stored, request.issueId)))
-                    if (landed.isEmpty()) return@run Step(ToolboxIssueOutcome.NobodyNew, late = plan.notices)
+                    if (landed.isEmpty()) return@run Step(ToolboxIssueOutcome.NobodyNew, plan.notices)
                     val scheduled = isScheduled(stored, session, request.job, request.issueId, at)
-                    return@run Step(ToolboxIssueOutcome.Saved(request.issueId, scheduled = scheduled), late = landed.flatMap { it.notices } + plan.notices)
+                    return@run Step(ToolboxIssueOutcome.Saved(request.issueId, scheduled = scheduled), plan.notices, landed.issueNotices())
                 }
                 else -> {
                     val scheduled = isScheduled(stored, session, request.job, request.issueId, at)
-                    val late = add(path, stored, request.issueId, plan, press)
-                    return@run Step(ToolboxIssueOutcome.Saved(request.issueId, scheduled = scheduled), plan.notices, late)
+                    val landed = press.landed(people(issueRow(stored, request.issueId)))
+                    add(path, plan, at, press)
+                    return@run Step(ToolboxIssueOutcome.Saved(request.issueId, scheduled = scheduled), plan.notices, landed.issueNotices())
                 }
             }
         }
         Step(ToolboxIssueOutcome.Refused(refused?.message ?: noAnswer()))
     }
+
+    /** A press of Issue found stored: whom that press was to tell. An add's people are in the rulebook's own answer. */
+    private fun List<Carried>.issueNotices(): List<JsonObject> = filterIsInstance<Issued>().flatMap { it.notices }
 
     /** The talk is stored under this form's id already: the people picked since are added when it is the same talk. */
     private suspend fun TransactionWriter.already(
@@ -231,35 +240,34 @@ class ToolboxIssuer(
         at: Long,
         press: Press,
     ): Step {
-        val issue = issueRow(stored, request.issueId)
-        val landed = press.landed(people(issue))
-        val late = landed.flatMap { it.notices } + plan.notices
+        val sameTalk = plan.sameTalk ?: noAnswer()
+        val missing = plan.notOnIssueUserIds ?: noAnswer()
+        val landed = press.landed(people(issueRow(stored, request.issueId)))
         val scheduled = isScheduled(stored, session, request.job, request.issueId, at)
         // This very press, saved in a run whose answer was lost: all it asked for is stored.
-        if (landed.any { it.request?.asks(request) == true }) return Step(ToolboxIssueOutcome.Saved(request.issueId, scheduled = scheduled), late = late)
-        val names = engine.normalizeDocumentIds(listOf(issue?.text("talkId"), request.talk?.text("id"), request.talk?.text("referenceCode")).map { it.orEmpty() }) ?: noAnswer()
-        val sameTalk = names.first().isNotEmpty() && names.first() in names.drop(1)
+        if (sameTalk && missing.isEmpty() && landed.any { it is Issued && it.request.asks(request) }) {
+            return Step(ToolboxIssueOutcome.Saved(request.issueId, scheduled = scheduled), late = plan.notices)
+        }
         val sent = ToolboxIssueOutcome.AlreadySent(request.issueId, addedNow = false, sameTalk = sameTalk, scheduled = scheduled)
-        val picked = request.recipientUserIds + if (request.includeIssuer) listOf(session.user.text("id") ?: session.uid) else emptyList()
-        if (!sameTalk || picked.isEmpty()) return Step(sent, late = late)
-        val add = addPlan(stored, session, request.job, request.issueId, request.talk?.text("title").orEmpty(), picked, request.roster, at) ?: noAnswer()
+        // The answer tells everybody on the stored talk, so also whoever a run or press whose answer was lost added to it:
+        // they were picked since the talk went out all the same.
+        if (!sameTalk || missing.isEmpty()) return Step(sent.copy(addedNow = sameTalk && landed.any { it is Added }), late = plan.notices)
+        val add = addPlan(stored, session, request.job, request.issueId, request.talk?.text("title").orEmpty(), missing, request.roster, at, press) ?: noAnswer()
         return when (add.action) {
-            ToolboxWriteAction.REFUSED -> Step(ToolboxIssueOutcome.Refused(add.message ?: noAnswer()), late = late)
-            // Added by a run or press whose answer was lost: they were picked since the talk went out all the same.
-            ToolboxWriteAction.NONE -> Step(sent.copy(addedNow = landed.any { it.request == null }), late = late)
+            ToolboxWriteAction.REFUSED -> Step(ToolboxIssueOutcome.Refused(add.message ?: noAnswer()), late = plan.notices)
+            ToolboxWriteAction.NONE -> Step(sent, add.notices, plan.notices)
             else -> {
-                add(path, stored, request.issueId, add, press)
-                Step(sent.copy(addedNow = true), add.notices, late)
+                add(path, add, at, press)
+                Step(sent.copy(addedNow = true), add.notices, plan.notices)
             }
         }
     }
 
-    /** Hands over a write that adds people to a stored talk; the notices of earlier writes found stored are returned. */
-    private suspend fun TransactionWriter.add(path: String, stored: JsonObject?, issueId: String, plan: ToolboxTalkWrite, press: Press): List<JsonObject> {
-        val had = people(issueRow(stored, issueId))
-        press.open = press.before + Carried(people(issueRow(plan.plan["update"] as? JsonObject, issueId)) - had, plan.notices)
+    /** Hands over a write that adds people to a stored talk. */
+    private suspend fun TransactionWriter.add(path: String, plan: ToolboxTalkWrite, at: Long, press: Press) {
+        val userIds = plan.addedUserIds ?: noAnswer()
+        press.open = press.before + Added(ids(userIds), userIds, press.earlierAdds.firstOrNull()?.firstTryMs ?: at)
         write(path, plan)
-        return press.landed(had).flatMap { it.notices }
     }
 
     /** The talk's own row in a stored document, or in the `update` of a plan. */
@@ -270,10 +278,11 @@ class ToolboxIssuer(
     }
 
     /** The people an issue's row names, their ids as `normalizeDocumentId` gives them. */
-    private suspend fun TransactionWriter.people(issue: JsonObject?): Set<String> {
-        val ids = (issue?.get("recipientUserIds") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
-        return if (ids.isEmpty()) emptySet() else engine.normalizeDocumentIds(ids)?.toSet() ?: noAnswer()
-    }
+    private suspend fun TransactionWriter.people(issue: JsonObject?): Set<String> =
+        ids((issue?.get("recipientUserIds") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty())
+
+    private suspend fun TransactionWriter.ids(userIds: List<String>): Set<String> =
+        if (userIds.isEmpty()) emptySet() else engine.normalizeDocumentIds(userIds)?.toSet() ?: noAnswer()
 
     /** Whether the stored talk still waits for its time (`toolboxScheduledTalks` over the reader's rows). */
     private suspend fun TransactionWriter.isScheduled(stored: JsonObject?, session: Session, job: ToolboxJob, issueId: String, at: Long): Boolean {
@@ -295,6 +304,7 @@ class ToolboxIssuer(
         userIds: List<String>,
         roster: List<JsonObject>,
         at: Long,
+        press: Press,
     ): ToolboxTalkWrite? = engine.toolboxTalkAddRecipientsWrite(JsonObject(jobInput(job, roster, at) + mapOf(
         "stored" to (stored ?: JsonNull),
         "issueId" to JsonPrimitive(issueId),
@@ -302,7 +312,14 @@ class ToolboxIssuer(
         "sender" to session.user,
         "talkTitle" to JsonPrimitive(talkTitle),
         "timeZone" to JsonPrimitive(session.timeZone),
+        "earlierTry" to earlierTry(press.earlierAdds),
     )))
+
+    /** The rulebook's `earlierTry`; null unless a try of adding people to this talk got no answer. */
+    private fun earlierTry(tries: List<Added>): JsonElement = if (tries.isEmpty()) JsonNull else JsonObject(mapOf(
+        "nowMs" to JsonPrimitive(tries.first().firstTryMs),
+        "addedUserIds" to texts(tries.flatMap { it.userIds }.distinct()),
+    ))
 
     private fun jobInput(job: ToolboxJob, roster: List<JsonObject>, at: Long): Map<String, JsonElement> = mapOf(
         "jobId" to JsonPrimitive(job.jobId),
@@ -385,8 +402,8 @@ class ToolboxIssuer(
     private suspend fun withNotices(session: Session, step: Step): ToolboxIssueOutcome {
         // One notice each: somebody added since has one id from `toolboxTalkAddRecipientsWrite` (its time is in it) and
         // another from `toolboxTalkIssueWrite`, which names everybody on the stored talk.
-        val late = step.late.distinctBy { it.text("userId") }
-        val fresh = step.notices.filter { row -> late.none { it.text("userId") == row.text("userId") } }
+        val fresh = step.notices.distinctBy { it.text("userId") }
+        val late = step.late.distinctBy { it.text("userId") }.filter { row -> fresh.none { it.text("userId") == row.text("userId") } }
         val notTold = coroutineScope {
             (late.map { it to true } + fresh.map { it to false }).map { (notice, sentBefore) ->
                 async {
