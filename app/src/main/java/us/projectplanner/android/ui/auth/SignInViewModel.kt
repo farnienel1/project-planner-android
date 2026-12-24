@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.PasswordResetSender
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.applock.AppLockService
@@ -15,6 +16,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SignInViewModel @Inject constructor(
     auth: AuthRepository,
+    passwordReset: PasswordResetSender,
     engine: RulebookEngine,
     appLock: AppLockService,
     connectivity: Connectivity,
@@ -24,7 +26,7 @@ class SignInViewModel @Inject constructor(
         engine = engine,
         auth = object : SignInAuth {
             override suspend fun signIn(email: String, password: String) = auth.signIn(email, password)
-            override suspend fun sendPasswordReset(email: String) = auth.sendPasswordReset(email)
+            override suspend fun sendPasswordReset(email: String) = passwordReset.send(email)
         },
         moments = object : SignInMoments {
             // A password typed just now: the app lock doesn't lock straight away and offers itself instead (iOS
