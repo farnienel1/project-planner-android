@@ -38,10 +38,19 @@ private fun JsonElement?.asStrings(): List<String>? =
  * isManager, isOperativeMode }`. [user] is the raw `users/{uid}` document.
  *
  * Web (`lib/permissions.ts staffAccountRole`) and iOS (`UserStore.staffAccountRole`) each build this role in their own
- * code, from slightly different flags; this is the only builder in the rulebook, so Android uses it (proposal P15).
+ * code, from slightly different flags; until 1.172.0 this was the only builder in the rulebook, so Android uses it (proposal
+ * P15). [staffAccountRoleOf] is theirs. The two differ for a manager who works as an operative.
  */
 suspend fun RulebookEngine.taskViewerRole(user: JsonObject): JsonObject? =
     call("taskViewerRole", args(user)).valueOrNull() as? JsonObject
+
+/**
+ * `staffAccountRoleOf(user)` (1.172.0, §35, P775): the same four flags, each read on its own: a manager who works as an
+ * operative can be both `isManager` and `isOperativeMode`, where [taskViewerRole] says an operative only. [user] is the raw
+ * `users/{uid}` document. iOS: `UserStore.staffAccountRole(for:)`.
+ */
+suspend fun RulebookEngine.staffAccountRoleOf(user: JsonObject): JsonObject? =
+    call("staffAccountRoleOf", args(user)).valueOrNull() as? JsonObject
 
 /** `effectivePermissions(user)`: every permission toggle in effect. iOS: `AppUser.effectivePermissions`. */
 suspend fun RulebookEngine.effectivePermissions(user: JsonObject): JsonObject? =

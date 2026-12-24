@@ -74,6 +74,8 @@ import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HealthSafetyUploads
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsNewDocument
+import us.projectplanner.android.data.HsOtherView
+import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.PendingSignature
@@ -271,8 +273,14 @@ class HealthSafetyViewModel @Inject constructor(
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
-    /** iOS `ProjectHealthSafetyView`: "Issue toolbox talk", an upload's form and the talks' search are the view's own. */
+    private val _search = MutableStateFlow<HealthSafetySearch?>(null)
+
+    /** The search boxes over RAMS and Other; kept here so what was typed survives the phone turning. */
+    val search: StateFlow<HealthSafetySearch?> = _search
+
+    /** iOS `ProjectHealthSafetyView`: "Issue toolbox talk", an upload's form and the searches are the view's own. */
     override fun startAgain() {
+        _search.value?.clear()
         _issuing.value?.let {
             it.close()
             it.editBrowse { ToolboxBrowse() }
@@ -285,6 +293,7 @@ class HealthSafetyViewModel @Inject constructor(
         if (data.value != null) return
         val organization = shared.organization(session)
         data.value = HealthSafetyData(shared.engine, organization, shared.listener, session, jobId, kind, viewModelScope)
+        _search.value = HealthSafetySearch(shared.engine, state.mapNotNull { (it as? SiteState.Ready)?.value }, viewModelScope)
         val sources = ToolboxIssueData(shared.engine, organization, reader)
         _issuing.value = ToolboxIssueController(
             engine = shared.engine,
@@ -426,6 +435,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     val pdfs by viewModel.pdfs.collectAsStateWithLifecycle()
     val shares by viewModel.shares.collectAsStateWithLifecycle()
     val issuing by viewModel.issuing.collectAsStateWithLifecycle()
+    val search by viewModel.search.collectAsStateWithLifecycle()
     val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
     val unconfirmed by viewModel.unconfirmed.collectAsStateWithLifecycle()
     val reminding by viewModel.reminding.collectAsStateWithLifecycle()
@@ -447,6 +457,8 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             onScheduled = { scheduledOpen = true },
             onUpload = { uploading?.open(it) },
             library = issuing?.takeIf { tab == "library" }?.let { libraryTab(it) } ?: HsLibraryTab(),
+            ramsSearch = search?.let { ramsSearchTab(it) },
+            otherSearch = search?.let { otherSearchTab(it) },
         )
         issuing?.let { LibraryTalkDialog(it, onOpenFile = { file -> viewing = file }, onReportFile = { target -> reporting = target }) }
         if (scheduledOpen && page != null) {
@@ -574,6 +586,9 @@ internal fun HealthSafetyContent(
     onScheduled: () -> Unit = {},
     onUpload: (HsUploadKind) -> Unit = {},
     library: HsLibraryTab = HsLibraryTab(),
+    /** The search over RAMS and over Other ([HealthSafetySearch]); null before the page has them. */
+    ramsSearch: HsSearchTab<HsRamsView>? = null,
+    otherSearch: HsSearchTab<HsOtherView>? = null,
 ) {
     val page = (state as? PageState.Ready)?.value
     // iOS `HSManagerTab`.
@@ -757,6 +772,8 @@ internal fun HealthSafetyContent(
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue, onOpen = { onTrack(issue) }) }
                 }
                 "rams" -> {
+                    // iOS `managerRams` / `managerOtherDocs`: the box over the title, for operatives too.
+                    documentSearchBox(ramsSearch, "healthSafety.rams")
                     item { SectionTitle(stringResource(R.string.hs_rams), rounded = false) }
                     // iOS: a manager's button and empty-state action; an operative reads only (`isOperative`).
                     val upload = { onUpload(HsUploadKind.Rams) }
@@ -767,7 +784,7 @@ internal fun HealthSafetyContent(
                             if (ready.operativeMode) null else stringResource(R.string.hsu_quick_rams), upload,
                         )
                     }
-                    else itemsIndexed(ready.rams, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
+                    else documentsFound(ramsSearch, ready.rams, "healthSafety.rams", id = { it.id }) { doc ->
                         DocumentRow(
                             tag = "healthSafety.rams.${doc.id}",
                             onDetails = { onDocument(ramsKey(doc)) },
@@ -788,6 +805,7 @@ internal fun HealthSafetyContent(
                     }
                 }
                 else -> {
+                    documentSearchBox(otherSearch, "healthSafety.other")
                     item { SectionTitle(stringResource(R.string.hs_other_title), rounded = false) }
                     val upload = { onUpload(HsUploadKind.Other) }
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_add_trade_doc, "healthSafety.other.upload", upload) }
@@ -797,7 +815,7 @@ internal fun HealthSafetyContent(
                             if (ready.operativeMode) null else stringResource(R.string.hsu_add_document), upload,
                         )
                     }
-                    else itemsIndexed(ready.others, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
+                    else documentsFound(otherSearch, ready.others, "healthSafety.other", id = { it.id }) { doc ->
                         DocumentRow(
                             tag = "healthSafety.other.${doc.id}",
                             onDetails = { onDocument(otherKey(doc)) },
