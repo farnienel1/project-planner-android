@@ -26,12 +26,15 @@ import us.projectplanner.android.data.WeeklyReportData
 import us.projectplanner.android.data.WeeklyReportGenerator
 import us.projectplanner.android.data.WeeklyReportLists
 import us.projectplanner.android.data.WeeklyReportState
+import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.schedule.PageVisit
 import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.site.SiteAuditReportController
+import us.projectplanner.android.ui.site.SiteAuditReportImages
 import java.io.File
 import javax.inject.Inject
 
@@ -66,6 +69,7 @@ sealed interface WeeklyReportUi {
 class WeeklyReportViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val reads: UserDeleteReads,
+    private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private enum class Gate { Asking, Unanswered, Open, Locked }
@@ -118,7 +122,11 @@ class WeeklyReportViewModel @Inject constructor(
             }
             val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
             data.value = WeeklyReportData(engine, sources)
-            generation.value = ReportGeneration(scope, generator(session, shared, sources)::generate, CacheWeeklyReportFiles { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
+            val logo = WeeklyReportLogo(engine, SiteAuditReportImages(engine, fetcher)) {
+                organizationLogoUrl(engine, shared.listener, session.organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS)
+            }
+            val files = CacheWeeklyReportFiles(brand = { logo.brand(it.organizationName) }) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
+            generation.value = ReportGeneration(scope, generator(session, shared, sources)::generate, files)
             gate.value = Gate.Open
             payrunLabel.value = engine.textConstant("PAYRUN_SNAPSHOT_LABEL")
         }

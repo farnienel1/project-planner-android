@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.leave
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.setValue
@@ -23,6 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.WbSunny
@@ -163,13 +165,17 @@ internal fun PersonLeaveContent(
     var removing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(done) { if (done != null) selectedDay = null }
     LaunchedEffect(bookDone) { if (bookDone is BookDone.Saved || bookDone is BookDone.Removed) selectedDay = null }
+    val recordsTitle = stringResource(R.string.person_leave_records_title)
+    val recordsEmpty = stringResource(R.string.person_leave_records_empty)
     Box(Modifier.fillMaxSize()) {
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
         tag = "personLeave",
         roundedTitle = true,
         onBack = onBack,
-        subtitle = shown?.email,
+        subtitle = shown?.subtitle,
+        // iOS `headerCard`: the trade under the name, when there is one.
+        header = { shown?.trade?.takeIf(String::isNotEmpty)?.let { TradePill(it) } },
     ) {
         stateItems(ui, "personLeave") { page ->
             when (page) {
@@ -179,8 +185,9 @@ internal fun PersonLeaveContent(
                     balanceItems(page.balance, BalanceWording.Person, tag = "personLeave") {
                         page.adjust?.let { form -> item { AdjustForm(form, adjustReason, adjust) } }
                     }
-                    // iOS `pendingLeaveCard`, above the calendar.
-                    leaveList(R.string.person_leave_pending_title, R.string.person_leave_pending_empty, page.requests, "personLeave.request", "personLeave.requests.empty")
+                    // iOS `bookedLeaveCard`, then `pendingLeaveCard`, above the calendar.
+                    leaveList(page.booked, "personLeave.booked", remove = page.remove { removing = it })
+                    leaveList(page.pending, "personLeave.request", emptyTag = "personLeave.requests.empty")
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
@@ -235,8 +242,8 @@ internal fun PersonLeaveContent(
                     }
                     if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     // iOS `futureApprovedList`, under the calendar.
-                    leaveList(R.string.leave_upcoming_title, R.string.person_leave_upcoming_empty, page.upcoming, "personLeave.upcoming", "personLeave.upcoming.empty")
-                    leaveList(R.string.person_leave_records_title, R.string.person_leave_records_empty, page.records, "personLeave.record", "personLeave.records.empty")
+                    leaveList(page.upcoming, "personLeave.upcoming", remove = page.remove { removing = it })
+                    leaveList(LeaveListUi(recordsTitle, recordsEmpty, page.records), "personLeave.record", emptyTag = "personLeave.records.empty")
                     if (page.canOpenReport) {
                         item {
                             PPCard(Modifier.padding(top = 12.dp)) {
@@ -284,13 +291,39 @@ internal fun PersonLeaveContent(
     blocked?.let { why -> DayBlockedAlert(why) { blocked = null } }
 }
 
-/** A titled list of the person's leave ([LeaveListCard], no buttons and, as the iPhone's page, no word on who a cancellation waits for), or its empty sentence. */
-private fun LazyListScope.leaveList(@StringRes title: Int, @StringRes empty: Int, rows: List<LeaveListRow>, tag: String, emptyTag: String) {
-    item { SectionTitle(stringResource(title), rounded = false) }
-    if (rows.isEmpty()) {
-        item { EmptyCard(stringResource(empty), emptyTag) }
+/** "Remove" on a list's rows: which records have it, whether it can be pressed now, and what it does. */
+private class RowRemove(val ids: Set<String>, val enabled: Boolean, val onRemove: (String) -> Unit)
+
+/** iOS's ✕ on a booked row (`canDecide(booking)`): offered while the day panel would offer it, with the same confirm. */
+private fun PersonLeavePage.Shown.remove(onRemove: (String) -> Unit): RowRemove? =
+    bookPanel?.takeIf { it.removeCopy != null }?.let { RowRemove(removable, it.removeEnabled, onRemove) }
+
+/** A titled list of the person's leave ([LeaveListCard]; as the iPhone's page, no word on who a cancellation waits for), or its empty sentence. */
+private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: String = "$tag.empty", remove: RowRemove? = null) {
+    item { SectionTitle(list.title, rounded = false) }
+    if (list.rows.isEmpty()) {
+        item { EmptyCard(list.empty, emptyTag) }
     } else {
-        items(rows, key = { "$tag.${it.id}" }) { LeaveListCard(it, "$tag.${it.id}", ownPage = false) }
+        items(list.rows, key = { "$tag.${it.id}" }) { row ->
+            LeaveListCard(
+                row, "$tag.${row.id}", ownPage = false, actionEnabled = remove?.enabled == true,
+                onRemove = remove?.takeIf { row.id in it.ids }?.let { { it.onRemove(row.id) } },
+            )
+        }
+    }
+}
+
+/** iOS `PPOnNavyPill(text: person.tradeLabel, symbol: "wrench.and.screwdriver.fill")`. */
+@Composable
+private fun TradePill(text: String) {
+    Row(
+        Modifier.padding(top = 10.dp).defaultMinSize(minHeight = 26.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp).testTag("personLeave.trade"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Build, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
 

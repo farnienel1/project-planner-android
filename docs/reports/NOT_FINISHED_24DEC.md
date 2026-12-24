@@ -13,29 +13,19 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - A booking changed without a signal says what will change under its old details; the iPhone moves the booking at once. Its hours and totals change once it is sent (53).
 - Somebody booked without a signal stays in Book labour's list until the booking is sent: look for "Pending sync" before booking them again (144).
 
-## Warnings
-- Changing the warnings settings of a company whose settings are saved in the old place: use the iPhone or web app (20, 210).
-
 ## Annual leave
-- Searching the team, sorting it, and filtering by trade: use the iPhone or web app (482).
-- "Remaining after" on a request, and "Days booked" for the team: see them on the iPhone (482).
-- Changing a person's allowance from the leave report: use the iPhone or web app, or "Adjust leave for this year" on the person's leave page (28).
-- Changing the company's leave defaults: use the iPhone or web app (73).
+- "Remaining after" and "of 25" for somebody whose leave was adjusted this year: see them on the iPhone (661).
 
 ## Timesheets and pay
-- The line manager's sign-off: use the iPhone or web app (152).
-- Seeing, approving, declining or changing the hours on somebody else's timesheet: use the iPhone or web app; the total shows once it is signed
-  off (152).
+- Changing the hours of a day on somebody else's timesheet, and correcting a timesheet after it is signed off: use the iPhone or web app (152).
+- Telling the person's other line managers that a timesheet was signed off: the iPhone and web app do this (152).
 - Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
-- Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
+- Changing an amount after sign-off (a late extra can be changed): use the iPhone or web app (409).
 - Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
-- An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
   have them sign before you change their level (733).
-- Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
-- The company logo on the Weekly report PDF: use the iPhone if you need it (592).
 
 ## Health & Safety
 - Downloading a Library talk or the blank template as a PDF: use the iPhone or web app (650).
@@ -73,13 +63,11 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
-- Sending a failed set-up email again: use the iPhone or web app (151).
+- Sending a sign-up email again later, or changing the Super Admin: use the iPhone or web app (685, 686).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 - A manager setting a person's start date: an admin does it (740).
 
 ## Company settings
-- The time of the material cut-off: use the iPhone or web app (73).
-- Your own timesheet deadlines, line by line: use the iPhone or web app (73).
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
 - Company details: the map keeps its old centre after a change of country or address (73).
 - Working hours: "Same as Monday–Friday" for what a weekend counts as: use the iPhone or web app (742).
@@ -92,9 +80,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The app's real icon is still to come from you, before testers get the build (6).
 
 ## Still visible but not working
-**On the screen, and nothing explains it**
-1. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
-
 **Works, but somebody is not told, and the screen doesn't say so**
-2. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
-3. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+1. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
+2. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).

@@ -129,7 +129,8 @@ data class GridChooserUi(
  */
 data class GridChoiceUi(val key: String, val collection: String, val start: String?, val end: String?, val hours: String, val editable: Boolean)
 
-data class GridRowUi(val key: String, val name: String, val unresolved: Boolean, val tiles: List<GridTileUi>, val role: GridRole? = null)
+/** One row of the grid: [role] the pill beside a name, [chip] an unresolved row's words ([GridRow.chip]). */
+data class GridRowUi(val key: String, val name: String, val unresolved: Boolean, val tiles: List<GridTileUi>, val role: GridRole? = null, val chip: String? = null)
 
 /** The pill beside a row's name (iOS `ScheduleWeekAccountRole`), from the rulebook's `rosterListKind`; a firm is [Subcontractor]. */
 enum class GridRole {
@@ -773,6 +774,7 @@ class JobSchedulingViewModel @Inject constructor(
             name = row.name,
             unresolved = row.unresolved,
             role = GridRole.of(row.listKind),
+            chip = row.chip,
             tiles = row.cells.map { c ->
                 GridTileUi(
                     dayKey = c.dayKey,

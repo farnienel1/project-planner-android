@@ -173,13 +173,18 @@ suspend fun RulebookEngine.userActiveWrites(organizationId: String, person: Json
 
 // MARK: Line managers (§8, §11)
 
-/** One person who may be picked as a line manager (`lineManagerCandidates`). [level] "admin" or "manager". */
-data class LineManagerCandidate(val id: String, val name: String, val level: String)
+/**
+ * One person who may be picked as a line manager (`lineManagerCandidates`). [level] "admin" or "manager". [email] is
+ * their own roster row's, the picker's second line; null when it is what stands in for a missing name.
+ */
+data class LineManagerCandidate(val id: String, val name: String, val level: String, val email: String? = null)
 
 /** `lineManagerCandidates(person, roster)`. iOS: `LineManagerRulebook.candidates`. */
 suspend fun RulebookEngine.lineManagerCandidates(person: JsonObject, roster: List<JsonObject>): List<LineManagerCandidate>? =
     answer("lineManagerCandidates", person, JsonArray(roster)).asObjects()?.map { c ->
-        LineManagerCandidate(c["id"].asText() ?: return null, c["name"].asText() ?: return null, c["level"].asText() ?: return null)
+        val (id, name) = (c["id"].asText() ?: return null) to (c["name"].asText() ?: return null)
+        val email = roster.firstOrNull { it["id"].asText()?.trim() == id }?.get("email").asText()?.trim()
+        LineManagerCandidate(id, name, c["level"].asText() ?: return null, email?.takeIf { it.isNotEmpty() && it != name })
     }
 
 /** `lineManagerSelectedIds(person, roster)`: the picker's selected candidate ids. iOS: `LineManagerRulebook.selectedIds`. */

@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
@@ -182,6 +183,10 @@ class OrganisationSettingsEmulatorTest {
         assertEquals(SettingsSave.Saved, step("saving the schedule options") { e.saveScheduleOptions(admin, ScheduleOptionsDraft(customItems = listOf("Yard"), customItemEnabled = mapOf("Yard" to true))) })
         val clock = Json.parseToJsonElement("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""").jsonObject
         assertEquals(SettingsSave.Saved, step("saving the cut-off") { e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false)) })
+        assertEquals("the stored time goes back", 14L, stored(db).getLong("settings.materialCutOff.materialCutOffHour"))
+        assertEquals(SettingsSave.Saved, step("saving a cut-off time") { e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false, minutes = 9 * 60 + 30)) })
+        val leave = LeaveDefaultsDraft(days = "27.5", startMonth = 4, endMonth = 3, carriesOver = true, maxCarry = "5", regionId = "GB-SCT")
+        assertEquals(SettingsSave.Saved, step("saving the leave defaults") { e.saveLeaveDefaults(admin, leave) })
         val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("22", "5"), note = "Hello", reminderDays = 3, payePayday = "28")
         assertEquals(SettingsSave.Saved, step("saving the pay runs") { e.savePayRuns(admin, runs, reminderChanged = true, payeChanged = true) })
         val base = created(admin.uid)
@@ -195,7 +200,15 @@ class OrganisationSettingsEmulatorTest {
         assertEquals(-1.55, doc.getDouble("defaultLongitude")!!, 0.0)
         assertEquals("EUR", doc.getString("currencyCode"))
         assertEquals(listOf("Yard"), doc.get("settings.myScheduleOptions.customItems"))
-        assertEquals(14L, doc.getLong("settings.materialCutOff.materialCutOffHour"))
+        assertEquals(9L, doc.getLong("settings.materialCutOff.materialCutOffHour"))
+        assertEquals(30L, doc.getLong("settings.materialCutOff.materialCutOffMinute"))
+        assertEquals(27.5, doc.getDouble("annualLeaveDefaults.daysPerYear")!!, 0.0)
+        assertEquals(4L, doc.getLong("annualLeaveDefaults.startMonth"))
+        assertEquals(3L, doc.getLong("annualLeaveDefaults.endMonth"))
+        assertEquals(5.0, doc.getDouble("annualLeaveDefaults.maxCarryOverDays")!!, 0.0)
+        assertEquals("GB-SCT", doc.getString("bankHolidayRegionId"))
+        assertEquals("GB-SCT", doc.getString("settings.bankHolidayRegionId"))
+        assertEquals("a sibling settings key is kept", listOf("Yard"), doc.get("settings.myScheduleOptions.customItems"))
         assertEquals(true, doc.getBoolean("settings.materialCutOff.materialCutOffOnSaturday"))
         assertEquals("Hello", doc.getString("invoicing.noteToUsers"))
         assertEquals(3L, doc.getLong("invoicing.lineManagerReminderDaysBeforePayday"))
@@ -205,6 +218,20 @@ class OrganisationSettingsEmulatorTest {
         assertEquals("android", doc.getString("updatedFrom"))
         assertEquals(admin.uid, doc.getString("updatedBy"))
         assertEquals("pending", doc.getString("billing.status"))
+    }
+
+    /** An organisation with no `invoicing` map yet: the save makes it, as web's and the iPhone's do. */
+    @Test fun paymentRunsAreSavedWhenNoneAreStored() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        val (admin, _, _) = setUp(auth, db)
+        step("removing the payment runs") { db.document(path).update("invoicing", FieldValue.delete()).await() }
+        val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("22", "5"), note = "Hello", reminderDays = 3, payePayday = "28")
+        assertEquals(SettingsSave.Saved, step("saving the pay runs") { editor(db).savePayRuns(admin, runs, reminderChanged = true, payeChanged = true) })
+        val doc = stored(db)
+        assertEquals("Hello", doc.getString("invoicing.noteToUsers"))
+        assertEquals("date_ranges", doc.getString("invoicing.paymentRunMode"))
+        assertEquals(3L, doc.getLong("invoicing.lineManagerReminderDaysBeforePayday"))
+        assertEquals(28L, doc.getLong("invoicing.payePayday"))
     }
 
     @Test fun aScheduledChangeIsSavedThenCancelled() = runBlocking<Unit> {

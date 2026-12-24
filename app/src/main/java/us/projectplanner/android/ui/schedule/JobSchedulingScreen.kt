@@ -282,7 +282,7 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (row.unresolved) {
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.jobgrid_unresolved), style = MaterialTheme.typography.labelSmall, color = PPInk.AmberText, modifier = Modifier.testTag("jobgrid.row.${row.key}.unresolved"))
+                    Text(row.chip ?: stringResource(R.string.jobgrid_unresolved), style = MaterialTheme.typography.labelSmall, color = PPInk.AmberText, modifier = Modifier.testTag("jobgrid.row.${row.key}.unresolved"))
                 } else {
                     row.role?.let { Spacer(Modifier.width(8.dp)); GridRolePill(it, Modifier.testTag("jobgrid.row.${row.key}.role")) }
                 }

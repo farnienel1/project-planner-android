@@ -169,6 +169,10 @@ data class TimesheetSnapshotStep(val collectLines: Boolean, val rebuildSnapshot:
 /** The signature a save puts on the sheet (`timesheetSnapshotStep`'s `action`). */
 object TimesheetSnapshotActions {
     const val OWNER_SIGN = "ownerSign"
+    const val COUNTER_SIGN = "counterSign"
+
+    /** No signature: a reviewer's decision saved on the sheet. */
+    const val SAVE = "save"
 }
 
 /**

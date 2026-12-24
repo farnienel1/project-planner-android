@@ -14,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.WeeklyReport
+import us.projectplanner.android.rulebook.DocumentBrandBox
+import us.projectplanner.android.rulebook.DocumentBrandLine
+import us.projectplanner.android.rulebook.DocumentBrandRow
 import us.projectplanner.android.rulebook.WeeklyReportSection
 import us.projectplanner.android.rulebook.WeeklyReportSheetRow
 import us.projectplanner.android.rulebook.WeeklyReportWords
@@ -82,9 +85,9 @@ class WeeklyReportPdfTest {
         fun words() = texts.joinToString(" ") { it.text }
     }
 
-    private fun drawn(report: WeeklyReport): Drawn {
+    private fun drawn(report: WeeklyReport, brand: WeeklyReportBrand? = null): Drawn {
         val pictures = mutableListOf<Bitmap>()
-        val texts = WeeklyReportPdf.drawPages(report) { number ->
+        val texts = WeeklyReportPdf.drawPages(report, brand) { number ->
             assertEquals(pictures.size + 1, number)
             Canvas(Bitmap.createBitmap(WeeklyReportPdf.PAGE_W, WeeklyReportPdf.PAGE_H, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); pictures += it })
         }
@@ -100,6 +103,39 @@ class WeeklyReportPdfTest {
         )) assertTrue(text, text in words)
         for (cell in (pay.columns + leave.columns + pay.rows.flatten()).filter(String::isNotEmpty)) assertTrue(cell, cell in words)
         assertTrue("…" !in words)
+    }
+
+    /** A red logo in the row's shapes the rulebook gives (`documentBrandRow`, its top at 0), with [lines] of the name beside it. */
+    private fun brand(vararg lines: String): WeeklyReportBrand {
+        val left = if (lines.isEmpty()) 762f else 650f
+        return WeeklyReportBrand(
+            Bitmap.createBitmap(44, 44, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.RED) },
+            DocumentBrandRow(
+                width = 814f - left, height = 52f, logo = DocumentBrandBox(left + 4, 4f, 44f, 44f), tile = DocumentBrandBox(left, 0f, 52f, 52f),
+                nameX = left + 64, nameSize = 14f, lines = lines.mapIndexed { i, text -> DocumentBrandLine(text, 31f + 17 * i) }, nameRest = emptyList(),
+            ),
+        )
+    }
+
+    /** The logo stands at the top right on its white tile, with the company name beside it and nowhere else (§29.1). */
+    @Test fun theCompanyLogoHasTheNameBesideIt() {
+        val drawn = drawn(report(listOf(leave)), brand("Raccord"))
+        val name = drawn.texts.single { it.text == "Raccord" }
+        assertEquals(714f, name.x)
+        assertTrue(name.x + name.width <= 814.5f)
+        assertEquals("the logo", Color.RED, drawn.pictures[0].getPixel(676, 39))
+        assertEquals("its white tile", Color.WHITE, drawn.pictures[0].getPixel(652, 39))
+        assertTrue(listOf("PROJECT PLANNER", "WEEKLY REPORT", "Period: 16 – 22 November 2026    Invoicing period: 16 – 30 November 2026").all { it in drawn.words() })
+    }
+
+    /** A company name too long for the row beside the logo is printed whole at the left, clear of the logo. */
+    @Test fun aLongCompanyNameIsWholeNextToTheLogo() {
+        val long = "The Very Long Company Name of Raccord Mechanical and Electrical Contractors ".repeat(3).trim()
+        val drawn = drawn(report(listOf(leave), organization = long), brand())
+        assertTrue(long in drawn.words())
+        val heading = drawn.texts.filter { it.baseline < 78f && it.page == 1 }
+        assertTrue(heading.all { it.x + it.width <= 762f - 15f })
+        assertTrue("…" !in drawn.words())
     }
 
     @Test fun totalsAndChecksThatNeedALookAreBold() {
