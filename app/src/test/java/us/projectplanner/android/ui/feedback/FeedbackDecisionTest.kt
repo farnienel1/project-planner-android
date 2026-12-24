@@ -200,6 +200,15 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Refused("no")))
     }
 
+    /** Dismiss plays as an approve (iOS `confirmRemoveWarning`); an expired qualification only saves (iOS `Feedback.saved`). */
+    @Test fun warningDismissals() {
+        assertEquals(FeedbackEvent.ALL_WARNINGS_CLEAR, FeedbackOutcomes.warningDismissal(ClashApprovalResult.Saved, 0))
+        assertEquals(FeedbackEvent.WARNING_RESOLVED, FeedbackOutcomes.warningDismissal(ClashApprovalResult.Saved, 2))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.warningDismissal(ClashApprovalResult.Failed("x", null), 0))
+        assertEquals(savedHaptic, FeedbackOutcomes.qualificationDismissal(ClashApprovalResult.Saved))
+        assertEquals(refused, FeedbackOutcomes.qualificationDismissal(ClashApprovalResult.OnlineOnly))
+    }
+
     @Test fun clashApprovals() {
         assertEquals(FeedbackEvent.ALL_WARNINGS_CLEAR, FeedbackOutcomes.clashApproval(ClashApprovalResult.Saved, 0))
         assertEquals(FeedbackEvent.WARNING_RESOLVED, FeedbackOutcomes.clashApproval(ClashApprovalResult.Saved, 3))

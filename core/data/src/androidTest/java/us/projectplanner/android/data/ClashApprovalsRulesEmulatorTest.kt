@@ -10,6 +10,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -30,13 +32,14 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.valueOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
 
 /**
- * Warnings' Approve for weekly report and Un-approve (wave 4 slice 2) against
+ * Warnings' Approve for weekly report, Un-approve (wave 4 slice 2) and Dismiss ([WarningDismissals]) against
  * **web's real security rules** on the Firebase emulator (owner answer Q7: web's `firestore.rules` read in place, never
  * copied). The writes go through the app's own [ClashApprovals], [FirestoreWriter] (one batch) and [FirestoreWriteSink]
  * with the real rulebook; only the server is the emulator.
@@ -208,6 +211,61 @@ class ClashApprovalsRulesEmulatorTest {
         assertEquals(ClashApprovalResult.Saved, approvals(db).unapprove(who, card, decisions))
         assertFalse(db.document("organizations/$ORG/warningResolutions/$ownKey").get().await().exists())
         assertFalse(db.document("organizations/$ORG/acceptedBookingClashes/${acceptedIds.single()}").get().await().exists())
+    }
+
+    private fun dismissals(db: FirebaseFirestore) = WarningDismissals(
+        TestEngine.engine, writer(db), MutableStateFlow(true),
+        rosters = { null }, notices = { _, _ -> NoticeReport() }, scope = CoroutineScope(Dispatchers.Default),
+    )
+
+    private suspend fun unbookedAsk(vararg people: String): NoticeDismiss.Ask {
+        val rows = people.map { id -> JsonObject(mapOf(
+            "id" to JsonPrimitive("unbooked-2026-12-15-$id"), "operativeId" to JsonPrimitive(id), "operativeName" to JsonPrimitive("Ollie Op"), "personKey" to JsonPrimitive(id),
+            "dayKey" to JsonPrimitive("2026-12-15"), "missingHours" to JsonPrimitive(8), "message" to JsonPrimitive("Ollie Op is missing 8h."), "severity" to JsonPrimitive("high"),
+        )) }
+        val card = WarningCards.of(TestEngine.engine, rows.map { NoticeRow(it.text("id")!!, NoticeRow.UNBOOKED, "2026-12-15", "", "", rule = it) }).byRow.values.first()
+        return card.dismiss as NoticeDismiss.Ask
+    }
+
+    /** A day's unbooked people dismissed in one batch, each with the server's time; an approved key is left alone. */
+    @Test fun aDismissedDayIsOneAcceptedBatch() = runBlocking<Unit> {
+        val db = manager()
+        val run = UUID.randomUUID().toString().take(8)
+        val ask = unbookedAsk("ann-$run", "bob-$run")
+        assertEquals(2, ask.keys.size)
+        assertEquals(ClashApprovalResult.Saved, dismissals(db).dismiss(session(managerUid, "manager"), ask, emptyList()))
+        for (key in ask.keys) {
+            val stored = db.document("organizations/$ORG/warningResolutions/$key").get().await()
+            assertEquals("dismissed", stored.getString("status"))
+            assertEquals(key, stored.getString("resolutionKey"))
+            assertEquals(managerUid, stored.getString("resolvedByUserId"))
+            assertEquals("android", stored.getString("updatedFrom"))
+            assertTrue(stored.get("resolvedAt") is Timestamp && stored.get("updatedAt") is Timestamp)
+        }
+    }
+
+    /** An expired qualification: `dismissedWarnings`, and again over the same document (another person's phone). */
+    @Test fun anExpiredQualificationIsDismissedAndMayBeDismissedAgain() = runBlocking<Unit> {
+        val db = manager()
+        val run = UUID.randomUUID().toString().take(8)
+        val expired = NoticeDismiss.Qualification("op-$run", "cscs", "2026-12-05")
+        repeat(2) { assertEquals(ClashApprovalResult.Saved, dismissals(db).dismissQualification(session(managerUid, "manager"), expired)) }
+        val stored = db.collection("organizations/$ORG/dismissedWarnings").whereEqualTo("operativeId", "op-$run").get().await().documents.single()
+        assertEquals("qualification_expired", stored.getString("kind"))
+        assertEquals(stored.id, stored.getString("dismissKey"))
+        assertEquals("2026-12-05", stored.getString("expiryDayKey"))
+        assertEquals(managerUid, stored.getString("dismissedByUserId"))
+        assertTrue(stored.get("dismissedAt") is Timestamp)
+    }
+
+    /** The server refuses an operative's dismissal too (the app refuses it first). */
+    @Test fun anOperativesDismissalIsRefusedByTheRules() = runBlocking<Unit> {
+        val db = operative()
+        val ask = unbookedAsk("cat-" + UUID.randomUUID().toString().take(8))
+        assertEquals(ClashApprovalResult.NotAllowed, dismissals(db).dismiss(session(operativeUid, "operative"), ask, emptyList()))
+        // As if the app had let them: the same rulebook write, signed in as the operative.
+        val refused = dismissals(db).dismiss(session(operativeUid, "manager"), ask, emptyList())
+        assertEquals("permission-denied", (refused as ClashApprovalResult.Failed).code)
     }
 
     /** The server refuses an operative's approval (the app refuses it first: [ClashApprovals] says NotAllowed). */

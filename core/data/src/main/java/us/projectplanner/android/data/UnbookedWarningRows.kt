@@ -81,6 +81,7 @@ internal class UnbookedWarningRows(private val engine: RulebookEngine, private v
                 title = "",
                 message = row.text("message") ?: return null,
                 severity = row.text("severity"),
+                rule = row,
             )
         }
     }

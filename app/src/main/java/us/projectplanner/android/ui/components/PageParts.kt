@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.BuildConfig
 import us.projectplanner.android.R
@@ -934,17 +935,22 @@ fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPC
     )
 }
 
-/** Initials in a navy circle, for people rows. [rounded] where the iOS twin's initials are rounded bold (`InvoicingView.swift:5531–5534`). */
+/**
+ * Initials in a navy circle, for people rows. [rounded] where the iOS twin's initials are rounded bold
+ * (`InvoicingView.swift:5531–5534`). [shrink]: the initials shrink at the largest text rather than break in two.
+ */
 @Composable
-fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy, rounded: Boolean = false) {
+fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy, rounded: Boolean = false, shrink: Boolean = rounded) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(Modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
         // No line limit, as iOS (its initials `Text` has none), in the fixed circle (iOS `.frame(width: 40, height: 40)`).
-        // Rounded only: Nunito's wider initials shrink at the largest text until they fit whole rather than break
-        // mid-word or spill out of the circle. The system-font avatar is unchanged.
+        // Rounded (Nunito's wider initials), or where asked: they shrink at the largest text until they fit whole rather
+        // than break mid-word or spill out of the circle.
         Text(
-            initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, style = MaterialTheme.typography.labelLarge,
-            autoSize = if (rounded) IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f) else null,
+            initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null,
+            // The line shrinks with the letters, so it never stands taller than the circle.
+            style = MaterialTheme.typography.labelLarge.let { if (shrink) it.copy(lineHeight = 1.25.em) else it },
+            autoSize = if (shrink) IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f) else null,
         )
     }
 }

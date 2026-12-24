@@ -82,9 +82,9 @@ class LeaveWarningRowsTest {
         assertEquals(
             listOf(
                 NoticeRow("leave-clash-2026-12-08-ollie-h1", NoticeRow.LEAVE, "2026-12-08", "Booked during annual leave",
-                    "Ollie Op is booked C1 One 07:30–16:00 on Tuesday 8 December while on full-day annual leave.", severity = "high"),
+                    "Ollie Op is booked C1 One 07:30–16:00 on Tuesday 8 December while on full-day annual leave.", severity = "high", rule = nodeRows[0].jsonObject),
                 NoticeRow("leave-clash-2026-12-09-mia-h2", NoticeRow.LEAVE, "2026-12-09", "Booked during annual leave",
-                    "Mia Manager is booked Office 07:30–16:00 on Wednesday 9 December while on AM annual leave (07:30–11:45).", severity = "high"),
+                    "Mia Manager is booked Office 07:30–16:00 on Wednesday 9 December while on AM annual leave (07:30–11:45).", severity = "high", rule = nodeRows[1].jsonObject),
             ),
             rows(engine()),
         )

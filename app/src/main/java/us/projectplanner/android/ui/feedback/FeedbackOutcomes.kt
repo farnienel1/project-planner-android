@@ -190,6 +190,12 @@ object FeedbackOutcomes {
         else -> FeedbackEvent.ACTION_REFUSED
     }
 
+    /** A warning dismissed (iOS `confirmRemoveWarning`): as an approved clash, `warningResolved(remaining)`. */
+    fun warningDismissal(result: ClashApprovalResult, remainingActiveCount: Int): FeedbackEvent = clashApproval(result, remainingActiveCount)
+
+    /** An expired qualification dismissed (iOS `dismissExpiredQualification`, `Feedback.saved(true / false)`). */
+    fun qualificationDismissal(result: ClashApprovalResult): SaveFeedback = clashUnapproval(result)
+
     /** "Un-approve" (iOS `Feedback.saved(error:)`). */
     fun clashUnapproval(result: ClashApprovalResult): SaveFeedback = when (result) {
         ClashApprovalResult.Saved -> saved

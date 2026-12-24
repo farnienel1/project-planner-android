@@ -493,6 +493,27 @@ class ScheduleDataTest {
     }
 
     /** Without the bank holidays or the leave the check can't run: it is named, never an empty list or a 0. */
+    /** The page's cards with the real rulebook: each unbooked day is one card that dismisses everyone on it (P63 / P64). */
+    @Test fun theCardsAndTheirDismissAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        val ready = warnings(sources("ada"), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true), cards = true).settled() as WarningsState.Ready
+        val rows = ready.active.filterIsInstance<NoticeRow>()
+        assertTrue("no rows", rows.any { it.kind == NoticeRow.UNBOOKED })
+        // Every row but a clash has its card.
+        assertEquals(rows.map { it.key }.toSet(), ready.cards.byRow.keys)
+        assertEquals("Dismiss", ready.cards.copy!!.button)
+        val wednesday = rows.filter { it.kind == NoticeRow.UNBOOKED && it.dayKey == "2026-12-10" }.map { it.key }.toSet()
+        val card = ready.cards.byRow.getValue(wednesday.first())
+        assertEquals("Unbooked labour", card.title)
+        assertEquals("high", card.severity)
+        assertEquals("${wednesday.size} people are not booked on 10 December 2026.", card.sentence.joinToString("") { it.text })
+        assertEquals(wednesday.size, card.people.size)
+        assertEquals(wednesday, (card.dismiss as NoticeDismiss.Ask).keys.toSet())
+        assertEquals(wednesday, card.rowKeys.toSet())
+        // Home only counts: it does not ask for the cards.
+        val counted = warnings(sources("ada"), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
+        assertEquals(NoticeCards(), counted.cards)
+    }
+
     @Test fun unbookedLabourThatCantBeCheckedIsNamedNeverNone() = runTest(timeout = 120.seconds) {
         val noHolidays = warnings(sources("ada")).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
         assertTrue("skipped ${noHolidays.skipped}", WarningsData.CHECK_UNBOOKED in noHolidays.skipped)

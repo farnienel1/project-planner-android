@@ -16,7 +16,7 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.parseWarningResolutionDocument
 import us.projectplanner.android.rulebook.taskViewerRole
 
-/** What one approve or un-approve came to. The screen words each one (iOS's messages). */
+/** What one approve, un-approve or dismissal ([WarningDismissals]) came to. The screen words each one (iOS's messages). */
 sealed interface ClashApprovalResult {
     /** The server confirmed it. */
     data object Saved : ClashApprovalResult
@@ -27,7 +27,7 @@ sealed interface ClashApprovalResult {
     /** Not an admin or manager (`canViewStaffWarnings`), or the rulebook gave nothing to write. Nothing was written. */
     data object NotAllowed : ClashApprovalResult
 
-    /** Offline: approval is online only (`offlineAvailability('approvals.clash')`). Nothing was written. */
+    /** Offline: approving and dismissing are online only (`offlineAvailability`). Nothing was written. */
     data object OnlineOnly : ClashApprovalResult
 
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
@@ -70,7 +70,7 @@ class ClashApprovals(
 ) {
     /** Approve the clash [card] for the weekly report. */
     suspend fun approve(session: Session, card: ClashCard): ClashApprovalResult {
-        mayWrite(session, APPROVE_ACTION)?.let { return it }
+        staffWarningWriteRefusal(engine, online, session, APPROVE_ACTION)?.let { return it }
         val ops = LinkedHashMap<String, BatchWrite>()
         for (pair in card.pairs) {
             val writes = engine.clashApprovalWrites(pair.bookingAId, pair.bookingBId, card.ownKey, session.uid)
@@ -86,7 +86,7 @@ class ClashApprovals(
         }
         // iOS `commitClashApproval` returns false when nothing was written ("Only admins and managers can approve clashes.").
         if (ops.isEmpty()) return ClashApprovalResult.NotAllowed
-        return outcome(writer.batch(ops.values.toList(), session.uid, SyncWriteTrigger.USER_ACTION))
+        return clashApprovalOutcome(writer.batch(ops.values.toList(), session.uid, SyncWriteTrigger.USER_ACTION))
     }
 
     /**
@@ -94,7 +94,7 @@ class ClashApprovals(
      * [decisions] (the screen's live `acceptedBookingClashes` and `warningResolutions`).
      */
     suspend fun unapprove(session: Session, card: ClashCard, decisions: DecisionsState.Ready): ClashApprovalResult {
-        mayWrite(session, APPROVE_ACTION)?.let { return it }
+        staffWarningWriteRefusal(engine, online, session, APPROVE_ACTION)?.let { return it }
         val resolutions = decisions.resolutionDocuments.mapNotNull { doc ->
             val parsed = engine.parseWarningResolutionDocument(doc.id, doc.data, session.timeZone)
                 ?: return ClashApprovalResult.RulesUnavailable
@@ -122,26 +122,7 @@ class ClashApprovals(
         val ops = acceptedIds.map { BatchWrite.DeleteDocument(path(session, ACCEPTED_CLASHES, it)) } +
             resolutionIds.map { BatchWrite.DeleteDocument(path(session, RESOLUTIONS, it)) }
         if (ops.isEmpty()) return ClashApprovalResult.Saved
-        return outcome(writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION))
-    }
-
-    /** Staff only, then online only: null when the write may go ahead. */
-    private suspend fun mayWrite(session: Session, actionId: String): ClashApprovalResult? {
-        val role = engine.taskViewerRole(session.userDocument) ?: return ClashApprovalResult.RulesUnavailable
-        val staff = engine.canViewStaffWarnings(role) ?: return ClashApprovalResult.RulesUnavailable
-        if (!staff) return ClashApprovalResult.NotAllowed
-        val availability = engine.offlineAvailability(actionId) ?: return ClashApprovalResult.RulesUnavailable
-        if (!online.value && availability != OfflineAvailability.ALLOWED_OFFLINE) return ClashApprovalResult.OnlineOnly
-        return null
-    }
-
-    private fun outcome(result: WriteResult): ClashApprovalResult = when (result) {
-        WriteResult.Saved, WriteResult.NothingToWrite -> ClashApprovalResult.Saved
-        WriteResult.PendingSync -> ClashApprovalResult.PendingSync
-        WriteResult.RulesUnavailable -> ClashApprovalResult.RulesUnavailable
-        WriteResult.NotAllowed -> ClashApprovalResult.NotAllowed
-        is WriteResult.Refused -> ClashApprovalResult.Failed(result.message, null)
-        is WriteResult.Failed -> ClashApprovalResult.Failed(result.message, result.code)
+        return clashApprovalOutcome(writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION))
     }
 
     private fun path(session: Session, collection: String, id: String) = "organizations/${session.organizationId}/$collection/$id"
@@ -156,4 +137,32 @@ class ClashApprovals(
         const val ACCEPTED_AT = "acceptedAt"
         private const val OPERATIVE = "operative"
     }
+}
+
+/**
+ * May this person make a Warnings write now ([ClashApprovals], [WarningDismissals])? Staff only (`taskViewerRole` →
+ * `canViewStaffWarnings`, iOS `WarningResolutionStore.canWrite`), then `offlineAvailability(`[actionId]`)`: null when the
+ * write may go ahead.
+ */
+internal suspend fun staffWarningWriteRefusal(
+    engine: RulebookEngine,
+    online: StateFlow<Boolean>,
+    session: Session,
+    actionId: String,
+): ClashApprovalResult? {
+    val role = engine.taskViewerRole(session.userDocument) ?: return ClashApprovalResult.RulesUnavailable
+    val staff = engine.canViewStaffWarnings(role) ?: return ClashApprovalResult.RulesUnavailable
+    if (!staff) return ClashApprovalResult.NotAllowed
+    val availability = engine.offlineAvailability(actionId) ?: return ClashApprovalResult.RulesUnavailable
+    if (!online.value && availability != OfflineAvailability.ALLOWED_OFFLINE) return ClashApprovalResult.OnlineOnly
+    return null
+}
+
+internal fun clashApprovalOutcome(result: WriteResult): ClashApprovalResult = when (result) {
+    WriteResult.Saved, WriteResult.NothingToWrite -> ClashApprovalResult.Saved
+    WriteResult.PendingSync -> ClashApprovalResult.PendingSync
+    WriteResult.RulesUnavailable -> ClashApprovalResult.RulesUnavailable
+    WriteResult.NotAllowed -> ClashApprovalResult.NotAllowed
+    is WriteResult.Refused -> ClashApprovalResult.Failed(result.message, null)
+    is WriteResult.Failed -> ClashApprovalResult.Failed(result.message, result.code)
 }

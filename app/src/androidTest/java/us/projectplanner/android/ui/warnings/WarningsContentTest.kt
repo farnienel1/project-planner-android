@@ -25,10 +25,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ClashBooking
+import us.projectplanner.android.data.CardPerson
+import us.projectplanner.android.data.CardWords
 import us.projectplanner.android.data.ClashCard
+import us.projectplanner.android.data.NoticeCard
+import us.projectplanner.android.data.NoticeCards
+import us.projectplanner.android.data.NoticeDismiss
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.WarningsWords
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.WarningDismissCopy
 import us.projectplanner.android.rulebook.WarningSeverityCounts
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertBeside
@@ -55,10 +61,12 @@ class WarningsContentTest {
     private val approved = mutableListOf<String>()
     private val unapproved = mutableListOf<String>()
     private val openedDays = mutableListOf<String>()
+    private val dismissed = mutableListOf<String>()
     private val actions = WarningsContentActions(
         onApprove = { approved += it },
         onUnapprove = { unapproved += it },
         onOpenDay = { openedDays += it },
+        onDismiss = { dismissed += it },
     )
     private fun show(ui: WarningsUi, message: WarningsMessage? = null) =
         rule.setContent { WarningsContent(ui, onClose = {}, onSort = { sorts += it }, actions = actions, message = message) }
@@ -204,6 +212,7 @@ class WarningsContentTest {
     private val unbookedAda = NoticeRow("unbooked-2026-12-15-u-ada", NoticeRow.UNBOOKED, "2026-12-15", "", "Ada Booked is missing 8h on Tuesday 15 December.", severity = "high")
     private val unbookedBob = NoticeRow("unbooked-2026-12-16-u-bob", NoticeRow.UNBOOKED, "2026-12-16", "", "Bob Free is missing 8h on Wednesday 16 December.", severity = "high")
 
+    /** With no card from the rulebook the row is listed plainly, with no Dismiss. */
     @Test fun anUnbookedRowShowsTheRulebooksWordsItsDayAndPriority() {
         show(WarningsUi.Ready(listOf(clash, unbookedAda, unbookedBob, material), emptyList(), "oldest", null, false))
         // iOS `filterCounts` counts each unbooked row (each person and day).
@@ -213,7 +222,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.notice.${unbookedAda.key}.message", useUnmergedTree = true).assertTextEquals(unbookedAda.message)
         rule.onNodeWithTag("warnings.notice.${unbookedAda.key}.day", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("warnings.notice.${unbookedAda.key}.priority", useUnmergedTree = true).assertExists()
-        // The rule gives no title, and the iPhone's "Unbooked labour" is a Swift word (P64): none is made up here.
+        // The rule's row gives no title (its card does): none is made up here.
         rule.onNodeWithText("Unbooked labour").assertDoesNotExist()
         // The chip lists only the unbooked rows.
         rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
@@ -253,6 +262,121 @@ class WarningsContentTest {
                 if (condition.dark) rule.onNodeWithTag("warnings.notice.${row.key}.message", useUnmergedTree = true).assertStandsOutInDark()
             }
         }
+    }
+
+    // The rulebook's cards (`unbookedWarningDays`, `warningCard`, `warningDismissRequest`, `WARNING_DISMISS_COPY`; node, packed script).
+    private val copy = WarningDismissCopy(
+        title = "Dismiss this warning?",
+        body = "Are you sure you would like to dismiss this warning? Any warnings that are dismissed will not reappear again.",
+        notice = "All admins will get a notification with who dismissed it and what was dismissed. It also appears in the notification centre on Home.",
+        confirm = "Dismiss permanently", confirming = "Dismissing…", cancel = "Keep warning", button = "Dismiss",
+        failed = "Could not dismiss this warning. Try again.",
+    )
+    private val unbookedBobTuesday = NoticeRow("unbooked-2026-12-15-u-bob", NoticeRow.UNBOOKED, "2026-12-15", "", "Bob Free is missing 3.5h on Tuesday 15 December.", severity = "high")
+    private fun ask(vararg keys: String) = NoticeDismiss.Ask(kotlinx.serialization.json.JsonObject(emptyMap()), keys.toList(), "title", "detail")
+    private fun plain(text: String) = listOf(CardWords(text, false))
+    private val dayCard = NoticeCard(
+        "unbooked-day-2026-12-15", NoticeRow.UNBOOKED, "2026-12-15", "Unbooked labour", "high",
+        listOf(CardWords("2 people are not booked on ", false), CardWords("15 December 2026", true), CardWords(".", false)),
+        listOf(CardPerson("Ada Booked", "−8h"), CardPerson("Bob Free", "−3.5h")), emptyList(), null, listOf(unbookedAda.key, unbookedBobTuesday.key), ask(unbookedAda.key, unbookedBobTuesday.key),
+    )
+    private val leaveCard = NoticeCard(
+        leaveClash.key, NoticeRow.LEAVE, "2026-11-17", "Booked during annual leave", "high", plain(leaveClash.message),
+        listOf(CardPerson("Sam Twologins", null)), listOf(listOf(CardWords("Yard", true), CardWords(" 07:30–16:00 overlaps leave 07:30–16:00", false))), null, listOf(leaveClash.key), ask(leaveClash.key),
+    )
+    private val materialCard by lazy {
+        NoticeCard(
+            material.key, NoticeRow.MATERIALS, material.dayKey, "Material order not placed", "low", plain(material.message), emptyList(),
+            listOf(listOf(CardWords("C1 One", true))), "Managers should confirm material lists with site teams.", listOf(material.key), ask(material.key),
+        )
+    }
+    private val expiredCard = NoticeCard(
+        qualification.key, NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "low", plain(qualification.message), emptyList(), emptyList(),
+        "Dismissing hides this on web and iOS until a new expiry date is saved.", listOf(qualification.key), NoticeDismiss.Qualification("op1", "cscs", "2026-12-05"),
+    )
+    private fun cards(vararg cards: NoticeCard) = NoticeCards(cards.flatMap { card -> card.rowKeys.map { it to card } }.toMap(), copy)
+
+    /** iOS `unbookedCard`: one card for the day's people, with their missing hours; the chip still counts each person. */
+    @Test fun aDaysUnbookedPeopleShareOneCardWithDismissAndOpenDailyOverview() {
+        show(WarningsUi.Ready(listOf(clash, unbookedAda, unbookedBobTuesday), emptyList(), "oldest", null, false, cards = cards(dayCard)))
+        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · 2")
+        val tag = "warnings.card.unbooked-day-2026-12-15"
+        scrollTo("$tag.dismiss")
+        rule.onNodeWithTag("$tag.title", useUnmergedTree = true).assertTextEquals("Unbooked labour")
+        rule.onNodeWithTag("$tag.sentence", useUnmergedTree = true).assertTextEquals("2 people are not booked on 15 December 2026.")
+        rule.onNodeWithTag("$tag.person.0.name", useUnmergedTree = true).assertTextEquals("Ada Booked")
+        rule.onNodeWithTag("$tag.person.1.badge", useUnmergedTree = true).assertTextEquals("−3.5h")
+        // The plain rows are not listed beside their card.
+        rule.onNodeWithTag("warnings.notice.${unbookedAda.key}").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.notice.${unbookedBobTuesday.key}").assertDoesNotExist()
+        rule.onNodeWithTag("$tag.openDailyOverview").assertTextEquals("Open daily overview").performClick()
+        rule.onNodeWithTag("$tag.dismiss").assertTextEquals("Dismiss").performClick()
+        assertEquals(listOf("2026-12-15"), openedDays)
+        assertEquals(listOf("unbooked-day-2026-12-15"), dismissed)
+    }
+
+    @Test fun aLeaveCardListsItsBookingAndAMaterialCardItsJobAndNote() {
+        show(WarningsUi.Ready(listOf(leaveClash, material), emptyList(), "oldest", null, false, cards = cards(leaveCard, materialCard)))
+        scrollTo("warnings.card.${leaveClash.key}.dismiss")
+        rule.onNodeWithTag("warnings.card.${leaveClash.key}.line.0", useUnmergedTree = true).assertTextEquals("Yard 07:30–16:00 overlaps leave 07:30–16:00")
+        // The person is in the sentence, as on the iPhone: no person row.
+        rule.onNodeWithTag("warnings.card.${leaveClash.key}.person.0").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.card.${leaveClash.key}.openDailyOverview").performClick()
+        scrollTo("warnings.card.${material.key}.dismiss")
+        rule.onNodeWithTag("warnings.card.${material.key}.line.0", useUnmergedTree = true).assertTextEquals("C1 One")
+        rule.onNodeWithTag("warnings.card.${material.key}.note", useUnmergedTree = true).assertTextEquals("Managers should confirm material lists with site teams.")
+        // iOS's materials card has no "Open daily overview".
+        rule.onNodeWithTag("warnings.card.${material.key}.openDailyOverview").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.card.${material.key}.dismiss").performClick()
+        assertEquals(listOf("2026-11-17"), openedDays)
+        assertEquals(listOf(material.key), dismissed)
+    }
+
+    @Test fun onlyAnExpiredQualificationHasDismissAndItSaysWhileItRuns() {
+        val soon = NoticeRow("qual-op2-ipaf", NoticeRow.QUALIFICATION, "2026-12-20", "Qualification expiry", "Ann Able's IPAF expires in 3 days")
+        val soonCard = expiredCard.copy(key = soon.key, title = soon.title, sentence = plain(soon.message), note = null, rowKeys = listOf(soon.key), dismiss = null)
+        show(WarningsUi.Ready(listOf(qualification, soon), emptyList(), "oldest", null, false, cards = cards(expiredCard, soonCard), dismissing = setOf(qualification.key)))
+        scrollTo("warnings.card.${qualification.key}.dismiss")
+        rule.onNodeWithTag("warnings.card.${qualification.key}.dismiss").assertTextEquals("Dismissing…").assertIsNotEnabled()
+        scrollTo("warnings.card.${soon.key}")
+        rule.onNodeWithTag("warnings.card.${soon.key}.dismiss").assertDoesNotExist()
+    }
+
+    /** No Dismiss on a clash (P544), and none anywhere when its action or its words have no answer. */
+    @Test fun dismissIsNotOfferedWithoutTheRulebook() {
+        show(WarningsUi.Ready(listOf(clash, material), emptyList(), "oldest", null, false, cards = cards(materialCard), dismissGate = ActionGate.RulesUnavailable))
+        scrollTo("warnings.card.${material.key}")
+        rule.onNodeWithTag("warnings.card.${material.key}.sentence", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Dismiss").assertDoesNotExist()
+    }
+
+    @Test fun offlineDismissIsGreyedWithTheRulebooksWords() {
+        show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false, cards = cards(materialCard), dismissGate = offline))
+        scrollTo("warnings.card.${material.key}.dismiss.offline")
+        rule.onNodeWithTag("warnings.card.${material.key}.dismiss").assertIsNotEnabled()
+        rule.onNodeWithTag("warnings.card.${material.key}.dismiss.offline").assertTextEquals("Connect to the internet to change this")
+    }
+
+    /** Every card, its people and both buttons at the largest text, in dark mode, on a small phone and all together. */
+    @Test fun theCardsAndTheirButtonsStayUsableUnderEachCondition() {
+        val all = listOf(dayCard, leaveCard, materialCard, expiredCard)
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(listOf(unbookedAda, unbookedBobTuesday, leaveClash, material, qualification), emptyList(), "oldest", null, false, cards = cards(*all.toTypedArray())), onClose = {}, onSort = {}, actions = actions)
+        }) { condition ->
+            all.forEach { card ->
+                val tag = "warnings.card.${card.key}"
+                scrollTo(tag)
+                rule.assertTextsNotCut(tag)
+                if (condition.dark) rule.onNodeWithTag("$tag.sentence", useUnmergedTree = true).assertStandsOutInDark()
+                if (card.kind == NoticeRow.UNBOOKED || card.kind == NoticeRow.LEAVE) {
+                    rule.onNodeWithTag("$tag.openDailyOverview").performScrollTo().assertUsable().assertTextNotCut().performClick()
+                }
+                rule.onNodeWithTag("$tag.dismiss").performScrollTo().assertUsable().assertTextNotCut().performClick()
+            }
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { all.map { it.key } }.flatten(), dismissed)
+        assertEquals(List(times) { listOf("2026-12-15", "2026-11-17") }.flatten(), openedDays)
     }
 
     /** iOS `ppContentSheet()` on Warnings (owner ruling 16 Dec, #215 owner question 2): the rounded sheet is drawn. */
