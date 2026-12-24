@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -13,6 +14,9 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.documentInstantMs
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
+import us.projectplanner.android.rulebook.listedRosterUsers
+import us.projectplanner.android.rulebook.organisationRoleCountsText
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 
 /** The "Owner & Super Admin" line on the Organisation settings header (iOS `ownerLine`). */
@@ -34,8 +38,8 @@ data class OrganisationHubPeople(
  * - the owner: the organisation's creator, else the Super Admin (`isOrganizationSuperAdmin`, asked for the creator
  *   first), named as everywhere else;
  * - since when: the document's `createdAt` (`documentInstantMs`) as an organisation day.
- *
- * iOS's role counts under "Roles & permissions" are left out: no rulebook function says who is counted (P23 item 24).
+ * - how many of each role: `organisationRoleCounts` over the people Manage users lists (`rosterPeople`, then
+ *   `listedRosterUsers` with [claimedEmails], as iOS). It comes by itself: the owner never waits for it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrganisationHubData(
@@ -43,16 +47,31 @@ class OrganisationHubData(
     organizationDocument: Flow<Live>,
     users: Flow<Live>,
     private val session: Session,
+    claimedEmails: Flow<List<String>?>,
 ) {
-    val people: Flow<OrganisationHubPeople> = combine(organizationDocument, users) { doc, roster -> doc to roster }
-        .mapLatest { (doc, roster) ->
+    private val roleCounts: Flow<AccountLoad<String>> = combine(users, claimedEmails) { roster, claims -> roster to claims }
+        .mapLatest { (roster, claims) -> roleCounts(roster, claims) }
+        .onStart { emit(AccountLoad.Loading) }
+        .distinctUntilChanged()
+
+    val people: Flow<OrganisationHubPeople> = combine(organizationDocument, users, roleCounts) { doc, roster, counts -> Triple(doc, roster, counts) }
+        .mapLatest { (doc, roster, counts) ->
             val organization = (doc as? Live.Rows)?.items?.firstOrNull()
             OrganisationHubPeople(
                 owner = owner(organization, roster),
                 sinceDayKey = organization?.let { since(it) },
+                roleCounts = counts,
             )
         }
         .distinctUntilChanged()
+
+    private suspend fun roleCounts(roster: Live, claimedEmails: List<String>?): AccountLoad<String> {
+        val unavailable = AccountLoad.RulesUnavailable
+        if (roster !is Live.Rows) return unavailable
+        val people = engine.rosterPeople(roster.items)?.people ?: return unavailable
+        val listed = engine.listedRosterUsers(people, claimedEmails) ?: return unavailable
+        return AccountLoad.Ready(engine.organisationRoleCountsText(listed) ?: return unavailable)
+    }
 
     private suspend fun owner(organization: JsonObject?, roster: Live): AccountLoad<OwnerLine?> {
         if (roster !is Live.Rows) return AccountLoad.RulesUnavailable

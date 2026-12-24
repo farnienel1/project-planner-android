@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,16 +69,22 @@ internal fun OrgOwnerLine(people: OrganisationHubPeople) {
                 else -> line?.name ?: "—"
             }
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                if (line != null) {
-                    InitialsAvatar(line.name, 30.dp, PPFamily.People.gradient)
+                // iOS draws the circle for "—" too, when nobody on the roster is the owner.
+                if (owner is AccountLoad.Ready) {
+                    InitialsAvatar(name, 30.dp, PPFamily.People.gradient)
                     Spacer(Modifier.width(10.dp))
                 }
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(stringResource(R.string.org_owner_label), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, color = PPColor.OnNavySecondary)
+                    val shown = if (line?.isYou == true) stringResource(R.string.org_owner_you, name) else name
                     // Full size over as many lines as it needs, and smaller only when a surname is wider than the line, so no
                     // name is split mid-word (known issue #471 (6)).
                     Text(
-                        if (line?.isYou == true) stringResource(R.string.org_owner_you, name) else name,
+                        // iOS: "· you" is plain and dimmer than the name.
+                        buildAnnotatedString {
+                            append(shown)
+                            addStyle(SpanStyle(color = PPColor.OnNavySecondary, fontWeight = FontWeight.Normal), name.length, shown.length)
+                        },
                         autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 1),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.ownerName"),
                     )

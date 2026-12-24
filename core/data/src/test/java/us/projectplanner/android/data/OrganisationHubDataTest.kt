@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,6 +34,13 @@ class OrganisationHubDataTest {
         "documentInstantMs" to { a -> if (a[0] == JsonNull) JsonNull else JsonPrimitive(1_727_735_400_000) },
         // 30 Sept 2024 22:30 UTC is 1 October in London.
         "dayKeyInOrganizationZone" to { a -> if (a[1] == JsonPrimitive("Europe/London")) JsonPrimitive("2024-10-01") else JsonPrimitive("2024-09-30") },
+        // Two rows of one person fold into the first; the count here is only of the rows handed over.
+        "rosterPeople" to { a ->
+            val rows = a[0].jsonArray.map { it.jsonObject }.distinctBy { it.str("email") }
+            JsonObject(mapOf("people" to JsonArray(rows), "aliasToCanonicalId" to JsonObject(emptyMap())))
+        },
+        "listedRosterUsers" to { a -> JsonArray(a[0].jsonArray.filter { row -> a[1] == JsonNull || a[1].jsonArray.any { it == row.jsonObject["email"] } }) },
+        "organisationRoleCounts" to { a -> json("""{"admins":0,"managers":0,"operatives":0,"text":"${a[0].jsonArray.size} listed"}""") },
     )
 
     private val ann = json("""{"id":"u1","displayName":"Ann Boss","email":"ann@x.test","organizationId":"o1","isSuperAdmin":false}""")
@@ -43,9 +52,10 @@ class OrganisationHubDataTest {
         organization: String? = """{"creatorUserId":"u1","createdAt":{"seconds":1727735400,"nanoseconds":0}}""",
         users: Live = Live.Rows(listOf(bea, ann, cal), fromCache = false, failedSources = 0),
         rules: Map<String, (JsonArray) -> JsonElement> = this.rules,
+        claims: List<String>? = null,
     ) = OrganisationHubData(
-        CannedEngine(rules), flowOf(Live.Rows(listOfNotNull(organization?.let(::json)), fromCache = false, failedSources = 0)), flowOf(users), session,
-    ).people.first()
+        CannedEngine(rules), flowOf(Live.Rows(listOfNotNull(organization?.let(::json)), fromCache = false, failedSources = 0)), flowOf(users), session, flowOf(claims),
+    ).people.first { it.roleCounts != AccountLoad.Loading }
 
     @Test fun theCreatorIsTheOwnerBeforeAnyoneFlagged() = runTest {
         assertEquals(AccountLoad.Ready(OwnerLine("Ann Boss", isYou = false)), hub().owner)
@@ -68,5 +78,30 @@ class OrganisationHubDataTest {
         assertEquals("2024-10-01", hub().sinceDayKey)
         assertNull(hub("""{"creatorUserId":"u1"}""").sinceDayKey)
         assertNull(hub(rules = rules - "documentInstantMs").sinceDayKey)
+    }
+
+    /** P23: the counts are asked about the people Manage users lists: folded, then with the claimed emails. */
+    @Test fun roleCountsFollowTheRoster() = runTest {
+        val again = JsonObject(cal + ("id" to JsonPrimitive("u4")))
+        val roster = Live.Rows(listOf(bea, ann, cal, again), fromCache = false, failedSources = 0)
+        assertEquals("one person's two rows count once", AccountLoad.Ready("3 listed"), hub(users = roster).roleCounts)
+        assertEquals("an invite nobody claimed is not listed", AccountLoad.Ready("2 listed"), hub(users = roster, claims = listOf("ann@x.test", "bea@x.test")).roleCounts)
+    }
+
+    @Test fun withoutAnAnswerThereAreNoCounts() = runTest {
+        for (missing in listOf("rosterPeople", "listedRosterUsers", "organisationRoleCounts")) {
+            val hub = hub(rules = rules - missing)
+            assertEquals(missing, AccountLoad.RulesUnavailable, hub.roleCounts)
+            assertEquals("the owner is still named", AccountLoad.Ready(OwnerLine("Ann Boss", isYou = false)), hub.owner)
+        }
+        assertEquals(AccountLoad.RulesUnavailable, hub(users = Live.RulesUnavailable).roleCounts)
+    }
+
+    @Test fun theOwnerNeverWaitsForTheCounts() = runTest {
+        val people = OrganisationHubData(
+            CannedEngine(rules), flowOf(Live.Rows(listOf(json("""{"creatorUserId":"u1"}""")), false, 0)), flowOf(Live.Rows(listOf(ann), false, 0)), session, emptyFlow(),
+        ).people.first()
+        assertEquals(AccountLoad.Ready(OwnerLine("Ann Boss", isYou = false)), people.owner)
+        assertEquals(AccountLoad.Loading, people.roleCounts)
     }
 }

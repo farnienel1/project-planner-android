@@ -27,7 +27,6 @@ import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.mergeHealthSafetyRowCopies
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
-import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
@@ -158,8 +157,8 @@ data class HsYourTalks(
 }
 
 /**
- * A RAMS document. [url] is the file reference a viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link, or
- * a `gs://` / Storage path the rulebook names; null: "No file"). [uploadedText] is `variationDateText`
+ * A RAMS document. [url] is the file reference a viewer may open (`openableStoredFileRefs`: a link, or a reference that is
+ * read through Storage; null: "No file"). [uploadedText] is `variationDateText`
  * of [uploadedAtMs] in the organisation zone (null when there is no upload moment); its own page says the time too
  * ([uploadedTimeText], `savedReportTimeText`) and the [reviewText] day, when it has one.
  */
@@ -296,8 +295,7 @@ class HealthSafetyData(
             rams?.text("fileURL") ?: issueTalks[index]?.takeIf { it.text("source") == "uploaded" }?.text("fileURL")
         }
         val fileRefs = (ramsRows + otherRows).map { it.text("fileURL") } + issueFiles
-        val safeUrls = engine.safeExternalUrls(fileRefs) ?: return Built(SiteState.RulesUnavailable)
-        val urls = engine.openableStoredFileRefs(fileRefs, safeUrls) ?: return Built(SiteState.RulesUnavailable)
+        val urls = engine.openableStoredFileRefs(fileRefs) ?: return Built(SiteState.RulesUnavailable)
 
         // Day texts from the rulebook: `taskDateText` for the week's day key, `variationDateText` for moments.
         val weekKeys = issues.map { if (it.text("ramsDocumentId") == null) it.text("weekCommencingDayKey") else null }

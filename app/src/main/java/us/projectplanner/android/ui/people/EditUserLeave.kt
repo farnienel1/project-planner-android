@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +53,7 @@ import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import java.text.DateFormatSymbols
 import java.util.Locale
@@ -199,7 +199,7 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
                 Text(stringResource(R.string.edit_user_leave_carry_note), style = body, color = PPInk.Ink2)
             }
             Spacer(Modifier.width(8.dp))
-            Switch(checked = ui.carriesOver, onCheckedChange = null, enabled = enabled)
+            PPSwitch(checked = ui.carriesOver, onCheckedChange = null, enabled = enabled)
         }
         if (remaining != LeaveRemaining.None) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

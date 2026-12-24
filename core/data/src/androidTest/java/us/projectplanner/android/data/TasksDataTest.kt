@@ -310,7 +310,7 @@ class TasksDataTest {
 
     /**
      * A deadline's attachment as `parseDeadlineItem` reads it (`fileURL`, `fileName`, `siteAuditId`, `siteAuditTitle`)
-     * and the link the viewer may open (`openableStoredFileRefs`: `safeExternalUrl`, then `storedFileKind`): an https link
+     * and the link the viewer may open (`openableStoredFileRefs`: `storedFileTarget`): an https link
      * opens; a plain http link is refused; no file gives no link.
      */
     @Test fun aDeadlinesAttachment() = runTest(timeout = 120.seconds) {

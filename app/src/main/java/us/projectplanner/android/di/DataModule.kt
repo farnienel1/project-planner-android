@@ -1078,7 +1078,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideLinkedRowCopier(engine: RulebookEngine, writer: FirestoreWriter, reader: DocumentReader): LinkedRowCopier =
-        LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(reader))
+        LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(engine, reader))
 
     /** Where a tapped push opens (parity A15). */
     @Provides @Singleton

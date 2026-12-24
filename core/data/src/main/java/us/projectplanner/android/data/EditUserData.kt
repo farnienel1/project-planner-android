@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.sensitiveValueMax
+import us.projectplanner.android.rulebook.staffAccountRoleOf
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
@@ -365,8 +366,8 @@ class EditUserData(
 
         // `userDeleteRefusal` (RULEBOOK §11): it already refuses the viewer themself, the Super Admin and the creator.
         val deleteRefusal = run {
-            val actorRole = engine.taskViewerRole(session.userDocument) ?: return unavailable
-            val targetRole = engine.taskViewerRole(stored) ?: return unavailable
+            val actorRole = engine.staffAccountRoleOf(session.userDocument) ?: return unavailable
+            val targetRole = engine.staffAccountRoleOf(stored) ?: return unavailable
             val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
             UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives, access.canEdit) ?: return unavailable
         }

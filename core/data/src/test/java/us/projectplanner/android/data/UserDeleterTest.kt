@@ -28,7 +28,7 @@ import java.time.Instant
 
 /**
  * Delete user (parity A55, A56) against rulebook answers produced by running the packed `canonical-business.js` 1.133.0 (unchanged for delete since 1.59.0)
- * with node (`user-delete-canned.json`: `taskViewerRole`, `userDeleteRefusal`, `USER_DELETE_REFUSAL_MESSAGES`,
+ * with node (`user-delete-canned.json`: `staffAccountRoleOf` (1.172.0, the contract's samples), `userDeleteRefusal`, `USER_DELETE_REFUSAL_MESSAGES`,
  * `lineManagerChangeBlock`, `invitationListConstraints`, `formerPersonRecordNeeded`, `formerPersonRecordFields`,
  * `userDeleteWrites`, `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). Nothing here decides what is deleted: the tests check that
  * the deleter reads what iOS reads, hands the plan its input, and sends the plan's steps in order (bookings with their
@@ -78,7 +78,7 @@ class UserDeleterTest {
     ): Setup {
         val c = canned
         val engine = CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
-            "taskViewerRole" to { args -> if (args[0].jsonObject["id"]?.jsonPrimitive?.content == "a1") c["taskViewerRoleAdmin"]!! else c["taskViewerRoleOperative"]!! },
+            "staffAccountRoleOf" to { args -> if (args[0].jsonObject["id"]?.jsonPrimitive?.content == "a1") c["staffAccountRoleAdmin"]!! else c["staffAccountRoleOperative"]!! },
             "userDeleteRefusal" to { _ -> refusal },
             "USER_DELETE_REFUSAL_MESSAGES" to { _ -> c["USER_DELETE_REFUSAL_MESSAGES"]!! },
             "lineManagerChangeBlock" to { _ ->
@@ -172,13 +172,38 @@ class UserDeleterTest {
         assertEquals("delete", s.jobs.single()["kind"]!!.jsonPrimitive.content)
     }
 
-    /** Known issue #462: a manager who works as an operative is not an Operatives manager's to delete, whatever role was passed. */
+    /** Known issue #462: a manager who works as an operative is not an Operatives manager's to delete, even where the rule alone would let them. */
     @Test
     fun somebodyWhoseProfileIsNotTheirsToChangeIsNotDeleted() = runTest {
         val s = setup()
         val result = s.deleter.delete(session, loaded().copy(canEdit = false))
         assertEquals(UserDeleteResult.Refused("With the Operatives permission you can delete operatives only."), result)
         assertEquals("nothing is read or written", emptyList<Any>(), s.reads.asked + s.sink.batches + s.sink.committed)
+    }
+
+    /** P775: the delete rule is given each person's `staffAccountRoleOf`, as web and iOS give it theirs; without it nothing is deleted. */
+    @Test
+    fun theRuleIsAskedWithTheRulebooksStaffRoles() = runTest {
+        val asked = mutableListOf<JsonObject>()
+        val s = setup()
+        // A manager who works as an operative: both flags, as the rulebook reads role "manager" in operative mode.
+        val both = json("""{"isSuperAdmin":false,"isAdmin":false,"isManager":true,"isOperativeMode":true}""")
+        fun deleter(answers: Map<String, (JsonArray) -> JsonElement>, sink: FakeSink) = CannedEngine(answers).let {
+            UserDeleter(it, FirestoreWriter(it, sink, PendingWrites(), waitMillis = 1_000), defaultReads(), jobsRecorder(mutableListOf()), MutableStateFlow(true))
+        }
+        val sink = FakeSink()
+        val answers = s.engine.answers + mapOf<String, (JsonArray) -> JsonElement>(
+            "staffAccountRoleOf" to { args -> if (args[0].jsonObject["id"]?.jsonPrimitive?.content == "a1") canned["staffAccountRoleAdmin"]!! else both },
+            "userDeleteRefusal" to { args ->
+                asked += args[0].jsonObject
+                asked += args[1].jsonObject
+                JsonPrimitive("operatives_only")
+            },
+        )
+        assertEquals(UserDeleteResult.Refused("With the Operatives permission you can delete operatives only."), deleter(answers, sink).delete(session, loaded()))
+        assertEquals(listOf<JsonElement?>(canned["staffAccountRoleAdmin"], both), asked.map { it["role"] })
+        assertEquals(UserDeleteResult.RulesUnavailable, deleter(s.engine.answers - "staffAccountRoleOf", sink).delete(session, loaded()))
+        assertEquals("nothing is written", emptyList<Any>(), sink.batches + sink.committed)
     }
 
     @Test
