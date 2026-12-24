@@ -45,6 +45,7 @@ import us.projectplanner.android.data.OvertimeView
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -75,7 +76,7 @@ class OvertimeLinesContentTest {
         override fun confirmDelete() { calls += "confirmDelete" }
         override fun dismissConfirm() { calls += "dismissConfirm" }
         override fun openCog(item: OvertimeLineItem) { calls += "cog:${item.bookingId}" }
-        override fun openDeciderCog(booking: JsonObject, bookingId: String) { calls += "deciderCog:$bookingId" }
+        override fun openDeciderCog(booking: JsonObject, requestLine: JsonObject) { calls += "deciderCog:${requestLine.text("bookingId")}" }
         override suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject? {
             calls += "preview:$start-$end"
             previewRates += multiplier
@@ -389,6 +390,18 @@ class OvertimeLinesContentTest {
         rule.onNodeWithTag("overtime.cog.save").assertIsNotEnabled()
         rule.onNodeWithTag("overtime.cog.cancel").performClick()
         assertEquals("cancelCog", calls.calls.last())
+    }
+
+    /** An old booking at 07:40 keeps that time in the list; the rulebook's words for a time off the quarter hour turn Save off (1.167.0). */
+    @Test fun theCogSaysTimesGoInQuarterHoursUnderEachPhoneCondition() {
+        val message = "Start and finish times go in quarter hours (for example 07:30 or 07:45)."
+        val old = cogTarget.copy(start = OvertimeCogStart("07:40", "17:10", null, "Organisation rate", listOf(1.5, 2.0)))
+        val calls = Recorder(json("beforeText" to "1h × 1.5 = 1.5h", "error" to message, "changed" to true))
+        rule.showUnderEachCondition(content = { OvertimeWorkContent(mine().copy(cog = old), calls, onBack = {}) }) {
+            rule.onNodeWithTag("overtime.cog.start").performScrollTo().assertTextEquals("Start", "07:40")
+            rule.onNodeWithTag("overtime.cog.error").performScrollTo().assertTextEquals(message).assertTextNotCut()
+            rule.onNodeWithTag("overtime.cog.save").assertIsNotEnabled()
+        }
     }
 
     @Test fun withNoPreviewFromTheRulebookSaveStaysOff() {

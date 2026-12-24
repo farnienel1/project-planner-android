@@ -38,6 +38,9 @@ The app lets you carry on here and doesn't warn you.
 - The "Line manager adjustments" list on your own timesheet: each changed line shows its old and new amount instead (401).
 - The dates of every payment run, on Weekly report and in "At a glance": see them on Payment runs & timesheets (506, 794).
 
+- An amount your line manager changed on your timesheet shows as you entered it until they sign the sheet off; "Changed by your line manager"
+  names the change (777). The iPhone does the same.
+
 ## Schedule and bookings
 - A booking changed without a signal stays where it was, with the change written under it; a new one is only under "Waiting to sync". The
   schedule, hours and totals change once it is sent; the iPhone changes them at once (53).

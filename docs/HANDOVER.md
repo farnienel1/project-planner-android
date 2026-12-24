@@ -24,6 +24,7 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 | #410 | Operatives can load and sign their own timesheet with the server's stricter reading rules on |
 | #416, #417 | Schedule, timesheet review, people, leave, company settings and ten more pages, compared line by line with the iPhone |
 | #421 (with #418, #419 and #420 inside it) | A line manager's Make changes and Cancel changes, every past pay run, one unreadable record no longer blanks a page, every page makes room for the keyboard, the shrunk release build started on a phone emulator, corrected Data safety answers, the store pictures, the owner's phone walkthrough |
+| the closing pull request, this one | Overtime changed in quarter hours; signing your own timesheet signs the figures you saw (P601); every row file applied to the two tables |
 
 ### What waits
 
@@ -32,8 +33,9 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 - **The site map** (A44, and parts of A1, A11, A39 and A40) is built on branch `site-map` and not joined: it waits for the owner's yes to the
   app sending its name to OpenStreetMap and postcodes.io (known issue #692). When it goes in, take the map lines out of
   `NOT_FINISHED_24DEC.md` (#25, #148, #171, #630).
-- **Branch `use-rulebook-1167`** holds finished work on rulebook 1.167.0. What needs no missing rule is being moved to `ready-1167`; the rest
-  waits for P764 (1.171.0): a declined item stays at £0 on the person's own sheet until it is reviewed. Do not build any of it again.
+- **Branch `use-rulebook-1167`** holds finished work that waits for P764 (rulebook 1.171.0): "Generate Timesheet" on the person's own sheet
+  (known issue #699) and a line manager's decisions in its figures before they sign it off (#777). Do not build either again. What needed no
+  missing rule went in with branch `ready-1167`.
 - **P785 (known issue #840):** an expense or price work declined during "Make changes" stays at £0 after "Cancel changes", on all three
   apps. Web confirmed it and fixes it before launch, in the first version after 1.172.0. Do not write a second version here.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.

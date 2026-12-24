@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.constantStrings
@@ -15,6 +16,8 @@ import us.projectplanner.android.rulebook.overtimeChoiceAfter
 import us.projectplanner.android.rulebook.overtimeChoiceDecision
 import us.projectplanner.android.rulebook.overtimeChoiceViews
 import us.projectplanner.android.rulebook.overtimeCogPreview
+import us.projectplanner.android.rulebook.overtimeCogStart
+import us.projectplanner.android.rulebook.overtimeEditValidationError
 import us.projectplanner.android.rulebook.overtimeGenerateReady
 import us.projectplanner.android.rulebook.overtimeLineBaselineChoices
 import us.projectplanner.android.rulebook.overtimeLineChoices
@@ -230,7 +233,7 @@ class OvertimeChoices(private val engine: RulebookEngine) {
 
     /** ⚙ saved on the person's line: new start, finish and rate (iOS `choose(line, .cog(...))`). */
     suspend fun cog(item: OvertimeLineItem, choices: JsonObject, start: String, end: String, multiplier: Double?): OvertimeChoiceStep =
-        step(item, choices, cogEvent(start, end, multiplier))
+        step(item, choices, cogEvent(item.booking ?: return OvertimeChoiceStep.RulesUnavailable, null, start, end, multiplier))
 
     /**
      * ✕ on the person's line (iOS `onCross` / `strike`): clearing a ✕ needs nothing; setting one asks
@@ -279,9 +282,10 @@ class OvertimeChoices(private val engine: RulebookEngine) {
     suspend fun decide(deciderChoices: JsonObject, bookingId: String, kind: String): JsonObject? =
         decideWith(deciderChoices, bookingId, JsonObject(mapOf("kind" to JsonPrimitive(kind))))
 
-    /** ⚙ saved on a decider's line. Null without a rulebook answer. */
-    suspend fun decideCog(deciderChoices: JsonObject, bookingId: String, start: String, end: String, multiplier: Double?): JsonObject? =
-        decideWith(deciderChoices, bookingId, cogEvent(start, end, multiplier))
+    /** ⚙ saved on a decider's line: [requestLine] as the person sent it. Null without a rulebook answer. */
+    suspend fun decideCog(
+        deciderChoices: JsonObject, bookingId: String, booking: JsonObject, requestLine: JsonObject?, start: String, end: String, multiplier: Double?,
+    ): JsonObject? = decideWith(deciderChoices, bookingId, cogEvent(booking, requestLine, start, end, multiplier))
 
     private suspend fun decideWith(deciderChoices: JsonObject, bookingId: String, event: JsonObject): JsonObject? {
         val next = engine.overtimeChoiceAfter(choiceOf(deciderChoices, bookingId), event) ?: return null
@@ -291,20 +295,21 @@ class OvertimeChoices(private val engine: RulebookEngine) {
     // MARK: - The cog
 
     /**
-     * The cog sheet's start (iOS `OvertimeCogSheet.init`): the booking's start and finish, else 07:30 and 16:00 as iOS;
-     * its rate; the rate rows from `overtimeRateControl`; and whether Finish offers 24:00 (`bookingWheelTimes`, 1.166.0).
-     * Null without a rulebook answer.
+     * The cog sheet's start (iOS `OvertimeCogSheet.init`; `overtimeCogStart`, 1.167.0): the booking's start, finish and rate,
+     * or what the person asked for on the [requestLine] being decided; the rate rows from `overtimeRateControl`; and whether
+     * Finish offers 24:00 (`bookingWheelTimes`, 1.166.0). Null without a rulebook answer.
      */
-    suspend fun cogStart(page: OvertimePage, booking: JsonObject): OvertimeCogStart? {
+    suspend fun cogStart(page: OvertimePage, booking: JsonObject, requestLine: JsonObject?): OvertimeCogStart? {
         val control = engine.overtimeRateControl(booking, page.organization, page.timeZone) ?: return null
         val steps = (control["steps"] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull ?: return null } ?: return null
-        val start = booking.text("workStartTime")?.takeIf(String::isNotBlank) ?: DEFAULT_START
-        val end = booking.text("workEndTime")?.takeIf(String::isNotBlank) ?: DEFAULT_END
+        val from = engine.overtimeCogStart(booking, requestLine) ?: return null
+        val start = from.text("start") ?: return null
+        val end = from.text("end") ?: return null
         val wheels = engine.bookingWheelTimes(start, end) ?: return null
         return OvertimeCogStart(
             start = start,
             end = end,
-            multiplier = (booking["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull,
+            multiplier = (from["multiplier"] as? JsonPrimitive)?.doubleOrNull,
             organizationLabel = control.text("organizationLabel") ?: return null,
             steps = steps,
             midnightFinish = wheels.midnightFinish,
@@ -312,12 +317,24 @@ class OvertimeChoices(private val engine: RulebookEngine) {
     }
 
     /** `overtimeCogPreview`: `{ beforeText, afterText, changed, error }` for the values on the sheet. */
-    suspend fun cogPreview(page: OvertimePage, booking: JsonObject, start: String, end: String, multiplier: Double?): JsonObject? =
+    suspend fun cogPreview(page: OvertimePage, booking: JsonObject, requestLine: JsonObject?, start: String, end: String, multiplier: Double?): JsonObject? =
         engine.overtimeCogPreview(JsonObject(bookingInput(page, booking) + mapOf(
+            "requestLine" to (requestLine ?: JsonNull),
             "start" to JsonPrimitive(start),
             "end" to JsonPrimitive(end),
             "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull),
         )))
+
+    /**
+     * Why the values on the sheet may not be saved (`overtimeEditValidationError`), the booking's own times and those of the
+     * [requestLine] being decided kept: the ⚙ choice itself takes a refused change without a word.
+     */
+    suspend fun cogError(booking: JsonObject, requestLine: JsonObject?, start: String, end: String, multiplier: Double?): Answered<String>? {
+        fun times(start: JsonElement?, end: JsonElement?) = JsonObject(mapOf("start" to (start ?: JsonNull), "end" to (end ?: JsonNull)))
+        return engine.overtimeEditValidationError(change(start, end, multiplier), listOfNotNull(
+            times(booking["workStartTime"], booking["workEndTime"]), requestLine?.let { times(it["proposedStart"], it["proposedEnd"]) },
+        ))
+    }
 
     // MARK: - Helpers
 
@@ -352,20 +369,21 @@ class OvertimeChoices(private val engine: RulebookEngine) {
     private fun choiceOf(choices: JsonObject, bookingId: String): JsonElement? =
         choices.entries.firstOrNull { it.key.equals(bookingId, ignoreCase = true) }?.value
 
-    private fun cogEvent(start: String, end: String, multiplier: Double?) = JsonObject(mapOf(
-        "kind" to JsonPrimitive("cog"),
+    private fun change(start: String, end: String, multiplier: Double?) = JsonObject(mapOf(
         "start" to JsonPrimitive(start),
         "end" to JsonPrimitive(end),
         "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull),
     ))
+
+    /** The ⚙ event with what it starts from (1.167.0): without the booking the choice would take a time the save refuses. */
+    private fun cogEvent(booking: JsonObject, requestLine: JsonObject?, start: String, end: String, multiplier: Double?) = JsonObject(
+        change(start, end, multiplier) + mapOf("kind" to JsonPrimitive("cog"), "booking" to booking, "requestLine" to (requestLine ?: JsonNull)),
+    )
 
     companion object {
         private const val PERSON = "person"
         private const val DECIDER = "decider"
         private val TICK = JsonObject(mapOf("kind" to JsonPrimitive("tick")))
         private val CROSS = JsonObject(mapOf("kind" to JsonPrimitive("cross")))
-        /** iOS `OvertimeCogSheet` starts a booking with no times at 07:30–16:00 (Swift; known issue #72). */
-        private const val DEFAULT_START = "07:30"
-        private const val DEFAULT_END = "16:00"
     }
 }

@@ -65,6 +65,33 @@ class TimesheetSignRulesTest {
         }
     }
 
+    /**
+     * The bookings a signature stands for: every contract signature's own record, made on its own as the page makes it when
+     * it is opened to sign (1.167.0).
+     */
+    @Test fun theBookingsRecordIsTheOneASignatureStores() = runTest {
+        for (e in contract("timesheetOwnerSignNext", 2)) {
+            val i = e.rule
+            val got = engine.signedTimesheetBookingRecord(i.getValue("liveLines").jsonArray, i.getValue("liveBookings").jsonArray)
+            val want = e.getValue("expected").jsonObject["operativeSignedBookings"]
+            assertNotNull(e.title, got)
+            assertEquals(e.title, CanonicalJson.write(want), CanonicalJson.write(got))
+        }
+    }
+
+    /** P601: a new signature under figures the page has not shown is refused in the words the app knows it by. */
+    @Test fun everyContractSignatureOfChangedFiguresIsRefusedInTheKnownWords() = runTest {
+        val changed = engine.textConstant(TIMESHEET_SIGN_CHANGED)
+        assertEquals("This timesheet changed after you opened it. Check the new figures, then sign.", changed)
+        val signing = contract("timesheetSavePlan", 29).filter { it.title.startsWith("signing") || it.title.startsWith("the same signature") }
+        assertEquals(4, signing.size)
+        for (e in signing) {
+            val plan = engine.timesheetSavePlan(e.rule)
+            same(e, plan)
+            assertEquals(e.title, if (e.title.endsWith("refused")) changed else null, plan!!.text("refusal"))
+        }
+    }
+
     @Test fun everyContractSnapshotStepReadsThroughTheWrapper() = runTest {
         for (e in contract("timesheetSnapshotStep", 6)) {
             val i = e.rule

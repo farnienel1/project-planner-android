@@ -157,6 +157,8 @@ class OperativeSheetReadsTest {
         "timesheetSignaturesFrozen" to { JsonPrimitive(false) },
         "personSignatureName" to { a -> JsonPrimitive(a[0].id()) },
         "timesheetBookingDocuments" to { a -> JsonArray(a[0].jsonArray + a[1].jsonArray) },
+        "timesheetSignedLiveLines" to { a -> a[0] },
+        "signedTimesheetBookingRecord" to { _ -> JsonArray(emptyList()) },
         "timesheetReviewerChangesForPerson" to { json("""{"heading":"","summary":"","rows":[],"collapsedCount":0,"showAllLabel":null}""") },
         // Price work and expenses on the person's own page.
         "timesheetEntryListTitles" to { json("""{"priceWork":"Price work","expenses":"Expenses"}""") },

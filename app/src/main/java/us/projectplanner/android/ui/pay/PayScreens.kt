@@ -249,7 +249,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                 sign = SheetSignActions(
                     ui = signing.forSheet(doc),
                     open = signOpen,
-                    onOpen = { signOpen = it },
+                    onOpen = { if (it) vm.signOpened(doc); signOpen = it },
                     // Their own price work, expense or note save is answered first, so they sign the sheet with it on.
                     waiting = changing.forSheet(doc).busy || note.unsaved,
                     onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },

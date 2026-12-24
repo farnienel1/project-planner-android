@@ -411,7 +411,7 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                                 tag = "overtime.review.$id",
                                 onCross = { c.decide(id, "cross") },
                                 onTick = { c.decide(id, "tick") },
-                                onCog = { c.openDeciderCog(booking, id) },
+                                onCog = { c.openDeciderCog(booking, line.item.line) },
                             )
                         }
                     }

@@ -98,6 +98,6 @@ Names below are in web's manifest at efde2c3b. The rest is what the web chat sai
 
 - **P602** (`docs/reports/WEB_PROMPT_P602.md`, found with #399): `timesheetTimestampMs` drops the nanoseconds of a stored time, so Android reads a signature's time to the whole second.
 - **`docs/RULEBOOK.md:2271`**, an old changelog entry, says "Rules 1.148.0" where it said "Rules x.y.z": a find-and-replace changed it by mistake.
-- **P601 is agreed** (owner, 24 Dec) and in rulebook 1.167.0: a signature is for the figures the person saw. Android has it on branch
-  `use-rulebook-1167`, not joined yet (known issue #574 (1)).
+- **P601 is agreed** (owner, 24 Dec) and in rulebook 1.167.0: a signature is for the figures the person saw. Android has it since
+  branch `ready-1167` (known issue #574 (1)).
 - The other new files are listed under "New since 23 Dec" in `docs/reports/WEB_ASKS_FOR_LAUNCH.md`.
