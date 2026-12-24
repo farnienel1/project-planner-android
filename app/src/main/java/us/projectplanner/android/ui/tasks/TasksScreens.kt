@@ -108,9 +108,7 @@ import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
-import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
-import us.projectplanner.android.ui.theme.PPFamily
 import androidx.compose.foundation.lazy.LazyListScope
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
