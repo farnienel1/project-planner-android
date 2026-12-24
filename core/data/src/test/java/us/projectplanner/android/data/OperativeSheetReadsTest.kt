@@ -1,9 +1,11 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -259,13 +261,37 @@ class OperativeSheetReadsTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
     }
 
+    /** [reads], with the collection or document [failing] ends with not readable until somebody asks again ([ReadRetries]). */
+    private class FailsUntilAsked(private val reads: PlannedListener, private val failing: String, retries: ReadRetries) : PlannedListener by reads {
+        private val failed = MutableStateFlow(true)
+
+        init {
+            retries.add { failed.value = false; Job().apply { complete() } }
+        }
+
+        private fun untilAsked(rows: Flow<PlannedRows>): Flow<PlannedRows> =
+            failed.flatMapLatest { if (it) flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1)) else rows }
+
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            val rows = reads.listen(organizationId, queries, dateFromMs)
+            return if (queries.any { it.collection == failing }) untilAsked(rows) else rows
+        }
+
+        override fun listenDocument(path: String): Flow<PlannedRows> {
+            val rows = reads.listenDocument(path)
+            return if (path.endsWith("/$failing")) untilAsked(rows) else rows
+        }
+    }
+
     private class Pages(val pay: PayData, val work: OvertimeWork)
 
-    private fun TestScope.pages(uid: String, reads: Rules, enforced: Boolean, rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeSheetReadsTest.rules): Pages {
+    private fun TestScope.pages(
+        uid: String, reads: PlannedListener, enforced: Boolean, rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeSheetReadsTest.rules, privatePay: Boolean = false,
+    ): Pages {
         val engine = CannedEngine(rules)
         val raw = users.firstOrNull { it.id == uid }?.data ?: json("""{"email":"$uid@example.test","formerUserIds":[]}""")
         val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", "operative", JsonObject(raw + ("id" to JsonPrimitive(uid))), raw)
-        val config = obj("enforcedReads" to JsonPrimitive(enforced))
+        val config = obj("enforcedReads" to JsonPrimitive(enforced), "privatePay" to JsonPrimitive(privatePay))
         val now = { 1796724000000L }
         val org = OrganizationData(engine, reads, session, MutableStateFlow(config), flowOf(emptyList()), backgroundScope, nowMs = now)
         val pay = PayData(engine, org, reads, session, backgroundScope, nowMs = now, platformConfig = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)))
@@ -387,6 +413,36 @@ class OperativeSheetReadsTest {
         val sheet = ownSheet(pages("sam", Rules("sam", true), true, signed(changed, again = true)), "sam").value
         assertEquals("awaiting" to "Bookings changed — sign again", sheet.bucket to sheet.signAgain)
         assertNull(ownSheet(pages("sam", Rules("sam", true), true, signed(JsonNull, again = false)), "sam").value.signAgain)
+    }
+
+    // MARK: - What could not be read, and Retry
+
+    /** Fails without the fix: the card said the pay was still loading, for ever (iOS `PayInputsLoad.historyFailedMessage`). */
+    @Test fun aPayHistoryThatFailedIsSaidAndRetryReadsIt() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val sam = pages("sam", FailsUntilAsked(Rules("sam", true), "operativeDayRateHistory", retries), true)
+        assertEquals(SheetLabour.Waiting(LOADING, failed = false, payFailed = PayInputFailed.HISTORY), ownSheet(sam, "sam").value.labour)
+        retries.askAndWait()
+        assertTrue(ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
+    }
+
+    /** The same for the person's private pay (iOS `PrivatePayOverlayReadiness.ownFailedMessage`). */
+    @Test fun privatePayThatFailedIsSaid() = runTest(UnconfinedTestDispatcher()) {
+        val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "payProfileReadPlan" to { json("""{"kind":"all"}""") },
+            "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
+        )
+        val sam = pages("sam", FailsUntilAsked(Rules("sam", true), "payProfiles", ReadRetries()), true, withProfiles, privatePay = true)
+        assertEquals(SheetLabour.Waiting(LOADING, failed = false, payFailed = PayInputFailed.PROFILE), ownSheet(sam, "sam").value.labour)
+    }
+
+    /** Fails without the fix: a sheet nobody could read was shown as a new, empty one (iOS `periodLoadFailed`). */
+    @Test fun aSheetThatCouldNotBeReadIsNotAnEmptyOne() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val sam = pages("sam", FailsUntilAsked(Rules("sam", true), "settings/timesheet_sam_1", retries), true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+        assertEquals(listOf(true, true), settled(sam).let { listOf(it.value.unread, it.offline) })
+        retries.askAndWait()
+        assertEquals("the server has none: a new sheet", listOf(false, false), settled(sam).value.let { listOf(it.unread, it.exists) })
     }
 
     // MARK: - Reviewing somebody's timesheet (A67)

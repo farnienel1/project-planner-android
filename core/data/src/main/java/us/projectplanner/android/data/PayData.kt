@@ -332,6 +332,11 @@ data class SheetDetail(
     val endDayKey: String?,
     val revisionLabel: String,
     val exists: Boolean,
+    /**
+     * Nobody could say whether this sheet is stored: its read failed, or a phone with no signal holds no copy. Never shown
+     * as a new, empty sheet (iOS `periodLoadFailed`).
+     */
+    val unread: Boolean = false,
     val bucket: String,
     val operativeSigned: Boolean,
     val operativeSignedBy: String,
@@ -1304,7 +1309,12 @@ class PayData(
         emitAll(payProfiles(b).flatMapLatest { state ->
             when (state) {
                 RosterPayProfiles.RulesUnavailable -> flowOf(OwnLabourRead.RulesUnavailable)
-                else -> ownLabourRows(b, person, ids, viewer, subject, people, state !is RosterPayProfiles.Off, OwnPayProfile(engine, listener, orgId).read(person, state), start, end)
+                else -> {
+                    // A read that failed is said, as a refusal is; one the phone cannot make yet is still to come.
+                    val failed = state is RosterPayProfiles.Unavailable && !state.phoneOnly
+                    val pay = OwnPayProfile(engine, listener, orgId).read(person, state).map { if (failed) it?.copy(refused = true) else it }
+                    ownLabourRows(b, person, ids, viewer, subject, people, state !is RosterPayProfiles.Off, pay, start, end)
+                }
             }
         })
     }.distinctUntilChanged()
@@ -1364,6 +1374,7 @@ class PayData(
                     bookingsFromServer = fromServer,
                     payProfileLoaded = pay.loaded,
                     rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
+                    payFailed = if (rates.failedSources > 0) PayInputFailed.HISTORY else if (pay.refused) PayInputFailed.PROFILE else null,
                 ),
                 offline = failed || rates.failedSources > 0 || (waited && !fromServer),
             )
@@ -1601,6 +1612,7 @@ class PayData(
                 endDayKey = sheetEnd,
                 revisionLabel = revisionLabel,
                 exists = rows.documents.isNotEmpty(),
+                unread = rows.documents.isEmpty() && (rows.failedSources > 0 || rows.fromCache),
                 bucket = engine.timesheetListBucket(fields, hasLineManager) ?: return unavailable,
                 operativeSigned = operativeSigned,
                 operativeSignedBy = fields.text("operativeSignedByName").orEmpty(),

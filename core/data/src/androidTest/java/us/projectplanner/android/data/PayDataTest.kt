@@ -384,13 +384,15 @@ class PayDataTest {
         assertEquals(listOf("ollie", "pat"), ready(data("mia").overtimePeople).map { it.id })
     }
 
-    @Test fun aNeverSavedSheetOfflineShowsEmptyAndOffline() = runTest(timeout = 120.seconds) {
+    /** Nobody has said it was never saved, so the page does not show it as a new one (iOS `periodLoadFailed`). */
+    @Test fun aSheetThePhoneHoldsNoCopyOfOfflineIsUnread() = runTest(timeout = 120.seconds) {
         val sheetId = engine.timesheetDocumentId("ollie", "2026-12-07", zone)!!
         val result = data("ollie", fromCache = true, drop = setOf("settings"), config = null).sheet(sheetId, "ollie", "2026-12-07", "2026-12-13")
             .first { it !is PayLoad.Loading }
         assertTrue("got $result", result is PayLoad.Ready)
         result as PayLoad.Ready
         assertFalse(result.value.exists)
+        assertTrue(result.value.unread)
         assertTrue(result.offline)
     }
 
