@@ -88,8 +88,8 @@ data class TaskFormUi(
     val draft: TaskDraft,
     /** The draft as the page opened it: Cancel asks "Discard changes?" only when something changed. */
     val opened: TaskDraft,
-    /** "P-104 · High Street": the job the task is on (locked, as iOS opens the form from the job). */
-    val jobLine: String,
+    /** "P-104 · High Street": the job the task is on (locked, as iOS opens the form from the job); null when it is not there. */
+    val jobLine: String?,
     val managers: List<PersonChoice>,
     val operatives: List<PersonChoice>,
     /** `TASK_PRIORITY_OPTIONS` token → `taskPriorityLabel`. */
@@ -319,7 +319,7 @@ class TaskEditController(
             editingId = id,
             draft = draft,
             opened = before?.form?.opened ?: draft,
-            jobLine = jobLine(board.job(jobId, jobKind)) ?: jobId,
+            jobLine = jobLine(board.job(jobId, jobKind)),
             managers = people.first,
             operatives = people.second,
             priorities = priorities,
