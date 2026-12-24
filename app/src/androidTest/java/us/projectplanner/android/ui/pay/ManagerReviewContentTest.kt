@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -618,6 +619,45 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("5")
         rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
         assertEquals(request, asked.single())
+    }
+
+    /**
+     * After a rotation, as ⚙ on an entry ([ReviewAmountEditContentTest]): the Sign Off page and a late extra's box go on over the
+     * sheet they opened with, and close when it changed meanwhile. Failed before: the new one was signed or decided on unseen.
+     */
+    @Test fun afterARotationTheSignOffPageAndTheBoxStayOnlyOverTheSheetTheyOpenedWith() {
+        val asked = mutableListOf<ManagerSheetRequest>()
+        val opened = sheet(managed.copy(lateExtras = listOf(tolls)))
+        val changed = sheet(managed.copy(request = newer, lateExtras = listOf(tolls)))
+        // Read when the page is drawn anew, as after a rotation.
+        var now = opened
+        var signing by mutableStateOf(true)
+        var editing by mutableStateOf<String?>(null)
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            SheetContent(PageState.Ready(now), onBack = {}, manager = ManagerReviewActions(
+                editing = editing, onEditing = { editing = it }, signOpen = signing, onSignOpen = { signing = it }, onSave = { request, _, _, _ -> asked += request },
+            ))
+        }
+        tester.emulateSavedInstanceStateRestore()
+        draw()
+        onSign("pay.managerSign.confirm").performClick()
+        assertEquals(listOf(request), asked)
+        now = changed
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+        assertEquals(false, signing)
+
+        now = opened
+        rule.runOnIdle { editing = "late:l1" }
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        assertEquals(listOf(request, request), asked)
+        now = changed
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertDoesNotExist()
+        assertEquals(null, editing)
+        assertEquals(2, asked.size)
     }
 
     @Test fun thePageGoesWhenTheSheetMayNoLongerBeSigned() {
