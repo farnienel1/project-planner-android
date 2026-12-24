@@ -26,7 +26,7 @@ import java.time.Instant
 /**
  * A job's Active users ([JobActiveUsersData]; rows A39 / A41, P32): what is put to `jobActiveUsers` and
  * `canViewJobActiveUsers`, the full booking archive it waits for, and what it says when something is missing. The
- * rulebook's answers are canned (shapes printed by node from the packed script 1.145.0); the rules themselves are
+ * rulebook's answers are canned (shapes printed by node from the packed script 1.161.0); the rules themselves are
  * checked on the emulator (`JobActiveUsersRulesTest`, `TasksDataTest`).
  */
 class JobActiveUsersDataTest {
@@ -45,11 +45,11 @@ class JobActiveUsersDataTest {
     private val firmBookings = rows("""[{"id":"s1","subcontractorId":"f-1","projectId":"JOB-1"}]""")
     private val now = Instant.parse("2026-12-08T10:00:00Z").toEpochMilli()
 
-    /** One person with one day, one unlinked booking (`jobActiveUsers`' shape). */
+    /** One person with one day (`jobActiveUsers`' shape). */
     private val answer = obj(
         """{"people":[{"id":"op-op-al","key":"operative:op-al","kind":"operative","personId":"op-al","name":"Al Op","subtitle":"Operative","initials":"AO",
         "bookingCount":2,"days":1,"hours":12,"hoursText":"12","firstDayKey":"2026-06-01","lastDayKey":"2026-06-01","firstDateMs":1780272000000,"lastDateMs":1780272000000,
-        "dayRows":[{"bookingId":"b1","dayKey":"2026-06-01","dateMs":1780272000000,"hours":8,"hoursText":"8","timeText":"FULL DAY"}]}],"unlinked":[]}""",
+        "dayRows":[{"bookingId":"b1","dayKey":"2026-06-01","dateMs":1780272000000,"hours":8,"hoursText":"8","timeText":"FULL DAY"}]}]}""",
     )
 
     private inner class Engine : RulebookEngine {
@@ -126,8 +126,10 @@ class JobActiveUsersDataTest {
             )),
             engine.input("jobActiveUsers").single(),
         )
-        // The viewer is the signed-in person's stored document, as the rule reads it, and the job is this kind's own.
-        assertEquals(listOf(userDocument, jobs[0], JsonArray(managers)), engine.input("canViewJobActiveUsers").toList())
+        // The viewer is the signed-in person's stored document with its id, as the rule reads it, the job is this kind's
+        // own, and the users rows carry the ids another sign-in of theirs has (1.160.0).
+        val viewer = JsonObject(userDocument + ("id" to JsonPrimitive("u-jo")))
+        assertEquals(listOf(viewer, jobs[0], JsonArray(managers), JsonArray(users)), engine.input("canViewJobActiveUsers").toList())
     }
 
     @Test fun aShorterDownloadIsStillLoadingAndTheWholeHistoryIsAskedForOnce() = runTest {
@@ -170,7 +172,7 @@ class JobActiveUsersDataTest {
     }
 
     @Test fun offlineNobodyIsNotNobodyBooked() = runTest {
-        val engine = Engine().apply { users = obj("""{"people":[],"unlinked":[]}""") }
+        val engine = Engine().apply { users = obj("""{"people":[]}""") }
         val cached = ready(page(inputs().copy(bookings = live(emptyList(), whole, fromCache = true)), engine))
         assertEquals("only this phone's copy", false, cached.value.complete)
         assertTrue(cached.offline)
@@ -185,11 +187,12 @@ class JobActiveUsersDataTest {
         assertEquals(SiteState.Loading, page(inputs().copy(organizationDocument = live(emptyList(), fromCache = true))))
         assertEquals("the organisation document is not there", SiteState.RulesUnavailable, page(inputs().copy(organizationDocument = live(emptyList()))))
         assertEquals(SiteState.RulesUnavailable, page(inputs().copy(bookings = Live.RulesUnavailable)))
+        assertEquals("who may open it needs the users too", SiteState.RulesUnavailable, page(inputs().copy(users = Live.RulesUnavailable)))
         for (function in listOf("canViewJobActiveUsers", "dayKeyInOrganizationZone", "rosterPeople", "jobActiveUsers")) {
             assertEquals(function, SiteState.RulesUnavailable, page(inputs(), Engine().apply { missing += function }))
         }
         assertEquals("a row without its hours", SiteState.RulesUnavailable, page(inputs(), Engine().apply {
-            users = JsonObject(mapOf("people" to JsonArray(listOf(JsonObject(answer.getValue("people").jsonArray[0].jsonObject - "hoursText"))), "unlinked" to JsonArray(emptyList())))
+            users = JsonObject(mapOf("people" to JsonArray(listOf(JsonObject(answer.getValue("people").jsonArray[0].jsonObject - "hoursText")))))
         }))
         settings = null
         assertEquals("no working hours", SiteState.RulesUnavailable, page(inputs()))

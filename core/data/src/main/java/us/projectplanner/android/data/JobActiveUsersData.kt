@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.JobActiveUsers
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewJobActiveUsers
@@ -47,6 +48,9 @@ data class JobActiveUsersInputs(
     val downloadUnanswered: Boolean,
 )
 
+/** The signed-in person as `canViewJobActiveUsers` reads them: their stored users document with its id. */
+internal fun Session.activeUsersViewer() = JsonObject(userDocument + ("id" to JsonPrimitive(uid)))
+
 /**
  * Everyone booked on a job, with their days and hours (iOS `ProjectActiveOperativesView`), read only. Who is on it,
  * their one row, days, hours and order are `jobActiveUsers`; who may see it `canViewJobActiveUsers` (1.144.0, P32).
@@ -80,28 +84,30 @@ class JobActiveUsersData internal constructor(
         val no = SiteState.RulesUnavailable
         val jobs = input.jobs
         val managers = input.managers
-        if (jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable) return no
-        if (jobs !is Live.Rows || managers !is Live.Rows) return SiteState.Loading
+        // The gate reads the person's other ids from the users rows.
+        val users = input.users
+        if (jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable || users is Live.RulesUnavailable) return no
+        if (jobs !is Live.Rows || managers !is Live.Rows || users !is Live.Rows) return SiteState.Loading
         val ofKind = jobs.items.filter { it.text("collection") == kind }
         val siteJob = SiteJob.find(ofKind, jobId, kind)
         fun without(found: Boolean, offline: Boolean) =
             SiteState.Ready(JobActiveUsersPage(siteJob, found = found, allowed = false, users = null, complete = true), offline)
         val job = SiteJob.row(ofKind, jobId) ?: return without(found = false, offline = jobs.failedSources > 0)
-        val allowed = engine.canViewJobActiveUsers(session.userDocument, job, managers.items) ?: return no
-        if (!allowed) return without(found = true, offline = managers.failedSources > 0)
+        val allowed = engine.canViewJobActiveUsers(session.activeUsersViewer(), job, managers.items, users.items) ?: return no
+        if (!allowed) return without(found = true, offline = managers.failedSources + users.failedSources > 0)
         if (!historyAsked) {
             historyAsked = true
             needWholeHistory()
         }
 
-        val lists = listOf(input.users, input.operatives, input.subcontractors, input.bookings, input.managerBookings, input.subcontractorBookings, input.organizationDocument)
+        val lists = listOf(input.operatives, input.subcontractors, input.bookings, input.managerBookings, input.subcontractorBookings, input.organizationDocument)
         if (lists.any { it is Live.RulesUnavailable }) return no
         if (lists.any { it == null }) return SiteState.Loading
         val rows = lists.map { it as Live.Rows }
-        val (users, operatives, subcontractors) = rows
-        val bookings = rows.subList(3, 6)
+        val (operatives, subcontractors) = rows
+        val bookings = rows.subList(2, 5)
         if (bookings.any { it.window != DownloadStart.From(null) }) return if (input.downloadUnanswered) no else SiteState.Loading
-        val orgDoc = rows[6]
+        val orgDoc = rows[5]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) no else SiteState.Loading
 
@@ -122,7 +128,7 @@ class JobActiveUsersData internal constructor(
             policyState = policyState,
             timeZone = zone,
         ) ?: return no
-        val complete = rows.sumOf { it.failedSources } + managers.failedSources + jobs.failedSources == 0 && bookings.none { it.fromCache }
+        val complete = rows.sumOf { it.failedSources } + users.failedSources + managers.failedSources + jobs.failedSources == 0 && bookings.none { it.fromCache }
         return SiteState.Ready(JobActiveUsersPage(siteJob, found = true, allowed = true, users = answer, complete = complete), offline = !complete)
     }
 

@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -83,6 +84,26 @@ class LinkedRosterRowRulesTest {
     ) = engine.linkedRosterRowFor(org, user, rows, listOf(user), claims, actor, signedInEmail, previousEmail = null)
 
     private fun data(user: JsonObject) = user["data"] as JsonObject
+
+    /** 1.161.0 §11 (`preferredOperativeRow`): of two active rows of one person, the one with more qualifications, then the newest. */
+    @Test fun ofTwoRowsThePreferredOneIsTheirs() = runTest {
+        fun row(id: String, qualifications: String, updatedAtMs: Long) = rowDoc(id, "jo@example.test").let { doc ->
+            JsonObject(doc + ("data" to JsonObject(data(doc) + mapOf(
+                "qualifications" to Json.parseToJsonElement(qualifications),
+                "qualificationCertificateURLs" to JsonObject(emptyMap()),
+                "qualificationExpiryDates" to JsonObject(emptyMap()),
+                "updatedAt" to JsonPrimitive(updatedAtMs),
+            ))))
+        }
+        val held = """[{"id":"cscs","name":"CSCS"}]"""
+        suspend fun picked(vararg rows: JsonObject) = find(rows = rows.toList(), actor = LinkedRowActor.STAFF)
+        val newest = row("R-a", "[]", 1_796_000_000_000)
+        val qualified = row("R-b", held, 1_795_000_000_000)
+        assertEquals(LinkedRosterRow.Row("R-b"), picked(newest, qualified))
+        assertEquals(LinkedRosterRow.Row("R-b"), picked(qualified, newest))
+        val older = row("R-0", held, 1_794_000_000_000)
+        assertEquals(LinkedRosterRow.Row("R-b"), picked(older, qualified))
+    }
 
     // MARK: - The bridge
 

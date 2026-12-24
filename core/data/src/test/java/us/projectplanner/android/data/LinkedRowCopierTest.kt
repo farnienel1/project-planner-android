@@ -91,6 +91,10 @@ class LinkedRowCopierTest {
         "isActive" to JsonPrimitive(true),
         "phone" to JsonPrimitive("0700"),
         "firstName" to JsonPrimitive("Jo"),
+        "qualifications" to JsonArray(listOf(JsonObject(mapOf("id" to JsonPrimitive("cscs"), "name" to JsonPrimitive("CSCS"))))),
+        "qualificationCertificateURLs" to JsonObject(mapOf("cscs" to JsonPrimitive("https://x.test/cscs"))),
+        "qualificationExpiryDates" to JsonObject(mapOf("cscs" to JsonPrimitive(1796083200000))),
+        "updatedAtMs" to JsonPrimitive(1796000000000),
     ))
 
     private fun inputs(operativeMode: Boolean = true) = LinkedRowInputs(
@@ -142,7 +146,7 @@ class LinkedRowCopierTest {
         // Users: the roster without the person's own copy (any case), then the saved profile.
         val users = (input["users"] as JsonArray).map { it.jsonObject["id"] }
         assertEquals(listOf(JsonPrimitive("uid-ann"), JsonPrimitive("uid-jo")), users)
-        // Rows as iOS `catalogueOperativeRow`: id, email, linkedUserId, isActive only; a row with no id is left out.
+        // Rows as web passes them (1.161.0): whose each is, and what one of two is preferred by; a row with no id is left out.
         val rows = input["rows"] as JsonArray
         assertEquals(1, rows.size)
         assertEquals(
@@ -151,6 +155,10 @@ class LinkedRowCopierTest {
                 "email" to JsonPrimitive("jo@example.test"),
                 "linkedUserId" to JsonNull,
                 "isActive" to JsonPrimitive(true),
+                "qualifications" to JsonArray(listOf(JsonObject(mapOf("id" to JsonPrimitive("cscs"), "name" to JsonPrimitive("CSCS"))))),
+                "qualificationCertificateURLs" to JsonObject(mapOf("cscs" to JsonPrimitive("https://x.test/cscs"))),
+                "qualificationExpiryDates" to JsonObject(mapOf("cscs" to JsonPrimitive(1796083200000))),
+                "updatedAt" to JsonPrimitive(1796000000000),
             )),
             rows[0].jsonObject["data"],
         )

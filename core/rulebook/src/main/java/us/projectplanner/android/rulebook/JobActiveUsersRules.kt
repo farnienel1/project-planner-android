@@ -11,7 +11,7 @@ import kotlinx.serialization.json.intOrNull
 
 /*
  * A job's Active users: everyone booked on it with their days and hours, and who may open the page (RULEBOOK §21,
- * 1.144.0, P32; web lib/canonical/jobActiveUsers.ts). iOS twins: none yet. The iPhone still works both out in Swift
+ * 1.144.0, P32, and 1.160.0; web lib/canonical/jobActiveUsers.ts). iOS twins: none yet. The iPhone still works both out in Swift
  * (`ProjectActiveOperativesView`, `ProjectDetailView.canViewActiveOperatives`).
  */
 
@@ -41,8 +41,8 @@ data class JobActiveUser(
     val dayRows: List<JobActiveUserDay>,
 )
 
-/** [people] by name; [unlinked]: labour bookings whose person id names nobody in the company, under the week grid's words. */
-data class JobActiveUsers(val people: List<JobActiveUser>, val unlinked: List<JobActiveUser>)
+/** [people] by name, one row each (1.160.0); a booking whose person id names nobody in the company is in it too, under the week grid's words. */
+data class JobActiveUsers(val people: List<JobActiveUser>)
 
 private fun JsonElement.activeUser(): JobActiveUser? {
     val row = this as? JsonObject ?: return null
@@ -104,14 +104,15 @@ suspend fun RulebookEngine.jobActiveUsers(
         "policyState" to policyState,
         "timeZone" to JsonPrimitive(timeZone),
     ))))).valueOrNull() as? JsonObject ?: return null
-    return JobActiveUsers(answer["people"].activeUsers() ?: return null, answer["unlinked"].activeUsers() ?: return null)
+    return JobActiveUsers(answer["people"].activeUsers() ?: return null)
 }
 
 /**
- * `canViewJobActiveUsers(viewer, job, managers)`: who may open a job's Active users. [viewer] is the signed-in person's
- * users document (null: nobody yet), [managers] the `managers` rows (`id`, `email`). Null: no answer. iOS decides it in
- * Swift (`ProjectDetailView.canViewActiveOperatives`).
+ * `canViewJobActiveUsers(viewer, job, managers, roster)`: who may open a job's Active users: admins, and any manager who
+ * manages the job by any id they go by (1.160.0). [viewer] is the signed-in person's users document with its `id` (null:
+ * nobody yet), [managers] the `managers` rows (`id`, `email`), [users] the organisation's users rows (they carry the
+ * person's other ids). Null: no answer. iOS decides it in Swift (`ProjectDetailView.canViewActiveOperatives`).
  */
-suspend fun RulebookEngine.canViewJobActiveUsers(viewer: JsonObject?, job: JsonObject, managers: List<JsonObject>): Boolean? =
-    (call("canViewJobActiveUsers", JsonArray(listOf(viewer ?: JsonNull, job, JsonArray(managers)))).valueOrNull() as? JsonPrimitive)
+suspend fun RulebookEngine.canViewJobActiveUsers(viewer: JsonObject?, job: JsonObject, managers: List<JsonObject>, users: List<JsonObject>): Boolean? =
+    (call("canViewJobActiveUsers", JsonArray(listOf(viewer ?: JsonNull, job, JsonArray(managers), JsonArray(users)))).valueOrNull() as? JsonPrimitive)
         ?.takeUnless { it.isString }?.booleanOrNull

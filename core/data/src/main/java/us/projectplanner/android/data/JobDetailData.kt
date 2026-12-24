@@ -149,7 +149,7 @@ class JobDetailData(
                 JobTile.SiteAudit,
                 JobTile.Variations.takeIf { engine.canSeeVariations(role) ?: return no },
                 JobTile.ActiveUsers.takeIf {
-                    engine.canViewJobActiveUsers(session.userDocument, job, managers.items.map(::idEmail)) ?: return no
+                    engine.canViewJobActiveUsers(session.activeUsersViewer(), job, managers.items.map(::idEmail), users.items) ?: return no
                 },
             )
         }

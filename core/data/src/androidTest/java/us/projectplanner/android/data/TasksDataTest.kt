@@ -204,7 +204,6 @@ class TasksDataTest {
         val page = JobActiveUsersData(engine, sources, "p-booked", "projects").page.first { it !is SiteState.Loading }
         assertTrue("got $page", page is SiteState.Ready)
         val users = (page as SiteState.Ready).value.users!!
-        assertEquals(emptyList<Any>(), users.unlinked)
         val al = users.people.single()
         assertEquals(listOf("op-op-row", "operative", "Al Op", "Operative", "AO"), listOf(al.id, al.kind, al.name, al.subtitle, al.initials))
         assertEquals(1, al.days)
