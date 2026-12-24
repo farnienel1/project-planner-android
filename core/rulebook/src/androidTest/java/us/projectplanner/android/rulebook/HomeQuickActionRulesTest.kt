@@ -41,6 +41,19 @@ class HomeQuickActionRulesTest {
     private val manager = obj("id" to "m1", "role" to "manager")
     private val options = homeQuickActionOptions(profileLoading = false, organizationId = "org1")
 
+    /** The app's `NoDeadEndsTest` reads this list and checks that each tile opens a page: add a new tile to both. */
+    private val everyTile = setOf(
+        "op-projects", "op-small", "op-leave", "op-audit", "op-schedule", "op-settings",
+        "staff-weekly", "staff-daily", "staff-projects", "staff-small", "staff-leave", "staff-schedule", "staff-audit", "staff-managers",
+        "staff-operatives", "staff-subs", "staff-map", "staff-settings", "staff-clients", "staff-create-project", "staff-create-small",
+        "staff-qualifications", "staff-my-qualifications", "staff-job-types", "staff-wholesalers", "staff-material-catalogue",
+        "staff-add-user", "staff-manage-users", "staff-help", "staff-tasks", "staff-invoicing",
+    )
+
+    @Test fun androidKnowsEveryTile() = runTest {
+        assertEquals(everyTile, engine.homeQuickActionTiles()!!.map { it.id }.toSet())
+    }
+
     @Test fun theTilesAndTheBarredIdsAreTheRulebooks() = runTest {
         val tiles = engine.homeQuickActionTiles()!!
         assertEquals("op-projects", tiles.first().id)

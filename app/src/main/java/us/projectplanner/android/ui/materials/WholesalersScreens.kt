@@ -71,6 +71,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.openOrSay
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -428,7 +429,9 @@ internal fun WholesalerContent(
                                     Icons.Rounded.Email, contentDescription = null, tint = if (mails) PPColor.Brand else PPInk.Ink3,
                                     // Greyed out for a contact with no email (iOS `.disabled`).
                                     modifier = Modifier.size(32.dp).clip(CircleShape).background(if (mails) PPColor.Brand.copy(alpha = 0.12f) else PPInk.SlateTint)
-                                        .clickable(enabled = mails, role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) } }
+                                        .clickable(enabled = mails, role = Role.Button) {
+                                            openOrSay(context, R.string.open_no_mail) { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) }
+                                        }
                                         .semantics { contentDescription = label }.padding(7.dp).testTag("wholesaler.contact.${c.id}.email"),
                                 )
                             }

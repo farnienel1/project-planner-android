@@ -2,8 +2,12 @@
 
 **DRAFT for the owner to approve.** Nothing here has been sent to Google Play. Written 24 Dec 2026 from the app as it is
 on branch `finish-batch-10` (rulebook 1.167.0). It names only what the app does today; the table at the end says where
-each claim comes from. The icon and the banner are in `docs/release/play/`. Prices and the free trial are left out,
-because the app sells nothing and has no billing link (your decision of 8 Dec).
+each claim comes from. Prices and the free trial are left out, because the app sells nothing and has no billing link
+(your decision of 8 Dec).
+
+The icon and the banner are in `docs/release/play/`. Phone screenshots: `docs/release/play/screenshots/` (six). They are
+the app's own pages, drawn by our test tool with a made-up company and people, not taken on a phone. You may replace them
+with ones from your phone; use the test company, never real people.
 
 Paste each block as it stands into Play Console, Store listing [Likely: Google renames its menus].
 

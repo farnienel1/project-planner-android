@@ -105,16 +105,19 @@ internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserA
  */
 @Composable
 internal fun PayNotLoaded(refresh: PageRefresh?, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp).testTag("$tag.payNotLoaded"), verticalAlignment = Alignment.CenterVertically) {
+    // Retry goes under the words: beside them, the largest text on a small phone had to split a word.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.payNotLoaded"), verticalAlignment = Alignment.Top) {
         IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
         Spacer(Modifier.width(12.dp))
-        Text(
-            stringResource(R.string.edit_user_pay_not_loaded), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-            modifier = Modifier.weight(1f).testTag("$tag.payNotLoaded.text"),
-        )
-        refresh?.let {
-            TextButton(onClick = it.onRefresh, enabled = !it.refreshing, modifier = Modifier.testTag("$tag.payNotLoaded.retry")) {
-                Text(stringResource(if (it.refreshing) R.string.loading else R.string.pay_retry))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.edit_user_pay_not_loaded), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                modifier = Modifier.testTag("$tag.payNotLoaded.text"),
+            )
+            refresh?.let {
+                TextButton(onClick = it.onRefresh, enabled = !it.refreshing, modifier = Modifier.align(Alignment.End).testTag("$tag.payNotLoaded.retry")) {
+                    Text(stringResource(if (it.refreshing) R.string.loading else R.string.pay_retry))
+                }
             }
         }
     }

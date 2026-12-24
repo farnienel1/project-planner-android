@@ -280,7 +280,7 @@ internal fun DeadlineDetailContent(
                 tag = "deadline",
                 onBack = onBack,
                 actions = {
-                    if (can != null) OnNavyCircleButton(36.dp, "deadline.edit", { if (can.enabled) can.onEdit() }, stringResource(R.string.deadline_edit), Icons.Rounded.Edit, 18.dp)
+                    if (can != null) OnNavyCircleButton(36.dp, "deadline.edit", can.onEdit, stringResource(R.string.deadline_edit), Icons.Rounded.Edit, 18.dp, enabled = can.enabled)
                 },
                 // iOS `HSNavBar(title: "Deadline", subtitle: contextTitle)`.
                 header = {

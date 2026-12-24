@@ -22,6 +22,9 @@
     <string name="materials_email_items_one">1 item</string>
     <string name="materials_email_items_many">%1$d items</string>
     <string name="materials_email_done">Done</string>
+    <!-- Web's words (MaterialsSendListSheet.tsx, owner decision 3 Nov), for the addresses the email service refused; its reason when none came. -->
+    <string name="materials_email_refused">Not sent to %1$s: %2$s</string>
+    <string name="materials_email_refused_reason">The email was not sent</string>
     <string name="materials_email_not_sent">Email not sent: %1$s</string>
     <string name="materials_email_not_signed_in">Email not sent: sign in again and retry.</string>
     <string name="materials_email_not_configured">Email not sent: the email service is not configured (missing Firebase project).</string>

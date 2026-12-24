@@ -177,13 +177,14 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadline.actions.blocked").assertTextEquals("You need to be online to do this.")
         rule.onNodeWithTag("deadline.reschedule").assertIsNotEnabled()
         rule.onNodeWithTag("deadline.complete").assertIsNotEnabled()
-        rule.onNodeWithTag("deadline.edit").performClick()
+        rule.onNodeWithTag("deadline.edit").assertIsNotEnabled().performClick()
         gate = DeadlineGate(DeadlineSave.RulesUnavailable)
         rule.onNodeWithTag("deadline.actions.blocked").assertTextEquals("Couldn't load the rules — try again")
         gate = null
         rule.onNodeWithTag("deadline.complete").assertIsNotEnabled()
         gate = DeadlineGate(null)
         rule.onNodeWithTag("deadline.complete").assertIsEnabled()
+        rule.onNodeWithTag("deadline.edit").assertIsEnabled()
         assertEquals(emptyList<String>(), events)
     }
 

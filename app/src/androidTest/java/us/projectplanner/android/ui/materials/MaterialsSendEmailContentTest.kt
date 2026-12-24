@@ -211,6 +211,14 @@ class MaterialsSendEmailContentTest {
         show(ready.copy(sent = SendConfirmation(MaterialRequestType.Quote, itemCount = 2, recipientCount = 1)))
         rule.onNodeWithTag("materialsSendConfirmation.headline").assertTextEquals("Quote sent")
         rule.onNodeWithTag("materialsSendConfirmation.detail").assertTextEquals("Sent to 1 recipient · 2 items")
+        rule.onNodeWithTag("materialsSendConfirmation.refused").assertDoesNotExist()
+    }
+
+    /** Web's words for the addresses the email service refused (`MaterialsSendListSheet.tsx`, owner decision 3 Nov). */
+    @Test fun anAddressTheServiceRefusedIsNamedOnTheSentPage() {
+        show(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, itemCount = 1, recipientCount = 1, refused = listOf("a@x.test", "b@x.test"))))
+        rule.onNodeWithTag("materialsSendConfirmation.detail").assertTextEquals("Sent to 1 recipient · 1 item")
+        rule.onNodeWithTag("materialsSendConfirmation.refused").assertTextEquals("Not sent to a@x.test, b@x.test: The email was not sent")
     }
 
     /** Launch checklist 6.7: at the largest text, in dark mode and on a small phone, Quote, Order and Add can be reached. */
@@ -226,7 +234,8 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun theSentPageStaysUsableUnderEachCondition() {
-        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1)), ticked, online = true) }) { _ ->
+        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1, listOf("one@other.test"))), ticked, online = true) }) { _ ->
+            rule.onNodeWithTag("materialsSendConfirmation.refused").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.headline").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.detail").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.done").assertUsable()
