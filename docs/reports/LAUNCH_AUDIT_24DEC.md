@@ -27,8 +27,9 @@ written rulebook, not by running it: one command that read the packed rules was 
 
 **Also found**
 - Quick Add can grey out Full day, AM and PM without a reason. It is rare, and the iPhone does the same (832).
-- If the email service refused one address on a materials order, the app still said it went to everybody. Fixed: it now
-  names the address, as the website does. The iPhone still doesn't tell the sender; that needs an iOS session (831).
+- If the email service refused one address on a materials order, the app still said it went to everybody. It now names
+  the address to the sender, as the website does. The saved send record still lists everybody, as on the iPhone, until
+  the rulebook has a rule for it (P784). The iPhone doesn't tell the sender; that needs an iOS session (831).
 - Other sentences that send people to the iPhone or web app are true, and the page has no button for it: setting a
   job's pin, adding a qualification to the library, and signing off a timesheet whose hours can't be shown.
 

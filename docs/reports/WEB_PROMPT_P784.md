@@ -7,12 +7,12 @@ Paste into a web session. No change to what the website does. Found on rulebook 
 The email service can take a materials quote or order for some addresses and refuse others. The owner decided on 3 Nov that a
 refused address is named, with the reason, and never passed over in silence (the comment in
 `components/projects/materials/MaterialsSendListSheet.tsx`). No export in `lib/canonical` holds that decision, and
-`docs/RULEBOOK.md` §16 only says that addresses are compared by `materialRecipientEmailKey`. So each app does its own:
+`docs/RULEBOOK.md` §16 only says that addresses are compared by `materialRecipientEmailKey`. So the apps differ:
 
 | App | The sender is told | The send record names | "Sent to N" |
 |---|---|---|---|
 | Website | Yes: "Not sent to a, b: reason" | Only those it reached | Those it reached |
-| Android (branch `launch-audit`) | Yes, the same words | Only those it reached | Those it reached |
+| Android (branch `launch-audit`) | Yes, the same words, from the email function's answer | Everybody, until this export exists | Those it reached (the function's count) |
 | iPhone | **No**, it is only logged (`FirebaseBackend.swift`) | Everybody | Everybody |
 
 On every app the lines become sent when at least one address got the email. When all are refused, nothing is recorded, no line
@@ -30,4 +30,5 @@ Also worth doing: on a part-refused send, `functions/email/handler.js` answers t
 reason it holds in `failures`, so the website and Android can only say "The email was not sent". Adding `failures` to that answer
 would let every app give the real reason. The owner deploys functions.
 
-Then: an iOS session tells the sender and records only those reached; Android drops its own filter in `MaterialRequestSender.kt`.
+Then: Android passes the function's answer to it and records those reached (`MaterialRequestSender.kt`), and an iOS session does the
+same and tells the sender.

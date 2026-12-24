@@ -52,12 +52,6 @@ class MaterialRequestRulesTest {
         assertEquals(listOf("sam@supplies.test", "one@other.test"), check.to)
     }
 
-    /** What an address the email service refused is compared by (RULEBOOK §16, 1.147.0). */
-    @Test fun twoAddressesAreOneWithoutSpacesOrCapitals() = runTest {
-        assertEquals(listOf("sam@supplies.test", "one@other.test", ""), engine.materialRecipientEmailKeys(listOf(" Sam@Supplies.test ", "one@other.test", "")))
-        assertEquals(emptyList<String>(), engine.materialRecipientEmailKeys(emptyList()))
-    }
-
     @Test fun theRecipientCheckRefusesInItsOwnWords() = runTest {
         val max = engine.materialOrderTypedRecipientsMax()!!
         assertEquals(3, max)

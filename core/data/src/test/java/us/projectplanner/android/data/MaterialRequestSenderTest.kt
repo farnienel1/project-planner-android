@@ -8,7 +8,6 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -76,25 +75,7 @@ class MaterialRequestSenderTest {
         }
     }
 
-    private val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }
-
-    private fun engine(silent: Set<String> = emptySet()) = Canned(calls, silent)
-
-    private fun call(function: String, args: List<JsonElement>, answer: JsonElement) =
-        JsonObject(mapOf("function" to JsonPrimitive(function), "args" to JsonArray(args), "answer" to answer))
-
-    /**
-     * [engine] with the answers a refused address needs. The keys are what `MaterialRequestRulesTest` gets from the
-     * packed script; the send record is the canned one with the second recipient taken out of the question and the answer.
-     */
-    private fun engineForARefusedAddress(silent: Set<String> = emptySet()): Canned {
-        val keys = mapOf("sam@supplies.test" to "sam@supplies.test", "One@Other.test" to "one@other.test", "one@other.test" to "one@other.test")
-            .map { (email, key) -> call("materialRecipientEmailKey", listOf(JsonPrimitive(email)), JsonPrimitive(key)) }
-        fun samOnly(row: JsonElement) = JsonObject(row.jsonObject + ("recipients" to JsonArray(row.jsonObject["recipients"]!!.jsonArray.take(1))))
-        val records = calls.filter { it["function"]!!.jsonPrimitive.content == "materialSendRecordCreateFields" }
-            .map { call("materialSendRecordCreateFields", it["args"]!!.jsonArray.map(::samOnly), samOnly(it["answer"]!!)) }
-        return Canned(keys + records + calls, silent)
-    }
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
 
     private val sentAnswer = MaterialEmailAnswer.Sent(sentCount = 2, failed = emptyList(), deduped = false)
 
@@ -163,18 +144,21 @@ class MaterialRequestSenderTest {
 
     private fun statusesOf(sink: FakeSink) = sink.written.filter { "/materials/" in it.first }.map { it.second["status"] }
 
-    /** Web `MaterialsSendListSheet.proceedSend` (owner decision 3 Nov): named, left out of the record, and the lines move on. */
-    @Test fun anAddressTheServiceRefusedIsNamedAndLeftOutOfTheRecord() = runTest {
-        val engine = engineForARefusedAddress()
+    /**
+     * Web `MaterialsSendListSheet.proceedSend` (owner decision 3 Nov): the address is named and the lines move on. The
+     * record still names everybody it was sent for, as iOS, until the rulebook says who it should name (P784).
+     */
+    @Test fun anAddressTheServiceRefusedIsNamedToTheSender() = runTest {
+        val engine = engine()
         val sink = FakeSink()
         val result = sender(engine, sink, FakeTransport(oneRefused)).send(session, input())
         assertEquals(engine.missed.toString(), MaterialSendResult.Sent(recipientCount = 1, itemCount = 2, refused = listOf("one@other.test")), result)
         val recipients = recordOf(sink).single().second["recipients"] as List<*>
-        assertEquals(listOf("sam@supplies.test"), recipients.map { (it as Map<*, *>)["email"] })
+        assertEquals(listOf("sam@supplies.test", "One@Other.test"), recipients.map { (it as Map<*, *>)["email"] })
         assertEquals(listOf<Any?>("ordered", "ordered"), statusesOf(sink))
     }
 
-    @Test fun withNoneRefusedEverybodyIsRecorded() = runTest {
+    @Test fun withNoneRefusedNobodyIsNamed() = runTest {
         val sink = FakeSink()
         assertEquals(MaterialSendResult.Sent(2, 2, refused = emptyList()), sender(engine(), sink, FakeTransport(sentAnswer)).send(session, input()))
         val recipients = recordOf(sink).single().second["recipients"] as List<*>
@@ -194,20 +178,11 @@ class MaterialRequestSenderTest {
         assertTrue(sink.written.isEmpty())
     }
 
-    /** No answer for who was reached: the sender is still told, and no record says it went to everybody. */
-    @Test fun withNoAnswerForWhoWasReachedNoRecordIsMade() = runTest {
-        val sink = FakeSink()
-        val result = sender(engineForARefusedAddress(silent = setOf("materialRecipientEmailKey")), sink, FakeTransport(oneRefused)).send(session, input())
-        assertEquals(MaterialSendResult.Sent(1, 2, refused = listOf("one@other.test")), result)
-        assertTrue(recordOf(sink).isEmpty())
-    }
-
     /** The release app writes these lines to the phone's log too (launch check 5.4). */
     @Test fun theLogHoldsNoAddressIdOrServerMessage() = runTest {
         val logged = mutableListOf<String>()
         val sink = FakeSink().apply { answerAtOnce = Result.failure(IllegalStateException("No document at organizations/org1/materials/m1")) }
-        sender(engineForARefusedAddress(), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
-        sender(engineForARefusedAddress(silent = setOf("materialRecipientEmailKey")), FakeSink(), FakeTransport(oneRefused)) { logged += it }.send(session, input())
+        sender(engine(), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
         sender(engine(silent = setOf("materialSendStatusWriteFields", "materialSendRecordCreateFields")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
             .send(session, input())
         assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
