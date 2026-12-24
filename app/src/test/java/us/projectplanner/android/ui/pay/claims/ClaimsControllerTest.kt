@@ -742,4 +742,53 @@ class ClaimsControllerTest {
         form.close()
         coroutineContext.cancelChildren()
     }
+
+    /** Android closed the app behind the camera or a file picker: the page gives the form back what was typed and picked. */
+    @Test
+    fun aFormComesBackAsItWasLeftWhenAndroidClosedTheApp() = runTest {
+        val engine = Engine(editAnswers())
+        val store = Store().apply { gate = CompletableDeferred() }
+        val work = PayeClaimFormWork(engine, editor(engine, Sink(), store), session, "priceWork", claims)
+        val first = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertNull("closed: nothing to keep", first.filled())
+        first.open(item)
+        advanceUntilIdle()
+        first.edit { it.copy(title = "Tiling, day 2", amount = "12") }
+        first.removeKept(keptReceipt)
+        val here = pdfPick()
+        val gone = pdfPick()
+        first.addEvidence(here)
+        advanceUntilIdle()
+        first.addEvidence(gone)
+        advanceUntilIdle()
+        val filled = first.filled()!!
+        gone.source.file.delete()
+
+        val again = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(again.reopen(filled))
+        advanceUntilIdle()
+        val ui = again.ui.value!!
+        assertEquals(item, ui.editing)
+        assertEquals("Tiling, day 2" to "12", ui.fields.title to ui.fields.amount)
+        assertEquals("the receipt taken off stays off", emptyList<JsonObject>(), ui.kept)
+        assertEquals("a pick gone from the phone is left out", listOf(here), ui.pending)
+        assertTrue(ui.canSave)
+
+        // Still open (the phone was only turned): what was typed since stays.
+        again.edit { it.copy(title = "Tiling, day 3") }
+        assertTrue(again.reopen(filled))
+        advanceUntilIdle()
+        assertEquals("Tiling, day 3", again.ui.value!!.fields.title)
+
+        // While it is being saved nothing is kept: a form brought back then could save the same thing twice.
+        again.save()
+        advanceUntilIdle()
+        assertTrue("held mid-upload", again.ui.value!!.saving != null)
+        assertNull(again.filled())
+        // The save's fields have no canned answer: it was not saved, so the form is kept again.
+        store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertNotNull(again.filled())
+        assertTrue("what an older app kept is not guessed at", !ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED).reopen("{}"))
+    }
 }

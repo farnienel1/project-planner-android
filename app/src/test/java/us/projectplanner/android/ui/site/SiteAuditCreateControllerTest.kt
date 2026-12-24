@@ -462,4 +462,41 @@ class SiteAuditCreateControllerTest {
         advanceUntilIdle()
         assertEquals("p1", r.ui.draft!!.job!!.id)
     }
+
+    /** Android closed the app behind the camera, before the first item was saved: nothing of the audit is in the store yet. */
+    @Test fun thePageComesBackAsItWasLeftWhenAndroidClosedTheApp() = runTest {
+        assertNull("not open: nothing to keep", Rig(this).form.filled())
+        val first = opened()
+        first.form.edit { it.copy(customTitle = "Plant") }
+        first.form.next()
+        first.form.newItem()
+        first.form.editItem { it.copy(title = "Door") }
+        advanceUntilIdle()
+        val itemId = first.ui.item!!.id
+
+        val again = Rig(this)
+        // The camera's photo is here before the form is open again.
+        again.form.itemPhoto(picked(), itemId)
+        again.form.open(job, filled = first.form.filled())
+        advanceUntilIdle()
+        assertEquals("Plant", again.ui.draft!!.customTitle)
+        assertEquals(SiteAuditStep.Items, again.ui.step)
+        assertTrue(again.ui.jobLocked)
+        assertEquals("Door", again.ui.item!!.title)
+        assertTrue("with its photo", again.ui.canSaveItem)
+
+        // Closed again before the item was saved: its photo is kept too, unless it is gone from the phone.
+        val filled = again.form.filled()
+        val photo = again.form.photo(again.ui.item!!)!!
+        val third = Rig(this)
+        third.form.open(job, filled = filled)
+        advanceUntilIdle()
+        assertEquals(photo, third.form.photo(third.ui.item!!))
+        photo.delete()
+        val fourth = Rig(this)
+        fourth.form.open(job, filled = filled)
+        advanceUntilIdle()
+        assertEquals("Door", fourth.ui.item!!.title)
+        assertFalse(fourth.ui.canSaveItem)
+    }
 }

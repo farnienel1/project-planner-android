@@ -213,7 +213,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     nav.open(page.copy(args = page.args + ("doc" to version)))
                 }
             }
-            OwnEntryFormRoute(vm, doc)
+            OwnEntryFormRoute(vm, doc, (read as? PageState.Ready)?.value?.ownEntries)
             SheetContent(
                 state,
                 onBack = nav::back,

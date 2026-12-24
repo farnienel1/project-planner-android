@@ -1,0 +1,40 @@
+package us.projectplanner.android.ui.files
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** [rememberFilledForm] on screen: a page restored after Android closed the app gives its form back, once. */
+@RunWith(AndroidJUnit4::class)
+class FilledFormScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** What the form holds; its view model goes with the app when [closes]. */
+    private var form: String? = "typed"
+    private val given = mutableListOf<String?>()
+
+    private fun restored(closes: Boolean): List<String?> {
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            DisposableEffect(Unit) { onDispose { if (closes) form = null } }
+            val filled = rememberFilledForm { form }
+            LaunchedEffect(Unit) { given += filled.take() }
+        }
+        rule.waitForIdle()
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        return given
+    }
+
+    @Test fun afterAndroidClosedTheAppTheFormIsGivenBack() = assertEquals(listOf(null, "typed"), restored(closes = true))
+
+    /** Turning the phone leaves the form open: there is nothing to give back, now or once it is saved. */
+    @Test fun aTurnOfThePhoneGivesNothingBack() = assertEquals(listOf(null, null), restored(closes = false))
+}

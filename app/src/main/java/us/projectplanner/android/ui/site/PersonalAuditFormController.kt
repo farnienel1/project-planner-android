@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.PersonalAuditDraft
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.PersonalAuditPhoto
@@ -32,6 +33,9 @@ import us.projectplanner.android.rulebook.siteAuditFieldCounters
 import us.projectplanner.android.rulebook.siteAuditFieldLabels
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 import java.time.Instant
@@ -91,7 +95,7 @@ data class PersonalAuditFormUi(
  * Create Personal Site Audit (iOS `PersonalSiteAuditCreateView`, parity A53). It keeps what is typed and picked; the
  * words, counters, checks and the save are the rulebook's, asked through [PersonalSiteAuditEditor]. Nothing is uploaded
  * until Save. Kept in its view model, so the form and a save in progress outlive a rotation or the camera recreating
- * the activity.
+ * the activity; the page itself keeps what is typed and picked for when Android closes the app ([filled]).
  *
  * - The date starts on the organisation's today (`dayKeyInOrganizationZone(now)`) and the author is the person's
  *   `personSignatureName` (first name and surname, else their email; iOS `fullName`, else email, in Swift).
@@ -125,10 +129,31 @@ class PersonalAuditFormController(
     /** Picked copies not in the draft yet (being checked, or waiting on Try again): deleted when the form closes. */
     private val unplaced = mutableSetOf<File>()
 
-    /** Opens an empty form (once; a form already open is kept, e.g. after a rotation). */
-    fun open() {
+    @Serializable
+    private data class Filled(val jobNumber: String, val jobName: String, val customTitle: String, val date: String, val type: String, val photos: List<FilledPhoto>)
+
+    @Serializable
+    private data class FilledPhoto(val id: String, val file: FilledFile, val title: String, val location: String, val comments: String, val takenAtMs: Long)
+
+    /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved. */
+    fun filled(): String? = _ui.value?.takeIf { it.canEdit }?.draft?.let { draft ->
+        Filled(
+            draft.jobNumber, draft.jobName, draft.customTitle, draft.date, draft.type,
+            draft.photos.map { FilledPhoto(it.id, FilledFile(it.source), it.title, it.location, it.comments, it.takenAtMs) },
+        ).asFilled()
+    }
+
+    /** Opens an empty form, or one as [filled] left it (once; a form already open is kept, e.g. after a rotation). */
+    fun open(filled: String? = null) {
         if (_ui.value != null) return
-        _ui.value = PersonalAuditFormUi(words = null)
+        val before = readFilled<Filled>(filled)
+        val draft = before?.run {
+            PersonalAuditDraft(
+                jobNumber = jobNumber, jobName = jobName, customTitle = customTitle, date = date, type = type,
+                photos = photos.mapNotNull { photo -> photo.file.source()?.let { PersonalAuditPhoto(photo.id, it, photo.title, photo.location, photo.comments, photo.takenAtMs) } },
+            )
+        }
+        _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft())
         load()
     }
 

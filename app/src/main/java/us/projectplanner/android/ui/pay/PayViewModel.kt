@@ -536,28 +536,36 @@ class PayViewModel @Inject constructor(
      * Opens the form that adds ([edit] null) or changes one entry of the person's own sheet. Its words are read first: with
      * no answer the sheet says so and no form opens.
      */
-    fun openEntry(entries: OwnSheetEntries, kind: String, late: Boolean, edit: OwnEntryRef? = null) {
+    fun openEntry(entries: OwnSheetEntries, kind: String, late: Boolean, edit: OwnEntryRef? = null) =
+        // A new entry's id is made once, as iOS (`UUID().uuidString`; `NEW_DOCUMENT_ID_FORM`).
+        openEntryForm(entries, edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late), isNew = edit == null)
+
+    /** Opens the form again as [filled] ([OwnEntryForm.filled]) left it, with the same entry, so saving it again replaces it. */
+    fun reopenEntry(entries: OwnSheetEntries, filled: String) {
+        val before = OwnEntryForm.before(filled) ?: return
+        openEntryForm(entries, before.entry, before.isNew, before.form)
+    }
+
+    private fun openEntryForm(entries: OwnSheetEntries, entry: OwnEntryRef, isNew: Boolean, filled: String? = null) {
         val session = session ?: return
         val engine = engine ?: return
         if (entriesState.value.busy || entryFormState.value != null) return
-        val start = edit?.let { entries.starts[it] ?: return }
+        val start = if (isNew) null else entries.starts[entry] ?: return
         val sheetId = entries.request.documentId
         entriesState.value = OwnEntriesUi(sheetId, busy = true)
         viewModelScope.launch {
-            val look = OwnEntryFormLook.load(engine, kind, editing = edit != null)
-            val words = look?.let { ClaimWords.load(engine, kind) }
+            val look = OwnEntryFormLook.load(engine, entry.kind, editing = !isNew)
+            val words = look?.let { ClaimWords.load(engine, entry.kind) }
             entriesState.value = OwnEntriesUi(sheetId, message = if (words == null) context.getString(R.string.engine_failed) else null)
             if (look == null || words == null) return@launch
-            // A new entry's id is made once, as iOS (`UUID().uuidString`; `NEW_DOCUMENT_ID_FORM`).
-            val entry = edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late)
             val work = OwnEntryFormWork(
                 engine, entriesSaver, session, entries.request, entry, start, entries.form,
                 unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
                 onSaved = { message -> entriesState.value = OwnEntriesUi(sheetId, message = message) },
             )
             val form = claimFormController(work)
-            form.open(if (edit != null) JsonObject(emptyMap()) else null)
-            entryFormState.value = OwnEntryForm(sheetId, kind, form, words, look)
+            if (filled == null || !form.reopen(filled)) form.open(if (isNew) null else JsonObject(emptyMap()))
+            entryFormState.value = OwnEntryForm(sheetId, entry, isNew, form, words, look)
         }
     }
 

@@ -401,4 +401,44 @@ class PersonalAuditFormControllerTest {
         assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
         assertTrue(gone(picked.file))
     }
+
+    /** Android closed the app behind the camera or the photo library: the page gives the form back what it held. */
+    @Test
+    fun theFormComesBackAsItWasLeftWhenAndroidClosedTheApp() = runTest {
+        val first = rig()
+        assertNull("closed: nothing to keep", first.form.filled())
+        first.form.open()
+        advanceUntilIdle()
+        first.form.edit { it.copy(jobName = "High St", customTitle = "Riser", date = "2026-12-10", type = "Snags") }
+        first.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        first.form.editPhoto("p1") { it.copy(title = "Door", comments = "Sticks") }
+        advanceUntilIdle()
+        val filled = first.form.filled()
+
+        val again = rig()
+        again.form.open(filled)
+        // The camera's photo can be here before the rulebook's words are.
+        again.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        val ui = again.form.ui.value!!
+        assertEquals(listOf("High St", "Riser", "2026-12-10", "Snags", "Pat Paye"), with(ui.draft) { listOf(jobName, customTitle, date, type, authorName) })
+        assertEquals(listOf("Door" to "Sticks", "" to ""), ui.draft.photos.map { it.title to it.comments })
+        assertEquals(first.form.ui.value!!.draft.photos.single(), ui.draft.photos.first())
+        assertTrue(ui.canSave)
+
+        // Still open (the phone was only turned): what was typed since stays.
+        again.form.edit { it.copy(jobName = "Low St") }
+        again.form.open(filled)
+        advanceUntilIdle()
+        assertEquals("Low St", again.form.ui.value!!.draft.jobName)
+
+        // A photo gone from the phone is left out; the rest of the form comes back.
+        first.form.ui.value!!.draft.photos.single().source.file.delete()
+        val third = rig()
+        third.form.open(filled)
+        advanceUntilIdle()
+        assertEquals("High St", third.form.ui.value!!.draft.jobName)
+        assertTrue(third.form.ui.value!!.draft.photos.isEmpty())
+    }
 }

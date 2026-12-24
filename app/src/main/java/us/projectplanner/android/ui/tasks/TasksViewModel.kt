@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -255,6 +256,17 @@ class JobTasksViewModel @Inject constructor(
         _controller.value?.openNew(ready, jobId)
     }
 
+    /** [TaskEditController.filled] of New task. */
+    fun filled(): String? = _controller.value?.filled()
+
+    /** New task again as [filled] left it when Android closed the app, once the board is read. */
+    fun reopen(filled: String) {
+        viewModelScope.launch {
+            val ready = board.first { it is TaskBoardState.Ready } as TaskBoardState.Ready
+            _controller.value?.reopen(ready, task = null, filled = filled)
+        }
+    }
+
     fun choose(next: String) {
         pill.value = next
     }
@@ -400,6 +412,15 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
     fun edit() {
         val s = state.value as? TaskDetailState.Ready ?: return
         _controller.value?.openEdit(s.board, s.task)
+    }
+
+    /** [TaskEditController.filled] of the form or the complete step. */
+    fun filled(): String? = _controller.value?.filled()
+
+    /** The form or the complete step again as [filled] left it when Android closed the app; the task is read. */
+    fun reopen(filled: String) {
+        val s = state.value as? TaskDetailState.Ready ?: return
+        _controller.value?.reopen(s.board, s.task, filled)
     }
 
     fun askDelete() {

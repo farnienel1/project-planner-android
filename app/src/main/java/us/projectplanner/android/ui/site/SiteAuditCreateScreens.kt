@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -143,8 +144,14 @@ class SiteAuditCreateViewModel @Inject constructor(
         }
     }
 
-    /** The form of this page: a new audit (on the job [jobId] of [kind] when opened from one), or the kept draft [draftId]. */
-    internal fun form(session: Session, shared: SessionDataViewModel, jobId: String?, kind: String?, draftId: String?): SiteAuditCreateController {
+    /** [SiteAuditCreateController.filled] of this page's form. */
+    fun filled(): String? = form?.filled()
+
+    /**
+     * The form of this page: a new audit (on the job [jobId] of [kind] when opened from one), or the kept draft [draftId];
+     * [filled] when Android closed the app with it open.
+     */
+    internal fun form(session: Session, shared: SessionDataViewModel, jobId: String?, kind: String?, draftId: String?, filled: String?): SiteAuditCreateController {
         form?.let { return it }
         val jobs = listOf("projects", "smallWorks")
             .associateWith { SiteAuditJobsData(shared.engine, shared.organization(session), shared.listener, session, it, viewModelScope) }
@@ -161,11 +168,11 @@ class SiteAuditCreateViewModel @Inject constructor(
         form = made
         viewModelScope.launch {
             // A job this person may not add an audit on is left out, so they pick one of theirs instead.
-            val job = if (jobId == null || kind == null) null
+            val job = if (jobId == null || kind == null || filled != null) null
             else (withTimeoutOrNull(JOB_LIMIT_MS) { jobs[kind]?.create?.first { it !is SiteState.Loading } } as? SiteState.Ready)
                 ?.let { shared.engine.siteAuditJob(it.value, jobId) }
-            made.open(job?.let { SiteAuditDraftJob(it.id, it.kind, it.jobNumber, it.siteName) }, draftId)
-            if (draftId == null) return@launch
+            made.open(job?.let { SiteAuditDraftJob(it.id, it.kind, it.jobNumber, it.siteName) }, draftId, filled)
+            if (draftId == null && filled == null) return@launch
             // A kept draft whose job they no longer see is given another one (iOS `bootstrapFromDraft`).
             val kept = made.ui.first { it.draft != null }.draft?.takeIf { !it.submitted }?.job ?: return@launch
             val seen = jobs[kept.kind]?.create?.first { it is SiteState.Ready && !it.offline } as? SiteState.Ready ?: return@launch
@@ -227,7 +234,8 @@ fun SiteAuditCreateScreen(
     onClose: () -> Unit,
     onOpenAudit: (audit: String, job: SiteAuditDraftJob) -> Unit,
 ) {
-    val form = remember(viewModel) { viewModel.form(session, shared, jobId, kind, draftId) }
+    val filled = rememberFilledForm { viewModel.filled() }
+    val form = remember(viewModel) { viewModel.form(session, shared, jobId, kind, draftId, filled.take()) }
     val ui by form.ui.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val smallWorks by viewModel.smallWorks.collectAsStateWithLifecycle()

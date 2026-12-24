@@ -90,6 +90,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.RulesRetry
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -384,6 +385,9 @@ fun JobTasksScreen(
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    // Android closed the app with New task open (behind the camera, say): it opens again as it was.
+    val filled = rememberFilledForm(jobId) { viewModel.filled() }
+    LaunchedEffect(ui is JobTasksUi.Ready) { if (ui is JobTasksUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     if (c != null && form != null) {
@@ -484,6 +488,9 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val actions by viewModel.actions.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    // As [JobTasksScreen]: the form or the complete step that was open when Android closed the app.
+    val filled = rememberFilledForm(taskId) { viewModel.filled() }
+    LaunchedEffect(ui is TaskDetailUi.Ready) { if (ui is TaskDetailUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value

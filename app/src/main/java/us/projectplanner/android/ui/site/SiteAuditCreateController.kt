@@ -6,10 +6,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
@@ -33,6 +35,8 @@ import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 
 /** The create flow's pages, in order (iOS `SiteAuditCreateFlowView` steps 1 to 3, then its success sheet). */
@@ -99,6 +103,7 @@ data class SiteAuditCreateUi(
  *
  * Kept on the phone as the person works ([SiteAuditDraftStore]) from its first item on, as iOS, so it survives the app
  * closing; [persistIn] outlives the page, so the last words typed are kept too. Nothing is uploaded before Submit.
+ * The page itself keeps which audit it was, and the item open in the editor ([filled]).
  */
 internal class SiteAuditCreateController(
     private val engine: RulebookEngine,
@@ -136,14 +141,24 @@ internal class SiteAuditCreateController(
     /** The last Multi-add: the next one waits for it. */
     private var adding: Job? = null
 
-    /** Starts a new audit, on [job] when opened from one, or opens the kept draft [draftId]. Once. */
-    fun open(job: SiteAuditDraftJob? = null, draftId: String? = null) {
-        if (opened) return
-        opened = true
-        load(job, draftId)
+    /** The page as it stood: the audit, where the person was in it, and the item open in the editor. */
+    @Serializable
+    private data class Filled(val draft: SiteAuditDraft, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean)
+
+    /** What the page keeps for when Android closes the app; null before the form is open and while it is being submitted. */
+    fun filled(): String? {
+        val ui = _ui.value
+        return ui.draft?.takeIf { !ui.submitting }?.let { Filled(it, ui.step, ui.jobLocked, ui.item, ui.itemIsNew).asFilled() }
     }
 
-    private fun load(job: SiteAuditDraftJob?, draftId: String?) {
+    /** Starts a new audit, on [job] when opened from one, opens the kept draft [draftId], or goes on from [filled]. Once. */
+    fun open(job: SiteAuditDraftJob? = null, draftId: String? = null, filled: String? = null) {
+        if (opened) return
+        opened = true
+        load(job, draftId, readFilled(filled))
+    }
+
+    private fun load(job: SiteAuditDraftJob?, draftId: String?, filled: Filled?) {
         scope.launch {
             val types = engine.siteAuditTypes()
             val general = engine.siteAuditTypeChips(listOf(""))?.single()
@@ -151,22 +166,29 @@ internal class SiteAuditCreateController(
             val today = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), session.timeZone)
             val author = engine.personSignatureName(session.user)
             if (types == null || general == null || labels == null || today.isNullOrBlank() || author == null) {
-                _ui.update { it.copy(retry = { clearRetry(); load(job, draftId) }) }
+                _ui.update { it.copy(retry = { clearRetry(); load(job, draftId, filled) }) }
                 return@launch
             }
-            val kept = draftId?.let {
+            val kept = (filled?.draft?.id ?: draftId)?.let {
                 store.waitForAdding(it)
                 store.load(owner, it)
             }
             onDisk = kept != null
             submitted = kept?.submitted == true
             // Opened from the hub's list and deleted meanwhile, or a new one: an empty audit.
-            val draft = kept ?: SiteAuditDraft(id = newId(), type = general, date = today, authorName = author, job = job)
+            val draft = kept ?: filled?.takeIf { it.step != SiteAuditStep.Submitted }?.draft
+                ?: SiteAuditDraft(id = newId(), type = general, date = today, authorName = author, job = job)
+            // The item that was open in the editor, with its photo unless that is gone from the phone.
+            val item = filled?.takeIf { !submitted && it.draft.id == draft.id }?.item
+                ?.let { if (it.photo.isEmpty() || store.photo(owner, draft.id, it.photo).length() > 0) it else it.copy(photo = "") }
+            item?.photo?.takeIf { it.isNotEmpty() && draft.items.none { saved -> saved.photo == it } }?.let(unsavedPhotos::add)
             _ui.update {
                 it.copy(
-                    draft = draft, types = types, labels = labels, jobLocked = kept == null && job != null, retry = null,
+                    draft = draft, types = types, labels = labels, retry = null,
+                    jobLocked = filled?.jobLocked ?: (kept == null && job != null), item = item, itemIsNew = item != null && filled?.itemIsNew == true,
                     step = when {
                         draft.submitted -> SiteAuditStep.Submitted
+                        filled != null && filled.draft.id == draft.id && filled.step != SiteAuditStep.Submitted -> filled.step
                         draft.job != null && draft.items.isNotEmpty() -> SiteAuditStep.Items
                         else -> SiteAuditStep.Details
                     },
@@ -308,6 +330,8 @@ internal class SiteAuditCreateController(
     fun itemPhoto(source: UploadSource, itemId: String?) {
         _ui.update { if (it.item?.id == itemId) it.copy(photoError = null) else it }
         scope.launch {
+            // After Android closed the app behind the camera, the photo is here before the form is open again.
+            _ui.first { it.draft != null }
             val photo = keep(source) { photoRefused(itemId, it) } ?: return@launch
             val (name, taken) = photo
             if (itemId == null || _ui.value.item?.id != itemId) {
@@ -326,8 +350,13 @@ internal class SiteAuditCreateController(
      * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft.
      */
     fun multiAdd(picks: List<suspend () -> UploadSource?>) {
+        if (picks.isEmpty()) return
         val id = _ui.value.draft?.id
-        if (picks.isEmpty() || id == null) return
+        if (id == null) {
+            // As [itemPhoto]: the form is on its way.
+            scope.launch { _ui.first { it.draft != null }; multiAdd(picks) }
+            return
+        }
         _ui.update { it.copy(adding = it.adding + picks.size, addError = null) }
         val before = adding
         val job = scope.launch {
