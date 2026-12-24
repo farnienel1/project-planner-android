@@ -345,6 +345,52 @@ class OvertimeLinesContentTest {
         rule.assertTextsNotCut("overtime.review.b1.text")
     }
 
+    // MARK: - A request whose bookings were all deleted (P97, known issue #72 (8))
+
+    private val unreadable = "Can't read this booking — it is left out of this Return."
+    private val goneCard = pendingCard.copy(
+        lines = listOf(OvertimeRequestLineItem(line, null, theirs = false, stale = false, text = "Changed to 17:00–18:30 at ×1.75: 2h → 1.5h")), skipBookingIds = listOf("b1"),
+    )
+    private val goneReview = OvertimeUi(
+        page = PayLoad.Ready(minePage(lines = emptyList(), pending = listOf(goneCard)).copy(mine = false, canDecide = true), false),
+        view = OvertimeView(
+            emptyList(), null, null,
+            listOf(OvertimeCardView(goneCard, listOf(OvertimeDeciderLineView(goneCard.lines.single(), "Tue 8 Dec", null, unreadable, null)), ready = true, message = null, decisions = JsonObject(emptyMap()))),
+        ),
+        labels = labels, gates = allEnabled,
+    )
+
+    /** No line on the page, and still its card: what was asked, why it is left out, nothing to mark, and Return. */
+    @Test fun aRequestWhoseBookingsAreGoneIsReturned() {
+        val calls = show(goneReview)
+        rule.onNodeWithText("No overtime in this range.").assertIsDisplayed()
+        scrollTo("overtime.request.r1")
+        rule.onNodeWithText("Overtime request · 26 Nov – 25 Dec").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.review.b1.text").assertTextEquals("Tue 8 Dec · Changed to 17:00–18:30 at ×1.75: 2h → 1.5h · $unreadable")
+        for (mark in listOf("tick", "cross", "cog")) rule.onNodeWithTag("overtime.review.b1.$mark").assertDoesNotExist()
+        scrollTo("overtime.returnRequest")
+        rule.onNodeWithTag("overtime.returnRequest").assertTextEquals("Return overtime").assertIsEnabled().performClick()
+        assertEquals(listOf("return:r1"), calls.calls)
+    }
+
+    @Test fun aRequestWhoseBookingsAreGoneOnEveryPhone() = rule.showUnderEachCondition(content = {
+        OvertimeWorkContent(goneReview, Recorder(), onBack = {})
+    }) {
+        scrollTo("overtime.review.b1.text")
+        rule.assertTextsNotCut("overtime.review.b1.text")
+        scrollTo("overtime.returnRequest")
+        rule.onNodeWithTag("overtime.returnRequest").assertUsable()
+    }
+
+    /** On the person's own page: nothing to send, and the request can be withdrawn. */
+    @Test fun aRequestWhoseBookingsAreGoneIsWithdrawn() {
+        val calls = show(mine(page = minePage(lines = emptyList(), pending = listOf(goneCard)), submit = null))
+        rule.onNodeWithTag("overtime.sendForApproval").assertDoesNotExist()
+        scrollTo("overtime.withdraw.r1")
+        rule.onNodeWithTag("overtime.withdraw.r1").assertTextEquals("Withdraw request (26 Nov – 25 Dec)").performClick()
+        assertEquals(listOf("withdraw:r1"), calls.calls)
+    }
+
     @Test fun aReturnThatIsNotReadyIsOffAndSaysWhy() {
         show(review(canDecide = true, ready = false))
         scrollTo("overtime.returnRequest")

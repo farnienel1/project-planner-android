@@ -345,7 +345,6 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         )
         OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
-        OrgNote.LeaveDaysNeeded -> SaveNoteLine(stringResource(R.string.org_edit_leave_days_needed), ok = false, tag = tag)
         is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
         // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
         is OrgNote.LogoFailed -> {

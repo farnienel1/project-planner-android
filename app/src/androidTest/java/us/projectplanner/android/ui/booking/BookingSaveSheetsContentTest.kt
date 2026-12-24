@@ -42,6 +42,10 @@ class BookingSaveSheetsContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val heading = "Some selected days clash. Tick to confirm, or ✕ to drop that day."
+    /** `OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE` and `OFFLINE_REPLACE_WHILE_SENDING_MESSAGE` (AppFixedWordsRulesTest holds them to the pack). */
+    private val replaceOfUnsentReplace =
+        "That booking is still waiting to sync from an earlier Replace. Connect to the internet, or undo the earlier Replace, then try again."
+    private val replaceWhileSending = "That booking is being sent right now. Try Replace again in a moment."
     private val clash = ConflictRowUi(
         "r1", ConflictKind.DOUBLE_BOOKING, "Ollie Op", "Mon 14 Dec",
         "Already booked · 08:00 – 12:00 · J-2 Riverside", replaceOffered = true,
@@ -181,6 +185,32 @@ class BookingSaveSheetsContentTest {
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
         rule.waitForIdle()
         assertEquals(listOf(true, false, true, true, false), closes)
+    }
+
+    /** A Replace refused before it is queued (1.175.0, P60): the whole reason can be read, and OK can be tapped. */
+    private fun showsTheRefusedReplaceUnderEachCondition(words: String) {
+        rule.showUnderEachCondition(
+            content = { BookingSaveOutcomeAlert(finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", words, false)) {} },
+        ) { _ ->
+            rule.onNodeWithText("Booking not saved").assertExists()
+            rule.onNodeWithText(words).assertExists()
+            rule.onNodeWithTag("bookingSaveAlert.ok").assertUsable()
+            rule.assertTextsNotCut("bookingSaveAlert")
+        }
+    }
+
+    @Test fun replacingAWaitingReplacesBookingSaysWhyUnderEachCondition() = showsTheRefusedReplaceUnderEachCondition(replaceOfUnsentReplace)
+
+    @Test fun replacingABookingBeingSentSaysWhyUnderEachCondition() = showsTheRefusedReplaceUnderEachCondition(replaceWhileSending)
+
+    @Test fun aRefusedOfflineReplaceKeepsThePageOpen() {
+        val closes = mutableListOf<Boolean>()
+        rule.setContent {
+            BookingSaveOutcomeAlert(finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", replaceOfUnsentReplace, false)) { closes += it }
+        }
+        rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(false), closes)
     }
 
     @Test fun theOutcomeAlertUnderEachCondition() {

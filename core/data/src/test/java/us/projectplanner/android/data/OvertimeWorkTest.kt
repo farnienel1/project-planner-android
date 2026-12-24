@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -168,10 +169,71 @@ class OvertimeWorkTest {
     }
 
     @Test fun noWordsNoPage() = runTest {
-        for (function in listOf("overtimeLineDetailText", "overtimeRequestLineText")) {
+        for (function in listOf("overtimeLineDetailText", "overtimeRequestLineText", "overtimePendingRequests")) {
             val w = world("lee", OvertimeCanned.engine(silent = setOf(function)))
             assertEquals(function, PayLoad.RulesUnavailable, load(w, "sam", listOf(r1)))
         }
+    }
+
+    // MARK: - A request whose bookings are gone (P97, known issue #72 (8))
+
+    /** The rulebook's answers when nothing is booked: no lines, and a Return that leaves every line of the request out. */
+    private val nothingBooked = mapOf<String, (JsonArray) -> JsonElement>(
+        "payeOvertimeLines" to { JsonArray(emptyList()) },
+        "overtimeLinesTotal" to { JsonPrimitive(0) },
+        "overtimeReturnReady" to { Json.parseToJsonElement("""{"ready":true,"undecidedCount":0,"message":null}""") },
+        "overtimeReturnWrites" to {
+            Json.parseToJsonElement(
+                """{"ok":true,"bookingWrites":[],"bookingDeletes":[],"reviewWrites":[],"message":"Returned 0 lines. 2 bookings you can't read left out.",
+                    "requestFields":{"status":"approved","decisions":{},"decidedBy":"lee","appliedBookingIds":[],"droppedBookingIds":["b1","b2"],
+                    "staleBookingIds":[],"deletedBookingIds":[]}}""",
+            )
+        },
+    )
+
+    @Test fun aRequestWhoseBookingsWereAllDeletedHasItsCardAndIsReturned() = runTest {
+        val w = world("lee", OvertimeCanned.engine(given = nothingBooked))
+        val p = page(w, "sam", listOf(r1), bookings = emptyList())
+        assertTrue(p.lines.isEmpty())
+        val card = OvertimeChoices(w.engine).view(p, JsonObject(emptyMap()), JsonObject(emptyMap()))!!.cards.single()
+        assertEquals("Overtime request · 26 Nov – 25 Dec", card.card.title)
+        assertEquals(listOf("b1 asks to keep", "b2 asks to strike"), card.lines.map { it.item.text })
+        assertTrue("nothing to mark", card.lines.all { it.look == null })
+        assertEquals(setOf("Can't read this booking — it is left out of this Return."), card.lines.map { it.note }.toSet())
+        assertEquals("left out, so they do not block the Return", listOf("b1", "b2"), card.card.skipBookingIds)
+        assertTrue(card.ready)
+
+        val writes = actions(w)
+        writes.sink.docs["organizations/o1/overtimeRequests/r1"] = r1.data
+        // The security rules refuse a line manager a booking that is not there.
+        writes.sink.refusesMissingRead = { "/bookings/" in it }
+        assertEquals(OvertimeWriteResult.Saved("Returned 0 lines. 2 bookings you can't read left out."), writes.actions.returnRequest(p, "r1", card.decisions))
+        assertTrue("no booking, review or tombstone", writes.sink.committed.all { it.isEmpty() })
+        val (path, fields) = writes.sink.committedUpdates.single()
+        assertEquals("organizations/o1/overtimeRequests/r1", path)
+        assertEquals(listOf("approved", "SERVER_TIME", listOf("b1", "b2")), listOf("status", "decidedAt", "droppedBookingIds").map { fields[it] })
+        assertEquals(listOf("sam"), writes.sink.sets.filter { it.first.contains("/notifications/") }.map { it.second["userId"] })
+    }
+
+    @Test fun thePersonCanWithdrawARequestWhoseBookingsWereAllDeleted() = runTest {
+        val w = world("sam", OvertimeCanned.engine(given = nothingBooked))
+        val p = page(w, "sam", listOf(r1), bookings = emptyList())
+        assertTrue(p.lines.isEmpty())
+        // The page has a Withdraw button for each of these.
+        assertEquals(listOf("r1" to "26 Nov – 25 Dec"), p.pending.map { it.id to it.rangeTitle })
+        val writes = actions(w)
+        assertEquals(OvertimeWriteResult.Saved(), writes.actions.withdraw(p, "r1"))
+        assertEquals("withdrawn", writes.sink.written.single().second["status"])
+    }
+
+    /** Which requests wait, and in what order, is the rulebook's answer for the page's own days. */
+    @Test fun theCardsAreTheRulebooksForThePagesDays() = runTest {
+        val asked = mutableListOf<JsonArray>()
+        val w = world("lee", OvertimeCanned.engine(given = nothingBooked + ("overtimePendingRequests" to { a: JsonArray -> asked.add(a); JsonArray((a[0] as JsonArray).reversed()) })))
+        val p = page(w, "sam", listOf(r1, r0), bookings = emptyList())
+        assertEquals(listOf("r0", "r1"), p.pending.map { it.id })
+        assertEquals(listOf(Json.parseToJsonElement("""{"start":"$start","end":"$end"}""")), asked.map { it[1] })
+        assertEquals(listOf("r1", "r0"), (asked.single()[0] as JsonArray).map { it.jsonObject.text("id") })
     }
 
     // MARK: - Choices

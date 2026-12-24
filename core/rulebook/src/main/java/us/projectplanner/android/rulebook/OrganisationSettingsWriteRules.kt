@@ -223,6 +223,24 @@ suspend fun RulebookEngine.annualLeaveDefaultsWriteFields(defaults: JsonObject, 
     }
 }
 
+/** [annualLeaveDaysPerYearCheck]'s answer: the days typed, or the sentence that refuses them. */
+sealed interface LeaveDaysCheck {
+    data class Days(val days: Double) : LeaveDaysCheck
+    data class Refused(val message: String) : LeaveDaysCheck
+}
+
+/**
+ * `annualLeaveDaysPerYearCheck(typed)` (1.175.0, P678): the days a year typed in the company's leave defaults, asked before
+ * [annualLeaveDefaultsWriteFields], which does not check them. A comma reads as a point; blank, words, 0, below 0 and over
+ * `LEAVE_DAYS_PER_YEAR_MAX` are refused in the rulebook's words. A person's own days are [addUserLeaveDays], not this. iOS
+ * has no wrapper yet: `OrganisationAnnualLeaveDefaultsView.save` checks "above zero" in Swift and stores 366 at most.
+ */
+suspend fun RulebookEngine.annualLeaveDaysPerYearCheck(typed: String): LeaveDaysCheck? {
+    val check = answer("annualLeaveDaysPerYearCheck", JsonPrimitive(typed)) as? JsonObject ?: return null
+    check["message"].asText()?.let { return LeaveDaysCheck.Refused(it) }
+    return (check["days"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let(LeaveDaysCheck::Days)
+}
+
 /** `leaveYearStartMonth(endMonth)`: the month a 12-month leave year ending in [endMonth] starts. iOS: `leaveYearStartMonth(endingIn:)`. */
 suspend fun RulebookEngine.leaveYearStartMonth(endMonth: Int): Int? =
     (answer("leaveYearStartMonth", JsonPrimitive(endMonth)) as? JsonPrimitive)?.intOrNull

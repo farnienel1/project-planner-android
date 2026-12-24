@@ -173,6 +173,19 @@ suspend fun RulebookEngine.overtimeRequestWriteFields(input: JsonObject): Answer
     call("overtimeRequestWriteFields", args(input)).valueOrNull().orNone()
 
 /**
+ * `overtimePendingRequests(requests, range?)` (1.175.0 §25, P97): the requests of one person still waiting for an answer,
+ * newest first, one with no time last. With a [range] (first and last day) only those that share a day with it, whether or
+ * not their bookings are still there; without, all of them.
+ * iOS: its own filter in `OvertimeLinesView` (`pending`) and `OvertimeRangesView`.
+ */
+suspend fun RulebookEngine.overtimePendingRequests(requests: List<JsonObject>, range: Pair<String, String>? = null): List<JsonObject>? {
+    if (requests.isEmpty()) return emptyList()
+    val days = range?.let { (start, end) -> obj("start" to JsonPrimitive(start), "end" to JsonPrimitive(end)) }
+    val answer = call("overtimePendingRequests", JsonArray(listOfNotNull(JsonArray(requests), days))).valueOrNull() as? JsonArray
+    return answer?.map { it as? JsonObject ?: return null }
+}
+
+/**
  * `overtimeRequestsSuperseded(requests, userId, bookingIds)`: the person's pending requests a new Send withdraws.
  * iOS: `CanonicalBusinessEngine.overtimeRequestsSuperseded`.
  */

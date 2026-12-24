@@ -79,8 +79,17 @@ sealed interface BookingEnqueueResult {
     /** No rulebook answer: nothing was queued ("Couldn't load the rules — try again"). */
     data object RulesUnavailable : BookingEnqueueResult
 
-    /** A Replace that would remove the unsent new booking of another queued Replace: not queued. */
+    /**
+     * A Replace that would remove the unsent new booking of another queued Replace: not queued
+     * (`OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE`).
+     */
     data object Conflict : BookingEnqueueResult
+
+    /**
+     * A Replace of a booking whose own save or delete is being sent at this moment: not queued
+     * (`OFFLINE_REPLACE_WHILE_SENDING_MESSAGE`).
+     */
+    data object BeingSent : BookingEnqueueResult
 
     /** The entry's payload is not the operation's shape (a programming mistake): nothing was queued. */
     data object Unreadable : BookingEnqueueResult
@@ -316,8 +325,12 @@ class OutboxStore(
      * Queues a Replace as one item ([OutboxOperation.BOOKING_REPLACE], action `booking.replace`). As RULEBOOK §2 and
      * iOS `enqueueReplaceBooking`: a replaced booking whose create is still queued is marked `createdOffline` and its
      * create taken into the item; every queued edit of a replaced booking is taken into the item and the oldest one's
-     * baseline becomes the fingerprint kept. A Replace that would remove the unsent new booking of another queued
-     * Replace is not queued ([BookingEnqueueResult.Conflict]; iOS refuses it too).
+     * baseline becomes the fingerprint kept.
+     *
+     * Two are refused before anything is queued (RULEBOOK §2, 1.175.0, P60), each booking in turn and in this order, as
+     * iOS: one that is the new booking of an earlier Replace not yet sent ([BookingEnqueueResult.Conflict]), then one
+     * whose own save or delete is being sent at this moment ([BookingEnqueueResult.BeingSent]: the change is already on
+     * its way, so the copy the booker saw would no longer match).
      */
     suspend fun enqueueBookingReplace(entry: OutboxEntry): BookingEnqueueResult {
         allowedOffline(entry.actionId)?.let { return it }
@@ -325,9 +338,15 @@ class OutboxStore(
         lock.withLock {
             loadLocked()
             val list = state.value.toMutableList()
-            val otherNewBookings = list.filter { sameAccount(it, entry) }.mapNotNull { replacePayload(it)?.booking }
-            if (payload.replaced.any { row -> otherNewBookings.any { sameIds(it.collection, it.documentId, row.collection, row.documentId) } }) {
-                return BookingEnqueueResult.Conflict
+            val mine = list.filter { sameAccount(it, entry) }
+            for (row in payload.replaced) {
+                if (mine.any { q -> replacePayload(q)?.booking?.let { sameBooking(row.collection, row.documentId, it) } == true }) {
+                    return BookingEnqueueResult.Conflict
+                }
+                val sending = mine.any { q ->
+                    q.id in claimed && q.operation != OutboxOperation.BOOKING_REPLACE && touchesBooking(q, row.collection, row.documentId)
+                }
+                if (sending) return BookingEnqueueResult.BeingSent
             }
             val taken = mutableSetOf<String>()
             val rows = payload.replaced.map { row ->

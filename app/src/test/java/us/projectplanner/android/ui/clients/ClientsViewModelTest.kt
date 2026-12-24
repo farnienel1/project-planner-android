@@ -111,7 +111,7 @@ class ClientsViewModelTest {
     private object JobTypes : JobTypesEditing {
         override val connection = MutableStateFlow(true)
         override suspend fun blocked(): JobTypeSave? = null
-        override suspend fun add(session: Session, name: String) = error("not here")
+        override suspend fun add(session: Session, name: String, shown: List<String>) = error("not here")
         override suspend fun remove(session: Session, name: String) = error("not here")
     }
 
@@ -186,6 +186,17 @@ class ClientsViewModelTest {
         assertEquals("the list itself has no rules here", PageState.RulesUnavailable, page.model.jobTypes.value)
         assertEquals("the clients stay closed", PageState.Loading, page.model.clients.value)
         assertEquals(PageGate.Asking, page.model.deleteGate.value)
+    }
+
+    /** Add Job Type is checked against the page's own list (P655): while there is none, nothing is saved and the form says so. */
+    @Test fun aJobTypeIsNotAddedWhileThePageHasNoList() = pageTest {
+        val page = Page(this, answers("canOpenJobTypes" to true), fromJobForm = true)
+        assertEquals(PageState.RulesUnavailable, page.model.jobTypes.value)
+        val jobTypes = page.model.jobTypesEditing.value!!
+        jobTypes.openAdd()
+        jobTypes.type("Roofing")
+        jobTypes.add() // [JobTypes] fails the test if it is asked to save
+        assertEquals("Roofing" to JobTypeProblem.RulesUnavailable, jobTypes.ui.value.adding to jobTypes.ui.value.addProblem)
     }
 
     /** Known issue #817: each visit of a client's page listened to the organisation, and asked its gates again, until sign-out. */

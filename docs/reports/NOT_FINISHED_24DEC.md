@@ -48,7 +48,6 @@ The app lets you carry on here and doesn't warn you.
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
 | Daily Overview, My Schedule | A booking made or changed without a signal doesn't change the day, the hours or the totals until it is sent; a changed one says under it what will change. Scheduling, Book labour, Schedule booking and "Book yourself in" do count it at once (53) | Wait until it is sent | Nobody: the rule. The iPhone still changes them at once |
-| Book labour | Replacing a booking that is itself still waiting to be sent can say only that it was not saved (53) | Wait until it has gone, then change it | Web, P60 |
 | Schedule booking (sub contractors) | Booking a sub contractor without a signal (147) | Wait for a signal | Web, P188 |
 | My Schedule | "Add this week to Calendar" may not offer Google Calendar, or may add only some of the bookings: nobody has tried it on a real phone (610) | Check the week in your calendar after adding it | You: try it |
 | Book yourself in | A search box over the places (270) | Scroll the list | Web, P774 |
@@ -129,5 +128,5 @@ The app lets you carry on here and doesn't warn you.
 | My Timesheets | A timesheet signed in a second company can be short of the days booked there under an old login, and the page does not say so; the web app does the same (730) | An admin checks it for missing days | Web, P721 |
 | My Timesheets | Somebody moved from manager to operative during a pay run signs without the site bookings they had before (733) | Have them sign before you change their level | Web, P721 |
 | My Timesheets | An operative whose sign-in was replaced (a new invite) doesn't see a timesheet kept under the old one (575), and with private pay on can't open it (760). It can also be missing from their line manager's lists and export (697) | An admin checks before anybody signs that pay run again | Web, P750 |
-| Job types | A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list (633) | Leave it | Web, P655 |
+| Job types | A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list and nothing says why; the same on every app (633) | Leave it | You: whether the apps should say why |
 | Edit user | A manager can't set a person's start date (740) | An admin does it, or the web app | Web, P734 |

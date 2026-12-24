@@ -549,8 +549,8 @@ class BookingEditor(
         BookingEnqueueResult.DroppedLocal -> BookingEditResult.DroppedLocal
         BookingEnqueueResult.OnlineOnly -> onlineOnly()
         BookingEnqueueResult.RulesUnavailable -> BookingEditResult.RulesUnavailable
-        // Not reached for an edit or a delete (a Replace's conflict; a payload this class built): nothing was queued.
-        BookingEnqueueResult.Conflict, BookingEnqueueResult.Unreadable -> BookingEditResult.Failed(NOT_QUEUED)
+        // Not reached for an edit or a delete (a Replace's two refusals; a payload this class built): nothing was queued.
+        BookingEnqueueResult.Conflict, BookingEnqueueResult.BeingSent, BookingEnqueueResult.Unreadable -> BookingEditResult.Failed(NOT_QUEUED)
     }
 
     /** Offline and online only: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`; nothing was written. */

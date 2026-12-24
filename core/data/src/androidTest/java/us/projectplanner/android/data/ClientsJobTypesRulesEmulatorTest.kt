@@ -161,13 +161,14 @@ class ClientsJobTypesRulesEmulatorTest {
     /** One document for the company, made by the first name saved; an admin and a manager may change it, an operative not. */
     @Test fun jobTypesAreAddedAndRemoved() = runBlocking<Unit> {
         rig()
-        assertEquals(JobTypeSave.Saved, jobTypes(manager).add(rig().session(manager), "Roofing"))
+        assertEquals(JobTypeSave.Saved, jobTypes(manager).add(rig().session(manager), "Roofing", names()))
         assertEquals(listOf("Roofing"), names())
-        assertEquals(JobTypeSave.Saved, jobTypes(admin).add(rig().session(admin), "Heritage"))
+        assertEquals(JobTypeSave.Saved, jobTypes(admin).add(rig().session(admin), "Heritage", names()))
         assertEquals(setOf("Roofing", "Heritage"), names().toSet())
-        assertEquals("there already", JobTypeSave.NothingToSave, jobTypes(admin).add(rig().session(admin), "roofing"))
+        assertEquals("there already, in other letters", JobTypeSave.NothingToSave, jobTypes(admin).add(rig().session(admin), "roofing", names()))
+        assertEquals("a name shown", JobTypeSave.Failed("This job type already exists"), jobTypes(admin).add(rig().session(admin), "Roofing", names()))
         // The server's own refusal: the app asks no rule first.
-        assertEquals(JobTypeSave.Failed(noPermission()), jobTypes(operative).add(rig().session(operative), "Mine"))
+        assertEquals(JobTypeSave.Failed(noPermission()), jobTypes(operative).add(rig().session(operative), "Mine", names()))
         assertEquals(setOf("Roofing", "Heritage"), names().toSet())
         assertEquals(JobTypeSave.Saved, jobTypes(admin).remove(rig().session(admin), "Roofing"))
         assertEquals(listOf("Heritage"), names())

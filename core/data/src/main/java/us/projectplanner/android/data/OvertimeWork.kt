@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.overtimeEditableUntil
 import us.projectplanner.android.rulebook.overtimeLineDetailTexts
 import us.projectplanner.android.rulebook.overtimeLinesStale
 import us.projectplanner.android.rulebook.overtimeLinesTotal
+import us.projectplanner.android.rulebook.overtimePendingRequests
 import us.projectplanner.android.rulebook.overtimePersonIds
 import us.projectplanner.android.rulebook.overtimeReportRows
 import us.projectplanner.android.rulebook.overtimeReportsOutOfDate
@@ -116,7 +117,7 @@ data class OvertimePage(
     val emptyMessage: String = "",
     /** Every request of the person (`parseOvertimeRequestDocument`). */
     val requests: List<JsonObject> = emptyList(),
-    /** The pending requests the lines name (`payeOvertimeLines` `requestId`). */
+    /** The requests that wait for an answer and share a day with the page, newest first (`overtimePendingRequests`). */
     val pending: List<OvertimeRequestCard> = emptyList(),
     /** `canDecideOvertimeRequest` (review scope only). */
     val canDecide: Boolean = false,
@@ -141,8 +142,8 @@ data class OvertimePage(
  * iOS `OvertimeLinesView`'s reads (`Views/Overtime/OvertimeViews.swift`, `FirebaseBackend+Overtime.swift` listeners and
  * `loadOvertimeReports`). Every decision is the rulebook's: the lines (`payeOvertimeLines`), who may mark them
  * (`canEditOwnBookingOvertime` with `overtimeEditableUntil`), who may decide (`canDecideOvertimeRequest`), the line
- * manager (`hasActiveLineManager`), each request line's booking (`overtimeBookingIsTheirs`, `overtimeLineIsStale`) and
- * each saved report (`overtimeReportOutOfDate`, `overtimeReportRows`). The writes are [OvertimeActions].
+ * manager (`hasActiveLineManager`), the requests that wait (`overtimePendingRequests`), each request line's booking
+ * (`overtimeBookingIsTheirs`, `overtimeLineIsStale`) and each saved report (`overtimeReportOutOfDate`, `overtimeReportRows`). The writes are [OvertimeActions].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OvertimeWork(
@@ -266,9 +267,8 @@ class OvertimeWork(
         val details = engine.overtimeLineDetailTexts(lines) ?: return unavailable
         val items = lines.mapIndexed { i, line -> OvertimeLineItem(line, line.text("bookingId")?.lowercase()?.let(bookingById::get), modes[i], details[i]) }
 
-        // The pending requests the lines name, in the order the lines name them.
-        val pendingIds = lines.mapNotNull { it.text("requestId") }.distinctBy { it.lowercase() }
-        val pendingRequests = pendingIds.mapNotNull { id -> requests.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
+        // Not only those a line names: a request whose bookings were all deleted has no line, and still has to be answered.
+        val pendingRequests = engine.overtimePendingRequests(requests, page.rangeStart to page.rangeEnd) ?: return unavailable
         val canDecide = if (page.mine) false else engine.canDecideOvertimeRequest(session.user, person, b.users) ?: return unavailable
         val cards = pendingRequests.map { request -> card(request, bookingById, ids) ?: return unavailable }
 
