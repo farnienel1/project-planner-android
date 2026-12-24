@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -88,6 +89,9 @@ sealed interface MyScheduleState {
          * booking's leave clash check (`bookingLeaveConflicts`, known issue #56).
          */
         val leave: List<JsonObject> = emptyList(),
+        /** The jobs loaded and the working-hours state ("Add this week to Calendar", [weekCalendar]). */
+        val jobs: List<JsonObject> = emptyList(),
+        val policyState: JsonElement = JsonNull,
         /**
          * The week's bank holidays: still loading (the leave marks are worked out with those already loaded, then again
          * as each year arrives), loaded, or missing (worked out without them; the page shows the bank holiday notice,
@@ -264,6 +268,8 @@ class MyScheduleData(
             users = users.items,
             operatives = operatives.items,
             leave = leave.items,
+            jobs = jobs.items,
+            policyState = settings.getValue(weekStart).policyState(),
             bankHolidayStatus = holidaysLoaded.status(years),
         )
     }
@@ -346,7 +352,7 @@ class MyScheduleData(
             }),
             "people" to people,
             "managerIds" to JsonArray(managerIds.map(::JsonPrimitive)),
-            "day" to (weekSettings["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: weekSettings["payrollPolicy"] ?: JsonNull),
+            "day" to weekSettings.policyState(),
             "decisions" to ((decisions as? DecisionsState.Ready)?.decisions ?: JsonNull),
             "scanDayKeys" to (scan["dayKeys"] ?: JsonArray(emptyList())),
             "canOpenWarnings" to JsonPrimitive(canOpen),
@@ -378,6 +384,9 @@ class MyScheduleData(
         operator fun component6() = f
         operator fun component7() = g
     }
+
+    /** The working-hours state of a day's settings, or that day's one policy without it (iOS passes the same). */
+    private fun JsonObject.policyState(): JsonElement = this["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: this["payrollPolicy"] ?: JsonNull
 
     companion object {
         const val PROJECT_BOOKING = "Project booking"

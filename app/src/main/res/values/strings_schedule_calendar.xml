@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- My Schedule's "Add this week to Calendar" (parity A27). The button's words, the empty week's and any left-out
+         booking's come from the rulebook (`SCHEDULE_CALENDAR_COPY`, `scheduleCalendarEvents`). -->
+    <!-- iOS's alert title (`MyScheduleView.swift`). -->
+    <string name="schedule_calendar_title">Calendar</string>
+    <!-- Android only: the file could not be written on the phone. -->
+    <string name="schedule_calendar_failed">The calendar file could not be made — try again.</string>
+</resources>

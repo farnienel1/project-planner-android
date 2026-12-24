@@ -2,9 +2,11 @@ package us.projectplanner.android.ui.schedule
 
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -32,6 +34,7 @@ import us.projectplanner.android.data.PricedBooking
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.rulebook.BookingCollection
@@ -44,6 +47,7 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.pageDayKey
+import us.projectplanner.android.rulebook.scheduleCalendarCopy
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
@@ -58,6 +62,7 @@ import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.io.File
 import javax.inject.Inject
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
@@ -131,6 +136,8 @@ sealed interface MyScheduleUi {
          * `isMultiDaySelectionEnabled` / `selectedDates`. Null: off (Book yourself in books the day shown).
          */
         val multiDays: List<String>? = null,
+        /** "Add this week to Calendar" (`SCHEDULE_CALENDAR_COPY.button`). Null: no answer, and the page says so in its place. */
+        val calendarButton: String? = null,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
@@ -150,6 +157,7 @@ class MyScheduleViewModel @Inject constructor(
     private val bookingEditor: BookingEditor,
     private val signedTimesheets: SignedTimesheetSheets,
     outbox: OutboxStore,
+    @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     /**
      * The queue's bookings, for the rows' "Pending sync" (iOS `PendingSyncIndicator(entityId:)` on My Schedule reads the
@@ -210,6 +218,8 @@ class MyScheduleViewModel @Inject constructor(
             multiDayPicker.value?.reset()
             // A new visit starts with no editor and nothing of the last visit's week to edit from.
             shown = null
+            week = null
+            calendar.reset()
             _editor.value?.cancel()
         }
         if (!started) return
@@ -304,6 +314,7 @@ class MyScheduleViewModel @Inject constructor(
         MyScheduleState.Loading -> MyScheduleUi.Loading
         MyScheduleState.RulesUnavailable -> MyScheduleUi.RulesUnavailable
         is MyScheduleState.Ready -> {
+            week = state
             // Operative-mode rows stay read only (iOS shows no actions there).
             val allowed: Map<Pair<Boolean, String>, Allowed> = if (operative) emptyMap() else {
                 shown = Shown(data, state)
@@ -331,6 +342,7 @@ class MyScheduleViewModel @Inject constructor(
                 offline = state.failedSources > 0,
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
+                calendarButton = engine.scheduleCalendarCopy()?.button,
             )
         }
     }
@@ -351,6 +363,24 @@ class MyScheduleViewModel @Inject constructor(
             pendingSync = queued.queued(id),
         )
     }
+
+    // MARK: - Add this week to Calendar (iOS MyScheduleView `addToCalendarButton`, both views)
+
+    /** The week as last built, for either view. */
+    @Volatile private var week: MyScheduleState.Ready? = null
+
+    private val calendar = WeekCalendarController(engine, viewModelScope, WeekCalendarFiles { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
+    val calendarExport: StateFlow<WeekCalendarUi> = calendar.ui
+
+    /** Shares the week shown as an `.ics` file. */
+    fun addWeekToCalendar() {
+        val session = session ?: return
+        calendar.export(week ?: return, session.organizationName, session.timeZone)
+    }
+
+    fun calendarShared() = calendar.shared()
+
+    fun calendarNoticeShown() = calendar.noticeShown()
 
     // MARK: - Edit and delete (wave 3 slice 3 part C3; iOS MyScheduleView manager view)
 
