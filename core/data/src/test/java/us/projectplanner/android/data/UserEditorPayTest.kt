@@ -351,7 +351,7 @@ class UserEditorPayTest {
         val needed = listOf(
             "payRateRequiredError", "dayKeyInOrganizationZone", "organizationDayStartMs", "applyEmploymentTypeChange", "payRateChangeWrites", "exclusiveRates", "operativeProfileWriteFields",
             "userProfileWriteFields", "sharedDocumentPayWrite", "payProfileWriteFieldsFromProfileWrite", "payProfilePath", "PAY_RATE_HISTORY_COLLECTION",
-            "memberNameValidationError", "memberNameEditPlan", "memberNameWriteFields", "memberNamePath",
+            "memberNameValidationError", "memberNameEditPlan", "memberNameWriteFields", "memberNamePath", "homeCompanyEditRefusal",
         )
         for (missing in needed) assertEquals(missing, UserEditSave.RulesUnavailable, save(all, RecordingEngine(answers - missing)))
         assertTrue(sink.written.isEmpty())

@@ -243,8 +243,8 @@ class EditUserData(
 ) {
     /** [payHistory]: read the person's pay-rate history too; off where only who may be edited or deleted is asked. */
     fun state(id: String, payHistory: Boolean = true): Flow<EditUserState> {
-        // Nobody at home in another company is edited here: what a save would do to an account that belongs to another
-        // company is not the rulebook's yet (known issue #734). The roster beside them is everyone's.
+        // Nobody at home in another company is edited here yet (known issue #734); a save of what is on their account is
+        // refused as well (`homeCompanyEditRefusal`, [UserEditor]). The roster beside them is everyone's.
         val stored: Flow<StoredPeople?> = org.storedRoster.map<StoredRoster, StoredPeople?> { roster ->
             val people = roster.rows.documents.map(::withId)
             StoredPeople(people.firstOrNull { it.text("id") == id && id !in roster.visitingIds }, people)

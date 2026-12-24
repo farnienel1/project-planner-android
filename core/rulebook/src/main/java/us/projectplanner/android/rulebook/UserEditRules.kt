@@ -299,6 +299,33 @@ suspend fun RulebookEngine.orgLineManagerEditTarget(organizationId: String, home
         else -> v.asText()?.let { Answered(it) }
     }
 
+/**
+ * `homeCompanyEditRefusal({ organizationId, homeOrganizationId, changedFields, firstName })` (1.174.0, RULEBOOK §11
+ * "Settings that belong to the person's own company"): the sentence that refuses a save of [changedFields], the
+ * `users/{uid}` fields it would write, because one of them (a toggle, the trade, Timesheets on or off, an annual leave
+ * setting) belongs to the person's own company and another is open: "Change this in Sam's own company."; `Answered(null)`
+ * when the save may go on. Null: no answer, and nothing is written. iOS: a wrapper of the same name beside
+ * `orgLineManagerEditTarget` (web's note `docs/ios-handoff/notes/v1.174.0.md`, 4a).
+ */
+suspend fun RulebookEngine.homeCompanyEditRefusal(
+    organizationId: String,
+    homeOrganizationId: JsonElement?,
+    changedFields: Collection<String>,
+    firstName: String?,
+): Answered<String>? {
+    val input = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "homeOrganizationId" to (homeOrganizationId ?: JsonNull),
+        "changedFields" to JsonArray(changedFields.map(::JsonPrimitive)),
+        "firstName" to JsonPrimitive(firstName),
+    ))
+    return when (val v = answer("homeCompanyEditRefusal", input)) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+}
+
 /** `memberLineManagerPath(organizationId, userId)`. iOS: `CanonicalBusinessEngine.memberLineManagerPath`. */
 suspend fun RulebookEngine.memberLineManagerPath(organizationId: String, userId: String): String? =
     answer("memberLineManagerPath", JsonPrimitive(organizationId), JsonPrimitive(userId)).asText()
