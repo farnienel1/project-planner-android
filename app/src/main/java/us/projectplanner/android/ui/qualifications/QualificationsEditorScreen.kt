@@ -221,6 +221,8 @@ private fun EditorScreen(
         val entry by viewModel.entry.ui.collectAsStateWithLifecycle()
         LibraryEntryDialog(entry, viewModel.entry)
     }
+    val notSaved by viewModel.entry.notSaved.collectAsStateWithLifecycle()
+    LibraryEntryNotSaved(notSaved, viewModel.entry::dismissNotSaved)
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }

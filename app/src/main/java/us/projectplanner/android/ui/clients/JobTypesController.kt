@@ -1,11 +1,13 @@
 package us.projectplanner.android.ui.clients
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.Session
@@ -30,6 +32,8 @@ data class JobTypesEditUi(
     val adding: String? = null,
     val addProblem: JobTypeProblem? = null,
     val removeProblem: JobTypeProblem? = null,
+    /** Why a name was not added once its form had closed (Done during the save): an alert over the list. */
+    val lateAddProblem: JobTypeProblem? = null,
     val busy: Boolean = false,
 ) {
     val canChange: Boolean get() = !busy && blocked == null && !rulesUnavailable
@@ -60,8 +64,11 @@ class JobTypesController(private val editing: JobTypesEditing, private val scope
 
     fun type(name: String) = _ui.update { if (it.adding == null) it else it.copy(adding = name, addProblem = null) }
 
-    /** iOS "Done". */
-    fun closeAdd() = _ui.update { if (it.busy) it else it.copy(adding = null, addProblem = null) }
+    /**
+     * iOS "Done" and back: the form closes, also while a name is being added, which carries on (iOS's Done is never greyed
+     * out). A late refusal still says so ([JobTypesEditUi.lateAddProblem]).
+     */
+    fun closeAdd() = _ui.update { it.copy(adding = null, addProblem = null) }
 
     fun add() {
         val ui = _ui.value
@@ -69,10 +76,15 @@ class JobTypesController(private val editing: JobTypesEditing, private val scope
         if (!ui.canAdd) return
         _ui.value = ui.copy(busy = true, addProblem = null)
         scope.launch {
-            val result = editing.add(session, name)
+            // Once started, the save finishes even if the form and its page close meanwhile.
+            val result = withContext(NonCancellable) { editing.add(session, name) }
             Feedback.saved(FeedbackOutcomes.jobType(result, adding = true))
             val problem = problem(result, JobTypeProblem.AlreadyThere)
-            _ui.update { it.copy(busy = false, adding = if (problem == null) null else it.adding, addProblem = problem) }
+            // No other form opens while this one is being saved ([JobTypesEditUi.canChange]), so a closed form is this one's.
+            _ui.update {
+                if (it.adding == null) it.copy(busy = false, lateAddProblem = problem)
+                else it.copy(busy = false, adding = if (problem == null) null else it.adding, addProblem = problem)
+            }
         }
     }
 
@@ -89,6 +101,8 @@ class JobTypesController(private val editing: JobTypesEditing, private val scope
     }
 
     fun dismissRemoveProblem() = _ui.update { it.copy(removeProblem = null) }
+
+    fun dismissLateAddProblem() = _ui.update { it.copy(lateAddProblem = null) }
 
     private fun problem(result: JobTypeSave, nothing: JobTypeProblem?): JobTypeProblem? = when (result) {
         JobTypeSave.Saved -> null
