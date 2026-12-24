@@ -28,8 +28,6 @@ The app lets you carry on here and doesn't warn you.
 
 ## Timesheets and pay
 - Making your own timesheet document: use the iPhone or web app; the page says so (699).
-- A past pay run whose timesheet was never opened isn't on My Timesheets, only those that were saved: open it on the iPhone or web app.
-- My Timesheets doesn't say when a booking changed after you signed: open the timesheet, which says so and lets you sign again.
 - Two saved timesheets for one pay run, for somebody who had another login before: both are listed, and the iPhone and web app show one.
   Open both to see which one is right (819).
 - Your own timesheet without a signal: its hours and pay show once there is one, and until then it may say "Loading bookings…"; the
