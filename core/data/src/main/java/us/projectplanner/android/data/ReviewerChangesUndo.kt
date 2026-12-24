@@ -72,7 +72,7 @@ class ReviewerChangesUndo(
         val done = engine.textConstant("TIMESHEET_REVIEWER_CANCEL_CHANGES_DONE_MESSAGE") ?: return ManagerSaveOutcome.RulesUnavailable
         return when (val undone = undo(session, request)) {
             is ReviewerUndoOutcome.Stopped -> undone.outcome
-            is ReviewerUndoOutcome.Done -> ManagerSaveOutcome.BookingChanged((listOf(done) + undone.refused).joinToString(" "))
+            is ReviewerUndoOutcome.Done -> ManagerSaveOutcome.BookingChanged((listOf(done) + undone.refused).joinToString(" "), complete = undone.refused.isEmpty())
         }
     }
 
