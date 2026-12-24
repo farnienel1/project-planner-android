@@ -29,8 +29,11 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import us.projectplanner.android.R
 import us.projectplanner.android.data.push.PushTestResult
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.claimEvidencePhotoStampTextEach
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.push.notificationPromptAsked
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -95,13 +98,14 @@ internal fun openNotificationSettings(context: Context) {
  * The push rows (parity A15, iOS `PushRegistrationStatus`): [tokenSuffix] the last six characters of this phone's FCM
  * token ("…abc123"), null when it has none; [savedOnAccount] whether it is in `pushTokens` on the signed-in account,
  * read from the server (null: not told yet or can't tell); [saveError] the last save's error; [checking] while a check
- * runs; [sending] while "Send test notification" runs (A19) and [testResult] what the last one came to (null: none
+ * runs; [lastSaved] when the token was last saved in this run of the app (null: not this session); [sending] while "Send test notification" runs (A19) and [testResult] what the last one came to (null: none
  * this visit).
  */
 data class PushCheckUi(
     val tokenSuffix: String? = null,
     val savedOnAccount: Boolean? = null,
     val saveError: String? = null,
+    val lastSaved: LastSavedText? = null,
     val checking: Boolean = false,
     val sending: Boolean = false,
     val testResult: PushTestResult? = null,
@@ -118,6 +122,22 @@ data class NotificationsCheckUi(
     val onCheckAgain: () -> Unit = {},
     val onSendTest: () -> Unit = {},
 )
+
+/** "Last saved": the rulebook's words for the moment, or that it could not word it. */
+sealed interface LastSavedText {
+    data class At(val text: String) : LastSavedText
+    data object RulesUnavailable : LastSavedText
+}
+
+/**
+ * [atMs] in the organisation's zone ("24 Dec 2026, 09:05"): `claimEvidencePhotoStampText`, the rulebook's one date and
+ * time text, as the sync list words when a change was queued. iOS `NotificationsCheckCard.lastSavedText` formats it in
+ * Swift with the phone's own zone. Null for a token not saved this session.
+ */
+internal suspend fun RulebookEngine.lastSavedText(atMs: Long?, timeZone: String): LastSavedText? {
+    if (atMs == null) return null
+    return claimEvidencePhotoStampTextEach(listOf(atMs), timeZone)?.single()?.let { LastSavedText.At(it) } ?: LastSavedText.RulesUnavailable
+}
 
 /** iOS `NotificationsCheckCard.savedText`, as a string resource and its argument. */
 internal fun savedOnAccountText(push: PushCheckUi): Pair<Int, String?> = when (push.savedOnAccount) {
@@ -153,10 +173,9 @@ internal fun pushTestText(result: PushTestResult?): Pair<Int, List<String>>? = w
 /**
  * iOS `NotificationsCheckCard` (parity A19, A15): "Permission" with Allowed / Not asked yet / Turned off in phone
  * settings (red, as iOS's `ok == false`), "Phone token" (Present …abc123 / Missing, red), "Saved to your account" (Yes /
- * No, red), "Send test notification" and "Check again" side by side with the test's result under them, "Open
+ * No, red), "Last saved" ([lastSavedText]), "Send test notification" and "Check again" side by side with the test's result under them, "Open
  * notification settings" when the permission is off (iOS shows its button only for `.denied`), and iOS's footer under
- * the card. Not shown: "Apple registration" (Android has no separate step: Firebase gives the token itself); "Last
- * saved" (a date and time: the rulebook has no formatter for one, known issue #166). Without the push rows ([push]
+ * the card. Not shown: "Apple registration" (Android has no separate step: Firebase gives the token itself). Without the push rows ([push]
  * null) one "later update" line stands in for them.
  */
 @Composable
@@ -199,6 +218,17 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
                 value = if (savedArg != null) stringResource(saved, savedArg) else stringResource(saved),
                 bad = push.savedOnAccount == false,
                 tag = "notificationsCheck.saved",
+            )
+            CardDivider()
+            CheckRow(
+                title = stringResource(R.string.notifications_check_last_saved),
+                value = when (val last = push.lastSaved) {
+                    is LastSavedText.At -> last.text
+                    LastSavedText.RulesUnavailable -> stringResource(R.string.engine_failed)
+                    null -> stringResource(R.string.notifications_check_not_this_session)
+                },
+                bad = false,
+                tag = "notificationsCheck.lastSaved",
             )
             CardDivider()
             // iOS: "Send test notification" on the left, "Check again" on the right.
@@ -262,12 +292,11 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
 /** One "title … value" row of the card (iOS `NotificationsCheckCard.row`): the value red when [bad]. */
 @Composable
 private fun CheckRow(title: String, value: String, bad: Boolean, tag: String) {
-    Row(
+    TwoSides(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
+        title = { Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) },
     ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp).weight(1f))
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,

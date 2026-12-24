@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.JobFormContext
@@ -42,6 +43,11 @@ import us.projectplanner.android.rulebook.jobFormDefaultEndDay
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.clients.ClientEditorController
+import us.projectplanner.android.ui.clients.signedInSubject
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.job
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -114,7 +120,7 @@ sealed interface JobFormUi {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobFormViewModel @Inject constructor(private val editor: JobEditor) : ViewModel() {
+class JobFormViewModel @Inject constructor(private val editor: JobEditor, private val clients: ClientEditing) : ViewModel() {
     private var engine: RulebookEngine? = null
     private var session: Session? = null
     private val state = MutableStateFlow<JobFormState>(JobFormState.Loading)
@@ -127,6 +133,10 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
     private val busy = MutableStateFlow(false)
     private val error = MutableStateFlow<JobFormError?>(null)
     private val _closed = MutableStateFlow(false)
+    private val _clientEditor = MutableStateFlow<ClientEditorController?>(null)
+
+    /** "Create client…": New Client over the form, once the form is open. */
+    val clientEditor: StateFlow<ClientEditorController?> = _clientEditor.asStateFlow()
 
     /** True once a save went through: the screen closes. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
@@ -180,6 +190,12 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
         engine = shared.engine
         creating.value = jobId == null
         officeSource.value = officePin(shared.engine, shared.listener, session)
+        _clientEditor.value = ClientEditorController(
+            clients, viewModelScope, session,
+            user = { signedInSubject(shared.engine, shared.listener, session) },
+            // iOS chooses the new client on a new job only (`CreateProjectView`, `CreateSmallWorksView`; not `EditProjectView`).
+            onCreated = { id -> if (jobId == null) edit { it.copy(clientId = id) } },
+        )
         val org = shared.organization(session)
         val catalogue = WorkCatalogueData(shared.engine, org, shared.listener, session, viewModelScope)
         val data = JobFormData(shared.engine, org, catalogue, session, kind, jobId, viewModelScope)
@@ -242,6 +258,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
         viewModelScope.launch {
             val outcome = editor.save(session, ready.context, form)
             busy.value = false
+            Feedback.saved(FeedbackOutcomes.job(outcome))
             when (outcome) {
                 // Firestore holds a queued save and sends it when it can; the job's page shows it at once (as iOS closes).
                 JobSaveOutcome.Saved, JobSaveOutcome.NothingChanged, is JobSaveOutcome.PendingSync -> _closed.value = true

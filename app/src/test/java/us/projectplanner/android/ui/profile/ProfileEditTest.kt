@@ -39,6 +39,16 @@ class ProfileEditTest {
         assertTrue(ProfileEdit(vat = SensitiveDraft(typed = "GB9")).billingDirty(profile()))
     }
 
+    /** Review of #718: the numbers could not be read, so a typed VAT must not be sent with a blank UTR beside it. */
+    @Test fun billingThatCouldNotBeReadIsNeverSaved() {
+        val unread = profile(vat = "", utr = "").copy(billingLoaded = false)
+        val typed = ProfileEdit(vat = SensitiveDraft(typed = "GB9"))
+        assertFalse(typed.billingDirty(unread))
+        assertFalse(typed.dirty(unread))
+        assertTrue("the mobile number still saves", typed.copy(mobile = "0711").dirty(unread))
+        assertTrue("the server's answer opens it", typed.billingDirty(unread.copy(billingLoaded = true)))
+    }
+
     @Test fun queuedValuesStandInForTheStoredOnes() {
         val edit = ProfileEdit(queued = QueuedValues(mobile = "0711", vat = "GB9", vatMasked = "•••GB9"))
         val p = profile()

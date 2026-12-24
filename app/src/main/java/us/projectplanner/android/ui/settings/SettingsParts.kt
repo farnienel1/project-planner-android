@@ -87,6 +87,7 @@ internal object SettingsText {
     /** iOS `PPNavyPageTitle`'s `.largeTitle` rounded bold (SettingsView.swift:243). */
     val LargeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
     val Title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+    val Title3 = TextStyle(fontSize = 20.sp, lineHeight = 25.sp)
     val Headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val Body = TextStyle(fontSize = 17.sp, lineHeight = 22.sp)
     val Subheadline = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)

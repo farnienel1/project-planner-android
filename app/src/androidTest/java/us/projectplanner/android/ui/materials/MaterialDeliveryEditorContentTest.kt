@@ -37,7 +37,7 @@ class MaterialDeliveryEditorContentTest {
         wholesalers = emptyList(),
     )
     private val ticked = SendListSelection(lineIds = setOf("m1"))
-    private val withOrder = SendEmailUi(typedMax = 3, typedMessage = "max", maySend = true, offlineAllowed = false)
+    private val withOrder = SendEmailUi(maySend = true, offlineAllowed = false)
     private val friday = DeliveryUi("2026-12-11T08:00:00.000Z", "2026-12-11", 480, "11 Dec 2026", "08:00", "Friday 11 December at 08:00")
 
     private val days = mutableListOf<String>()

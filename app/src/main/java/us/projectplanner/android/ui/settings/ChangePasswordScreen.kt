@@ -57,6 +57,7 @@ import us.projectplanner.android.rulebook.passwordPolicyError
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.auth.SignedOutNotice
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -72,6 +73,7 @@ class ChangePasswordViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val gate: OfflineGate,
     private val connectivity: Connectivity,
+    private val signedOutNotice: SignedOutNotice,
 ) : ViewModel() {
     private var session: Session? = null
     private var engine: RulebookEngine? = null
@@ -156,6 +158,8 @@ class ChangePasswordViewModel @Inject constructor(
         formState.update { it.copy(saving = true, problem = null, failure = null) }
         val generation = discards
         val result = auth.changePassword(start.current, start.new)
+        // An expired session has signed the person out: the sign-in page says why (iOS `sessionExpiredMessage`).
+        if (result is PasswordChangeResult.SessionExpired) signedOutNotice.say(result.message)
         // The person left while this was sending: the form is already empty, and nothing more is shown.
         if (generation != discards) return
         // iOS `ChangePasswordView`: `Feedback.saved(true)` / `saved(false)`.

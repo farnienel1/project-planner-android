@@ -50,6 +50,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,10 +159,30 @@ fun JobDetailScreen(
     onOpenTile: (JobTile) -> Unit,
     onOpenLocation: () -> Unit,
     onEdit: () -> Unit = {},
+    /** The section a notice opened this job for (iOS `WorkCatalogueDeepLink.pendingSection`), opened once. */
+    startTile: JobTile? = null,
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    OpenStartTile(ui, startTile, onOpenTile)
     JobDetailContent(ui, onBack, onOpenTile, onOpenLocation, onEdit)
+}
+
+/**
+ * Opens [tile] once, as soon as the job shows, if this person has that tile (the rulebook's tiles, [JobUi.Ready.tiles];
+ * iOS `applyCatalogueDeepLinkFocus` checks the same access). Back then shows the job, and nothing opens again.
+ */
+@Composable
+internal fun OpenStartTile(ui: JobUi, tile: JobTile?, onOpenTile: (JobTile) -> Unit) {
+    if (tile == null) return
+    var done by rememberSaveable { mutableStateOf(false) }
+    val tiles = (ui as? JobUi.Ready)?.tiles
+    LaunchedEffect(tiles != null) {
+        if (tiles != null && !done) {
+            done = true
+            if (tiles.any { it.tile == tile }) onOpenTile(tile)
+        }
+    }
 }
 
 /** The page for one state, with no live data (tests). */

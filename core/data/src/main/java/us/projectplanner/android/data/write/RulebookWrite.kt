@@ -104,6 +104,7 @@ object CreateDocumentFields {
         CreateDocumentBuilder.NOTIFICATION to setOf("notifications"),
         // 1.128.0 (web P222): one builder for both job kinds.
         CreateDocumentBuilder.JOB to setOf("projects", "smallWorks"),
+        CreateDocumentBuilder.CLIENT to setOf("clients"),
     )
 
     /**

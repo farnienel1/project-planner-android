@@ -184,6 +184,7 @@ The `release-build` job in `.github/workflows/build.yml` runs on every PR, besid
 | Permission | From | Why |
 |---|---|---|
 | `POST_NOTIFICATIONS` | `app/src/main/AndroidManifest.xml` | Showing pushes on Android 13 and later (wave 1 slice 6) |
+| `RECEIVE_BOOT_COMPLETED` | `app/src/main/AndroidManifest.xml` | The phone's own reminders (material cut-off, qualifications, deadlines) are set again after a restart (A77). Given at install, never asked; the reminders use an inexact alarm, so no exact-alarm permission |
 | `ACCESS_NETWORK_STATE` | `core/data` manifest; Firebase | The offline banner and queue (wave 1 slice 2) |
 | `INTERNET` | Firebase libraries | Every network call |
 | `WAKE_LOCK` | Firebase Messaging | Receiving a push while the phone sleeps |

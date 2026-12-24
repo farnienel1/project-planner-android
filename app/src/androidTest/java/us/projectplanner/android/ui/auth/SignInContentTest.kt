@@ -164,13 +164,13 @@ class SignInContentTest {
     }
 
     @Test fun thePasswordKeyboardsDoneKeySignsIn() {
-        val calls = show(SignInUi(email = "sam@example.com", password = "secret12"))
+        val calls = show(SignInUi(email = "sam@example.com", password = "secret12", ready = true))
         rule.onNodeWithTag("signIn.password").performImeAction()
         assertEquals(1, calls.signIns)
     }
 
     @Test fun theEyeIsANamedButtonThatShowsAndHidesThePassword() {
-        show(SignInUi(email = "sam@example.com", password = "secret12"))
+        show(SignInUi(email = "sam@example.com", password = "secret12", ready = true))
         rule.onNodeWithTag("signIn.showPassword").assert(hasRole(Role.Button)).assertContentDescriptionEquals("Show password").performClick()
         rule.onNodeWithTag("signIn.showPassword").assertContentDescriptionEquals("Hide password")
     }
@@ -182,6 +182,16 @@ class SignInContentTest {
             .assert(hasText("Sign In") or hasContentDescription("Sign In"))
             .performClick()
         assertEquals(0, calls.signIns)
+    }
+
+    @Test fun withNoInternetSignInIsOffAndSaysWhy() {
+        val calls = show(SignInUi(email = "sam@example.com", password = "secret12", ready = true, offlineMessage = "Connect to the internet to change this"))
+        rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsNotEnabled().performClick()
+        assertEquals(0, calls.signIns)
+        rule.onNodeWithText("Connect to the internet to change this").performScrollTo().assertIsDisplayed()
+        // The rest of the page still works.
+        rule.onNodeWithTag("signIn.forgotPassword").performScrollTo().performClick()
+        assertEquals(1, calls.forgots)
     }
 
     @Test fun anErrorIsShownAboveSignIn() {
@@ -200,7 +210,7 @@ class SignInContentTest {
     }
 
     @Test fun atTwiceTheFontSizeSignInAndForgotPasswordCanStillBeReachedAndPressed() {
-        val calls = show(SignInUi(email = "sam@example.com", password = "secret12"), largeFont = true)
+        val calls = show(SignInUi(email = "sam@example.com", password = "secret12", ready = true), largeFont = true)
         rule.onNodeWithTag("signIn.forgotPassword").scrollIntoReach().assertIsDisplayed().performClick()
         assertEquals(1, calls.forgots)
         rule.onNodeWithTag("signIn.signIn").scrollIntoReach().assertIsDisplayed().performClick()
@@ -218,7 +228,7 @@ class SignInContentTest {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             WindowCompat.setDecorFitsSystemWindows(window, false)
         }
-        val calls = show(SignInUi(email = "sam@example.com", password = "secret12"))
+        val calls = show(SignInUi(email = "sam@example.com", password = "secret12", ready = true))
         rule.onNodeWithTag("signIn.password").performClick()
         // Skipped only when no keyboard window at all comes up (nothing then covers the page).
         assumeTrue("No keyboard came up for the password field: ${layoutReport()}", awaitKeyboard(shown = true, timeoutMs = 15_000))
@@ -244,7 +254,7 @@ class SignInContentTest {
         val calls = Calls()
         rule.showUnderEachCondition(content = {
             SignInContent(
-                SignInUi(email = "sam@example.com", password = "secret12"),
+                SignInUi(email = "sam@example.com", password = "secret12", ready = true),
                 onEmail = {}, onPassword = {}, onSignIn = { calls.signIns++ }, onForgotPassword = { calls.forgots++ },
             )
         }) { condition ->
@@ -259,5 +269,17 @@ class SignInContentTest {
         }
         assertEquals(PhoneCondition.entries.size, calls.signIns)
         assertEquals(PhoneCondition.entries.size, calls.forgots)
+    }
+
+    @Test fun theOfflineLineIsReadableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            SignInContent(
+                SignInUi(offlineMessage = "Connect to the internet to change this"),
+                onEmail = {}, onPassword = {}, onSignIn = {}, onForgotPassword = {},
+            )
+        }) {
+            rule.onNodeWithText("Connect to the internet to change this").assertUsable()
+            rule.onNodeWithText("Connect to the internet to change this").assertStandsOutInDark(appInDarkMode = false)
+        }
     }
 }

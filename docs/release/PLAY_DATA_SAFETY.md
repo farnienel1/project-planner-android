@@ -139,6 +139,7 @@ The Data safety answers above rely on the app asking for no location, camera, mi
 | Permission | From | Why | Tag |
 |---|---|---|---|
 | `POST_NOTIFICATIONS` | `app/src/main/AndroidManifest.xml` :8 | Showing pushes on Android 13 and later, asked once signed in (`ui/push/PushTaps.kt` :191–195) | [Certain] |
+| `RECEIVE_BOOT_COMPLETED` | `app/src/main/AndroidManifest.xml` | The phone's own reminders are set again after a restart (A77); no data type on this form, nothing leaves the phone | [Certain] |
 | `ACCESS_NETWORK_STATE` | `core/data/src/main/AndroidManifest.xml` :5 | The offline banner and queue (wave 1 slice 2) | [Certain] |
 | `INTERNET` | Firebase libraries | Every network call | [Certain] |
 | `WAKE_LOCK`, `com.google.android.c2dm.permission.RECEIVE` | Firebase Messaging | Receiving pushes | [Certain] (merged release manifest, slice 1 CI) |

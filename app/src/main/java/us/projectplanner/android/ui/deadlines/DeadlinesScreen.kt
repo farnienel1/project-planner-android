@@ -56,6 +56,8 @@ import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.files.AttachAuditSheet
+import us.projectplanner.android.ui.files.rememberAttachmentPicker
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
@@ -92,7 +94,12 @@ private fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () ->
     when {
         c != null && form != null -> {
             BackHandler(onBack = c::closeForm)
-            DeadlineFormContent(form, c::closeForm, c::change, c::toggleStart, c::refreshForm, c::saveForm)
+            val picker = rememberAttachmentPicker(c::mayPick, c::pickFile, c::pickFailed)
+            var auditing by rememberSaveable { mutableStateOf(false) }
+            DeadlineFormContent(form, c::closeForm, c::change, c::toggleStart, c::refreshForm, c::saveForm, onFile = picker.files, onAudit = if (c.audits == null) null else ({ auditing = true }))
+            if (auditing) c.audits?.let { audits ->
+                AttachAuditSheet(audits.collectAsStateWithLifecycle().value, form.siteAudit?.id, stringResource(R.string.attach_audit_deadline_note), c::pickAudit) { auditing = false }
+            }
         }
         c != null && move != null -> {
             BackHandler(onBack = c::closeReschedule)

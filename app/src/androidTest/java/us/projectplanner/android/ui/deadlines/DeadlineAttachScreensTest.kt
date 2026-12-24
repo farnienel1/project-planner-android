@@ -1,0 +1,113 @@
+package us.projectplanner.android.ui.deadlines
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.AttachableAudit
+import us.projectplanner.android.data.AttachableAudits
+import us.projectplanner.android.data.DeadlineAudit
+import us.projectplanner.android.data.StoredUpload
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.files.AttachAuditContent
+import us.projectplanner.android.ui.files.PickedFile
+import us.projectplanner.android.ui.showUnderEachCondition
+import java.io.File
+
+/** Attaching a file and a site audit to a deadline (parity A43, known issues #155 and #604), as the owner taps it. */
+@RunWith(AndroidJUnit4::class)
+class DeadlineAttachScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val events = mutableListOf<String>()
+    private val file = PickedFile(UploadSource(File("plan.pdf"), "Riser plan.pdf", "application/pdf", photo = false), "application/pdf")
+    private val audits = AttachableAudits.Ready(listOf(
+        AttachableAudit("A-1", "Riser cupboard", "Snagging", "P104 High Street", "Mia Manager", 4, "11 Dec 2026"),
+        AttachableAudit("A-2", "Quality", "Quality", "P104 High Street", "Olly Operative", 1, "9 Dec 2026"),
+    ))
+
+    @Test fun aFileAndASiteAuditAreAttachedOnTheForm() {
+        var ui by mutableStateOf(DeadlineSample.form())
+        rule.setContent { DeadlineFormContent(ui, { events += "close" }, {}, {}, {}, { events += "save" }, onFile = { events += "file" }, onAudit = { events += "audit" }) }
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.audit"))
+        rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("None — tap to upload")
+        rule.onNodeWithTag("deadlineForm.audit.value", useUnmergedTree = true).assertTextEquals("None — tap to attach one")
+        rule.onNodeWithTag("deadlineForm.file").performClick()
+        rule.onNodeWithTag("deadlineForm.audit").performClick()
+        ui = ui.copy(picked = file, siteAudit = DeadlineAudit("A-1", "Riser cupboard"))
+        rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("Riser plan.pdf")
+        rule.onNodeWithTag("deadlineForm.audit.value", useUnmergedTree = true).assertTextEquals("Riser cupboard")
+        // While the file goes up the form can still be closed; nothing on it can be changed.
+        ui = ui.copy(busy = true, uploading = true)
+        rule.onNodeWithTag("deadlineForm.file").performClick()
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.close"))
+        rule.onNodeWithTag("deadlineForm.close").performClick()
+        assertEquals(listOf("file", "audit", "close"), events)
+        ui = ui.copy(uploading = false, stored = StoredUpload("p", "u"))
+        rule.onNodeWithTag("deadlineForm.close").performClick()
+        assertEquals("not while the deadline itself is saved", 3, events.size)
+    }
+
+    @Test fun oneSiteAuditIsChosen() {
+        var chosen by mutableStateOf<String?>(null)
+        var shown by mutableStateOf<AttachableAudits>(audits)
+        rule.setContent { AttachAuditContent(shown, chosen, "One per deadline", { chosen = it?.id }) { events += "done" } }
+        rule.onNodeWithText("Done").assertExists()
+        rule.onNodeWithTag("attachAudit.row.A-1").assertIsOff().performClick()
+        rule.onNodeWithTag("attachAudit.row.A-1").assertIsOn()
+        rule.onNodeWithText("Mia Manager · 4 items · 11 Dec 2026", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("attachAudit.row.A-2").performClick()
+        rule.onNodeWithTag("attachAudit.row.A-1").assertIsOff()
+        rule.onNodeWithText("Use this site audit").performClick()
+        rule.onNodeWithTag("attachAudit.row.A-2").performClick()
+        assertEquals(null, chosen)
+        assertEquals(listOf("done"), events)
+        shown = AttachableAudits.Ready(emptyList())
+        rule.onNodeWithText("Create a site audit on this job first, then attach it here.").assertExists()
+        shown = AttachableAudits.NotLoaded
+        rule.onNodeWithText("The site audits for this job haven't loaded yet. They appear when you're back online.").assertExists()
+        shown = AttachableAudits.RulesUnavailable
+        rule.onNodeWithTag("attachAudit.rulesUnavailable").assertExists()
+    }
+
+    @Test fun attachingStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(edit = true).copy(picked = file, siteAudit = DeadlineAudit("A-1", "Riser cupboard")), {}, {}, {}, {}, {}, onFile = {}, onAudit = {}) }) {
+            listOf("deadlineForm.file", "deadlineForm.audit").forEach { tag ->
+                rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun theAuditSheetStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { Surface(color = BottomSheetDefaults.ContainerColor) { AttachAuditContent(audits, "A-1", "One per deadline", {}) {} } }) {
+            listOf("attachAudit.row.A-1", "attachAudit.row.A-2").forEach { tag ->
+                rule.onNodeWithTag(tag).performScrollTo().assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            rule.onNodeWithTag("attachAudit.done").assertUsable()
+        }
+    }
+}

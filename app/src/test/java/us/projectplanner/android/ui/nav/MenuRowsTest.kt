@@ -1,8 +1,6 @@
 package us.projectplanner.android.ui.nav
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
 import us.projectplanner.android.ui.tabs.quickCreateTiles
@@ -10,7 +8,7 @@ import us.projectplanner.android.ui.tabs.quickCreateTiles
 /**
  * Which menu rows a person gets ([MenuCatalog.sectionsFor]) from the rulebook's answers: the main pages by
  * `navigationPages`, the others by `homeQuickActionChoices` (the contract's own answers for an admin, an Operatives
- * manager and an operative, `CrossPlatformContract.json`). No row opens a page Android has not built (Clients, Job types).
+ * manager and an operative, `CrossPlatformContract.json`).
  */
 class MenuRowsTest {
     private val everyPage = setOf("home", "projects", "smallWorks", "operatives", "annualLeave", "managers", "wholesalers", "subContractors", "settings", "help")
@@ -32,12 +30,12 @@ class MenuRowsTest {
 
     private fun rows(menu: MenuState.Ready) = MenuCatalog.sectionsFor(menu).flatMap { it.entries }.map { it.tag.removePrefix("menu.") }
 
-    /** iOS `MainMenuCatalog` in its order, less Clients and Job types (not built) and My qualifications (an operative's). */
+    /** iOS `MainMenuCatalog` in its order, less My qualifications (an operative's). */
     @Test fun anAdminsRowsInTheIphonesOrder() {
         assertEquals(
             listOf(
-                "projects", "smallWorks", "operatives", "managers", "annualLeave", "siteMap", "siteAudit", "timesheets",
-                "qualifications", "wholesalers", "materialCatalogue", "subcontractors",
+                "clients", "projects", "smallWorks", "operatives", "managers", "annualLeave", "siteMap", "siteAudit", "timesheets",
+                "qualifications", "jobTypes", "wholesalers", "materialCatalogue", "subcontractors",
                 "addUser", "manageUsers",
                 "settings", "help", "resetPassword",
             ),
@@ -49,7 +47,7 @@ class MenuRowsTest {
     @Test fun anOperativesManagerGetsAddUserAndNotManageUsers() {
         assertEquals(
             listOf(
-                "projects", "smallWorks", "operatives", "annualLeave", "siteAudit", "timesheets",
+                "clients", "projects", "smallWorks", "operatives", "annualLeave", "siteAudit", "timesheets",
                 "qualifications", "subcontractors",
                 "addUser",
                 "settings", "help", "resetPassword",
@@ -70,11 +68,12 @@ class MenuRowsTest {
         assertEquals(listOf("resetPassword"), rows(MenuState.Ready(emptySet(), operativeMode = false)))
     }
 
-    @Test fun clientsAndJobTypesHaveNoRowUntilTheirPagesAreBuilt() {
-        val shown = MenuCatalog.sectionsFor(admin).flatMap { it.entries }.mapNotNull { (it.target as? MenuTarget.Open)?.route }.toSet()
-        MenuCatalog.UNBUILT_ROUTES.forEach { assertFalse("$it shown", it in shown) }
-        // Their headers still have a title (a link can open them).
-        assertTrue(MenuCatalog.titleOf(Routes.CLIENTS) != null && MenuCatalog.titleOf(Routes.JOB_TYPES) != null)
+    /** Clients is for everybody above operative (`canOpenClients`), Job types for admins (`canOpenJobTypes`), as their tiles. */
+    @Test fun clientsAndJobTypesOpenTheirPages() {
+        fun routes(menu: MenuState.Ready) = MenuCatalog.sectionsFor(menu).flatMap { it.entries }.mapNotNull { (it.target as? MenuTarget.Open)?.route }.toSet()
+        assertEquals(setOf(Routes.CLIENTS, Routes.JOB_TYPES), routes(admin) intersect setOf(Routes.CLIENTS, Routes.JOB_TYPES))
+        assertEquals(setOf(Routes.CLIENTS), routes(operativesManager) intersect setOf(Routes.CLIENTS, Routes.JOB_TYPES))
+        assertEquals(emptySet<String>(), routes(operative) intersect setOf(Routes.CLIENTS, Routes.JOB_TYPES))
     }
 
     /** iOS `mainMenuRowMenuKeys` (Rulebook+MenuLabels.swift): each row's id in `MENU_ITEM_LABELS`. */

@@ -166,15 +166,6 @@ class ToolboxIssueRulesTest {
             assertEquals(sample.name(), sample.expected().getValue("signed").jsonPrimitive.int, answer?.signed)
             assertEquals(sample.name(), sample.expected().getValue("total").jsonPrimitive.int, answer?.total)
         }
-        samples("toolboxTalksToSign").forEach { sample ->
-            val input = sample.input()
-            assertEquals(
-                sample.name(), sample.expected().getValue("bannerCount").jsonPrimitive.int,
-                engine.toolboxTalksToSignBannerCount(
-                    input.objects("issues"), input.objects("signatures"), input.texts("personIds"), input.getValue("nowMs").jsonPrimitive.long, input.words("timeZone")!!,
-                ),
-            )
-        }
     }
 
     /** Every unsigned row on the job, and none on a job without any (iOS `pendingSignatureCount`). */

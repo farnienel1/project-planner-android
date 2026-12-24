@@ -178,24 +178,24 @@ class LeaveReportData(
             true -> flow { emit(ids.map { id -> engine.payProfilePath(session.organizationId, id) }) }.flatMapLatest { paths ->
                 if (paths.any { it == null }) flowOf<PayRead>(PayRead.RulesUnavailable)
                 else combine(
-                    combine(paths.map { listener.listenDocument(it!!) }) { it.toList() },
+                    listener.listenPayProfiles(paths.filterNotNull()),
                     flow { emit(false); delay(switchWaitMs); emit(true) },
                 ) { rows, waited ->
-                    // Read only once the server answered a path (iOS reads `.server`); a refused read counts as not read
-                    // (iOS `read: false`). While every path has only the phone's cache and none failed, wait up to
-                    // [switchWaitMs] for the server, then read as not read. The first document found is read by the
-                    // rulebook's `parsePayProfileDocument`, as Annual leave and My Profile (AGENTS.md Rule 0); with no
-                    // answer from the reader, "Couldn't load the rules" (known issue #111). Stricter than iOS, whose
-                    // `AnnualLeaveEmploymentModel` passes the raw document (`readPayProfileForLeave`) as `fields`
-                    // (proposal P167); the figures agree, since the rule reads only the three employment fields the
-                    // reader keeps.
-                    val read = rows.any { it.failedSources == 0 && !it.fromCache }
-                    val cacheOnly = rows.all { it.failedSources == 0 && it.fromCache }
-                    if (!read && cacheOnly && !waited) PayRead.Loading
-                    else {
-                        val stored = rows.firstNotNullOfOrNull { it.documents.firstOrNull() }
-                        if (stored == null) PayRead.On(read, null)
-                        else engine.parsePayProfileDocument(stored.id, stored.data)?.let { PayRead.On(read, it) } ?: PayRead.RulesUnavailable
+                    // Read only once the server answered (iOS reads `.server`); a read refused under the person's own id
+                    // counts as not read (iOS `read: false`). With only the phone's copy, wait up to [switchWaitMs] for the
+                    // server, then not read. The document is read by the rulebook's `parsePayProfileDocument`, as Annual
+                    // leave and My Profile (AGENTS.md Rule 0); with no answer from the reader, "Couldn't load the rules"
+                    // (known issue #111). Stricter than iOS, whose `AnnualLeaveEmploymentModel` passes the raw document
+                    // (`readPayProfileForLeave`) as `fields` (proposal P167); the figures agree, since the rule reads only
+                    // the three employment fields the reader keeps.
+                    when (val answer = payProfileAnswer(rows)) {
+                        PayProfileAnswer.Waiting -> if (waited) PayRead.On(read = false, profile = null) else PayRead.Loading
+                        PayProfileAnswer.Unread -> PayRead.On(read = false, profile = null)
+                        is PayProfileAnswer.Answered -> {
+                            val stored = answer.document
+                            if (stored == null) PayRead.On(read = true, profile = null)
+                            else engine.parsePayProfileDocument(stored.id, stored.data)?.let { PayRead.On(read = true, profile = it) } ?: PayRead.RulesUnavailable
+                        }
                     }
                 }
             }

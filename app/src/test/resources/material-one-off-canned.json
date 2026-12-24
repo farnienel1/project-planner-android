@@ -1,0 +1,706 @@
+{
+ "rulebook": "1.164.0",
+ "note": "Produced by running the packed canonical-business.js with node: each call is a function, the exact arguments Android passes and the rulebook answer. Used by MaterialSendListControllerTest.",
+ "calls": [
+  {
+   "function": "MATERIAL_ONE_OFF_NEEDS_NAME_MESSAGE",
+   "args": [],
+   "answer": "Add a name to include this email."
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "",
+    "one@other.test"
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "",
+    "one@other.test"
+   ],
+   "answer": true
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "One Off",
+    "one@other.test"
+   ],
+   "answer": {
+    "name": "One Off",
+    "email": "one@other.test"
+   }
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "One Off",
+    "one@other.test"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "One Off",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "One Off",
+    ""
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "Wrong Name",
+    "ONE@other.test"
+   ],
+   "answer": {
+    "name": "Wrong Name",
+    "email": "ONE@other.test"
+   }
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "Wrong Name",
+    "ONE@other.test"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "B",
+    "b@x.test"
+   ],
+   "answer": {
+    "name": "B",
+    "email": "b@x.test"
+   }
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "B",
+    "b@x.test"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "C",
+    "c@x.test"
+   ],
+   "answer": {
+    "name": "C",
+    "email": "c@x.test"
+   }
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "C",
+    "c@x.test"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "D",
+    "d@x.test"
+   ],
+   "answer": {
+    "name": "D",
+    "email": "d@x.test"
+   }
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "D",
+    "d@x.test"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialOneOffRecipient",
+   "args": [
+    "Sam Again",
+    "sam@supplies.test"
+   ],
+   "answer": {
+    "name": "Sam Again",
+    "email": "sam@supplies.test"
+   }
+  },
+  {
+   "function": "materialOneOffNeedsName",
+   "args": [
+    "Sam Again",
+    "sam@supplies.test"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [],
+    {
+     "id": "pending",
+     "name": "One Off",
+     "email": "one@other.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "pending",
+      "name": "One Off",
+      "email": "one@other.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [],
+    {
+     "id": "o1",
+     "name": "One Off",
+     "email": "one@other.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     }
+    ],
+    {
+     "id": "pending",
+     "name": "Wrong Name",
+     "email": "ONE@other.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "pending",
+      "name": "Wrong Name",
+      "email": "ONE@other.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     }
+    ],
+    {
+     "id": "o2",
+     "name": "Wrong Name",
+     "email": "ONE@other.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o2",
+      "name": "Wrong Name",
+      "email": "ONE@other.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     }
+    ],
+    {
+     "id": "pending",
+     "name": "B",
+     "email": "b@x.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "pending",
+      "name": "B",
+      "email": "b@x.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     }
+    ],
+    {
+     "id": "o2",
+     "name": "B",
+     "email": "b@x.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     }
+    ],
+    {
+     "id": "pending",
+     "name": "C",
+     "email": "c@x.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "pending",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     }
+    ],
+    {
+     "id": "o3",
+     "name": "C",
+     "email": "c@x.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    {
+     "id": "pending",
+     "name": "D",
+     "email": "d@x.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    "message": "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    {
+     "id": "o4",
+     "name": "D",
+     "email": "d@x.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    "message": "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    {
+     "id": "pending",
+     "name": "Sam Again",
+     "email": "sam@supplies.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     },
+     {
+      "id": "pending",
+      "name": "Sam Again",
+      "email": "sam@supplies.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "materialOneOffRecipientsWith",
+   "args": [
+    [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     }
+    ],
+    {
+     "id": "o5",
+     "name": "Sam Again",
+     "email": "sam@supplies.test"
+    },
+    {
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test",
+      "kim@another.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "o1",
+      "name": "One Off",
+      "email": "one@other.test"
+     },
+     {
+      "id": "o2",
+      "name": "B",
+      "email": "b@x.test"
+     },
+     {
+      "id": "o3",
+      "name": "C",
+      "email": "c@x.test"
+     },
+     {
+      "id": "o5",
+      "name": "Sam Again",
+      "email": "sam@supplies.test"
+     }
+    ],
+    "message": null
+   }
+  },
+  {
+   "function": "personSignatureName",
+   "args": [
+    {
+     "firstName": "Ada",
+     "surname": "Admin",
+     "displayName": "Ada A."
+    }
+   ],
+   "answer": "Ada Admin"
+  }
+ ]
+}

@@ -5,6 +5,9 @@ import androidx.compose.ui.test.assert
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -45,16 +48,6 @@ class NotificationsInboxContentTest {
         detail = null, createdAtMs = Instant.parse("2026-12-08T09:00:00Z").toEpochMilli(), isRead = false, destination = null,
     )
 
-    /** Known issue #37: Android has no Clients page, so a "New client" notice says where to look instead of doing nothing. */
-    @Test fun aNewClientNoticeSaysWhereToLook() {
-        var closed = 0
-        rule.showUnderEachCondition(content = { ClientsElsewhereDialog { closed++ } }) {
-            rule.onNodeWithText("Clients aren't on Android yet. To see this client, use the iPhone or web app.").assertTextNotCut()
-            rule.onNodeWithTag("notifications.clientsElsewhere.ok").assertUsable().performClick()
-        }
-        assertEquals(PhoneCondition.entries.size, closed)
-    }
-
     @Test fun rowsShowAndOpen() {
         val opened = mutableListOf<String>()
         rule.setContent { NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = {}, onOpen = { opened += it.id }) }
@@ -68,15 +61,36 @@ class NotificationsInboxContentTest {
      * row's time as `.abbreviated` / `.shortened` in British English, in the organisation's zone.
      */
     @Test fun theInboxLooksLikeTheIPhone() {
-        rule.setContent { NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = {}, onOpen = {}) }
+        var twentyFourHour by mutableStateOf(true)
+        rule.setContent { NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = {}, twentyFourHour = twentyFourHour, onOpen = {}) }
         rule.onNodeWithTag("notifications.title").assertTextEquals("Notifications")
+        // iOS: a sheet closed with "Done", no back chevron.
+        rule.onNodeWithTag("notifications.done").assertTextEquals("Done")
+        rule.onNodeWithTag("notifications.back").assertDoesNotExist()
         rule.onNodeWithTag("notifications.contentSheet").assertExists()
         rule.onNodeWithTag("notifications.row.n1.date", useUnmergedTree = true).assertTextEquals("8 Dec 2026 at 09:00")
+        // As the iPhone, the time follows the phone's 12 / 24-hour setting.
+        twentyFourHour = false
+        rule.onNodeWithTag("notifications.row.n1.date", useUnmergedTree = true).assertTextEquals("8 Dec 2026 at 9:00 am")
     }
 
     @Test fun anEmptyInboxSaysSo() {
         rule.setContent { NotificationsInboxContent(AccountLoad.Ready(emptyList()), "Europe/London", onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("notifications.empty").assertIsDisplayed()
+    }
+
+    /** A notice's job is being found, then either no rulebook answer, on a phone at each condition. */
+    @Test fun findingANoticesJobSaysSoAndCanBeLeft() {
+        var backs = 0
+        var unavailable by mutableStateOf(false)
+        rule.showUnderEachCondition(content = { NoticeJobContent(unavailable, onBack = { backs++ }) }) {
+            unavailable = false
+            rule.onNodeWithTag("noticeJob.loading").assertUsable()
+            unavailable = true
+            rule.onNodeWithText("Couldn't load the rules — try again").assertUsable()
+            rule.onNodeWithTag("noticeJob.back").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, backs)
     }
 
     private val toggle = NotificationToggle("bookedOntoJob", "Booked onto a job", "When you are booked", on = false)
@@ -206,7 +220,7 @@ class NotificationsInboxContentTest {
     }
 
     /**
-     * Launch checklist 6.7: the inbox at the largest text, in dark mode, on a small phone and all together: Back, the
+     * Launch checklist 6.7: the inbox at the largest text, in dark mode, on a small phone and all together: Done, the
      * title and a notification (its title, message and time drawn whole) can be reached and pressed.
      */
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
@@ -215,7 +229,7 @@ class NotificationsInboxContentTest {
         rule.showUnderEachCondition(content = {
             NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = { backs++ }, onOpen = { opened += it.id })
         }) { condition ->
-            rule.onNodeWithTag("notifications.back").assertUsable().performClick()
+            rule.onNodeWithTag("notifications.done").assertUsable().performClick()
             rule.onNodeWithTag("notifications.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("notifications.page").performScrollToNode(hasTestTag("notifications.row.n1"))
             rule.onNodeWithTag("notifications.row.n1").assertUsable().performClick()

@@ -1,0 +1,103 @@
+package us.projectplanner.android.ui.clients
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.JobTypeSave
+import us.projectplanner.android.data.JobTypesEditing
+import us.projectplanner.android.data.Session
+
+/** "Add New Job Type" and a row's Delete: what the page shows for each answer. The writes are `JobTypesEditorTest`'s. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class JobTypesControllerTest {
+    private class FakeEditing : JobTypesEditing {
+        override val connection = MutableStateFlow(true)
+        var blockedAnswer: JobTypeSave? = null
+        val answers = ArrayDeque<JobTypeSave>()
+        val calls = mutableListOf<String>()
+        override suspend fun blocked(): JobTypeSave? = blockedAnswer
+        override suspend fun add(session: Session, name: String): JobTypeSave { calls += "add $name"; return answers.removeFirst() }
+        override suspend fun remove(session: Session, name: String): JobTypeSave { calls += "remove $name"; return answers.removeFirst() }
+    }
+
+    private val session = Session(
+        uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation",
+        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+
+    private fun TestScope.controller(editing: FakeEditing) = JobTypesController(editing, backgroundScope, session)
+
+    @Test fun aSavedNameClosesTheForm() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += JobTypeSave.Saved }
+        val c = controller(editing)
+        c.openAdd()
+        assertFalse("greyed out without a name", c.ui.value.canAdd)
+        c.type("Roofing")
+        c.add()
+        assertEquals(listOf("add Roofing"), editing.calls)
+        assertNull(c.ui.value.adding)
+        assertNull(c.ui.value.addProblem)
+    }
+
+    @Test fun aNameThatIsThereSaysSoUntilItIsChanged() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing().apply { answers += JobTypeSave.NothingToSave })
+        c.openAdd()
+        c.type("cat a")
+        c.add()
+        assertEquals("cat a", c.ui.value.adding)
+        assertEquals(JobTypeProblem.AlreadyThere, c.ui.value.addProblem)
+        c.type("cat c")
+        assertNull(c.ui.value.addProblem)
+    }
+
+    @Test fun aRefusedNameStaysInTheForm() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing().apply { answers += JobTypeSave.Failed("You don't have permission"); answers += JobTypeSave.RulesUnavailable })
+        c.openAdd()
+        c.type("Roofing")
+        c.add()
+        assertEquals("Roofing" to JobTypeProblem.Message("You don't have permission"), c.ui.value.adding to c.ui.value.addProblem)
+        c.add()
+        assertEquals(JobTypeProblem.RulesUnavailable, c.ui.value.addProblem)
+    }
+
+    @Test fun offlineNothingCanBeAddedOrRemoved() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { blockedAnswer = JobTypeSave.OnlineOnly("Connect to the internet to change this") }
+        val c = controller(editing)
+        assertEquals("Connect to the internet to change this", c.ui.value.blocked)
+        c.openAdd()
+        assertNull(c.ui.value.adding)
+        c.remove("CAT A")
+        assertTrue(editing.calls.isEmpty())
+        editing.blockedAnswer = null
+        editing.connection.value = false
+        assertNull("asked again when the connection changes", c.ui.value.blocked)
+        assertTrue(c.ui.value.canChange)
+    }
+
+    @Test fun aRemovedNameSaysNothingAndARefusalSaysWhy() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply {
+            answers += JobTypeSave.Saved
+            answers += JobTypeSave.NothingToSave // somebody else took it off meanwhile
+            answers += JobTypeSave.Failed("You don't have permission")
+        }
+        val c = controller(editing)
+        c.remove("Roofing")
+        assertNull(c.ui.value.removeProblem)
+        c.remove("Roofing")
+        assertNull(c.ui.value.removeProblem)
+        c.remove("Heritage")
+        assertEquals(JobTypeProblem.Message("You don't have permission"), c.ui.value.removeProblem)
+        c.dismissRemoveProblem()
+        assertNull(c.ui.value.removeProblem)
+        assertTrue(c.ui.value.canChange)
+        assertEquals(listOf("remove Roofing", "remove Roofing", "remove Heritage"), editing.calls)
+    }
+}

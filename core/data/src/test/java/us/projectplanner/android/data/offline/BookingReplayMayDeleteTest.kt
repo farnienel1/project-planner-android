@@ -211,4 +211,48 @@ class BookingReplayMayDeleteTest {
         context.closed(second)
         assertNull(context.current("o1", "u1"))
     }
+
+    // MARK: - A queued Replace (iOS `FirebaseBackend.replaceBookingOffline` passes `offlineDeleteAllowed` for each booking)
+
+    private val replaces = mutableListOf<JsonObject>()
+
+    private val replaceEngine = CannedEngine(
+        engine.answers + ("offlineReplaceReplayDecision" to { a: JsonArray ->
+            replaces += a[0].jsonObject
+            cannedEditRules.getValue("offlineReplaceReplayDecision")(a)
+        }),
+    )
+
+    private fun TestScope.replaceReplayer() = OutboxReplayer(
+        store, FirestoreWriter(replaceEngine, sink, PendingWrites(), waitMillis = 1_000), replaceEngine, backgroundScope, context = context,
+    ) { 42L }
+
+    private fun replacedMayDelete(): JsonElement? = (replaces.last()["replaced"] as JsonArray).single().jsonObject["mayDelete"]
+
+    @Test fun aReplaceOfABookingThePersonMayNoLongerDeleteIsRefusedWhole() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf("someone-else"))), emptyList())))
+        sink.docs["organizations/o1/bookings/old1"] = labour()
+        store.enqueueBookingReplace(replaceEntry())
+        val r = replaceReplayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertEquals(JsonPrimitive(false), replacedMayDelete())
+        assertEquals(REPLACE_REFUSED, r.refused.value.single().message)
+        // Both bookings are as they were: the old one stays, the new one was never made.
+        assertEquals(setOf("organizations/o1/bookings/old1"), sink.docs.keys)
+    }
+
+    @Test fun aReplaceByTheJobsManagerGoesAheadAndAnUnloadedJobIsLeftToTheRules() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf("u1"))), emptyList())))
+        sink.docs["organizations/o1/bookings/old1"] = labour()
+        store.enqueueBookingReplace(replaceEntry())
+        assertEquals(ReplayReport(1, 0, 0), replaceReplayer().replay("u1"))
+        assertEquals(JsonPrimitive(true), replacedMayDelete())
+        assertFalse("organizations/o1/bookings/old1" in sink.docs)
+
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), emptyList(), emptyList())))
+        sink.docs["organizations/o1/bookings/old2"] = labour()
+        store.enqueueBookingReplace(replaceEntry(newId = "new2", replaced = listOf(ReplacedBookingPayload("bookings", "old2", "fp1"))))
+        assertEquals(ReplayReport(1, 0, 0), replaceReplayer().replay("u1"))
+        assertNull(replacedMayDelete())
+    }
 }

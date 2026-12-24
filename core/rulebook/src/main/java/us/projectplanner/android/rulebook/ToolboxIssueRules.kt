@@ -246,7 +246,8 @@ data class ToolboxScheduledTalks(val title: String, val emptyText: String, val r
 /**
  * `toolboxScheduledTalks({ issues, talks, ramsDocuments, nowMs, timeZone })`: the talks still waiting for their time, the
  * soonest first. Every issue not among them has been issued: nobody is asked to sign, counted or reminded for a
- * scheduled one (RULEBOOK §39). The lists are the health & safety reader's rows.
+ * scheduled one (RULEBOOK §39). The lists are the health & safety reader's rows; [libraryTalks] the built-in talks behind
+ * them ([toolboxLibraryTalks]), for their names.
  */
 suspend fun RulebookEngine.toolboxScheduledTalks(
     issues: List<JsonObject>,
@@ -254,10 +255,11 @@ suspend fun RulebookEngine.toolboxScheduledTalks(
     ramsDocuments: List<JsonObject>,
     nowMs: Long,
     timeZone: String,
+    libraryTalks: List<JsonObject> = emptyList(),
 ): ToolboxScheduledTalks? {
     val input = JsonObject(mapOf(
         "issues" to JsonArray(issues), "talks" to JsonArray(talks), "ramsDocuments" to JsonArray(ramsDocuments),
-        "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
+        "libraryTalks" to JsonArray(libraryTalks), "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
     ))
     val answer = call("toolboxScheduledTalks", args(input)).valueOrNull() as? JsonObject ?: return null
     return ToolboxScheduledTalks(
@@ -296,25 +298,6 @@ suspend fun RulebookEngine.toolboxTalkSignOffTotals(issues: List<JsonObject>, si
     val input = JsonObject(mapOf("issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "nowMs" to JsonPrimitive(nowMs)))
     val answer = call("toolboxTalkSignOffTotals", args(input)).valueOrNull() as? JsonObject ?: return null
     return ToolboxSignOffTotals(answer["signed"].longOrNull()?.toInt() ?: return null, answer["total"].longOrNull()?.toInt() ?: return null)
-}
-
-/**
- * `toolboxTalksToSign({ issues, signatures, personIds, nowMs, timeZone }).bannerCount`: the iPhone's banner and tab count,
- * "N toolbox talks to sign". [personIds] is every id the person goes by. It also counts a talk still scheduled
- * (RULEBOOK §39: an open owner question of 23 Dec 2026), so it can be more than the talks listed.
- */
-suspend fun RulebookEngine.toolboxTalksToSignBannerCount(
-    issues: List<JsonObject>,
-    signatures: List<JsonObject>,
-    personIds: List<String>,
-    nowMs: Long,
-    timeZone: String,
-): Int? {
-    val input = JsonObject(mapOf(
-        "issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "personIds" to strings(personIds),
-        "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
-    ))
-    return (call("toolboxTalksToSign", args(input)).valueOrNull() as? JsonObject)?.get("bannerCount").longOrNull()?.toInt()
 }
 
 // MARK: - The writes

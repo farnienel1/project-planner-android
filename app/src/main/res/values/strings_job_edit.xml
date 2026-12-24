@@ -43,6 +43,8 @@
     <string name="job_form_project_duration">Project duration: %1$s</string>
     <string name="job_form_section_classification">Classification</string>
     <string name="job_form_client">Client</string>
+    <string name="job_form_create_client">Create client…</string>
+    <string name="job_form_manage_job_types">Manage job types…</string>
     <string name="job_form_choose_client">Choose a client</string>
     <string name="job_form_job_type_optional">Job type · Optional</string>
     <string name="job_form_select_job_type">Select job type</string>

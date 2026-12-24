@@ -25,6 +25,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.scrollIntoReach
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * The password reset page (iOS `PasswordResetView`) for fixed states: no view model and no Firebase. The states are
@@ -97,7 +101,7 @@ class PasswordResetContentTest {
     }
 
     @Test fun aFormProblemIsShownUnderTheField() {
-        show(ResetUi(error = AuthFormValidation.EMAIL_INVALID), email = "sam@")
+        show(ResetUi(error = "Please add a valid email address."), email = "sam@")
         rule.onNodeWithTag("passwordReset.error").assertIsDisplayed().assertTextContains("Please add a valid email address.")
         rule.onNodeWithTag("passwordReset.sendResetLink").assertIsEnabled()
     }
@@ -142,4 +146,17 @@ class PasswordResetContentTest {
     }
 
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
+    @Test fun theFormStaysUsableUnderEachCondition() {
+        var sends = 0
+        rule.showUnderEachCondition(content = {
+            PasswordResetContent(ResetUi(error = "Please add a valid email address."), "sam@", onEmailChange = {}, onSend = { sends++ }, onClose = {})
+        }) {
+            rule.onNodeWithTag("passwordReset.cancel").assertUsable()
+            rule.onNodeWithTag("passwordReset.emailAddress").assertUsable()
+            rule.onNodeWithTag("passwordReset.error").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("passwordReset.sendResetLink").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, sends)
+    }
 }

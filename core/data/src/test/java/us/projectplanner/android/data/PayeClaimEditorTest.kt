@@ -119,7 +119,8 @@ class PayeClaimEditorTest {
         "claimEvidenceRemoved" to { a -> JsonArray(a[0].jsonArray.filter { it !in a[1].jsonArray }) },
         "payeClaimEvidenceToDelete" to { a -> JsonArray(a[0].jsonArray.map { it.jsonObject["path"]!! }) },
         "canWritePayeClaim" to { a -> JsonPrimitive(a[0].jsonPrimitive.content == a[1].jsonObject["userId"]!!.jsonPrimitive.content) },
-        "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"], "userName" to a[0].jsonObject["userName"], "generatedBy" to "u1") },
+        "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"], "userName" to a[0].jsonObject["userName"], "companyName" to a[0].jsonObject["companyName"], "generatedBy" to "u1") },
+        "parseOrganizationName" to { a -> a[0].jsonObject["name"] ?: JsonNull },
         "parsePayeClaimReportDocument" to { a -> obj("id" to a[0], "userName" to a[1].jsonObject["userName"]) },
         // timesheetNotices.ts `personSignatureName`: first name and surname, else the email.
         "personSignatureName" to { a ->
@@ -443,6 +444,19 @@ class PayeClaimEditorTest {
         assertEquals("pat@example.test", fields["userName"])
         assertEquals(listOf(path), r.reader.asked)
         assertEquals("new1", ((outcome as ClaimReportOutcome.Saved).report["id"] as JsonPrimitive).content)
+    }
+
+    /** The saved report is a frozen copy: it names the company as its record does now, not as the session opened with. */
+    @Test
+    fun theReportNamesTheCompanyFromItsRecordElseTheSession() = runTest {
+        suspend fun company(read: DocumentRead): Any? {
+            val r = rig()
+            r.reader.answer = read
+            r.editor.saveReport(session, "expense", obj("id" to "u1", "email" to "pat@example.test"), "GBP", "2026-11-25", "2026-12-24", emptyList())
+            return r.sink.sets.single().second["companyName"]
+        }
+        assertEquals("Acme Renamed", company(DocumentRead.Found(mapOf("name" to "Acme Renamed"), fromCache = false)))
+        assertEquals("Acme", company(DocumentRead.Failed(IllegalStateException("offline"))))
     }
 
     @Test

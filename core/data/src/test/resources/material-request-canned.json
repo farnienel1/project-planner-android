@@ -77,7 +77,47 @@
   "saved": [
    "sam@supplies.test",
    "jo@supplies.test"
-  ]
+  ],
+  "drum": {
+   "id": "m3",
+   "projectId": "j1",
+   "quantity": 2,
+   "unit": "Drum",
+   "orderUnit": "Drum",
+   "contentAmount": 50,
+   "contentMeasure": "m",
+   "quantityText": "2no 50m drums",
+   "material": "Cable",
+   "addedBy": "",
+   "addedByUserId": null,
+   "addedAtMs": null,
+   "editedBy": null,
+   "editedByUserId": null,
+   "editedAtMs": null,
+   "dayKey": "2026-12-10",
+   "dateMs": 1796904000000,
+   "status": "draft",
+   "catalogueItemId": null,
+   "brand": "N/A",
+   "productCode": "P1",
+   "category": null,
+   "size": null,
+   "length": null,
+   "lengthUnit": null,
+   "websiteURL": null,
+   "notes": null,
+   "lastSentAtMs": null,
+   "lastSentRequestType": null,
+   "createdAtMs": null,
+   "updatedAtMs": null
+  },
+  "user": {
+   "displayName": "Ada A.",
+   "firstName": "Ada",
+   "surname": "Admin",
+   "email": "ada@org.test",
+   "mobileNumber": "07700 900999"
+  }
  },
  "calls": [
   {
@@ -477,6 +517,336 @@
      }
     ],
     "materialsDate": 1796860800000
+   }
+  },
+  {
+   "function": "personSignatureName",
+   "args": [
+    {
+     "displayName": "Ada A.",
+     "firstName": "Ada",
+     "surname": "Admin",
+     "email": "ada@org.test",
+     "mobileNumber": "07700 900999"
+    }
+   ],
+   "answer": "Ada Admin"
+  },
+  {
+   "function": "materialSendLineQuantityFields",
+   "args": [
+    {
+     "quantity": 2,
+     "unit": "Length",
+     "orderUnit": "Length",
+     "contentAmount": null,
+     "contentMeasure": null,
+     "quantityText": "2no lengths"
+    }
+   ],
+   "answer": {
+    "quantity": 2,
+    "unit": "Length",
+    "orderUnit": "Length",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "quantityText": "2no lengths"
+   }
+  },
+  {
+   "function": "materialSendLineQuantityFields",
+   "args": [
+    {
+     "quantity": 10,
+     "unit": "Number",
+     "orderUnit": "Each",
+     "contentAmount": null,
+     "contentMeasure": null,
+     "quantityText": "10no"
+    }
+   ],
+   "answer": {
+    "quantity": 10,
+    "unit": "Number",
+    "orderUnit": "Each",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "quantityText": "10no"
+   }
+  },
+  {
+   "function": "materialSendLineQuantityFields",
+   "args": [
+    {
+     "quantity": 2,
+     "unit": "Drum",
+     "orderUnit": "Drum",
+     "contentAmount": 50,
+     "contentMeasure": "m",
+     "quantityText": "2no 50m drums"
+    }
+   ],
+   "answer": {
+    "quantity": 2,
+    "unit": "Drum",
+    "lengthDisplay": "50 m",
+    "orderUnit": "Drum",
+    "contentAmount": 50,
+    "contentMeasure": "m",
+    "quantityText": "2no 50m drums"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "connection",
+     "isOnline": true,
+     "retriesSoFar": 0,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "retry",
+    "afterSeconds": 0.5
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "connection",
+     "isOnline": true,
+     "retriesSoFar": 1,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "retry",
+    "afterSeconds": 1.5
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "connection",
+     "isOnline": true,
+     "retriesSoFar": 2,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "offline"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "connection",
+     "isOnline": false,
+     "retriesSoFar": 0,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "offline"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "connection",
+     "isOnline": false,
+     "retriesSoFar": 1,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "offline"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "connection",
+     "isOnline": false,
+     "retriesSoFar": 2,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "offline"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "unconfirmed",
+     "isOnline": true,
+     "retriesSoFar": 0,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "retry",
+    "afterSeconds": 0.5
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "unconfirmed",
+     "isOnline": true,
+     "retriesSoFar": 1,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "unconfirmed"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "unconfirmed",
+     "isOnline": true,
+     "retriesSoFar": 2,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "unconfirmed"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "unconfirmed",
+     "isOnline": false,
+     "retriesSoFar": 0,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "unconfirmed"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "unconfirmed",
+     "isOnline": false,
+     "retriesSoFar": 1,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "unconfirmed"
+   }
+  },
+  {
+   "function": "materialSendRetryStep",
+   "args": [
+    {
+     "failure": "unconfirmed",
+     "isOnline": false,
+     "retriesSoFar": 2,
+     "hasRequestId": true
+    }
+   ],
+   "answer": {
+    "action": "stop",
+    "reason": "unconfirmed"
+   }
+  },
+  {
+   "function": "materialSendRecordCreateFields",
+   "args": [
+    {
+     "id": "r1",
+     "projectId": "j1",
+     "requestType": "order",
+     "sentAt": 1796900000000,
+     "sentBy": "Ada Admin",
+     "recipients": [
+      {
+       "name": "Sam",
+       "email": "sam@supplies.test",
+       "wholesalerName": "TEST-Supplies"
+      },
+      {
+       "name": "One Off",
+       "email": "One@Other.test",
+       "wholesalerName": null
+      }
+     ],
+     "lines": [
+      {
+       "materialId": "m3",
+       "name": "Cable",
+       "quantity": 2,
+       "unit": "Drum",
+       "brand": "N/A",
+       "productCode": "P1",
+       "lengthDisplay": "50 m",
+       "orderUnit": "Drum",
+       "contentAmount": 50,
+       "contentMeasure": "m",
+       "quantityText": "2no 50m drums"
+      }
+     ],
+     "materialsDate": 1796860800000,
+     "deliveryRequiredAt": 1796976000000
+    }
+   ],
+   "answer": {
+    "id": "r1",
+    "projectId": "j1",
+    "requestType": "Order",
+    "sentAt": 1796900000000,
+    "sentBy": "Ada Admin",
+    "recipients": [
+     {
+      "name": "Sam",
+      "email": "sam@supplies.test",
+      "wholesalerName": "TEST-Supplies"
+     },
+     {
+      "name": "One Off",
+      "email": "One@Other.test"
+     }
+    ],
+    "lines": [
+     {
+      "materialId": "m3",
+      "name": "Cable",
+      "quantity": 2,
+      "unit": "Drum",
+      "brand": "N/A",
+      "productCode": "P1",
+      "lengthDisplay": "50 m",
+      "quantityText": "2no 50m drums"
+     }
+    ],
+    "materialsDate": 1796860800000,
+    "deliveryRequiredAt": 1796976000000
    }
   }
  ]

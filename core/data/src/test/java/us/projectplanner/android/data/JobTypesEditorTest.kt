@@ -1,0 +1,141 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+
+/**
+ * Adding and removing a job type ([JobTypesEditor], parity A45) against canned rulebook answers: the list as stored at the
+ * moment of the save goes to `jobTypesChangeWriteFields`, and its answer alone is written. The real engine is
+ * `ClientsJobTypesRulesTest`, web's security rules `ClientsJobTypesRulesEmulatorTest` (emulator).
+ */
+class JobTypesEditorTest {
+    private val asked = mutableListOf<JsonArray>()
+    private val path = "organizations/org1/settings/jobTypes"
+
+    private fun json(text: String) = Json.parseToJsonElement(text)
+    private fun obj(text: String): JsonObject = json(text).jsonObject
+
+    /** The rulebook's answers, by its arguments, for the two changes these tests make. */
+    private val changes: Map<JsonElement, JsonElement> = mapOf(
+        json("""[["CAT A"],{"add":["Roofing"],"remove":[]}]""") to obj("""{"set":{"jobTypes":["CAT A","Roofing"]}}"""),
+        json("""[["CAT A","Heritage"],{"add":["Roofing"],"remove":[]}]""") to obj("""{"set":{"jobTypes":["CAT A","Heritage","Roofing"]}}"""),
+        json("""[[],{"add":["Roofing"],"remove":[]}]""") to obj("""{"set":{"jobTypes":["Roofing"]}}"""),
+        json("""[["CAT A"],{"add":[],"remove":["CAT A"]}]""") to obj("""{"set":{"jobTypes":[]}}"""),
+    )
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+        "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive(OFFLINE) },
+        "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to { _ -> JsonPrimitive(NO_PERMISSION) },
+        "JOB_TYPES_DOCUMENT_ID" to { _ -> JsonPrimitive("jobTypes") },
+        "parseJobTypesDocument" to { a -> JsonObject(mapOf("jobTypes" to ((a[0] as? JsonObject)?.get("jobTypes") ?: JsonArray(emptyList())))) },
+        "jobTypesChangeWriteFields" to { a -> asked += a; changes[a] ?: JsonNull },
+    )
+
+    private val session = Session(
+        uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation",
+        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+
+    private fun editor(sink: FakeSink, rules: Map<String, (JsonArray) -> JsonElement> = this.rules, online: Boolean = true): JobTypesEditor {
+        val engine = CannedEngine(rules)
+        return JobTypesEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(engine), MutableStateFlow(online))
+    }
+
+    private fun stored(vararg names: String) = FakeSink().apply { docs[path] = JsonObject(mapOf("jobTypes" to JsonArray(names.map(::JsonPrimitive)))) }
+
+    @Test fun aNameIsAddedToTheStoredListAlone() = runTest {
+        val sink = stored("CAT A")
+        assertEquals(JobTypeSave.Saved, editor(sink).add(session, "Roofing"))
+        val (at, fields) = sink.committedUpdates.single()
+        assertEquals(path, at)
+        assertEquals(setOf("jobTypes", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+        assertEquals(listOf("CAT A", "Roofing"), fields["jobTypes"])
+    }
+
+    @Test fun aNameIsRemoved() = runTest {
+        val sink = stored("CAT A")
+        assertEquals(JobTypeSave.Saved, editor(sink).remove(session, "CAT A"))
+        assertEquals(emptyList<Any>(), sink.committedUpdates.single().second["jobTypes"])
+    }
+
+    /** A company whose list was never saved: the document is made, with the company it belongs to. */
+    @Test fun theFirstNameMakesTheDocument() = runTest {
+        val sink = FakeSink()
+        assertEquals(JobTypeSave.Saved, editor(sink).add(session, "Roofing"))
+        val (at, fields) = sink.committed.single().single()
+        assertEquals(path, at)
+        assertEquals("org1", fields!!["organizationId"])
+        assertEquals(listOf("Roofing"), fields["jobTypes"])
+        assertEquals("u1", fields["updatedBy"])
+    }
+
+    @Test fun aNameSomebodyElseSavedMeanwhileStays() = runTest {
+        val sink = stored("CAT A")
+        sink.beforeTransaction = { sink.docs[path] = obj("""{"jobTypes":["CAT A","Heritage"]}""") }
+        assertEquals(JobTypeSave.Saved, editor(sink).add(session, "Roofing"))
+        assertEquals(listOf("CAT A", "Heritage", "Roofing"), sink.committedUpdates.single().second["jobTypes"])
+    }
+
+    @Test fun nothingToChangeWritesNothing() = runTest {
+        val sink = stored("CAT A")
+        assertEquals(JobTypeSave.NothingToSave, editor(sink).add(session, "cat a"))
+        assertEquals(JobTypeSave.NothingToSave, editor(sink).remove(session, "Roofing"))
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    /** The commit was saved and its answer lost: Firestore runs it again, finds the name there, and that is still a save. */
+    @Test fun aSaveRunTwiceIsStillSaved() = runTest {
+        val sink = stored("CAT A")
+        sink.lostReplies += null
+        sink.beforeTransaction = { run -> if (run == 2) sink.docs[path] = obj("""{"jobTypes":["CAT A","Roofing"]}""") }
+        assertEquals(JobTypeSave.Saved, editor(sink).add(session, "Roofing"))
+        assertEquals(2, sink.transactionRuns)
+        assertEquals(json("""["CAT A","Roofing"]"""), asked.last()[0].jsonArray)
+    }
+
+    @Test fun offlineNothingIsWritten() = runTest {
+        val sink = stored("CAT A")
+        val editor = editor(sink, online = false)
+        assertEquals(JobTypeSave.OnlineOnly(OFFLINE), editor.blocked())
+        assertEquals(JobTypeSave.OnlineOnly(OFFLINE), editor.add(session, "Roofing"))
+        assertEquals(JobTypeSave.OnlineOnly(OFFLINE), editor.remove(session, "CAT A"))
+        assertEquals(0, sink.transactionRuns)
+    }
+
+    @Test fun theServersRefusalIsInTheRulebooksWords() = runTest {
+        val sink = stored("CAT A").apply { transactionErrors += Refusal("permission-denied") }
+        assertEquals(JobTypeSave.Failed(NO_PERMISSION), editor(sink).add(session, "Roofing"))
+    }
+
+    @Test fun withoutAnAnswerNothingIsWritten() = runTest {
+        for (silent in listOf("offlineAvailability", "JOB_TYPES_DOCUMENT_ID", "parseJobTypesDocument", "jobTypesChangeWriteFields", "syncWriteAllowed", "writeMetadataFields")) {
+            val sink = stored("CAT A")
+            assertEquals(silent, JobTypeSave.RulesUnavailable, editor(sink, rules - silent).add(session, "Roofing"))
+            assertTrue(silent, sink.committedUpdates.isEmpty())
+        }
+    }
+
+    private companion object {
+        const val OFFLINE = "Connect to the internet to change this"
+        const val NO_PERMISSION = "You don't have permission"
+    }
+}

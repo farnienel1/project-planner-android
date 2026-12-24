@@ -157,6 +157,36 @@ class MaterialsDataTest {
         assertNull(m.dayLines.last().sentDaysAgo)
     }
 
+    /** `canManageMaterialLine`: an admin any line; an operative only the ones they added. */
+    @Test fun whoMayChangeEachLine() = runTest(timeout = 120.seconds) {
+        assertEquals(listOf(true, true), materials("ada").dayLines.map { it.mayManage })
+        val session = session("ollie")
+        val theirs = Listener(stored + ("materials" to listOf(
+            line("m-own", "job1", "2026-12-08", "Glue", "2026-12-03T09:00:00Z", "addedByUserId" to "ollie", "addedBy" to "Ollie Op"),
+            line("m-older", "job1", "2026-12-08", "Tape", "2026-12-02T09:00:00Z", "addedBy" to "Ollie Op"),
+            line("m-adas", "job1", "2026-12-08", "Cable", "2026-12-01T09:00:00Z"),
+        )))
+        val org = OrganizationData(engine, theirs, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val m = ready(JobMaterialsData(engine, org, theirs, session, "job1", scope, now).state(0, null))
+        assertEquals(listOf("m-own" to true, "m-older" to true, "m-adas" to false), m.dayLines.map { it.row.text("id") to it.mayManage })
+    }
+
+    /** `materialsNearestDayWithLines`: a day with no line gives way to the nearest one that has, also in another week. */
+    @Test fun theDayTheListOpensOn() = runTest(timeout = 120.seconds) {
+        val session = session("ada")
+        suspend fun data(vararg days: String): JobMaterialsData {
+            val held = Listener(stored + ("materials" to days.mapIndexed { i, day -> line("m$i", "job1", day, "Glue", "2026-12-01T09:00:00Z") }))
+            val org = OrganizationData(engine, held, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+            return JobMaterialsData(engine, org, held, session, "job1", scope, now)
+        }
+        assertNull("today has a line", data("2026-12-08", "2026-12-09").nearestDay(null))
+        assertEquals(MaterialDayPlace(0, 3), data("2026-12-10", "2026-12-15").nearestDay(null))
+        assertEquals(MaterialDayPlace(1, 1), data("2026-12-15").nearestDay(null))
+        assertEquals(MaterialDayPlace(-1, 6), data("2026-12-06").nearestDay(null))
+        assertEquals("from the day shown", MaterialDayPlace(1, 1), data("2026-12-08", "2026-12-15").nearestDay("2026-12-14"))
+        assertNull(data().nearestDay(null))
+    }
+
     @Test fun aSendLateInTheEveningIsTheOrganisationsDayNotThePhones() = runTest(timeout = 120.seconds) {
         // Now is 23:00 on 8 December in Auckland. Sent at 00:30 on 8 December there (11:30 UTC on the 7th, the 7th in
         // London or UTC): the organisation's today, 0 days ago. The line is for midday on the 8th, Auckland time.
@@ -223,6 +253,32 @@ class MaterialsDataTest {
         }
     }
 
+    /**
+     * "Draft ready to send" (iOS `MaterialsDraftSendBanner`): for staff while a line of the job is not sent, opening the
+     * Send list of the day shown, or of the nearest day with such a line; with the company's cut-off once it is read.
+     */
+    @Test fun theDraftBannerAndTheDayItOpens() = runTest(timeout = 120.seconds) {
+        materials("ada").let { assertEquals("2026-12-08", it.draftDay); assertNull("no company settings read", it.cutOff) }
+        assertEquals("a day with nothing opens the nearest draft's", "2026-12-08", materials("ada", dayIndex = 0).draftDay)
+        assertEquals("2026-12-15", materials("ada", weekOffset = 1, dayIndex = 1).draftDay)
+        assertNull("not in operative mode", materials("ollie").draftDay)
+
+        val session = session("ada")
+        suspend fun page(vararg statuses: String): JobMaterials {
+            val rows = statuses.mapIndexed { i, status -> line("m$i", "job1", "2026-12-08", "Glue", "2026-12-01T09:00:00Z", "status" to status) }
+            val held = object : PlannedListener by Listener(stored + ("materials" to rows)) {
+                override fun listenOrganization(organizationId: String) =
+                    flowOf(PlannedRows(listOf(doc("orgA", "settings" to mapOf("materialCutOff" to mapOf("materialCutOffHour" to 14, "materialCutOffMinute" to 30)))), false, 0))
+            }
+            val org = OrganizationData(engine, held, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+            val state = JobMaterialsData(engine, org, held, session, "job1", scope, now).state(0, null)
+            // The page shows at once; the cut-off follows when the company's document is read.
+            return (state.first { it is ReadState.Ready && (it.value.draftDay == null || it.value.cutOff != null) } as ReadState.Ready).value
+        }
+        page("ordered", "draft").let { assertEquals("2026-12-08", it.draftDay); assertEquals("14:30", it.cutOff) }
+        page("ordered", "sentForQuote").let { assertNull("everything sent", it.draftDay); assertNull(it.cutOff) }
+    }
+
     @Test fun anAdminSeesTheHistoryAnOperativeDoesNot() = runTest(timeout = 120.seconds) {
         materials("ada").let { assertEquals(true, it.canViewHistory); assertEquals(false, it.operativeMode) }
         materials("ollie").let { assertEquals(false, it.canViewHistory); assertEquals(true, it.operativeMode) }
@@ -287,6 +343,63 @@ class MaterialsDataTest {
         assertNull(ready(data.wholesaler("gone")))
     }
 
+    /** The town, the search and the address as shown, through the real rulebook; the counts are every wholesaler's. */
+    @Test fun wholesalersAreSearchedByTown() = runTest(timeout = 120.seconds) {
+        val more = Listener(stored + ("wholesalers" to stored.getValue("wholesalers") + doc("w-leeds", "name" to "Bolt", "address" to "1 High St, Leeds")))
+        val data = WholesalersData(engine, more, session("ada"), scope)
+        val found = ready(data.search("leeds"))
+        assertEquals(3, found.all.size)
+        assertEquals(listOf("Bolt" to "Leeds"), found.matches.map { it.row.text("name") to it.place.city })
+        assertEquals("1 High St, Leeds", ready(data.shown("w-leeds"))!!.place.address)
+    }
+
+    /**
+     * What was sent to a wholesaler: by a contact's email or the stored name, newest first, "Last order" the newest
+     * order (not the newer quote), and the history's filters. An operative is not read anything.
+     */
+    @Test fun aWholesalersSendsAndTheirHistory() = runTest(timeout = 120.seconds) {
+        fun send(id: String, job: String, type: String, sentAt: String, to: Map<String, Any?>, vararg more: Pair<String, Any?>) = doc(
+            id, "projectId" to job, "requestType" to type, "sentAt" to at(sentAt), "sentBy" to if (id == "s-quote") "Olga Old" else "Ada Admin", "recipients" to listOf(to),
+            "lines" to listOf(mapOf("materialId" to "m1", "name" to "Cable", "quantity" to 3, "unit" to "Box")), *more,
+        )
+        val people = stored.getValue("users") + listOf(
+            doc("mia", "organizationId" to "orgA", "email" to "mia@example.test", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true),
+            doc("gone", "organizationId" to "orgA", "email" to "gone@example.test", "role" to "manager", "firstName" to "Gus", "surname" to "Gone", "passwordSet" to true, "isActive" to false),
+        )
+        val works = listOf(
+            doc("job2", "organizationId" to "orgA", "jobNumber" to "J-2", "siteName" to "Yard", "status" to "live", "createdAt" to at("2026-11-01T09:00:00Z")),
+            doc("job1", "organizationId" to "orgA", "jobNumber" to "J-1", "siteName" to "Mill", "status" to "live", "createdAt" to at("2026-11-02T09:00:00Z")),
+        )
+        val sends = Listener(stored + ("users" to people) + ("projects" to works) + ("materialSendRecords" to listOf(
+            send("s-order", "job1", "Order", "2026-12-05T09:00:00Z", mapOf("name" to "Al", "email" to "AL@acme.test"), "materialsDate" to at("2026-12-07T12:00:00Z")),
+            send("s-quote", "job2", "Quote", "2026-12-07T09:00:00Z", mapOf("name" to "Someone", "email" to "x@y.test", "wholesalerName" to "Acme Electrical")),
+            send("s-zeta", "job1", "Order", "2026-12-08T09:00:00Z", mapOf("name" to "Zoe", "email" to "zoe@zeta.test")),
+        )))
+        suspend fun data(uid: String): WholesalerActivityData {
+            val session = session(uid)
+            val org = OrganizationData(engine, sends, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+            return WholesalerActivityData(engine, org.viewer, org.jobs, org.users, sends, session, WholesalersData(engine, sends, session, scope).wholesaler("w-acme"), scope, now)
+        }
+        val ada = data("ada")
+        val shown = (ready(ada.state) as WholesalerSendsAccess.Allowed).sends
+        assertEquals(listOf("s-quote", "s-order"), shown.history.map { it.record.text("id") })
+        assertEquals(shown.history, shown.recent)
+        assertEquals(1, shown.totalOrders)
+        assertEquals("2026-12-05" to 3, shown.lastOrder?.let { it.dayKey to it.daysAgo })
+        assertEquals("Order · 1 item", shown.history.last().title)
+        assertEquals("2026-12-07", shown.history.last().materialsDayKey)
+        // The history's menus, as iOS: every job, and who sent something to this wholesaler with everyone active who may
+        // order (`canSendMaterialOrders`: not the operatives, not somebody who left), each once.
+        assertEquals(listOf("J-1 · Mill", "J-2 · Yard"), shown.jobs)
+        assertEquals(listOf("Ada Admin", "Mia Manager", "Olga Old"), shown.senders)
+        suspend fun ids(filter: WholesalerHistoryFilter) = ready(ada.history(filter)).map { it.record.text("id") }
+        assertEquals(listOf("s-quote"), ids(WholesalerHistoryFilter()))
+        assertEquals(listOf("s-order"), ids(WholesalerHistoryFilter("order", dayKey = "2026-12-07", query = "cable")))
+        assertEquals(emptyList<String>(), ids(WholesalerHistoryFilter("order", dayKey = "2026-12-05")))
+        assertEquals(emptyList<String>(), ids(WholesalerHistoryFilter("order", sender = "Someone else")))
+        assertEquals(WholesalerSendsAccess.NotAllowed, ready(data("ollie").state))
+    }
+
     @Test fun theQualificationLibraryHasTheRulebooksChipsAndSearch() = runTest(timeout = 120.seconds) {
         val data = QualificationLibraryData(engine, listener, session("ada"), scope)
         val all = ready(data.state("", null))
@@ -298,6 +411,16 @@ class MaterialsDataTest {
         assertEquals(listOf("Q2", "Q1", "Q3"), all.rows.map { it.id })
         assertEquals(listOf("Q1"), ready(data.state("", "Electrical")).rows.map { it.id })
         assertEquals(listOf("Q2"), ready(data.state("cscs", null)).rows.map { it.id })
+    }
+
+    /** The picker (iOS `AssignQualificationsPickerView`): what the person has is out of the rows, chips and search alike. */
+    @Test fun thePickerLeavesOutWhatThePersonAlreadyHas() = runTest(timeout = 120.seconds) {
+        val data = QualificationLibraryData(engine, listener, session("ada"), scope)
+        val left = ready(data.state("", null, without = setOf("Q1")))
+        assertEquals("the whole library's size: an empty library reads differently from nothing left", 3, left.total)
+        assertEquals(listOf("All" to 2, "Health & Safety" to 1, "Other" to 1), left.chips.map { it.label to it.count })
+        assertEquals(listOf("Q2", "Q3"), left.rows.map { it.id })
+        assertEquals(emptyList<String>(), ready(data.state("ecs", null, without = setOf("Q1"))).rows.map { it.id })
     }
 
     @Test fun myQualificationsComeFromMyOperativeRow() = runTest(timeout = 120.seconds) {
