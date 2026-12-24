@@ -194,7 +194,7 @@ class DeadlineEditorTest {
     /** Somebody else changed that deadline after this phone read it: theirs stays, and the page says so. */
     @Test fun aDeadlineSomebodyElseChangedIsNotWrittenOver() = runTest {
         store("theirs")
-        // With theirs as stored now, which the form then moves on to.
+        // With theirs as stored now, which Refresh opens the form on.
         val refused = DeadlineSave.Refused(said("progress/theirs"), newer = opened("theirs"))
         assertEquals("Not saved — changed or deleted on another device: First fix. Check it and try again.", refused.message)
         val changes: List<suspend (DeadlineEditor) -> DeadlineSave> = listOf(

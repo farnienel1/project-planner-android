@@ -30,5 +30,5 @@ P635 — firestore.rules (only if the owner says yes)
 settings/deadlines_* and settings/deadlineAssignments: write for admins and managers only. tests/firestore.rules.test.ts expects an operative's write to pass today.
 
 P636 — deadlineFormOverNewer({ opened, typed, newer }) -> { form, both, message }
-What a form shows when somebody else saved the deadline meanwhile: an untouched field takes the newer value, a typed one stays, and both names the fields each changed. Today in web's lib/deadlines/editForm.ts with its words; Android's form does the same in Kotlin and iOS has nothing. Move it to lib/canonical, words included, so all three call it.
+What a form shows when somebody else saved the deadline meanwhile: an untouched field takes the newer value, a typed one stays, and both names the fields each changed. Today in web's lib/deadlines/editForm.ts with its words. Android has no version of its own: until this ships it refuses the save, and Refresh opens the newer copy without what was typed. iOS has nothing. Move it to lib/canonical, words included, so all three call it.
 ```

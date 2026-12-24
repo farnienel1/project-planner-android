@@ -205,48 +205,75 @@ class DeadlineEditControllerTest {
         )), copy.raw)
     }
 
-    /** As the website: the form moves on to the newer copy with what was typed kept, names what both changed, and saving again is made on it. */
-    @Test fun aFormSomebodyElseOvertookGoesOnFromTheirCopy() = runTest {
-        for (sent in listOf(false, true)) {
+    /**
+     * Somebody else saved the deadline meanwhile: nothing is merged. What was typed stays to be read, that copy is never
+     * sent again whatever is typed, and Refresh opens the form on theirs.
+     */
+    @Test fun aFormSomebodyElseOvertookIsRefusedUntilItIsOpenedOnTheirCopy() = runTest {
+        val newer = newerD1()
+        val cases = listOf(
+            DeadlineSave.Refused("Not saved, changed", newer) to DeadlineAlert.Words("Not saved, changed"),
+            // Our own save may have gone in before theirs, so it is never "not saved".
+            DeadlineSave.Unconfirmed(newer) to DeadlineAlert.Overtaken,
+        )
+        for ((answer, alert) in cases) {
             editing.asked.clear()
             editing.opened.clear()
             val c = controller()
             c.openEdit("D-1")
             runCurrent()
-            c.change(c.form.value!!.fields.copy(title = "First fix, level 2", detail = "Sockets and lights"))
+            c.change(c.form.value!!.fields.copy(title = "First fix, level 2"))
             runCurrent()
-            val newer = newerD1()
-            editing.answers += listOf(if (sent) DeadlineSave.Unconfirmed(newer) else DeadlineSave.Refused("Not saved", newer), DeadlineSave.Saved("D-1"))
+            editing.answers += listOf(answer, DeadlineSave.Saved("D-1"))
             c.saveForm()
             runCurrent()
-            assertEquals(DeadlineAlert.Newer(listOf(DeadlineField.Title), unconfirmed = sent), c.alert.value)
-            val ui = c.form.value!!
-            assertFalse(ui.busy)
-            assertEquals("typed stays", "First fix, level 2" to "Sockets and lights", ui.fields.title to ui.fields.detail)
-            assertEquals("the rest is theirs", listOf("Plumbing", "2027-01-15", "Fri 15 Jan 2027"), listOf(ui.fields.trade, ui.fields.dueDayKey, ui.dueText))
-            assertEquals(listOf(DeadlinePerson("u-max", "Max Manager")), ui.draft.people)
-            assertTrue("Plumbing" in ui.trades)
-            assertEquals("the linked audit stays", DeadlineAudit("A-1", "Snagging"), ui.draft.siteAudit)
+            assertEquals(alert, c.alert.value)
             c.dismissAlert()
+            assertEquals("typed stays, and nothing of theirs", "First fix, level 2" to "2027-01-08", c.form.value!!.fields.let { it.title to it.dueDayKey })
+            c.change(c.form.value!!.fields.copy(detail = "Sockets"))
+            runCurrent()
+            c.saveForm()
+            runCurrent()
+            assertEquals("typing more does not lift it", answer to false, c.form.value!!.let { it.overtaken to it.busy })
+            assertEquals("sent once", 1, editing.asked.size)
+
+            c.refreshForm()
+            runCurrent()
+            val ui = c.form.value!!
+            assertNull(ui.overtaken)
+            assertEquals("all theirs", listOf("First fix, block B", "Plumbing", "2027-01-15", "Fri 15 Jan 2027"), listOf(ui.fields.title, ui.fields.trade, ui.fields.dueDayKey, ui.dueText))
+            assertEquals(listOf(DeadlinePerson("u-max", "Max Manager")), ui.draft.people)
+            assertEquals("the linked audit stays", DeadlineAudit("A-1", "Snagging"), ui.draft.siteAudit)
             c.saveForm()
             runCurrent()
             assertNull(c.form.value)
-            assertEquals("the second save is made on their copy", newer, editing.opened.last())
+            assertEquals("made on their copy", newer, editing.opened.last())
         }
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
-    /** What is kept and what is theirs, field by field; a new deadline's form was all typed. */
-    @Test fun whatWasTypedIsLaidOverTheirs() {
-        val before = DeadlineFormFields(title = "A", floors = listOf("Roof"), customFloor = true, customFloors = "Plant deck", trade = "General", hasStart = true, startDayKey = "2027-01-04", dueDayKey = "2027-01-08", people = listOf("a", "b"))
-        val theirs = before.copy(title = "B", customFloors = "Lift 2", hasStart = false, startDayKey = null, people = listOf("b", "a"), reminder = true)
-        assertEquals("nothing typed: all theirs", theirs to emptyList<DeadlineField>(), before.over(before, theirs))
-        val typed = before.copy(title = "C", startDayKey = "2027-01-05", dueDayKey = "2027-01-15", people = listOf("a"), critical = true)
-        assertEquals(
-            typed.copy(customFloors = "Lift 2", reminder = true) to listOf(DeadlineField.Title, DeadlineField.Start), typed.over(before, theirs),
-        )
-        assertEquals("the same change by both is no clash", emptyList<DeadlineField>(), before.copy(title = "B").over(before, theirs).second)
-        assertEquals("a new one: as typed", typed, typed.over(null, theirs).first)
+    /** Refresh without a rulebook answer says so and keeps what was typed; an ordinary refusal offers no Refresh. */
+    @Test fun refreshWithoutAnAnswerKeepsTheForm() = runTest {
+        val c = controller()
+        c.openEdit("D-1")
+        runCurrent()
+        editing.answers += DeadlineSave.Refused("Give it a title")
+        c.saveForm()
+        runCurrent()
+        assertNull(c.form.value!!.overtaken)
+        editing.answers += DeadlineSave.Refused("Not saved, changed", newerD1())
+        c.saveForm()
+        runCurrent()
+        val before = c.form.value
+        engine.without += "deadlineDayText"
+        c.refreshForm()
+        runCurrent()
+        assertEquals(before, c.form.value)
+        assertTrue(c.alert.value is DeadlineAlert.RulesUnavailable)
+        engine.without.clear()
+        c.retryAlert()
+        runCurrent()
+        assertEquals("First fix, block B", c.form.value!!.fields.title)
     }
 
     /** Closing the form gives up on pressing again, so a save whose answer never came is looked up. */
@@ -350,33 +377,49 @@ class DeadlineEditControllerTest {
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
-    /** Somebody else moved it meanwhile: the page shows the day it has now and keeps the day picked, the reason and the note. */
-    @Test fun aRescheduleSomebodyElseOvertookGoesOnFromTheirCopy() = runTest {
+    /** Reschedule the same way: refused with what was picked still shown, then opened on the day it has now. */
+    @Test fun aRescheduleSomebodyElseOvertookIsOpenedAgainOnTheirCopy() = runTest {
         val c = controller()
         c.openReschedule("D-1")
         runCurrent()
         c.pickDay("2027-01-04")
         c.pickReason("Weather")
+        runCurrent()
+        val refused = DeadlineSave.Refused("Not saved, changed", newerD1())
+        editing.answers += refused
+        c.confirmReschedule()
+        runCurrent()
+        assertEquals(DeadlineAlert.Words("Not saved, changed"), c.alert.value)
         c.changeNote("Road closed")
         runCurrent()
-        editing.answers += listOf(DeadlineSave.Refused("Changed meanwhile", newerD1()), DeadlineSave.Saved("D-1"))
         c.confirmReschedule()
         runCurrent()
-        assertEquals(DeadlineAlert.Words("Changed meanwhile"), c.alert.value)
         val ui = c.reschedule.value!!
-        assertEquals(listOf("First fix, block B", "Fri 15 Jan", "Mon 11 Jan", "2027-01-04", "Weather", "Road closed"), listOf(ui.title, ui.currentText, ui.currentWeek, ui.dayKey, ui.reason, ui.note))
-        assertEquals("Brought forward 11 days from 15 Jan", ui.movedNote)
-        c.confirmReschedule()
+        assertEquals(listOf("Fri 8 Jan", "2027-01-04", "Weather", "Road closed"), listOf(ui.currentText, ui.dayKey, ui.reason, ui.note))
+        assertEquals("sent once", refused to 1, ui.overtaken to editing.asked.size)
+        c.refreshReschedule()
         runCurrent()
-        assertNull(c.reschedule.value)
-        assertEquals(newerD1(), editing.opened.last())
-        // With no other day picked, the page follows theirs.
-        c.openReschedule("D-1")
+        val now = c.reschedule.value!!
+        assertEquals(listOf("First fix, block B", "Fri 15 Jan", "Mon 11 Jan", "2027-01-15", ""), listOf(now.title, now.currentText, now.currentWeek, now.dayKey, now.movedNote))
+        assertEquals("nothing picked is carried over", listOf(null, "", null), listOf(now.reason, now.note, now.overtaken))
+        assertEquals(newerD1(), now.opened)
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** No due date stays none (1.164.0, owner 24 Dec): Reschedule says so and starts with no day picked; Edit leaves it to be chosen. */
+    @Test fun aMissingDueDateIsNeverFilledIn() = runTest {
+        val c = controller()
+        c.openReschedule("D-2")
         runCurrent()
-        editing.answers += DeadlineSave.Refused("Changed meanwhile", newerD1())
-        c.confirmReschedule()
+        val move = c.reschedule.value!!
+        assertEquals(listOf("No due date", "", null, "", ""), listOf(move.currentText, move.currentWeek, move.dayKey, move.dayText, move.movedNote))
+        c.pickDay("2027-01-04")
         runCurrent()
-        assertEquals("2027-01-15" to "", c.reschedule.value!!.let { it.dayKey to it.movedNote })
+        assertEquals("the first day it has is no move", "Mon 4 Jan" to "", c.reschedule.value!!.let { it.dayText to it.movedNote })
+        c.closeReschedule()
+        c.openEdit("D-2")
+        runCurrent()
+        assertEquals(null to "", c.form.value!!.let { it.draft.dueDayKey to it.dueText })
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 

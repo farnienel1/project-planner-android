@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -190,7 +191,7 @@ class DeadlineChangeScreensTest {
 
     @Test fun theFormSaysWhatItWaitsForAndSaves() {
         var ui by mutableStateOf(DeadlineSample.form(hold = DeadlineSave.Refused("Choose a due date.")))
-        rule.setContent { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = { events += "start $it" }, onSave = { events += "save" }) }
+        rule.setContent { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = { events += "start $it" }, onRefresh = {}, onSave = { events += "save" }) }
         rule.onNodeWithTag("deadlineForm.title").assertTextEquals("New deadline")
         rule.onNodeWithTag("deadlineForm.save.hold").assertTextEquals("Choose a due date.")
         rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
@@ -220,7 +221,7 @@ class DeadlineChangeScreensTest {
 
     @Test fun anEditSaysSoAndADayNotThereIsLeftUnchosen() {
         val form = DeadlineSample.form(edit = true).let { it.copy(fields = it.fields.copy(dueDayKey = null), dueText = "") }
-        rule.setContent { DeadlineFormContent(form, {}, {}, {}, {}) }
+        rule.setContent { DeadlineFormContent(form, {}, {}, {}, {}, {}) }
         rule.onNodeWithTag("deadlineForm.title").assertTextEquals("Edit deadline")
         rule.onNodeWithText("Save changes").assertIsDisplayed()
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.due"))
@@ -229,7 +230,7 @@ class DeadlineChangeScreensTest {
 
     @Test fun rescheduleShowsThePreviewAndWaitsForAReason() {
         var ui by mutableStateOf(DeadlineSample.move(hold = DeadlineSave.Refused("Choose a reason for the new date.")))
-        rule.setContent { DeadlineRescheduleContent(ui, { events += "close" }, { events += "day $it" }, { events += it }, { events += it }, { events += "confirm" }) }
+        rule.setContent { DeadlineRescheduleContent(ui, { events += "close" }, { events += "day $it" }, { events += it }, { events += it }, {}, { events += "confirm" }) }
         rule.onNodeWithTag("deadlineMove.from", useUnmergedTree = true).assertTextEquals("Thu 10 Dec")
         rule.onNodeWithTag("deadlineMove.to", useUnmergedTree = true).assertTextEquals("Mon 14 Dec")
         rule.onNodeWithTag("deadlineMove.from.week", useUnmergedTree = true).assertTextEquals("W/C Mon 7 Dec")
@@ -254,17 +255,6 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("deadline.alert.retry").performClick()
         assertEquals(listOf("ok", "retry"), events)
-        // Somebody else changed it: what the form now shows, and what saving again would replace.
-        alert = DeadlineAlert.Newer(listOf(DeadlineField.Title, DeadlineField.Due), unconfirmed = false)
-        rule.onNodeWithTag("deadline.alert.message").assertTextEquals(
-            "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. " +
-                "You both changed: title, due date. Yours is shown, and saving again replaces theirs. Check it, then save again.",
-        )
-        alert = DeadlineAlert.Newer(emptyList(), unconfirmed = true)
-        rule.onNodeWithTag("deadline.alert.message").assertTextEquals(
-            "The connection dropped before this change was confirmed, and somebody else has changed this deadline since, so it may or may not be saved. " +
-                "The form now shows their changes and keeps yours. Check it, then save again.",
-        )
         // Not known is never worded as not saved.
         alert = DeadlineAlert.NotConfirmed
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("The connection dropped before this change was confirmed, so it may already be saved. Check the connection and try again: it won't be saved twice.")
@@ -309,10 +299,49 @@ class DeadlineChangeScreensTest {
         }
     }
 
+    /** Somebody else saved it meanwhile: the rulebook's sentence, Save refused, what was typed still there, and Refresh. */
+    @Test fun anOvertakenPageIsRefusedAndOffersRefresh() {
+        val changed = "Not saved — changed or deleted on another device: 1st fix. Check it and try again."
+        var form by mutableStateOf<DeadlineFormUi?>(DeadlineSample.form(edit = true).copy(overtaken = DeadlineSave.Refused(changed)))
+        var move by mutableStateOf(DeadlineSample.move().copy(overtaken = DeadlineSave.Refused(changed)))
+        rule.setContent {
+            form?.let { DeadlineFormContent(it, {}, {}, {}, { events += "refresh form" }, { events += "save" }) }
+                ?: DeadlineRescheduleContent(move, {}, {}, {}, {}, { events += "refresh move" }, { events += "confirm" })
+        }
+        rule.onNodeWithTag("deadlineForm.save.hold").assertTextEquals(changed)
+        rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
+        rule.onNodeWithTag("deadlineForm.name").assertTextContains("1st fix")
+        rule.onNodeWithTag("deadlineForm.save.refresh").assertTextEquals("Refresh").performClick()
+        // Our own save may have gone in first: never "not saved".
+        form = form!!.copy(overtaken = DeadlineSave.Unconfirmed(DeadlineSample.copy))
+        rule.onNodeWithTag("deadlineForm.save.hold").assertTextEquals("Not confirmed — reload and check.")
+        // An ordinary refusal has nothing to refresh.
+        form = DeadlineSample.form(hold = DeadlineSave.Refused("Choose a due date."))
+        rule.onNodeWithTag("deadlineForm.save.refresh").assertDoesNotExist()
+        form = null
+        rule.onNodeWithTag("deadlineMove.confirm.hold").assertTextEquals(changed)
+        rule.onNodeWithTag("deadlineMove.confirm").assertIsNotEnabled()
+        rule.onNodeWithTag("deadlineMove.confirm.refresh").performClick()
+        move = move.copy(overtaken = null)
+        rule.onNodeWithTag("deadlineMove.confirm.refresh").assertDoesNotExist()
+        rule.waitForIdle()
+        assertEquals(listOf("refresh form", "refresh move"), events)
+    }
+
+    /** The same on every phone: nothing cut at the largest text. */
+    @Test fun anOvertakenPageStaysUsableOnEveryPhone() {
+        val changed = DeadlineSave.Refused("Not saved — changed or deleted on another device: 1st fix. Check it and try again.")
+        rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(edit = true).copy(overtaken = changed), {}, {}, {}, {}, {}) }) {
+            rule.onNodeWithTag("deadlineForm.save.hold").assertUsable().assertTextNotCut()
+            rule.assertTextsNotCut("deadlineForm.save.refresh")
+            rule.onNodeWithTag("deadlineForm.save.refresh").assertIsDisplayed()
+        }
+    }
+
     /** Two people of one name are told apart by the line under it, and either is found by it. */
     @Test fun twoPeopleOfOneNameAreToldApart() {
         var ui by mutableStateOf(DeadlineSample.form())
-        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onSave = {}) }
+        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.people"))
         rule.onNodeWithTag("deadlineForm.person.u-al").assertTextEquals("Al Op", "Electrician")
         rule.onNodeWithTag("deadlineForm.person.u-al2").assertTextEquals("Al Op", "al.op@example.test")
@@ -327,7 +356,7 @@ class DeadlineChangeScreensTest {
     }
 
     @Test fun theFormStaysUsableOnEveryPhone() {
-        rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(hold = DeadlineSave.Refused("The due date is before the start date.")), {}, {}, {}, {}) }) { condition ->
+        rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(hold = DeadlineSave.Refused("The due date is before the start date.")), {}, {}, {}, {}, {}) }) { condition ->
             rule.onNodeWithTag("deadlineForm.close").assertUsable()
             rule.onNodeWithTag("deadlineForm.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("deadlineForm.save").assertIsDisplayed()
@@ -343,7 +372,7 @@ class DeadlineChangeScreensTest {
     }
 
     @Test fun rescheduleStaysUsableOnEveryPhone() {
-        rule.showUnderEachCondition(content = { DeadlineRescheduleContent(DeadlineSample.move(hold = DeadlineSave.Refused("Add a note to say why.")), {}, {}, {}, {}, {}) }) { condition ->
+        rule.showUnderEachCondition(content = { DeadlineRescheduleContent(DeadlineSample.move(hold = DeadlineSave.Refused("Add a note to say why.")), {}, {}, {}, {}, {}, {}) }) { condition ->
             rule.onNodeWithTag("deadlineMove.close").assertUsable()
             rule.onNodeWithTag("deadlineMove.confirm.hold").assertUsable().assertTextNotCut()
             val body = rule.onNodeWithTag("deadlineMove.page")

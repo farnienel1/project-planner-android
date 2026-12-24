@@ -92,11 +92,11 @@ private fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () ->
     when {
         c != null && form != null -> {
             BackHandler(onBack = c::closeForm)
-            DeadlineFormContent(form, c::closeForm, c::change, c::toggleStart, c::saveForm)
+            DeadlineFormContent(form, c::closeForm, c::change, c::toggleStart, c::refreshForm, c::saveForm)
         }
         c != null && move != null -> {
             BackHandler(onBack = c::closeReschedule)
-            DeadlineRescheduleContent(move, c::closeReschedule, c::pickDay, c::pickReason, c::changeNote, c::confirmReschedule)
+            DeadlineRescheduleContent(move, c::closeReschedule, c::pickDay, c::pickReason, c::changeNote, c::refreshReschedule, c::confirmReschedule)
         }
         else -> page()
     }

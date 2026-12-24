@@ -79,7 +79,7 @@ private fun DeadlineSave.words(): String = when (this) {
     is DeadlineSave.OnlineOnly -> message
     DeadlineSave.NotAllowed -> stringResource(R.string.deadline_not_allowed)
     is DeadlineSave.Failed -> stringResource(R.string.deadline_not_saved)
-    is DeadlineSave.Unconfirmed -> stringResource(R.string.deadline_not_confirmed)
+    is DeadlineSave.Unconfirmed -> stringResource(if (newer == null) R.string.deadline_not_confirmed else R.string.server_wait_not_confirmed)
     else -> stringResource(R.string.engine_failed)
 }
 
@@ -108,9 +108,12 @@ internal fun DeadlineBottomBar(modifier: Modifier = Modifier, content: @Composab
 }
 
 @Composable
-private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, busy: Boolean, tag: String, onClick: () -> Unit) {
-    hold?.let { Text(it.words(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("$tag.hold")) }
-    Button(onClick = onClick, enabled = hold == null && !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: () -> Unit, onClick: () -> Unit) {
+    val stop = overtaken ?: hold
+    stop?.let { Text(it.words(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("$tag.hold")) }
+    // Somebody else saved it since: opened again on what is stored now.
+    if (overtaken != null) TextButton(onClick = onRefresh, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("$tag.refresh")) { Text(stringResource(R.string.home_refresh), fontWeight = FontWeight.SemiBold) }
+    Button(onClick = onClick, enabled = stop == null && !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
         Text(if (busy) stringResource(R.string.deadline_form_saving) else text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
@@ -121,14 +124,14 @@ private enum class PickingDay { Start, Due }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DeadlineFormContent(ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onSave: () -> Unit) {
+internal fun DeadlineFormContent(ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onRefresh: () -> Unit, onSave: () -> Unit) {
     val f = ui.fields
     var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     DeadlinePage(
         title = stringResource(if (ui.opened == null) R.string.deadline_form_new else R.string.deadline_form_edit),
         subtitle = ui.job.name, tag = "deadlineForm", busy = ui.busy, onClose = onClose,
-        bar = { SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, ui.busy, "deadlineForm.save", onSave) },
+        bar = { SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, ui.overtaken, ui.busy, "deadlineForm.save", onRefresh, onSave) },
     ) {
         item { GroupTitle(stringResource(R.string.deadline_form_what)) }
         item {
@@ -286,12 +289,12 @@ internal fun PickChip(text: String, on: Boolean, tag: String, enabled: Boolean =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> Unit, onDay: (String) -> Unit, onReason: (String) -> Unit, onNote: (String) -> Unit, onConfirm: () -> Unit) {
+internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> Unit, onDay: (String) -> Unit, onReason: (String) -> Unit, onNote: (String) -> Unit, onRefresh: () -> Unit, onConfirm: () -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
     val moving = if (ui.movedNote.isEmpty()) PPInk.Ink else if (ui.later) PPInk.RedText else PPInk.GreenText
     DeadlinePage(
         title = stringResource(R.string.deadline_reschedule), subtitle = ui.title, tag = "deadlineMove", busy = ui.busy, onClose = onClose,
-        bar = { SaveButton(stringResource(R.string.deadline_move_confirm), ui.hold, ui.busy, "deadlineMove.confirm", onConfirm) },
+        bar = { SaveButton(stringResource(R.string.deadline_move_confirm), ui.hold, ui.overtaken, ui.busy, "deadlineMove.confirm", onRefresh, onConfirm) },
     ) {
         item {
             PPCard(modifier = Modifier.padding(top = 12.dp), onClick = { picking = true }, tag = "deadlineMove.day") {
@@ -337,19 +340,6 @@ private fun DayBlock(label: String, day: String, week: String, colour: Color, ta
 
 // MARK: - What went wrong
 
-private val DeadlineField.label: Int
-    get() = when (this) {
-        DeadlineField.Title -> R.string.deadline_field_title
-        DeadlineField.Details -> R.string.deadline_field_details
-        DeadlineField.Floors -> R.string.deadline_field_floors
-        DeadlineField.Trade -> R.string.deadline_field_trade
-        DeadlineField.Start -> R.string.deadline_field_start
-        DeadlineField.Due -> R.string.deadline_field_due
-        DeadlineField.People -> R.string.deadline_field_people
-        DeadlineField.Critical -> R.string.deadline_field_critical
-        DeadlineField.Reminder -> R.string.deadline_field_reminder
-    }
-
 /** iOS alert "Deadlines". Without a rulebook answer: "Couldn't load the rules — try again", which tries again. */
 @Composable
 internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
@@ -358,11 +348,7 @@ internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, on
         DeadlineAlert.NotAllowed -> stringResource(R.string.deadline_not_allowed)
         DeadlineAlert.NotSaved -> stringResource(R.string.deadline_not_saved)
         DeadlineAlert.NotConfirmed -> stringResource(R.string.deadline_not_confirmed)
-        is DeadlineAlert.Newer -> listOfNotNull(
-            stringResource(if (alert.unconfirmed) R.string.deadline_newer_unconfirmed else R.string.deadline_newer),
-            if (alert.both.isEmpty()) null else stringResource(R.string.deadline_newer_both, alert.both.map { stringResource(it.label) }.joinToString(", ")),
-            stringResource(R.string.deadline_newer_check),
-        ).joinToString(" ")
+        DeadlineAlert.Overtaken -> stringResource(R.string.server_wait_not_confirmed)
         is DeadlineAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
     }
     AlertDialog(
