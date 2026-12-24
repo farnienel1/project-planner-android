@@ -35,12 +35,15 @@ class InboxTargetTest {
         )
     }
 
-    /** A booking on a job keeps its day, so Scheduling opens on that week. */
-    @Test fun aBookingOnAJobKeepsItsDay() {
-        assertEquals(
-            InboxTarget.Open(Routes.JOB, mapOf("id" to "p1", "kind" to "projects", "dayKey" to "2026-12-08")),
-            inboxTarget(destination("kind" to "projectScheduling", "relatedId" to "p1", "dayKey" to "2026-12-08")),
-        )
+    /** iOS `openJob(destination, section: "scheduling")`: the job, with Scheduling over it on the booking's day. */
+    @Test fun aBookingOnAJobOpensSchedulingOnItsDay() {
+        for ((kind, jobKind) in listOf("projectScheduling" to "projects", "smallWorksScheduling" to "smallWorks")) {
+            assertEquals(
+                InboxTarget.Open(Routes.JOB, mapOf("id" to "p1", "kind" to jobKind, "section" to "Scheduling", "dayKey" to "2026-12-08")),
+                inboxTarget(destination("kind" to kind, "relatedId" to "p1", "dayKey" to "2026-12-08")),
+            )
+        }
+        assertEquals("no job: the job list", InboxTarget.Tab("SmallWorks"), inboxTarget(destination("kind" to "smallWorksScheduling")))
     }
 
     /** iOS `openJob(section:)` and `openVariations`: the job is found first, then its section opens on it. */
