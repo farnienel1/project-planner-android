@@ -85,7 +85,7 @@ sealed interface MyScheduleState {
          */
         val labourDocuments: Map<String, JsonObject> = emptyMap(),
         val managerDocuments: Map<String, JsonObject> = emptyMap(),
-        /** The loaded job each booking names (`bookingJobId`), by booking id: `canWriteBooking`'s job. */
+        /** The loaded job each booking is on ([jobOfBooking]), by booking id: `canWriteBooking`'s job. */
         val bookingJobs: Map<String, JsonObject> = emptyMap(),
         /** The managers list rows (`canWriteBooking`). */
         val managers: List<JsonObject> = emptyList(),
@@ -117,12 +117,12 @@ sealed interface MyScheduleState {
     ) : MyScheduleState
 }
 
-/** How much of a week's bookings this phone has. Data readiness, not a rule (as [WarningsData.waitForServer]). */
+/** How much of a week's bookings (or the site map's day's) this phone has. Data readiness, not a rule (as [WarningsData.waitForServer]). */
 enum class WeekBookings {
     /** Still on their way: rows can be missing. The page waits. */
     Loading,
 
-    /** The server has answered for the whole week and the day before it. */
+    /** The server has answered for every day asked for and the day before them. */
     Arrived,
 
     /** Offline, a failed read, or no server answer in time: only what this phone has, so rows may be missing. */
@@ -219,20 +219,6 @@ class MyScheduleData(
         }.distinctUntilChanged()
     }
 
-    /**
-     * What the rows say by themselves: [WeekBookings.Loading] until both booking lists come from a download that reaches
-     * the week and the day before it ([bookingsCover]) and have a server answer or have failed ([Live.Rows.serverAnswered];
-     * Firestore gives this phone's saved rows first, even online).
-     */
-    private suspend fun arrived(lists: List<Live.Rows>, dayKeys: List<String>, downloadUnanswered: Boolean): WeekBookings {
-        val covered = bookingsCover(engine, lists.map { it.window }, dayKeys, downloadUnanswered, zone) ?: return WeekBookings.RulesUnavailable
-        return when {
-            !covered || lists.any { !it.serverAnswered } -> WeekBookings.Loading
-            lists.any { it.failedSources > 0 } -> WeekBookings.MayBeMissing
-            else -> WeekBookings.Arrived
-        }
-    }
-
     override fun retryDownload() = org.retryDownloadStart()
 
     private suspend fun build(dayKey: String, values: List<Any?>): MyScheduleState {
@@ -282,18 +268,25 @@ class MyScheduleData(
 
         // Where each booking is (display only): the job's number and site name, or the location's name.
         val places = HashMap<String, String>()
+        // Who may change it goes by the job the booking itself names, as Daily Overview: the label keeps the project.
+        val labourDocuments = storedOf(bookings, mineLabour)
+        val managerDocuments = storedOf(managerBookings, mineSchedule)
         val bookingJobs = HashMap<String, JsonObject>()
         for (b in mineLabour) {
-            val jobId = sources.jobIdOf(b, "bookings") ?: return unavailable
-            val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
-            places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: PROJECT_BOOKING
-            if (job != null) bookingJobs[b.text("id").orEmpty()] = job
+            val id = b.text("id").orEmpty()
+            val jobId = (sources.jobIdOf(b, "bookings") ?: return unavailable).value
+            val job = jobId?.let { jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } }
+            places[id] = job?.let(::jobLabel) ?: PROJECT_BOOKING
+            val stored = labourDocuments[id]
+            if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
         }
         for (b in mineSchedule) {
-            val jobId = sources.jobIdOf(b, "managerSiteBookings") ?: return unavailable
-            val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
-            places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: locationLabel(b)
-            if (job != null) bookingJobs[b.text("id").orEmpty()] = job
+            val id = b.text("id").orEmpty()
+            val jobId = (sources.jobIdOf(b, "managerSiteBookings") ?: return unavailable).value
+            val job = jobId?.let { jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } }
+            places[id] = job?.let(::jobLabel) ?: locationLabel(b)
+            val stored = managerDocuments[id]
+            if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
         }
 
         // Leave: my records (`leaveRecordsForAccount`), the day's kind and record (`leaveDayKind`).
@@ -338,8 +331,8 @@ class MyScheduleData(
             places = places,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
-            labourDocuments = storedOf(bookings, mineLabour),
-            managerDocuments = storedOf(managerBookings, mineSchedule),
+            labourDocuments = labourDocuments,
+            managerDocuments = managerDocuments,
             bookingJobs = bookingJobs,
             managers = managers.items,
             viewer = read.viewer,
@@ -350,7 +343,7 @@ class MyScheduleData(
             leave = leave.items,
             jobs = jobs.items,
             policyState = settings.getValue(weekStart).policyState(),
-            bookings = arrived(listOf(bookings, managerBookings), dayKeys, values[12] as Boolean),
+            bookings = bookingsArrived(engine, listOf(bookings, managerBookings), dayKeys, values[12] as Boolean, zone),
             bankHolidayStatus = holidaysLoaded.status(years),
         )
     }

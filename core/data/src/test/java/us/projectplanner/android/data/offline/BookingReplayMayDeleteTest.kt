@@ -37,6 +37,20 @@ class BookingReplayMayDeleteTest {
     private val engine = CannedEngine(
         cannedEditRules + mapOf(
             "normalizeDocumentId" to { a: JsonArray -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) },
+            // As the packed reader, the collection of the booking's job is kept (`jobCollection`).
+            "parseBookingDocument" to { a: JsonArray ->
+                val read = cannedEditRules.getValue("parseBookingDocument")(a).jsonObject
+                val named = a[1].jsonObject["jobCollection"]
+                val booking = read["booking"] as? JsonObject
+                if (named == null || booking == null) read else JsonObject(read + ("booking" to JsonObject(booking + ("jobCollection" to named))))
+            },
+            // As the packed reader, the collection is filled in from `locationType` when it is not stored.
+            "parseManagerSiteBookingDocument" to { a: JsonArray ->
+                val read = cannedEditRules.getValue("parseManagerSiteBookingDocument")(a).jsonObject
+                val place = mapOf("project" to "projects", "small_work" to "smallWorks")[a[1].jsonObject["locationType"]?.jsonPrimitive?.content]
+                val booking = read["booking"] as? JsonObject
+                if (place == null || booking == null) read else JsonObject(read + ("booking" to JsonObject(booking + ("jobCollection" to (a[1].jsonObject["jobCollection"] ?: JsonPrimitive(place))))))
+            },
             "offlineDeleteReplayDecision" to { a: JsonArray ->
                 decisions += a[0].jsonObject
                 cannedEditRules.getValue("offlineDeleteReplayDecision")(a)
@@ -129,6 +143,64 @@ class BookingReplayMayDeleteTest {
             "Not deleted — you can no longer delete this booking, so it is back on the schedule",
             r.refused.value.single().message,
         )
+    }
+
+    /** A small work whose id a project has too: a delete of its booking is judged by its own managers, as the security rules do. */
+    @Test fun aBookingOnASmallWorkIsJudgedByTheSmallWorksManagers() = runTest {
+        suspend fun asked(collection: String?, smallWorkOf: String, projectOf: String): JsonElement? {
+            context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf(projectOf))), emptyList(), twinSmallWorks = listOf(job("j-1", listOf(smallWorkOf))))))
+            val stored = collection?.let { JsonObject(labour() + ("jobCollection" to JsonPrimitive(it))) } ?: labour()
+            sink.docs["organizations/o1/bookings/b1"] = stored
+            store.enqueueBookingDelete(deleteEntry(id = "d-$collection-$smallWorkOf"))
+            replayer().replay("u1")
+            return mayDeletePassed()
+        }
+        assertEquals(JsonPrimitive(true), asked("smallWorks", smallWorkOf = "u1", projectOf = "someone-else"))
+        assertEquals(JsonPrimitive(false), asked("smallWorks", smallWorkOf = "someone-else", projectOf = "u1"))
+        assertEquals(JsonPrimitive(true), asked("projects", smallWorkOf = "someone-else", projectOf = "u1"))
+    }
+
+    /**
+     * An old labour booking that does not say which of the two it is on: the security rules take the managers of either
+     * (`callerManagesJobAt`), so this phone refuses neither the small work's manager nor the project's.
+     */
+    @Test fun anOldLabourBookingOnAJobStoredTwiceIsLeftToTheSecurityRules() = runTest {
+        for (project in listOf("u1", "someone-else")) {
+            val small = if (project == "u1") "someone-else" else "u1"
+            context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf(project))), emptyList(), twinSmallWorks = listOf(job("j-1", listOf(small))))))
+            // A booking of its own each time: a deleted one leaves its marker behind.
+            sink.docs["organizations/o1/bookings/b-$project"] = labour()
+            store.enqueueBookingDelete(deleteEntry(documentId = "b-$project", id = "d-$project"))
+            assertEquals("the project is $project's", ReplayReport(1, 0, 0), replayer().replay("u1"))
+            assertNull(mayDeletePassed())
+            assertFalse("organizations/o1/bookings/b-$project" in sink.docs)
+        }
+        // A job stored once is judged as before.
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf("someone-else"))), emptyList(), twinSmallWorks = listOf(job("J-2", listOf("u1"))))))
+        sink.docs["organizations/o1/bookings/b1"] = labour()
+        store.enqueueBookingDelete(deleteEntry(id = "d-once"))
+        assertEquals(ReplayReport(0, 0, 1), replayer().replay("u1"))
+        assertEquals(JsonPrimitive(false), mayDeletePassed())
+    }
+
+    /**
+     * A manager's booking with `locationType: small_work` and no stored `jobCollection`: its reader fills the collection in,
+     * the security rules do not, so the project's manager is not refused here either.
+     */
+    @Test fun aManagersSmallWorkBookingWithNoStoredCollectionIsLeftToTheSecurityRules() = runTest {
+        fun stored(collection: String?) = JsonObject(
+            labour() - "projectId" + listOfNotNull("userId" to "someone", "locationType" to "small_work", "locationId" to "J-1", collection?.let { "jobCollection" to it }).associate { (k, v) -> k to JsonPrimitive(v) },
+        )
+        suspend fun asked(collection: String?): JsonElement? {
+            context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf("u1"))), emptyList(), twinSmallWorks = listOf(job("J-1", listOf("someone-else"))))))
+            sink.docs["organizations/o1/managerSiteBookings/m1"] = stored(collection)
+            store.enqueueBookingDelete(deleteEntry(documentId = "m1", collection = "managerSiteBookings", id = "d-$collection"))
+            replayer().replay("u1")
+            return mayDeletePassed()
+        }
+        assertNull(asked(null))
+        assertFalse("the delete goes ahead", "organizations/o1/managerSiteBookings/m1" in sink.docs)
+        assertEquals("one that says so is the small work's", JsonPrimitive(false), asked("smallWorks"))
     }
 
     @Test fun jobIdsCompareAsTheRulebookNormalisesThem() = runTest {

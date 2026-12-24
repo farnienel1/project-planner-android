@@ -43,7 +43,7 @@
 | Background | WorkManager | 2.12.0 |
 | Images | Coil 3 | 3.7.0 |
 | Camera | CameraX (or the system camera intent; see §8) | 1.7.0 |
-| Maps | MapLibre Native Android with an OSM raster style (osmdroid is archived) | 13.8.0 |
+| Maps | None: OpenStreetMap raster tiles drawn in Compose (`ui/map/OsmMap.kt`, `MapTiles.kt`), so no new library or permission | — |
 | App lock | AndroidX Biometric | 1.4.0 |
 | Tests | JUnit 4 / AndroidX Test runner / ext-junit / Espresso | 4.13.2 / 1.7.0 / 1.3.0 / 3.7.0 |
 | Static checks | Android Lint + detekt | 1.23.8 |
@@ -161,7 +161,7 @@ project-planner-android/
 | Upload pipeline | `uploadAllowed` (type, size, magic bytes) → redraw photos (strip EXIF/GPS, at most 2560 px; 1280 px JPEG for audits and claims; JPEG on white) → upload with the returned content type |
 | PDFs | Generated with `android.graphics.pdf.PdfDocument`, drawing the rulebook's layouts (`siteAuditReportLayout`, `timesheetInvoiceRows`, …). Viewed with `PdfRenderer`. Signatures drawn on a Compose Canvas, **printed only, never stored** [Owner] |
 | Excel export | Port the small iOS XLSX writer (a file format, not a rule) |
-| Maps | MapLibre with a raster style on `tile.openstreetmap.org`. Follow the OSM tile policy: a proper User-Agent, no bulk downloading, attribution shown. Address → point via postcodes.io, then Android `Geocoder` |
+| Maps | Tiles of `tile.openstreetmap.org` drawn in Compose. Follows the OSM tile policy: a User-Agent, only the tiles in view, two at a time, kept as the server says, attribution shown. Address → point is the rulebook's (`siteMapPlacement`): the pin, coordinates, else postcodes.io |
 | Calendar | Calendar insert intent (no calendar permission) |
 | Share / zip | Android share sheet; zip in the app cache, cleaned up after |
 | App lock | BiometricPrompt with the device-credential fallback; a 30-minute grace period; a privacy cover when the app is backgrounded (`FLAG_SECURE` on the cover); stored per device only |

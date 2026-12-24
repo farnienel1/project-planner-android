@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.BookingRemoveAction
+import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canScheduleOperatives
@@ -22,7 +23,7 @@ class WarningsContext(
     val users: List<JsonObject>,
     val operatives: List<JsonObject>,
     val storedOperatives: List<StoredDocument>,
-    /** Each active clash's bookings as stored, by (collection, id), with the job each is on. */
+    /** Each active clash's bookings as stored, by (collection, id), with the job each is on ([clashBookings]). */
     val bookings: Map<Pair<String, String>, JsonObject>,
     val bookingJobs: Map<Pair<String, String>, JsonObject>,
 ) {
@@ -39,6 +40,30 @@ class WarningsContext(
         val stored = bookings[key] ?: return null
         return EditableBooking(row.collection, row.id, stored) to BookingAccess(viewer, bookingJobs[key], managers)
     }
+}
+
+/**
+ * The clash [rows]' bookings as stored and the job each is on, by (collection, id). [lists]: the two booking lists by
+ * collection; [jobIdOf]: `bookingJobId`. The job is the one the booking itself names ([jobOfBooking]), as Daily Overview.
+ * One without an answer has no job, so nobody is offered it as that job's manager.
+ */
+internal suspend fun RulebookEngine.clashBookings(
+    rows: List<ClashBooking>,
+    lists: Map<String, Live.Rows>,
+    jobs: Live.Rows,
+    jobIdOf: suspend (JsonObject, String) -> Maybe<String>?,
+): Pair<Map<Pair<String, String>, JsonObject>, Map<Pair<String, String>, JsonObject>> {
+    val bookings = HashMap<Pair<String, String>, JsonObject>()
+    val bookingJobs = HashMap<Pair<String, String>, JsonObject>()
+    for (row in rows) {
+        val key = row.collection to row.id
+        val list = lists[row.collection] ?: continue
+        val stored = list.stored.firstOrNull { it.id == row.id }?.data ?: continue
+        bookings[key] = stored
+        val jobId = list.items.firstOrNull { it.text("id") == row.id }?.let { jobIdOf(it, row.collection)?.value } ?: continue
+        jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks)?.value?.let { bookingJobs[key] = it }
+    }
+    return bookings to bookingJobs
 }
 
 /** Where a leave card's "Annual leave" goes: the viewer's own leave (null [personId]), or that person's page. */

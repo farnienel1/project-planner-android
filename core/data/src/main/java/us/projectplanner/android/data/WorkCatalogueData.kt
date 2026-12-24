@@ -160,7 +160,8 @@ class WorkCatalogueData(
             "deadlineJobIds" to JsonArray(emptyList()),
         ))
         val entries = clients.items.firstOrNull { it.text("id") == id }?.let { client ->
-            val theirs = engine.clientJobs(client, jobs.items, viewer.viewer.viewer, context) ?: return CatalogueState.RulesUnavailable
+            // RULEBOOK §21 (P561): their projects, then their small works, so a job stored in both collections is both.
+            val theirs = engine.clientJobs(client, jobs.everyJob, viewer.viewer.viewer, context) ?: return CatalogueState.RulesUnavailable
             val roster = jobManagerRoster(managers.items, all[6].items, session.organizationId)
             listOf(ClientEntry(
                 client = shown(listOf(client))?.single() ?: return CatalogueState.RulesUnavailable,

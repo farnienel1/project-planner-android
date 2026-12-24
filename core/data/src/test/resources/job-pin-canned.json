@@ -1,0 +1,172 @@
+{
+ "rulebook": "1.164.0",
+ "note": "JobPinTest's calls. The offline, write and metadata answers and the stored job are copied from job-visibility-canned.json. The siteMapPlacement and jobSaveFields answers were worked out by reading web's lib/canonical (siteMapPlacement.ts, jobForm.ts, workDocumentReaders.ts JOB_PIN_WRITE_GROUP): with only the pin given, jobSaveFields writes the three pin fields together and nothing else. JobPinRulesEmulatorTest runs the same save on the real engine against web's rules.",
+ "calls": [
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "works.create"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "works.edit"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "syncWriteAllowed",
+   "args": [
+    "userAction"
+   ],
+   "answer": true
+  },
+  {
+   "function": "writeMetadataFields",
+   "args": [
+    "u1",
+    "android"
+   ],
+   "answer": {
+    "updatedBy": "u1",
+    "updatedFrom": "android"
+   }
+  },
+  {
+   "function": "EDIT_OF_MISSING_DOCUMENT_MESSAGE",
+   "args": [],
+   "answer": "This was deleted on another device."
+  },
+  {
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "siteMapPlacement",
+   "args": [
+    {
+     "latitude": 51.4975,
+     "longitude": -0.1612,
+     "addressLine1": null,
+     "addressLine2": null,
+     "townCity": null,
+     "postcode": null,
+     "siteAddress": null,
+     "usesMapPinForLocation": null
+    },
+    {},
+    []
+   ],
+   "answer": {
+    "kind": "stored",
+    "coordinates": {
+     "latitude": 51.4975,
+     "longitude": -0.1612
+    }
+   }
+  },
+  {
+   "function": "siteMapPlacement",
+   "args": [
+    {
+     "latitude": 0.0,
+     "longitude": 0.0,
+     "addressLine1": null,
+     "addressLine2": null,
+     "townCity": null,
+     "postcode": null,
+     "siteAddress": null,
+     "usesMapPinForLocation": null
+    },
+    {},
+    []
+   ],
+   "answer": {
+    "kind": "noAddress"
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [
+      "OLLIE",
+      "u9"
+     ],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "latitude": 51.4975,
+     "longitude": -0.1612,
+     "useMapPin": true
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": false,
+     "managers": [],
+     "accounts": []
+    }
+   ],
+   "answer": {
+    "set": {
+     "latitude": 51.4975,
+     "longitude": -0.1612,
+     "usesMapPinForLocation": true
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  }
+ ]
+}

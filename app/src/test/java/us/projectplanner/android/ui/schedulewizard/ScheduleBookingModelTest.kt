@@ -561,6 +561,39 @@ open class ScheduleBookingModelTest {
         assertEquals(ScheduleBookingSelection(listOf(MONDAY, TUESDAY), listOf(ann, max), ScheduleHoursChoice("FULL DAY")), source.inputs.last().first)
     }
 
+    /** The booking names its job in other capitals: the same job to the rulebook (`normalizeDocumentId`), so the row still names it. */
+    @Test
+    fun aClashOnAJobWrittenInOtherCapitalsStillNamesTheJob() = runTest(UnconfinedTestDispatcher()) {
+        val ids = listOf("job-2", "JOB-2").associate { "normalizeDocumentId [\"$it\"]" to "\"job-2\"" }
+        suspend fun picker(answers: Map<String, String>): PickerUi {
+            val saver = Saver(
+                plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" }.map { clash(input, it.dayKey) }) },
+                report = { BookingSaveReport(CONFIRMED) },
+            )
+            val h = backgroundScope.harness(Source().apply { existing = listOf(b9.copy(locationId = "JOB-2")) }, saver, engine = Canned(SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS + answers))
+            h.model.ready()
+            h.model.toggleDay(MONDAY)
+            advanceUntilIdle()
+            h.model.openPicker()
+            h.model.togglePicked(ann.key)
+            advanceUntilIdle()
+            return h.model.picker.value!!
+        }
+        fun PickerUi.clash() = rows.firstOrNull { it.person.key == ann.key }?.rows?.singleOrNull()
+        val answered = picker(ids)
+        assertEquals("Already booked · 08:00–12:00 · C2 Two", answered.clash()?.clashDetail)
+        assertFalse(answered.planUnavailable)
+        // No answer: no row is worded without its job (the words for one are there, as the rulebook gives them), and Select
+        // people says the rules could not be loaded.
+        val job = ""","job":{"jobNumber":"C2","siteName":"Two"}"""
+        val jobless = SCHEDULE_WIZARD_ANSWERS.keys.single { job in it }.replace(job, "") to
+            """{"lines":["08:00–12:00 · Another job"],"detail":"Already booked · 08:00–12:00 · Another job"}"""
+        val silent = picker(mapOf(jobless))
+        assertNull(silent.clash())
+        assertTrue(silent.planUnavailable)
+        assertFalse(silent.canSave)
+    }
+
     @Test
     fun aClashIsAcknowledgedOnSelectPeopleBeforeSaveAndItsDecisionGoesToThePlan() = runTest(UnconfinedTestDispatcher()) {
         val source = Source().apply { existing = listOf(b9) }

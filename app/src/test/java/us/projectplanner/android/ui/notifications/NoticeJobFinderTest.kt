@@ -73,6 +73,34 @@ class NoticeJobFinderTest {
         assertEquals(NoticeJob.Found("S1", "smallWorks"), finder().find("o1", null, "v1", null))
     }
 
+    /** One id in both collections (the project first, as `everyJob` has them). */
+    private val twice = listOf(job("J1", "projects"), job("P2", "projects"), job("J1", "smallWorks"))
+
+    @Test fun aVariationOfAJobStoredTwiceOpensTheOneItIsOn() = runTest {
+        documents["organizations/o1/variations/v1"] = mapOf("parentId" to "J1", "parentType" to "smallWork")
+        documents["organizations/o1/variations/v2"] = mapOf("parentId" to "J1", "parentType" to "project")
+        assertEquals(NoticeJob.Found("J1", "smallWorks"), finder(list = twice).find("o1", null, "v1", null))
+        assertEquals("the variation's own word, whatever the notice says", NoticeJob.Found("J1", "smallWorks"), finder(list = twice).find("o1", null, "v1", "projects"))
+        assertEquals(NoticeJob.Found("J1", "projects"), finder(list = twice).find("o1", null, "v2", null))
+        // The other collection only when the named one has no such job; no job at all: the list the variation names.
+        assertEquals(NoticeJob.Found("J1", "projects"), finder(list = twice.take(2)).find("o1", null, "v1", null))
+        assertEquals(NoticeJob.None("smallWorks"), finder(list = emptyList()).find("o1", null, "v1", null))
+    }
+
+    @Test fun aNoticeAboutAJobStoredTwiceOpensTheCollectionItNames() = runTest {
+        assertEquals(NoticeJob.Found("J1", "smallWorks"), finder(list = twice).find("o1", "J1", null, "smallWorks"))
+        assertEquals("whatever its case on the notice", NoticeJob.Found("J1", "smallWorks"), finder(list = twice).find("o1", "j1", null, "smallWorks"))
+        assertEquals(NoticeJob.Found("J1", "projects"), finder(list = twice).find("o1", "J1", null, "projects"))
+        assertEquals(NoticeJob.Found("J1", "smallWorks"), finder(list = twice).find("o1", "J1", null, "smallWorks", variations = true))
+    }
+
+    /** Nothing says which: Variations opens the small work (iOS `openWorkCatalogueDetail`), any other page the project (`openJob`). */
+    @Test fun aNoticeThatNamesNoCollectionOpensWhatTheIphoneOpens() = runTest {
+        assertEquals(NoticeJob.Found("J1", "smallWorks"), finder(list = twice).find("o1", "J1", null, null, variations = true))
+        assertEquals(NoticeJob.Found("J1", "projects"), finder(list = twice).find("o1", "J1", null, null))
+        assertEquals("stored once: that one", NoticeJob.Found("P2", "projects"), finder(list = twice).find("o1", "P2", null, null, variations = true))
+    }
+
     @Test fun aVariationWithNoJobOnItIsReadFromItsCopy() = runTest {
         documents["organizations/o1/variations/v1"] = mapOf("parentId" to " ")
         documents["organizations/o1/settings/variationItem_v1"] = mapOf("parentId" to "P1")
