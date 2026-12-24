@@ -5,10 +5,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
-import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.TransactionWriter
+import us.projectplanner.android.rulebook.PathWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -19,6 +20,7 @@ import us.projectplanner.android.rulebook.superAdminSuccessorEmptyMessage
 import us.projectplanner.android.rulebook.superAdminSuccessors
 import us.projectplanner.android.rulebook.superAdminTransferWrites
 import us.projectplanner.android.rulebook.text
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Somebody who may take over as Super Admin. [name] is empty for a person with no name stored: their [email] stands in. */
 data class SuperAdminSuccessor(val id: String, val name: String, val email: String) {
@@ -73,10 +75,12 @@ internal suspend fun superAdminOffer(engine: RulebookEngine, viewer: JsonObject,
 }
 
 /**
- * Change Super Admin (parity A56; RULEBOOK §11; iOS `UserStore.transferSuperAdmin`). Online only. The organisation (its
- * creator) and every users document of it are read again from the server, `canChangeSuperAdmin` and `superAdminSuccessors`
- * are asked again of those, then `superAdminTransferWrites` goes as one batch, each kind written as iOS writes it. A person
- * at home in another company is not in that read, so their document is the page's own copy ([EditUserState.Ready.storedRoster]).
+ * Change Super Admin (parity A56; RULEBOOK §11; iOS `UserStore.transferSuperAdmin`). Online only, and one transaction,
+ * which Firestore never keeps on the phone to send later: a batch could land after somebody else was chosen on another
+ * phone, and the company would have two. Inside it the organisation (its creator), the person passing it on, the person
+ * chosen and everybody else the rule writes are read again, and `canChangeSuperAdmin`, `superAdminSuccessors` and
+ * `superAdminTransferWrites` are asked about what was read. The rest of the roster is the server's list from just before;
+ * a person at home in another company is not in that list, so theirs is the page's own copy ([EditUserState.Ready.storedRoster]).
  */
 class SuperAdminTransfer(
     private val engine: RulebookEngine,
@@ -89,44 +93,66 @@ class SuperAdminTransfer(
 
     private suspend fun perform(session: Session, loaded: EditUserState.Ready, successorId: String): SuperAdminTransferResult {
         if (!connection.value) return SuperAdminTransferResult.Offline
-        val rules = SuperAdminTransferResult.RulesUnavailable
         val org = session.organizationId
-        val creatorUserId = when (val read = reads.document("$ORGANIZATIONS/$org")) {
-            is ServerRead.Found -> (read.value ?: return SuperAdminTransferResult.Failed(NOT_FOUND)).text("creatorUserId")
-            is ServerRead.Failed -> return SuperAdminTransferResult.Failed(read.message)
-        }
         val listed = when (val read = reads.query(USERS, equals = listOf(ORGANIZATION_ID to org))) {
             is ServerRead.Found -> read.value
             is ServerRead.Failed -> return SuperAdminTransferResult.Failed(read.message)
         }
         val here = listed.map { it.id }.toSet()
-        val visiting = loaded.storedRoster.filter { row -> row.text("id") !in here && row.text(ORGANIZATION_ID) != org }
+        val people = listed + loaded.storedRoster.filter { row -> row.text("id") !in here && row.text(ORGANIZATION_ID) != org }
             .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
-        val stored = (listed + visiting).map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-
-        val me = stored.firstOrNull { it.text("id") == session.uid } ?: return SuperAdminTransferResult.NoLongerSuperAdmin
-        val roster = engine.parseUsers(listed + visiting, null, session.timeZone) ?: return rules
-        val change = (superAdminOffer(engine, me, me, creatorUserId, roster) ?: return rules).change ?: return SuperAdminTransferResult.NoLongerSuperAdmin
-        if (change.successors.none { it.id == successorId }) return SuperAdminTransferResult.NoLongerASuccessor
-
-        val writes = engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, stored) ?: return rules
-        val ops = writes.map { w ->
-            when (w.kind) {
-                "organization" -> BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-                "userProfile" -> BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = true)
-                // Nobody may read another person's membership: a merge-set of the nested flags, made when missing, as iOS.
-                "membership" -> BatchWrite.SetDocument(w.path, membership(org, w.fields), withMetadata = false, merge = true, serverTimeFields = listOf(UPDATED_AT))
-                else -> return rules
-            }
+        // True once a run got as far as its writes: a lost answer may then be a transfer that landed.
+        val sent = AtomicBoolean(false)
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val company = read("$ORGANIZATIONS/$org") ?: return@transaction SuperAdminTransferResult.Failed(NOT_FOUND)
+            // Firestore runs this again when the answer to the first run was lost.
+            if (sent.get() && company.text(CREATOR) == successorId) return@transaction SuperAdminTransferResult.Changed
+            pass(session, people, company.text(CREATOR), successorId) { sent.set(true) }
         }
-        return when (val result = writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION)) {
-            WriteResult.Saved, WriteResult.NothingToWrite -> SuperAdminTransferResult.Changed
-            WriteResult.PendingSync -> SuperAdminTransferResult.Failed(UserEditor.NOT_CONFIRMED)
-            WriteResult.RulesUnavailable -> rules
-            WriteResult.NotAllowed -> SuperAdminTransferResult.Failed(NOT_ALLOWED)
-            is WriteResult.Refused -> SuperAdminTransferResult.Failed(result.message)
-            is WriteResult.Failed -> SuperAdminTransferResult.Failed(result.message)
+        return when (result) {
+            is TransactionResult.Committed -> result.value
+            TransactionResult.RulesUnavailable -> SuperAdminTransferResult.RulesUnavailable
+            TransactionResult.NotAllowed -> SuperAdminTransferResult.Failed(NOT_ALLOWED)
+            is TransactionResult.Failed ->
+                if (sent.get() && landed(org, successorId)) SuperAdminTransferResult.Changed else SuperAdminTransferResult.Failed(result.message)
         }
+    }
+
+    /** The transaction gave up after sending: whether the server has the transfer all the same. */
+    private suspend fun landed(org: String, successorId: String): Boolean =
+        (reads.document("$ORGANIZATIONS/$org") as? ServerRead.Found)?.value?.text(CREATOR) == successorId
+
+    /** One run of the transaction: the reads, the rules, then the writes ([sending] first). */
+    private suspend fun TransactionWriter.pass(
+        session: Session, people: List<StoredDocument>, creatorUserId: String?, successorId: String, sending: () -> Unit,
+    ): SuperAdminTransferResult {
+        val org = session.organizationId
+        val fresh = LinkedHashMap<String, JsonObject?>()
+        fun readAgain(ids: Collection<String>) = ids.filter { it !in fresh }.onEach { fresh[it] = read("$USERS/$it") }.isNotEmpty()
+        readAgain(listOf(session.uid, successorId))
+        while (true) {
+            val now = people.mapNotNull { row -> if (row.id in fresh) fresh[row.id]?.let { StoredDocument(row.id, it) } else row }
+            val stored = now.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+            val me = stored.firstOrNull { it.text("id") == session.uid } ?: return SuperAdminTransferResult.NoLongerSuperAdmin
+            val roster = engine.parseUsers(now, null, session.timeZone) ?: noAnswer()
+            val change = (superAdminOffer(engine, me, me, creatorUserId, roster) ?: noAnswer()).change ?: return SuperAdminTransferResult.NoLongerSuperAdmin
+            if (change.successors.none { it.id == successorId }) return SuperAdminTransferResult.NoLongerASuccessor
+            val writes = engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, stored) ?: noAnswer()
+            // Somebody the rule writes who was not read here yet: read them, and ask again.
+            if (readAgain(writes.filter { it.kind == PROFILE }.map { it.path.removePrefix("$USERS/") })) continue
+            sending()
+            writes.forEach { write(org, it) }
+            return SuperAdminTransferResult.Changed
+        }
+    }
+
+    /** One of the rule's writes, each kind as iOS writes it. */
+    private fun TransactionWriter.write(org: String, write: PathWrite) = when (write.kind) {
+        "organization" -> update(write.path, RulebookWrite(write.fields), withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+        PROFILE -> update(write.path, RulebookWrite(write.fields), withMetadata = true)
+        // Nobody may read another person's membership: a merge-set of the nested flags, made when missing, as iOS.
+        "membership" -> setMerge(write.path, membership(org, write.fields), withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+        else -> noAnswer()
     }
 
     /** The rule's dotted `permissions.x` keys as the nested map a merge-set needs. */
@@ -143,6 +169,8 @@ class SuperAdminTransfer(
         const val ORGANIZATIONS = "organizations"
         const val USERS = "users"
         const val ORGANIZATION_ID = "organizationId"
+        const val CREATOR = "creatorUserId"
+        const val PROFILE = "userProfile"
         const val PERMISSIONS = "permissions."
         const val UPDATED_AT = "updatedAt"
         const val NOT_ALLOWED = "This change can't be saved."

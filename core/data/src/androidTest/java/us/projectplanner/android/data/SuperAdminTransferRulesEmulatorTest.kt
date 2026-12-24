@@ -15,7 +15,7 @@ import us.projectplanner.android.rulebook.text
 
 /**
  * Change Super Admin (parity A56) against **web's real security rules** on the Firebase emulator, with the real rulebook
- * and the app's own writer: the Super Admin's one batch is accepted, and another administrator's is never sent. Skipped
+ * and the app's own writer: the Super Admin's one transaction is accepted, and another administrator's writes nothing. Skipped
  * (not failed) when the emulators are not running; how to run it: [DeadlineRulesEmulatorTest].
  */
 @RunWith(AndroidJUnit4::class)

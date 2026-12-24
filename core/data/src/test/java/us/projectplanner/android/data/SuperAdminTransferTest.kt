@@ -11,7 +11,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -19,10 +18,10 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
-import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
 
 /**
  * Change Super Admin's write (parity A56) with canned answers: what is read, asked and sent, and that nothing is written
@@ -75,35 +74,87 @@ class SuperAdminTransferTest {
     ) {
         val inputs = mutableListOf<JsonObject>()
         val engine = CannedEngine(rules.mapValues { (name, answer) -> if (name == "superAdminTransferWrites") { a: JsonArray -> inputs += a[0].jsonObject; answer(a) } else answer })
-        val sink = FakeSink()
+        val sink = FakeSink().apply {
+            (reads.organization as? ServerRead.Found)?.value?.let { docs["organizations/org1"] = it }
+            (reads.users as? ServerRead.Found)?.value?.forEach { docs["users/${it.id}"] = it.data }
+        }
         private val transfer = SuperAdminTransfer(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reads, MutableStateFlow(online))
         suspend fun to(id: String) = transfer.transfer(session, ready(), id)
-        val nothingWritten get() = sink.batches.isEmpty() && sink.written.isEmpty()
+        /** Nothing changed, and nothing waits on the phone that could land later. */
+        val nothingWritten get() = sink.batches.isEmpty() && sink.written.isEmpty() && sink.committedUpdates.isEmpty() && sink.committedMerges.isEmpty() && sink.committed.all { it.isEmpty() }
     }
 
-    @Test fun superAdminIsPassedOnInOneBatch() = runTest {
+    @Test fun superAdminIsPassedOnInOneTransaction() = runTest {
         val s = Setup()
         assertEquals(SuperAdminTransferResult.Changed, s.to("b1"))
-        assertEquals(listOf("organizations/org1", "users [(organizationId, org1)]"), s.reads.asked)
+        assertEquals(listOf("users [(organizationId, org1)]"), s.reads.asked)
         val asked = s.inputs.single()
         assertEquals(JsonPrimitive("a1"), asked["fromUserId"])
         assertEquals(JsonPrimitive("b1"), asked["toUserId"])
         assertEquals(JsonPrimitive("a1"), asked["previousCreatorUserId"])
         // The visitor is the page's own copy; somebody deleted since the page was read is not asked about.
         assertEquals(listOf("a1", "b1", "v1"), asked["roster"]!!.jsonArray.map { (it.jsonObject["id"] as JsonPrimitive).content })
-        val ops = s.sink.batches.single()
-        assertEquals(listOf("organizations/org1", "users/b1", "users/b1/orgMemberships/org1"), ops.map { it.path })
-        val company = (ops[0] as SinkOp.UpdateDoc).fields
-        assertEquals(mapOf("creatorUserId" to "b1", "members.b1" to "admin", "updatedAt" to "SERVER_TIME"), company)
-        val person = (ops[1] as SinkOp.UpdateDoc).fields
-        assertEquals(true, person["permissions.adminAccess"])
-        assertEquals("android", person["updatedFrom"])
-        val membership = ops[2] as SinkOp.SetDoc
-        assertTrue("others' keys stay", membership.merge)
+        val (company, person) = s.sink.committedUpdates
+        assertEquals("organizations/org1" to mapOf("creatorUserId" to "b1", "members.b1" to "admin", "updatedAt" to "SERVER_TIME"), company)
+        assertEquals("users/b1", person.first)
+        assertEquals(listOf(true, "android"), listOf(person.second["permissions.adminAccess"], person.second["updatedFrom"]))
+        // A merge: the membership's other keys stay.
         assertEquals(
-            mapOf("role" to "admin", "isSuperAdmin" to true, "organizationId" to "org1", "permissions" to mapOf("adminAccess" to true), "updatedAt" to "SERVER_TIME"),
-            membership.fields,
+            listOf("users/b1/orgMemberships/org1" to mapOf("role" to "admin", "isSuperAdmin" to true, "organizationId" to "org1", "permissions" to mapOf("adminAccess" to true), "updatedAt" to "SERVER_TIME")),
+            s.sink.committedMerges,
         )
+        assertTrue("nothing in a batch, which would wait on the phone", s.sink.batches.isEmpty() && s.sink.written.isEmpty())
+    }
+
+    /** A batch the server did not answer would stay on the phone and land after somebody else was chosen elsewhere. */
+    @Test fun noAnswerFromTheServerLeavesNothingBehindThatCouldLandLater() = runTest {
+        val s = Setup()
+        s.sink.answerAtOnce = null
+        s.sink.transactionErrors.addLast(Refusal("unavailable"))
+        assertTrue(s.to("b1") is SuperAdminTransferResult.Failed)
+        assertTrue(s.nothingWritten)
+        assertEquals("a1", s.sink.docs["organizations/org1"]!!.text("creatorUserId"))
+    }
+
+    /** The list was read, then the website made Cal the Super Admin: what is read in the transaction says so. */
+    @Test fun somebodyElseWasMadeSuperAdminMeanwhile() = runTest {
+        val s = Setup()
+        s.sink.beforeTransaction = { s.sink.docs["organizations/org1"] = json("""{"creatorUserId":"c1"}""") }
+        assertEquals(SuperAdminTransferResult.NoLongerSuperAdmin, s.to("b1"))
+        assertTrue(s.nothingWritten)
+    }
+
+    /** Bea left after the list was read; and the rule is asked about the person as they are stored now. */
+    @Test fun thePersonChosenIsReadAgainInTheTransaction() = runTest {
+        val gone = Setup()
+        gone.sink.beforeTransaction = { gone.sink.docs.remove("users/b1") }
+        assertEquals(SuperAdminTransferResult.NoLongerASuccessor, gone.to("b1"))
+        assertTrue(gone.nothingWritten)
+        val renamed = Setup()
+        renamed.sink.beforeTransaction = { renamed.sink.docs["users/b1"] = JsonObject(bea - "id" + ("displayName" to JsonPrimitive("Bea Boss-Smith"))) }
+        assertEquals(SuperAdminTransferResult.Changed, renamed.to("b1"))
+        assertEquals("Bea Boss-Smith", renamed.inputs.last()["roster"]!!.jsonArray.map { it.jsonObject }.first { it.text("id") == "b1" }.text("displayName"))
+    }
+
+    /** Everybody the rule writes is read in the transaction too: here Lee, still marked Super Admin. */
+    @Test fun everybodyWrittenIsReadAgain() = runTest {
+        val more = JsonArray(writes.jsonArray + json("""{"path":"users/l1","kind":"userProfile","fields":{"isSuperAdmin":false}}"""))
+        val s = Setup(rules + ("superAdminTransferWrites" to { _ -> more }), Reads(organization, ServerRead.Found(listOf(stored(ada), stored(bea), stored(left)))))
+        s.sink.beforeTransaction = { s.sink.docs["users/l1"] = JsonObject(left - "id" + ("displayName" to JsonPrimitive("Lee Now"))) }
+        assertEquals(SuperAdminTransferResult.Changed, s.to("b1"))
+        assertEquals("Lee Now", s.inputs.last()["roster"]!!.jsonArray.map { it.jsonObject }.first { it.text("id") == "l1" }.text("displayName"))
+    }
+
+    /** It landed and only the answer was lost: Firestore runs it again, or gives up. Either way it is done, once. */
+    @Test fun aLostAnswerIsNotSaidToHaveFailed() = runTest {
+        val again = Setup()
+        again.sink.lostReplies.addLast(null)
+        assertEquals(SuperAdminTransferResult.Changed, again.to("b1"))
+        assertEquals("written once", 2, again.sink.committedUpdates.size)
+        val gaveUp = Setup(reads = Reads(ServerRead.Found(json("""{"creatorUserId":"b1"}""")), everyone))
+        gaveUp.sink.docs["organizations/org1"] = json("""{"creatorUserId":"a1"}""")
+        gaveUp.sink.lostReplies.addLast(Refusal("unavailable"))
+        assertEquals(SuperAdminTransferResult.Changed, gaveUp.to("b1"))
     }
 
     @Test fun nothingIsWrittenWhenItMayNotBePassedOn() = runTest {
@@ -114,10 +165,10 @@ class SuperAdminTransferTest {
         val offline = Setup(online = false)
         assertEquals(SuperAdminTransferResult.Offline, offline.to("b1"))
         val unread = listOf(
-            Setup(reads = Reads(ServerRead.Failed("unavailable", "offline"), everyone)),
+            Setup(reads = Reads(ServerRead.Found(null), everyone)),
             Setup(reads = Reads(organization, ServerRead.Failed("unavailable", "offline"))),
         )
-        unread.forEach { assertEquals(SuperAdminTransferResult.Failed("offline"), it.to("b1")) }
+        unread.forEach { assertTrue(it.to("b1") is SuperAdminTransferResult.Failed) }
         assertTrue((unread + somebodyElses + gone + offline).all { it.nothingWritten })
         assertEquals("offline asks nothing", emptyList<String>(), offline.reads.asked)
     }
@@ -134,10 +185,10 @@ class SuperAdminTransferTest {
 
     @Test fun theServersRefusalIsSaid() = runTest {
         val s = Setup()
-        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        s.sink.transactionErrors.addLast(Refusal("permission-denied"))
         val result = s.to("b1")
         assertTrue(result.toString(), result is SuperAdminTransferResult.Failed)
-        assertFalse(result == SuperAdminTransferResult.Changed)
+        assertTrue(s.nothingWritten)
     }
 
     @Test fun offeredOnlyWhereTheRuleSays() = runTest {
