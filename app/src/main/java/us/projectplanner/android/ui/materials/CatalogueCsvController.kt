@@ -149,7 +149,6 @@ class CatalogueCsvController(
 
     /** Which upload the next picked file is for (iOS `pendingImportMode`). */
     var mode: CatalogueUploadMode = CatalogueUploadMode.Update
-        private set
 
     /** The picked file's rows waiting behind "Some rows cannot be imported" (iOS `pendingRows`). */
     private var pendingRows: PendingUpload? = null
