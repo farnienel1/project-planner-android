@@ -85,7 +85,7 @@ import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
 import us.projectplanner.android.ui.qualifications.PersonQualificationsScreen
-import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
+import us.projectplanner.android.ui.qualifications.QualificationsHubScreen
 import us.projectplanner.android.ui.report.PayrunSnapshotScreen
 import us.projectplanner.android.ui.report.WeeklyReportScreen
 import us.projectplanner.android.ui.schedule.JobSchedulingScreen
@@ -281,7 +281,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
         )
         Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
-        Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.QUALIFICATIONS -> QualificationsHubScreen(session, shared, hiltViewModel(key = page.encode()), hiltViewModel(key = "${page.encode()}.mine"), onBack = nav::back)
         Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_SCHEDULE -> MyScheduleScreen(
             session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),

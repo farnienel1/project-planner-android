@@ -24,7 +24,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## Annual leave
 - Searching the team, sorting it, and filtering by trade: use the iPhone or web app (482).
 - "Remaining after" on a request, and "Days booked" for the team: see them on the iPhone (482).
-- Changing a person's allowance from the leave report: use the iPhone or web app, or "Adjust leave for this year" on the person's leave page (28).
 - Changing the company's leave defaults: use the iPhone or web app (73).
 
 ## Timesheets and pay
@@ -66,7 +65,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Deadlines
 - A photo over 10 MB is refused, not made smaller: use a smaller one (669).
-- History and "Knock-on effects": read them on the iPhone or web app (603).
+- History, "Knock-on effects" and how many deadlines depend on one you move: read them on the iPhone or web app (603).
+- The people on the job first, and "Select all live users", when you choose who works on a deadline: pick them from the one list (600).
 - When somebody else changed the same deadline first, what you typed is not carried over: type it again after Refresh (601).
 
 ## Materials and wholesalers
@@ -80,6 +80,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
+- The ready-made list of qualifications, for a company whose library is still empty: open Qualifications once on the iPhone or web app (659).
 - Sending a failed set-up email again: use the iPhone or web app (151).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 - A manager setting a person's start date: an admin does it (740).
@@ -88,7 +89,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The time of the material cut-off: use the iPhone or web app (73).
 - Your own timesheet deadlines, line by line: use the iPhone or web app (73).
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
-- Company details: the map keeps its old centre after a change of country or address (73).
+- Company details: the map keeps its old centre after a change of country or address: make that change on the iPhone or web app (73).
 - Working hours: "Same as Monday–Friday" for what a weekend counts as: use the iPhone or web app (742).
 
 ## The phone itself

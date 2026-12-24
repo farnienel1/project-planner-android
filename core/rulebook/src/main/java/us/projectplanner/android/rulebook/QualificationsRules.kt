@@ -181,6 +181,16 @@ suspend fun RulebookEngine.parseQualificationDocument(id: String, data: JsonObje
         else -> null
     }
 
+/** [parseQualificationDocument] for the whole library, in trips of [READ_EACH_PER_TRIP]: null for a document with no name. */
+suspend fun RulebookEngine.parseQualificationDocuments(documents: List<StoredDocument>): List<JsonObject?>? =
+    batchInTrips(documents.map { RuleCall("parseQualificationDocument", args(JsonPrimitive(it.id), it.data)) }).map { answer ->
+        when (val row = answer.valueOrNull()) {
+            is JsonObject -> row
+            JsonNull -> null
+            else -> return null
+        }
+    }
+
 /**
  * `preferredOperativeRow(a, b)` over [rows] of one person (as `parseOperativeDocument` reads them): the row their
  * qualifications are kept on (RULEBOOK §11: active, then the most qualifications, then the newest). Null for no rows or
