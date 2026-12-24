@@ -190,6 +190,11 @@ import javax.inject.Singleton
 /** Logcat tag for a held save's clean-up that failed after its page had gone (known issue #128). */
 private const val AFTERWARDS_LOG_TAG = "ProjectPlanner"
 
+/** Says what failed and the error's kind only: the release app logs this too, and an error's own words can hold a document's path. */
+private fun logAfterwards(what: String, error: Throwable) {
+    Log.w(AFTERWARDS_LOG_TAG, "$what (${error.javaClass.simpleName})")
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
@@ -1201,7 +1206,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideAttachmentUploader(engine: RulebookEngine, uploader: StorageUploader, links: FileLinks, auth: AuthRepository): AttachmentUploader =
-        AttachmentUploader(engine, uploader, links, afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "An unused upload was not taken back", it) }, { auth.currentUid })
+        AttachmentUploader(engine, uploader, links, afterwardsScope { logAfterwards("An unused upload was not taken back", it) }, { auth.currentUid })
 
     /** PAYE price work and expenses (parity A69, iOS `FirebaseBackend+PayeClaims.swift`): online only, server times, no notices. */
     @Provides @Singleton
@@ -1217,7 +1222,7 @@ object DataModule {
         engine, writer, reader, uploader, gate, connectivity.isOnline,
         // App-wide, so a held claim's late refusal still deletes its uploads after the form is closed (known issue #128),
         // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
-        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
+        afterwards = afterwardsScope { logAfterwards("A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
 
@@ -1273,7 +1278,7 @@ object DataModule {
         auth: AuthRepository,
     ): OwnTimesheetEntriesSaver = OwnTimesheetEntriesSaver(
         engine, writer, uploader, gate, connectivity.isOnline,
-        scope = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a timesheet entry save failed", it) },
+        scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) },
         signedInUid = { auth.currentUid },
     )
 
@@ -1306,7 +1311,7 @@ object DataModule {
         engine, writer, uploader, gate, connectivity.isOnline,
         // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128),
         // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
-        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
+        afterwards = afterwardsScope { logAfterwards("A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
 
@@ -1358,7 +1363,7 @@ object DataModule {
         connectivity: Connectivity,
     ): QualificationsEditor = QualificationsEditor(
         engine, writer, reader, uploader, links, gate, connectivity.isOnline,
-        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A held qualifications save failed", it) },
+        afterwards = afterwardsScope { logAfterwards("A held qualifications save failed", it) },
     )
 
     /**

@@ -60,8 +60,11 @@ data class MaterialSendInput(
 
 /** What a Quote / Order press came to. The screen words each one as iOS does. */
 sealed interface MaterialSendResult {
-    /** Sent (iOS "Quote sent" / "Order placed", "Sent to N recipients · M items"). */
-    data class Sent(val recipientCount: Int, val itemCount: Int) : MaterialSendResult
+    /**
+     * Sent (iOS "Quote sent" / "Order placed", "Sent to N recipients · M items"). [refused]: the addresses the email
+     * service refused, which the sender is told and [recipientCount] leaves out (web, owner decision 3 Nov).
+     */
+    data class Sent(val recipientCount: Int, val itemCount: Int, val refused: List<String> = emptyList()) : MaterialSendResult
 
     /** Not sent: the rulebook's own sentence (who may send, the recipient check). */
     data class Refused(val message: String) : MaterialSendResult
@@ -130,6 +133,10 @@ interface MaterialEmailSending {
  *   time, as iOS) as a partial update with `writeMetadataFields(uid, 'android')`, then the send record from
  *   `materialSendRecordCreateFields` written whole on its new id with the write metadata. As iOS, a failed status or
  *   record write does not undo or hide the send (it is logged).
+ * - **An address the email service refused** (web `MaterialsSendListSheet.tsx`, owner decision 3 Nov; iOS only logs it):
+ *   the sender is told which, and how many it went to, as the function answered. The record still names everybody it was
+ *   sent for, as iOS: who it should name is waiting on the rulebook (P784). When every address is refused the function
+ *   answers an error: nothing is recorded and no line changes.
  *
  * The one-wholesaler rule for orders (`materialOrderWholesalerCheck`) and the review of lines already quoted or ordered
  * (`partitionMaterialsForResend`) come between [check] and [send], in the Send list's controller, as iOS `beginSend`.
@@ -141,6 +148,7 @@ class MaterialRequestSender(
     private val online: StateFlow<Boolean>,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The phone's log, in the release app too: never an address, a name, an id or a server message. */
     private val log: (String) -> Unit = {},
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
@@ -225,10 +233,14 @@ class MaterialRequestSender(
             is MaterialEmailAnswer.Sent -> {
                 synchronized(retryIds) { retryIds.remove(signature) }
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
-                if (answer.failed.isNotEmpty()) log("materials/send: not sent to ${answer.failed}")
+                if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
                 recordStatuses(session, input)
                 recordSend(session, input, lines, sentBy, recordId, delivery)
-                MaterialSendResult.Sent(recipientCount = input.recipients.size, itemCount = input.lines.size)
+                MaterialSendResult.Sent(
+                    recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
+                    itemCount = input.lines.size,
+                    refused = answer.failed,
+                )
             }
             MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
             MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed
@@ -268,7 +280,7 @@ class MaterialRequestSender(
             val id = line.text("id") ?: continue
             val fields = engine.materialSendStatusWriteFields(line.text("status"), input.requestType)
             if (fields == null) {
-                log("materials/send: email sent; no rulebook answer for the status of $id")
+                log("materials/send: email sent; no rulebook answer for a line's status")
                 continue
             }
             val write = RulebookWrite(JsonObject(fields + (LAST_SENT_AT to JsonPrimitive(LAST_SENT_AT_TOKEN))))
@@ -276,7 +288,7 @@ class MaterialRequestSender(
                 path = "organizations/${session.organizationId}/materials/$id", write = write, uid = session.uid,
                 trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = mapOf(LAST_SENT_AT_TOKEN to sentAt),
             )
-            if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; status write of $id: $result")
+            if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; a line's status was not written: ${result.forLog()}")
         }
     }
 
@@ -316,8 +328,11 @@ class MaterialRequestSender(
             path = "organizations/${session.organizationId}/materialSendRecords/$recordId", fields = stored, uid = session.uid,
             trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
         )
-        if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; send record write: $result")
+        if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; the send record was not written: ${result.forLog()}")
     }
+
+    /** What went wrong, without Firestore's message (it can hold the document's path). */
+    private fun WriteResult.forLog(): String = (this as? WriteResult.Failed)?.code ?: javaClass.simpleName
 
     /** One line of the record as iOS `sendLineSnapshot` gives it, from the sent line. */
     private fun recordLine(row: JsonObject): JsonObject = JsonObject(mapOf(

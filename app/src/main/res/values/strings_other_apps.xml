@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android only: no app on the phone takes the link or the address (as job_maps_unavailable). -->
+    <string name="open_no_browser">No app on this phone can open web pages.</string>
+    <string name="open_no_mail">No app on this phone can send emails.</string>
+</resources>

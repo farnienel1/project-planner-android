@@ -660,6 +660,15 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
             style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
             modifier = Modifier.testTag("materialsSendConfirmation.detail"),
         )
+        // Web's words (owner decision 3 Nov): "Not sent to …: …". The email function gives no reason, so web's own is shown.
+        if (sent.refused.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.materials_email_refused, sent.refused.joinToString(", "), stringResource(R.string.materials_email_refused_reason)),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("materialsSendConfirmation.refused"),
+            )
+        }
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = onDone,
