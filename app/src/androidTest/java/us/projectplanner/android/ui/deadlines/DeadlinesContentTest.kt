@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -111,8 +112,21 @@ class DeadlinesContentTest {
         rule.onNodeWithText("History").assertDoesNotExist()
     }
 
+    /** iOS `DLDependencyRow` (known issue #603): what it waits on itself stands before what waits on it, and alone when nothing does. */
+    @Test fun theDetailShowsWhatMustFinishFirst() {
+        val shown = mutableStateOf(firstFix.copy(finishFirst = DeadlineSample.finishFirst, dependants = DeadlineSample.waiting))
+        rule.setContent { DeadlineDetailContent(inDetail(shown.value), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.knockOn"))
+        val steels = rule.onNodeWithText("Must finish first · Due in 3 days").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(steels.top < rule.onNodeWithText("2 deadlines depend on this").getUnclippedBoundsInRoot().top)
+        shown.value = firstFix.copy(finishFirst = DeadlineSample.finishFirst)
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.knockOn"))
+        rule.onNodeWithText("Must finish first · No due date").assertExists()
+        rule.onNodeWithText("2 deadlines depend on this").assertDoesNotExist()
+    }
+
     @Test fun theHistoryStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        rule.showUnderEachCondition(content = { DeadlineDetailContent(inDetail(firstFix.copy(dependants = DeadlineSample.waiting, history = DeadlineSample.history)), "d1", onBack = {}) }) { condition ->
+        rule.showUnderEachCondition(content = { DeadlineDetailContent(inDetail(firstFix.copy(finishFirst = DeadlineSample.finishFirst, dependants = DeadlineSample.waiting, history = DeadlineSample.history)), "d1", onBack = {}) }) { condition ->
             for (tag in listOf("deadline.knockOn", "deadline.history", "deadline.history.note")) {
                 rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag(tag))
                 rule.assertTextsNotCut(tag)

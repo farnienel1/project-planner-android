@@ -53,6 +53,12 @@ sealed interface ManagerAction {
 
     /** ⚙ on an entry of [list]: the amount as typed. */
     data class Amount(val list: String, val entryId: String, val text: String) : ManagerAction
+
+    /**
+     * Nobody's press: the signed copy was frozen with no labour lines ([ManagerSheet.rebuildsSignedCopy]) and is built again
+     * from the live bookings, the signatures as they are.
+     */
+    data object RebuildSignedCopy : ManagerAction
 }
 
 /** What a reviewer's save came to. The screen words each one. */
@@ -118,7 +124,8 @@ sealed interface ManagerSaveOutcome {
  *    (`signedTimesheetChangeForPeriod`): what may no longer be done writes nothing;
  * 2. the action is put on the sheet as the page showed it ([ManagerSheetRequest.shown]): `timesheetSignOffWriteFields` for the
  *    signature (never while something waits for a decision), a `payrollLineReviews` approval, an entry's decision, or
- *    `timesheetReviewAmountEdit`;
+ *    `timesheetReviewAmountEdit`; [ManagerAction.RebuildSignedCopy] takes the stored sheet as it is, and stops here unless its
+ *    copy still is without its labour (`timesheetSnapshotNeedsRebuild`);
  * 3. `timesheetSnapshotStep` and `timesheetSignedSnapshot` build, keep or clear the signed copy;
  * 4. `timesheetSavePlan` as the reviewer, given the stored sheet, the page's and the changed one, says what is written: its
  *    reviews (`extraEntryReviews`), its undo records (`timesheetReviewerReviewRecord`), and what another device stored since
@@ -243,8 +250,10 @@ class ManagerTimesheetSaver(
         val selfSigned = request.who.subjectSelfSigned
         val change = engine.signedTimesheetChangeForPeriod(ManagerSheetBuilder.changeInput(prepared.lines.input, sheet, selfSigned)) ?: noAnswer()
         val standing = engine.reviewStanding(stored, change, request.who) ?: noAnswer()
-        // What may be done is asked of the sheet as it is now; what is done is done to the one the reviewer was looking at.
-        val shown = request.shown
+        // What may be done is asked of the sheet as it is now; what is done is done to the one the reviewer was looking at. Nobody
+        // presses anything when the signed copy is built again, so that is made on the sheet as it is stored now: late extras as they
+        // stand now, and on an old sheet with no stored review `timesheetSavePlan` stores today's decisions under this reviewer.
+        val shown = if (action == ManagerAction.RebuildSignedCopy) sheet else request.shown
 
         val next: JsonObject = when (action) {
             is ManagerAction.SignOff -> {
@@ -271,6 +280,13 @@ class ManagerTimesheetSaver(
                     ?: noAnswer()
                 edit.text("refusal")?.let { return Step.Refused(edit.text("message") ?: noAnswer()) }
                 edit["sheet"] as? JsonObject ?: noAnswer()
+            }
+            ManagerAction.RebuildSignedCopy -> {
+                // Built since the page was drawn, by another device or by an earlier run whose answer was lost; or exported.
+                val built = if (runs.sent > 0) Step.Written(null) else Step.Unchanged
+                val frozen = stored["weeklyReportOverride"] as? JsonObject ?: return built
+                if (!(engine.signedCopyNeedsRebuild(stored, frozen, prepared.lines.lines) ?: noAnswer())) return built
+                shown
             }
         }
         val signing = action is ManagerAction.SignOff

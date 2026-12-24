@@ -78,11 +78,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
 
-/**
- * What the line manager's part of Review Timesheet asks for. [onSave]: the sheet it was shown for, what is saving
- * ([SheetReviewUi.busy]), the action, and what closes the box or page it was pressed in: once the server has it, or the sheet
- * turned out to have changed since that opened.
- */
+/** What the line manager's part of Review Timesheet asks for. */
 internal data class ManagerReviewActions(
     /** The Sign Off page is open. */
     val signOpen: Boolean = false,
@@ -90,7 +86,10 @@ internal data class ManagerReviewActions(
     /** The entry whose ⚙ box is open, as [SheetReviewActions.editing]; a late extra's is [lateKey]. */
     val editing: String? = null,
     val onEditing: (String?) -> Unit = {},
-    /** The sheet its save is made on, what is saving ([SheetReviewUi.busy]), and the action. */
+    /**
+     * The sheet its save is made on, what is saving ([SheetReviewUi.busy]), and the action. The box or page it was pressed in
+     * closes through [SheetReviewUi.closed].
+     */
     val onSave: (ManagerSheetRequest, String, ManagerAction) -> Unit = { _, _, _ -> },
     /** ✕ on a labour line: what is asked or told about its booking. */
     val removal: BookingRemovalUi = BookingRemovalUi(),
@@ -118,6 +117,23 @@ internal fun lateKey(entry: SheetEntry) = "late:${entry.id}"
 internal const val SIGN_KEY = "sign"
 internal const val CANCEL_KEY = "cancelChanges"
 internal const val REVISION_KEY = "revision"
+internal const val REBUILD_KEY = "rebuildSignedCopy"
+
+/**
+ * A signed copy frozen with no labour lines is saved built again once per visit to the sheet [doc] (web `rebuildTried`, iOS
+ * `snapshotRebuildTried`): [rebuild] runs once [needed], as soon as the page is [idle], so never under an open box or save.
+ */
+@Composable
+internal fun RebuildSignedCopyOnce(doc: String, needed: Boolean, idle: Boolean, rebuild: () -> Unit) {
+    var tried by rememberSaveable(doc) { mutableStateOf(false) }
+    val due = needed && idle && !tried
+    LaunchedEffect(doc, due) {
+        if (due) {
+            tried = true
+            rebuild()
+        }
+    }
+}
 
 /**
  * Review Timesheet once the pay run's bookings and pay are read (parity A67; iOS `OperativeTimesheetReviewView`,
@@ -495,8 +511,9 @@ private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: (
 
 /**
  * What opens over Review Timesheet: ⚙ on a late extra, and the Sign Off page. The Sign Off page keeps the drawing while the
- * signal is gone (it says why and waits); it goes when the sheet is signed off or may no longer be. Both save over the sheet
- * they opened with ([OpenedOn]), so nothing that changed behind them is signed for unseen.
+ * signal is gone (it says why and waits); it goes when the sheet is signed off or may no longer be. When Android brings the app
+ * back it waits until the sheet is read again. Both save over the sheet they opened with ([OpenedOn]), so nothing that changed
+ * behind them is signed for unseen.
  */
 @Composable
 internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewUi, actions: ManagerReviewActions) {
@@ -526,14 +543,13 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
         else -> managed?.wait?.message
     }
     if (offered) last[0] = managed else if (held == null) last[0] = null
-    if (!actions.signOpen) return
     val shown = last[0]
-    if (shown == null) {
-        LaunchedEffect(Unit) { actions.onSignOpen(false) }
-        return
-    }
-    OpenedOn(SIGN_KEY, shown.request.shown, shown.request.readAtMs, Unit, onChanged = { actions.onSignOpen(false) }) { signedFor, _ ->
-        Dialog(onDismissRequest = { actions.onSignOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Nothing is read yet: whether the page may stay is not known.
+    if (!actions.signOpen || (shown == null && held != null)) return
+    // Closed from in here too, so the mark kept over a restart goes with the page and is not held against the next one.
+    OpenedOn(SIGN_KEY, shown?.request?.shown, shown?.request?.readAtMs, Unit, onChanged = { actions.onSignOpen(false) }) { signedFor, _ ->
+        if (shown == null || signedFor == null) LaunchedEffect(Unit) { actions.onSignOpen(false) }
+        else Dialog(onDismissRequest = { actions.onSignOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             ManagerSignContent(
                 shown, ui, onBack = { actions.onSignOpen(false) }, held = held,
                 onSign = { drawing -> actions.onSave(shown.request.copy(shown = signedFor), SIGN_KEY, ManagerAction.SignOff(drawing)) },

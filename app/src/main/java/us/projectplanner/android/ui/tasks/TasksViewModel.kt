@@ -602,7 +602,7 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
         val c = _controller.value ?: return
         val id = s.task.text("id") ?: return
         val isAssignee = id in s.board.mineIds
-        if (action == "complete") c.openComplete(s.task, isAssignee) else c.act(id, action, isAssignee)
+        if (action == "complete") c.openComplete(s.task, isAssignee) else c.act(s.task, action, isAssignee)
     }
 
     fun edit() {

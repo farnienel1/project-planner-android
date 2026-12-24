@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.components
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -12,7 +13,11 @@ import androidx.compose.ui.graphics.Color
  * [onCheckedChange].
  */
 @Composable
-internal fun PPSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) = Switch(
+internal fun PPSwitch(
+    checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true,
+    /** iOS `Toggle(…).tint(…)`: the track while it is on. */
+    onColour: Color = MaterialTheme.colorScheme.primary,
+) = Switch(
     checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled,
-    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, disabledCheckedThumbColor = Color.White),
+    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = onColour, disabledCheckedThumbColor = Color.White),
 )

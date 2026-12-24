@@ -139,6 +139,9 @@ class OwnTimesheetSaver(
 ) {
     private val signing = AtomicBoolean(false)
 
+    /** Its own guard: a signature is never refused because the copy is being built again; the two transactions follow each other. */
+    private val rebuilding = AtomicBoolean(false)
+
     private sealed interface Step {
         data class Written(val revision: Int) : Step
         data object NotNow : Step
@@ -184,35 +187,49 @@ class OwnTimesheetSaver(
         }.await()
     }
 
-    private suspend fun signOnce(session: Session, request: OwnSignRequest, shown: SignShown, signature: String): SignOutcome {
-        when (val g = gate.gate(TimesheetEntryReviewer.ACTION, online.value)) {
-            is ActionGate.Disabled -> return SignOutcome.Offline(g.message)
-            ActionGate.RulesUnavailable -> return SignOutcome.RulesUnavailable
-            ActionGate.Enabled -> Unit
+    /**
+     * Their signed copy was frozen with no labour lines ([SheetSigning.rebuild]): built again from the live bookings and saved, the
+     * signature as it is (web `TimesheetPeriodPage`, iOS `MyTimesheetView`, once per visit). Only for somebody who signs their
+     * own sheet, and only while the stored copy still needs it (`timesheetSnapshotNeedsRebuild`). Nobody is told. Null: saved, or
+     * nothing to do. Null too when no answer came back: the page shows the live figures either way, and the next visit looks again.
+     */
+    suspend fun rebuildSignedCopy(session: Session, request: OwnSignRequest): SignOutcome? {
+        if (!rebuilding.compareAndSet(false, true)) return null
+        return scope.async {
+            try {
+                rebuildOnce(session, request)
+            } finally {
+                rebuilding.set(false)
+            }
+        }.await()
+    }
+
+    private suspend fun rebuildOnce(session: Session, request: OwnSignRequest): SignOutcome? {
+        val prepared = when (val loaded = loadInputs(session, request)) {
+            is Inputs.Not -> return loaded.outcome.takeUnless { it == SignOutcome.NotNow }
+            is Inputs.Ready -> loaded.prepared
         }
-        val inputs = request.inputs
-        if (signature.isBlank() || request.personId != session.uid || inputs.person.text("id") != session.uid) return SignOutcome.NotNow
-        val ready = engine.timesheetSnapshotReady(
-            bookingsLoaded = inputs.bookingsLoaded && inputs.bookingsFromServer,
-            bookingsFailed = inputs.bookingsFailed,
-            payProfileLoaded = inputs.payProfileLoaded,
-            rateHistoryLoaded = inputs.rateHistoryLoaded,
-        ) ?: return SignOutcome.RulesUnavailable
-        if (ready.flag("ready") != true) return SignOutcome.NotLoaded(ready.text("message") ?: return SignOutcome.RulesUnavailable)
-        if (inputs.roster.isEmpty()) {
-            return SignOutcome.NotLoaded(engine.textConstant("TIMESHEET_PAY_INPUTS_LOADING_MESSAGE") ?: return SignOutcome.RulesUnavailable)
-        }
-        val policyState = engine.parsePayrollTimePolicyState(inputs.organization, session.timeZone) ?: return SignOutcome.RulesUnavailable
-        val linesInput = OwnTimesheetLabour(engine, session.timeZone).linesInput(inputs, policyState, request.startDayKey, request.endDayKey)
-        val worked = engine.timesheetPayrollLines(linesInput) ?: return SignOutcome.RulesUnavailable
-        if (worked.flag("calculationFailed") != false) {
-            return SignOutcome.Refused(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return SignOutcome.RulesUnavailable)
-        }
-        val prepared = prepare(session, request, linesInput, policyState, worked["lines"] as? JsonArray) ?: return SignOutcome.RulesUnavailable
+        if (!prepared.selfSigned) return null
         val at = nowMs()
-        val path = "organizations/${session.organizationId}/settings/${request.documentId}"
         val runs = Runs()
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { signSheet(session, request, shown, prepared, signature, at, path, runs) }
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { rebuildSheet(session, request, prepared, at, runs) }
+        if (result is TransactionResult.Committed) return when (val step = result.value) {
+            is Step.Written, Step.NotNow -> null
+            is Step.Refused -> SignOutcome.Refused(step.message)
+            is Step.Changed -> SignOutcome.Changed(step.message)
+        }
+        return notSaved(result, runs).takeUnless { it == SignOutcome.Unconfirmed }
+    }
+
+    private suspend fun signOnce(session: Session, request: OwnSignRequest, shown: SignShown, signature: String): SignOutcome {
+        if (signature.isBlank()) return SignOutcome.NotNow
+        val prepared = when (val loaded = loadInputs(session, request)) {
+            is Inputs.Not -> return loaded.outcome
+            is Inputs.Ready -> loaded.prepared
+        }
+        val at = nowMs()
+        val runs = Runs()
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { signSheet(session, request, shown, prepared, signature, at, runs) }
         fun signed(step: Step.Written): SignOutcome {
             notices.submitted(session, SubmittedTimesheet(prepared.person, request.startDayKey, step.revision, at))
             return SignOutcome.Signed
@@ -224,6 +241,11 @@ class OwnTimesheetSaver(
             is Step.Changed -> SignOutcome.Changed(step.message)
         }
         runs.found?.let { return signed(it) }
+        return notSaved(result, runs)
+    }
+
+    /** What a save whose transaction did not commit came to. */
+    private suspend fun notSaved(result: TransactionResult<Step>, runs: Runs): SignOutcome {
         val refused = (result as? TransactionResult.Failed)?.takeIf { it.code in REFUSED }
         return when {
             // Sent once and refused, or never sent: nothing was written.
@@ -232,6 +254,42 @@ class OwnTimesheetSaver(
             result.code == "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(SignOutcome::Offline) ?: SignOutcome.RulesUnavailable
             else -> SignOutcome.Failed(result.message)
         }
+    }
+
+    private sealed interface Inputs {
+        class Ready(val prepared: Prepared) : Inputs
+
+        /** Why nothing may be saved now. */
+        class Not(val outcome: SignOutcome) : Inputs
+    }
+
+    /** What a save needs before the sheet is read: online, their own sheet, every input loaded and its lines worked out. */
+    private suspend fun loadInputs(session: Session, request: OwnSignRequest): Inputs {
+        val unavailable = Inputs.Not(SignOutcome.RulesUnavailable)
+        when (val g = gate.gate(TimesheetEntryReviewer.ACTION, online.value)) {
+            is ActionGate.Disabled -> return Inputs.Not(SignOutcome.Offline(g.message))
+            ActionGate.RulesUnavailable -> return unavailable
+            ActionGate.Enabled -> Unit
+        }
+        val inputs = request.inputs
+        if (request.personId != session.uid || inputs.person.text("id") != session.uid) return Inputs.Not(SignOutcome.NotNow)
+        val ready = engine.timesheetSnapshotReady(
+            bookingsLoaded = inputs.bookingsLoaded && inputs.bookingsFromServer,
+            bookingsFailed = inputs.bookingsFailed,
+            payProfileLoaded = inputs.payProfileLoaded,
+            rateHistoryLoaded = inputs.rateHistoryLoaded,
+        ) ?: return unavailable
+        if (ready.flag("ready") != true) return Inputs.Not(SignOutcome.NotLoaded(ready.text("message") ?: return unavailable))
+        if (inputs.roster.isEmpty()) {
+            return Inputs.Not(SignOutcome.NotLoaded(engine.textConstant("TIMESHEET_PAY_INPUTS_LOADING_MESSAGE") ?: return unavailable))
+        }
+        val policyState = engine.parsePayrollTimePolicyState(inputs.organization, session.timeZone) ?: return unavailable
+        val linesInput = OwnTimesheetLabour(engine, session.timeZone).linesInput(inputs, policyState, request.startDayKey, request.endDayKey)
+        val worked = engine.timesheetPayrollLines(linesInput) ?: return unavailable
+        if (worked.flag("calculationFailed") != false) {
+            return Inputs.Not(SignOutcome.Refused(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return unavailable))
+        }
+        return Inputs.Ready(prepare(session, request, linesInput, policyState, worked["lines"] as? JsonArray) ?: return unavailable)
     }
 
     private suspend fun prepare(
@@ -261,9 +319,9 @@ class OwnTimesheetSaver(
     }
 
     private suspend fun TransactionWriter.signSheet(
-        session: Session, request: OwnSignRequest, shown: SignShown, prepared: Prepared, signature: String, at: Long, path: String, runs: Runs,
+        session: Session, request: OwnSignRequest, shown: SignShown, prepared: Prepared, signature: String, at: Long, runs: Runs,
     ): Step {
-        val stored = read(path)
+        val stored = read(pathOf(session, request))
         val sheet = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, session.timeZone, request.ownerUserIds, at)
             ?: noAnswer()
         val written = Step.Written((sheet["revision"] as? JsonPrimitive)?.intOrNull ?: 0)
@@ -286,32 +344,62 @@ class OwnTimesheetSaver(
         val signed = engine.timesheetOwnerSignNext(
             shown.sheet, at, prepared.name, signature, prepared.liveLines, prepared.liveBookings, prepared.selfSigned,
         ) ?: noAnswer()
-        val next = withSignedCopy(session, request, prepared, signed, actions.rebuildSnapshot, exportedAtStored, at)
-        val plan = engine.timesheetSavePlan(JsonObject(mapOf(
-            "stored" to (stored ?: JsonNull),
-            // The page's sheet, the empty one too: the plan then writes only what signing changes, so a note stored since stays.
-            "loaded" to shown.sheet,
-            "next" to next,
-            "bookingsShown" to shown.bookings,
-            "writerUserId" to JsonPrimitive(session.uid),
-            "writerIsReviewer" to JsonPrimitive(false),
-            "subjectHasLineManager" to JsonPrimitive(!prepared.selfSigned),
-            "organizationId" to JsonPrimitive(session.organizationId),
-            "userId" to JsonPrimitive(prepared.subjectId),
-            "documentId" to JsonPrimitive(request.documentId),
-            "ownerUserIds" to JsonArray(request.ownerUserIds.map(::JsonPrimitive)),
-            "timeZone" to JsonPrimitive(session.timeZone),
-            "period" to JsonObject(mapOf("startDayKey" to JsonPrimitive(request.startDayKey), "endDayKey" to JsonPrimitive(request.endDayKey))),
-            "nowMs" to JsonPrimitive(at),
-            "makingChanges" to JsonPrimitive(false),
-        ))) ?: noAnswer()
+        val next = withSignedCopy(session, request, prepared, signed, TimesheetSnapshotActions.OWNER_SIGN, actions.rebuildSnapshot, exportedAtStored, at)
+        // The page's sheet, the empty one too: the plan then writes only what signing changes, so a note stored since stays.
+        savePlanned(session, request, prepared, stored, shown.sheet, next, shown.bookings, at)?.let { return it }
+        runs.sent++
+        return written
+    }
+
+    private suspend fun TransactionWriter.rebuildSheet(session: Session, request: OwnSignRequest, prepared: Prepared, at: Long, runs: Runs): Step {
+        val stored = read(pathOf(session, request)) ?: return Step.NotNow
+        // Built since the page was drawn, by another device or by an earlier run whose answer was lost; or exported.
+        val frozen = stored["weeklyReportOverride"] as? JsonObject ?: return Step.NotNow
+        if (!(engine.signedCopyNeedsRebuild(stored, frozen, prepared.lines) ?: noAnswer())) return Step.NotNow
+        val sheet = engine.timesheetLoadedSheet(stored, request.documentId, session.timeZone, request.ownerUserIds, at) ?: noAnswer()
+        val exportedAtStored = sheet["exportedAtStored"] as? JsonPrimitive ?: noAnswer()
+        // Nobody signs or decides anything here, so the copy is made on the sheet as it is stored now, not as the page had it: late
+        // extras, and an entry declined at signing and approved since, count as they stand now.
+        val next = withSignedCopy(session, request, prepared, sheet, TimesheetSnapshotActions.SAVE, reopened = false, exportedAtStored, at)
+        savePlanned(session, request, prepared, stored, sheet, next, bookingsShown = null, at)?.let { return it }
+        runs.sent++
+        return Step.Written((sheet["revision"] as? JsonPrimitive)?.intOrNull ?: 0)
+    }
+
+    private fun pathOf(session: Session, request: OwnSignRequest) = "organizations/${session.organizationId}/settings/${request.documentId}"
+
+    /**
+     * Writes what `timesheetSavePlan` says of [next], made on the sheet [loaded]. [bookingsShown]: the bookings on the
+     * page when it was opened to sign; null when this save signs nothing. Null once handed to the server, else why it was not.
+     */
+    private suspend fun TransactionWriter.savePlanned(
+        session: Session, request: OwnSignRequest, prepared: Prepared, stored: JsonObject?, loaded: JsonObject, next: JsonObject, bookingsShown: JsonArray?, at: Long,
+    ): Step? {
+        val plan = engine.timesheetSavePlan(JsonObject(buildMap {
+            put("stored", stored ?: JsonNull)
+            put("loaded", loaded)
+            put("next", next)
+            if (bookingsShown != null) put("bookingsShown", bookingsShown)
+            put("writerUserId", JsonPrimitive(session.uid))
+            put("writerIsReviewer", JsonPrimitive(false))
+            put("subjectHasLineManager", JsonPrimitive(!prepared.selfSigned))
+            put("organizationId", JsonPrimitive(session.organizationId))
+            put("userId", JsonPrimitive(prepared.subjectId))
+            put("documentId", JsonPrimitive(request.documentId))
+            put("ownerUserIds", JsonArray(request.ownerUserIds.map(::JsonPrimitive)))
+            put("timeZone", JsonPrimitive(session.timeZone))
+            put("period", JsonObject(mapOf("startDayKey" to JsonPrimitive(request.startDayKey), "endDayKey" to JsonPrimitive(request.endDayKey))))
+            put("nowMs", JsonPrimitive(at))
+            put("makingChanges", JsonPrimitive(false))
+        })) ?: noAnswer()
         val write = when (plan.text("action")) {
             "create", "update" -> SavePlanWrite.from(plan, { ms -> timestampOf(ms) }) { s, n -> timestamp(s, n) } ?: noAnswer()
             "refused" -> return (plan.text("refusal") ?: noAnswer()).let { if (it == prepared.changed) Step.Changed(it) else Step.Refused(it) }
-            // A new signature always changes the sheet, so `none` is not an answer this save can call signed.
+            // A new signature always changes the sheet, and so does a copy that had no labour: `none` is no answer to either.
             else -> noAnswer()
         }
         val metadata = (plan["withWriteMetadata"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer()
+        val path = pathOf(session, request)
         if (plan.text("action") == "create") {
             // Nothing is stored, so there is nothing to delete.
             if (write.write.remove.isNotEmpty()) noAnswer()
@@ -319,15 +407,14 @@ class OwnTimesheetSaver(
         } else {
             update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
         }
-        runs.sent++
-        return written
+        return null
     }
 
-    /** [signed] with the signed copy this signature leaves (web `applyWeeklyReportOverride`): built, kept or cleared, as the rules say. */
+    /** [signed] with the signed copy this save leaves (web `applyWeeklyReportOverride`): built, kept or cleared, as the rules say. */
     private suspend fun TransactionWriter.withSignedCopy(
-        session: Session, request: OwnSignRequest, prepared: Prepared, signed: JsonObject, reopened: Boolean, exportedAtStored: JsonPrimitive, at: Long,
+        session: Session, request: OwnSignRequest, prepared: Prepared, signed: JsonObject, action: String, reopened: Boolean, exportedAtStored: JsonPrimitive, at: Long,
     ): JsonObject {
-        val step = engine.timesheetSnapshotStep(signed, TimesheetSnapshotActions.OWNER_SIGN, reopened, prepared.selfSigned) ?: noAnswer()
+        val step = engine.timesheetSnapshotStep(signed, action, reopened, prepared.selfSigned) ?: noAnswer()
         val name = JsonPrimitive(prepared.name.ifBlank { session.uid })
         val snapshot = engine.timesheetSignedSnapshot(JsonObject(mapOf(
             "sheet" to signed,

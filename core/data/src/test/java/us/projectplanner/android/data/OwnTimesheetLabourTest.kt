@@ -125,6 +125,10 @@ private fun answers(
     "timesheetEntryFingerprintMap" to { _ -> JsonObject(emptyMap()) },
     "timesheetTotalsShown" to { a -> totalsShown(owner(a[0].jsonObject).jsonObject, a[0].jsonObject["managerHasSigned"] == JsonPrimitive(true)) },
     "timesheetLineAmountShown" to { a -> amountShown(a[0].jsonObject) },
+    // Asked of a sheet with a signed copy: not exported, and its copy has its labour.
+    "parseTimesheetStatusFields" to { _ -> json("""{"exportedAtMs":null,"managerSignedAtMs":1795251600000}""") },
+    "timesheetSignedLiveLines" to { a -> JsonArray((a[0] as JsonArray).map { JsonObject(mapOf("live" to it.jsonObject.getValue("id"))) }) },
+    "timesheetSnapshotNeedsRebuild" to { _ -> JsonPrimitive(false) },
     "formatMoney" to ::money,
     "TIMESHEET_LINES_FAILED_MESSAGE" to { _ -> JsonPrimitive("The timesheet lines could not be worked out.") },
     "SIGNED_TIMESHEET_CHANGED_MESSAGE" to { _ -> JsonPrimitive(CHANGED) },
@@ -273,6 +277,32 @@ class OwnTimesheetLabourTest {
         val still = shown(LabourCanned(answers), signed("""[{"id":"L1","amount":25}]"""))
         assertEquals(listOf("£65.00", "£1062.50"), listOf(still.expenses, still.total))
         assertNull("no answer is no total", build(LabourCanned(answers - "timesheetSnapshotMoneyRowsCurrent"), signed("[]"), managerSigned = true, operativeSigned = true))
+    }
+
+    /**
+     * Known issue #885 (RULEBOOK §8 1.43.0): signed before the bookings loaded, so the signed copy has no labour lines. The
+     * figures are the live bookings', as on web (`draftForFiguresWithRebuild`). Fails without the fix: labour £0.00, total £40.00.
+     */
+    @Test fun aSignedCopyWithoutItsLabourIsPricedFromTheBookings() = runTest {
+        val rules = answers(owner = { input -> if ("weeklyReportOverride" in input["sheet"]!!.jsonObject) totals(0.0, 40.0, 40.0, 40.0, "override") else totals(997.5, 40.0, 40.0, 1037.5) }) +
+            ("timesheetSnapshotMoneyRowsCurrent" to { a: JsonArray -> a[1] }) + ("timesheetSnapshotNeedsRebuild" to { _: JsonArray -> JsonPrimitive(true) })
+        // An `exportedAt` an older invoice left behind: whether the sheet is exported is the reader's answer, not the field's.
+        val sheet = json("""{"managerSignedAt":{"seconds":1795251600},"exportedAt":"2026-11-30","weeklyReportOverride":{"approvedAt":{"seconds":1795251600},"lines":[],"priceWork":[],"expenses":[{"id":"E1","amount":40}]}}""").jsonObject
+        suspend fun shown(rules: Map<String, (JsonArray) -> JsonElement?>, engine: LabourCanned = LabourCanned(rules)) = build(engine, sheet, managerSigned = true, operativeSigned = true)
+
+        val engine = LabourCanned(rules)
+        val ready = shown(rules, engine) as SheetLabour.Ready
+        assertEquals(listOf("£997.50", "£40.00", "£1037.50"), ready.totals.run { listOf(labour, expenses, total) })
+        assertTrue(ready.copyBeingRebuilt)
+        assertFalse("nothing is waiting to be signed", ready.mustSignAgain || ready.reopened)
+        val (asked, live) = engine.argsOf("timesheetSnapshotNeedsRebuild").single()
+        assertEquals(json("""{"weeklyReportOverride":${sheet["weeklyReportOverride"]},"exportedAt":null,"managerSignedAt":1795251600000}"""), asked)
+        assertEquals("every line of the pay run, as the rulebook reads them", json("""[{"live":"op-B-1-normal"},{"live":"op-B-2-normal"},{"live":"op-B-2-ot"},{"live":"mgr-M-1-normal"}]"""), live)
+
+        val held = shown(rules + ("timesheetSnapshotNeedsRebuild" to { _: JsonArray -> JsonPrimitive(false) })) as SheetLabour.Ready
+        assertEquals("the rule keeps the copy: its figures", listOf("£0.00", "£40.00"), listOf(held.totals.labour, held.totals.total))
+        assertFalse(held.copyBeingRebuilt)
+        for (rule in listOf("timesheetSnapshotNeedsRebuild", "timesheetSignedLiveLines", "parseTimesheetStatusFields")) assertNull("no answer is no total: $rule", shown(rules - rule))
     }
 
     /**

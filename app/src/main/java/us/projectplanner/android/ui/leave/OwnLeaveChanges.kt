@@ -124,9 +124,13 @@ class OwnLeaveChanges(
     val ui: StateFlow<LeaveChangesUi> = combine(editor, busy, message, removal, ::LeaveChangesUi)
         .stateIn(scope, SharingStarted.Eagerly, LeaveChangesUi())
 
+    /** Counts editors opened and closed, so a late answer closes only the editor that saved. */
+    private var opened = 0
+
     /** A half day tapped: its record's editor opens on the stored slot (iOS `halfDayBookingEditor = b`). */
     fun openEditor(recordId: String) {
         val record = record(recordId) ?: return
+        opened++
         editor.value = SlotEditorUi(recordId, record.text("timeSlot") ?: return)
     }
 
@@ -134,8 +138,10 @@ class OwnLeaveChanges(
         editor.update { it?.copy(slot = slot) }
     }
 
+    /** Cancel and back: also while the change is being saved, which carries on (iOS's Cancel is never greyed out). */
     fun closeEditor() {
-        if (!busy.value) editor.value = null
+        opened++
+        editor.value = null
     }
 
     fun messageShown() {
@@ -213,6 +219,7 @@ class OwnLeaveChanges(
             return
         }
         busy.value = true
+        val mine = opened
         scope.launch {
             val result = try {
                 withContext(NonCancellable) { change(basis, record) }
@@ -220,16 +227,18 @@ class OwnLeaveChanges(
                 busy.value = false
             }
             Feedback.play(feedbackFor(result))
-            settle(recordId, result, fromEditor)
+            settle(result, fromEditor, open = opened == mine)
         }
     }
 
-    /** Shows [result]: a saved or unchanged slot closes its editor ("Leave updated." when saved); a failure alerts. */
-    private fun settle(recordId: String, result: LeaveChangeResult, fromEditor: Boolean) {
-        val editorOpen = fromEditor && editor.value?.recordId == recordId
+    /**
+     * Shows [result]: a saved or unchanged slot closes its editor when still [open] ("Leave updated." when saved, also when
+     * it was closed meanwhile, as iOS); a failure alerts either way.
+     */
+    private fun settle(result: LeaveChangeResult, fromEditor: Boolean, open: Boolean) {
         if (result is LeaveChangeResult.Saved || result == LeaveChangeResult.NothingToChange) {
-            if (editorOpen) {
-                editor.value = null
+            if (fromEditor) {
+                if (open) editor.value = null
                 if (result is LeaveChangeResult.Saved) message.value = LeaveChangeMessage.Updated
             }
         } else {
@@ -307,7 +316,7 @@ private fun SlotEditorSheet(editor: SlotEditorUi, busy: Boolean, actions: LeaveC
     ) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = actions.onCloseEditor, enabled = !busy, modifier = Modifier.testTag("halfDayHolidayBookingEditor.cancel")) {
+                TextButton(onClick = actions.onCloseEditor, modifier = Modifier.testTag("halfDayHolidayBookingEditor.cancel")) {
                     Text(stringResource(R.string.cancel))
                 }
                 Text(

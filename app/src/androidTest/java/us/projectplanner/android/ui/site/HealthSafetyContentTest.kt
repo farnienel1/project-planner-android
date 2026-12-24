@@ -696,6 +696,19 @@ class HealthSafetyContentTest {
         rule.onNodeWithText("Sign with your finger").assertExists()
     }
 
+    /** Launch checklist 6.7: signing, at the largest text, in dark mode and on a small phone (parity A54). */
+    @Test fun theSignPageStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {})
+        }) { _ ->
+            for (tag in listOf("hsSignTalk.header", "hsSignTalk.readConfirmed", "hsSignTalk.submitSignature")) {
+                reach(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            reach("hsSignaturePad.canvas").assertUsable()
+        }
+    }
+
     @Test fun aRamsSignPageOffersItsFile() {
         val opened = mutableListOf<String>()
         rule.setContent {

@@ -1,39 +1,53 @@
-# Web prompt: P700 to P702, site audits
+# Web prompt: P700 to P702 and P131 (a), (b), site audits
 
-Paste this into a web session (`project-planner-web`). Android changes nothing on web or the iPhone itself.
+First written 24 Dec 2026; checked again the same day against rulebook 1.176.0, the website's code and the iPhone's
+(Android branch `rows-settings`, parity A53, known issues #693 to #695). **Two facts are corrected here:** only the iPhone can
+change a saved audit (the website cannot), and no app can delete one. P700 is the same ask as P131 (a), and the photo size
+is P131 (b), both from `WEB_PROMPT_P130_P142.md`; they are repeated here so this is the only paste needed.
 
-Android now makes site audits on jobs with `canOpenSiteAudit`, `siteAuditWriteFields`, `siteAuditPhotoObjectPath` and the
-other site audit functions. Three things have no function, so Android leaves them out.
+## For you
 
-## P700: the date printed on a site audit photo
+Three decisions first. Put the answers in the marked places.
 
-**What happens today.** The iPhone (`SiteAuditMediaProcessor.addTimestampWatermark`) draws "24 Dec 2026 10:15:30" in the
-phone's zone, in a small box at the bottom left. Web (`lib/siteAudit/prepareAuditPhoto.ts`) draws its own lines in a bar
-across the bottom. The same photo reads differently depending on where it was added.
+1. **The date on a photo (P700).** The iPhone prints "24 Dec 2026 10:15:30" in a small box, the website "24 Dec 2026, 10:15"
+   in a bar along the bottom. Which one, everywhere? Recommended: the website's words, in the company's time.
+2. **Hiding an audit from operatives (P701).** The website lets everybody who adds an audit do it; the iPhone only admins and
+   managers. Which? Recommended: admins and managers.
+3. **Changing a saved audit (P702).** On the iPhone an admin, a manager or its author can. The website has no way to. Should
+   the website and Android get it, for the same people? And should anybody be able to delete one? No app can today.
 
-**Please add to `lib/canonical`, with a rulebook version bump:** `siteAuditPhotoStampLines(takenAtMs, timeZone, …)`, which
-answers the lines to print, in the organisation's zone. Contract samples: a summer and a winter moment, a zone that is not
-the UK's, no moment. Owner decision first: does the stamp show the time as well as the day, and seconds?
+Then open a **web** chat in `project-planner-web`, paste the block, merge it when green and reviewed, and type
+`rulebook <VERSION> merged` in the Android chat.
 
-## P701: who may hide a site audit from operatives
+```text
+Task: Android proposals P700 (= P131 a), P131 (b), P701 and P702, site audits. Android makes audits with
+siteAuditWriteFields, siteAuditPhotoObjectPath and the other site audit functions. These have no function, so it leaves
+them out. Checked against 1.176.0: none exists yet.
 
-**What happens today.** An audit starts as "Visible to operatives". Web shows everybody the tick box
-(`SiteAuditCreateFlow.tsx`). The iPhone shows the switch only to some people, decided in Swift
-(`canManageVisibility`, `SiteAuditRevampViews.swift`). Android stores the starting value and offers no switch.
+P700. The date printed on a site audit photo. iOS SiteAuditMediaProcessor.addTimestampWatermark: "dd MMM yyyy HH:mm:ss" in
+the PHONE's zone, in a box at the bottom left. Web lib/siteAudit/prepareAuditPhoto.ts: "d MMM yyyy, HH:mm" in the
+BROWSER's zone, in a bar across the bottom. THE OWNER'S ANSWER: <WORDS AND PLACE>. Export
+siteAuditPhotoStampText(takenAtMs, timeZone) in the organisation's zone, and where it goes as data. claimEvidencePhotoStampText
+is already "21 Dec 2026, 14:05" in the company's zone, but claimEvidence.ts says site audit photos are not changed by it: say
+so if it may now be used for both. Samples: a summer and a winter moment, a zone that is not the UK's, no moment.
 
-**Please add:** `canSetSiteAuditVisibility(user)`. Owner decision first: everybody who may add an audit, or only managers
-and admins? Contract samples: admin, manager, operative with the Site audit permission, operative without it.
+P131 (b). How large a site audit photo goes up. Both apps send the same today: 1280 px on the longer side, JPEG quality
+0.72 (iOS SiteAuditMediaProcessor.uploadMaxPixelDimension and FirebaseBackend.uploadSiteAuditImage; web
+prepareAuditPhoto.ts). Only move it: SITE_AUDIT_PHOTO_SPEC as data, next to CLAIM_EVIDENCE_PHOTO_SPEC. Android sends the
+picture as it was taken, so an audit is slow to send on a weak signal. No owner question.
 
-## P702: who may edit or delete a site audit, and the checks before it is saved
+P701. Who may hide a site audit from operatives. Web shows everybody the tick box (SiteAuditCreateFlow.tsx). iOS
+UserStore.canManageSiteAuditOperativeVisibility: a super admin, an admin or a manager, not in operative mode. THE OWNER'S
+ANSWER: <EVERYBODY / ADMINS AND MANAGERS>. Export canSetSiteAuditVisibility(user). Samples: admin, manager, manager in
+operative mode, operative with the Site audit permission.
 
-**What happens today.**
+P702. Changing a saved site audit. iOS canEditSiteAudit (SiteAuditView.swift): admin access, the manager permission, or the
+person who made it. Web can neither change nor delete one. No app deletes one (iOS deletes only drafts and items).
+Firestore lets any member update one and only an admin delete one. THE OWNER'S ANSWER: <WHO MAY CHANGE; WHETHER ANYBODY MAY
+DELETE>. Export canEditSiteAudit(audit, viewer), canDeleteSiteAudit(audit, viewer) if the answer needs it
+(siteAuditWriteFields already writes a change against the stored copy), and siteAuditValidationError(draft) for a job's audit (a job, a day, at least one photo, a title on
+each, the field limits): Android asks personalSiteAuditValidationError about one item at a time today. Samples: author, manager,
+admin, somebody else, an operative who is the author; each refusal with its words.
 
-- Who may edit is Swift only (`canEditSiteAudit` in `SiteAuditView.swift`: admins, people with the manager permission, and
-  the author). Firestore lets any member update one and only an admin delete one.
-- `personalSiteAuditValidationError` checks a personal audit. There is no function named for a job's audit. Android asks the
-  personal one about one item at a time with a placeholder job name, and then `siteAuditFieldLimitError`, so the personal
-  cap on photos never applies to a job's audit.
-
-**Please add:** `canEditSiteAudit(audit, viewer)`, `canDeleteSiteAudit(audit, viewer)` and
-`siteAuditValidationError(draft)` for a job's audit (a job, a day, at least one photo, a title on each, the field limits).
-Contract samples: author, manager, admin, somebody else, an operative who is the author; and each refusal with its words.
+Add contract ruleCalls for each. Bump the rulebook version and note it in the changelog.
+```

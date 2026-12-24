@@ -159,7 +159,7 @@ class ClientEditorControllerTest {
         assertEquals("C1", c.ui().id)
     }
 
-    /** Two taps are one save, and Cancel waits for it. */
+    /** Two taps are one save. */
     @Test fun oneSaveAtATime() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { hold = CompletableDeferred(); answers += ClientSave.Saved("NEW-1") }
         val c = controller(editing)
@@ -167,10 +167,44 @@ class ClientEditorControllerTest {
         c.change(ClientInput(name = "Acme"))
         c.save()
         c.save()
-        c.cancel()
         assertTrue(c.ui().busy)
         editing.hold!!.complete(Unit)
         assertEquals(1, editing.calls.size)
+    }
+
+    /**
+     * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's Cancel, never greyed out: a slow save does not
+     * hold the person in the form. It carries on, a form opened since is left alone, and a late refusal still says so.
+     */
+    @Test fun cancelDuringASaveClosesTheFormAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { hold = slow; answers += ClientSave.Failed("You don't have permission") }
+        val c = controller(editing)
+        c.openEdit(acme)
+        c.change(c.ui().input.copy(phone = "0161"))
+        c.save()
+        c.cancel()
+        assertNull(c.editor.value)
+        assertNull(c.alert.value)
+        c.openNew()
+        slow.complete(Unit)
+        assertEquals(ClientAlert.NotSaved("You don't have permission"), c.alert.value)
+        assertEquals("the form opened since stays, and is free", null to false, c.ui().opened to c.ui().busy)
+    }
+
+    /** The iPhone's Cancel does not wait for a delete either; the client's page closes once they are gone. */
+    @Test fun cancelDuringADeleteClosesTheFormAndTheDeleteCarriesOn() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { hold = slow; answers += ClientSave.Saved("C1") }
+        val c = controller(editing)
+        c.openEdit(acme)
+        c.askDelete()
+        c.delete()
+        c.cancel()
+        assertNull(c.editor.value)
+        assertFalse(c.deleted.value)
+        slow.complete(Unit)
+        assertTrue(c.deleted.value)
     }
 
     @Test fun aSlowServerIsWaitedForOnTheForm() = runTest(UnconfinedTestDispatcher()) {

@@ -1,57 +1,49 @@
-# Web prompt: what the variation form still works out in each app (P590 to P596)
+# Web prompt: what the variation form still works out in each app (P590, P592 to P596 (a))
 
-Written 23 Dec 2026 from the Android chat, against the rulebook mirror 1.148.0. Android branch `variations-save-146`
-(parity A52) adds, edits and changes the status of a variation with the rulebook's answers (1.146.0). A few small
-things are still decided separately by the iPhone and the web app. Android leaves them out until the rulebook answers (known
-issues #512 to #514 and #516 to #519). **P596 (c) comes first:** every new variation stores its job's name, so Android does not
-offer Add variation until the rulebook has a function for it.
+First written 23 Dec 2026; checked again 24 Dec against rulebook 1.176.0, the website's code and the iPhone's. Android
+branch `rows-settings` (parity A52, known issues #512 to #514, #517 and #518).
+
+**Done since:** P591 and P596 (c) are `variationParentName` (1.158.0). P596 (b), the writer's name, is `personSignatureName`
+(known issue #519). Neither is asked again.
 
 ## For you
 
-1. **One decision first (P591).** When a job has no job number and no site name, web calls it "Job" on the variation and
-   the iPhone leaves the name empty. Which should all three apps use? Put your answer where the block says `<WORDING>`.
-2. Open a **web** chat in `project-planner-web` and paste the block below.
-3. Let it finish, get its independent review, and merge it when the checks are green.
-4. In the Android chat, type `rulebook <VERSION> merged`. Android syncs it in its own "Sync rulebook <VERSION>" PR, then
-   uses the new exports.
+1. **One decision (P592).** The buttons beside "Hours each" are Half day, Full day and Day + 2 on both apps, but the hours
+   differ: the iPhone works them out from the company's paid day (7.5 hours gives 3.75, 7.5 and 9.5), the website always
+   uses 4, 8 and 10. Which should all three apps use? Recommended: the company's day. Put the answer at `<ANSWER>`.
+2. Open a **web** chat in `project-planner-web` and paste the block below. The other four need no decision: the apps agree
+   today, or only the iPhone does it.
+3. Merge it when its checks are green and its review is done.
+4. In the Android chat, type `rulebook <VERSION> merged`.
 
-P596 (c), with P591, is needed before anyone can add a variation on Android. The rest is low priority: until then a trade is
-typed instead of picked, the hours have one shortcut, the unit is one tap, two lines of the same trade are not noticed or
-merged, a material needs its quantity typed, and a person with no name on their profile can't add a variation or change its
-status.
+Until then a trade is typed instead of picked, there is one hours button, the unit is one tap, two lines of the same trade
+are not noticed, and a material needs its quantity typed.
 
 ```text
-Task: Android proposals P590 to P596 (RULEBOOK §22, variations). Keep every other answer as it is.
+Task: Android proposals P590, P592, P593, P594, P595 and P596 (a) (RULEBOOK §22, variations). Four of them only move code
+that both apps already agree on into lib/canonical. Checked against 1.176.0: none of these exports exists yet.
 
-P590. The standard variation trades. iOS VariationTrades.standard and mergedPickerOptions(custom:) (Swift) and web's own
-list decide what the trade picker offers and in what order; neither is exported. Proposal: export the standard list and
-variationTradeOptions(customTrades) giving the merged, ordered, de-duplicated options, and let variationTradesWriteFields
-leave out a trade that is already standard, as iOS addCustomVariationTrade does today.
+P590. The standard trades. iOS Core/VariationTrades.swift (standard, mergedPickerOptions) and web
+lib/variations/variationModel.ts (VARIATION_TRADES, mergedVariationTradeOptions) hold the same 20 trades, then the
+company's own A to Z, without repeats whatever the capitals. Move them: the list and variationTradeOptions(customTrades). Let
+variationTradesWriteFields leave out a trade that is already standard, as iOS addCustomVariationTrade does.
 
-P591. The job name stored on a variation. Web parentDisplayName(jobNumber, siteName) answers "Job" when both are blank;
-iOS stores an empty name. The owner's answer: <WORDING>. Proposal: export variationParentName({ jobNumber, siteName }).
+P592. The "Hours each" buttons. iOS: Half day = half of weekdayPaidHours, Full day, Day + 2 = full + 2. Web
+NewVariationSheet DEFAULT_PRESETS: the same three names, fixed at 4, 8 and 10; no caller passes hourPresets.
+THE OWNER'S ANSWER: <ANSWER>. Export variationHourShortcuts(weekdayPaidHours) answering [{ label, hours }].
 
-P592. The "Hours each" shortcuts. iOS shows Half day, Full day and Day + 2, worked out from the organisation's
-weekdayPaidHours; web shows 4, 8 and 10. Proposal: export variationHourShortcuts(weekdayPaidHours) answering
-[{ label, hours }], so an organisation with a 7.5 hour day sees the same shortcuts everywhere.
+P593. The unit of a material picked from the catalogue. iOS VariationEditorSheet.formUnit: box is box, length is m,
+anything else is no. Web's sheet can suggest materials but no page passes it a catalogue, so only the iPhone does this
+today. Export variationMaterialUnitFor(defaultUnit), one of VARIATION_MATERIAL_UNITS.
 
-P593. A catalogue item's unit on a variation. iOS and web each map the catalogue item's defaultUnit to one of
-VARIATION_MATERIAL_UNITS (no, m, box, kg); iOS in Swift (VariationEditorSheet.formUnit: box is box, length is m, anything
-else is no). Proposal: export variationMaterialUnitFor(defaultUnit).
+P594 and P596 (a). Two labour lines of one trade. Both apps do the same: when the trade's exact text is already on the
+variation they ask "Add separate" or "Merge"; a merge is one operative with both lines' hours added up. Export
+variationLabourTwin(lines, trade), the line's id or null, and variationLabourMergedLine(existing, added), the stored line
+(variationLabourLineFields) with its hours.
 
-P594. Merging two labour lines of one trade. When a trade is already on the variation iOS offers Merge, worked out in
-Swift: the line becomes one operative with both lines' hours added up. Proposal: export variationLabourMergedLine(existing,
-added) answering the stored line (variationLabourLineFields) and the hours, so the crew kept after a merge is decided once.
-
-P595. A material with no quantity typed. iOS saves it as 1 (Swift); variationMaterialQuantityError refuses a blank. Decide
-which is right and say it in RULEBOOK §22: either the blank is refused everywhere, or export the default quantity.
-
-P596. Three smaller answers. (a) When two labour lines count as the same trade: iOS compares the text exactly, so
-"Electrician" and "electrician " are two trades. Proposal: export variationLabourTwin(lines, trade) answering the line's id
-or null. (b) The name stored as createdByName and in statusHistory for a person with no name: iOS stores the full name,
-else the email, else "Unknown". Proposal: export variationActorName(user). (c) Needed first, as Android
-offers no Add variation without it: how the job's name is put together for parentName from its number and site
-("J-1 · Station Road"), answered by variationParentName of P591 when both are there.
+P595. A material with the quantity left blank. Both apps save 1 (web NewVariationSheet `mQty.trim() || '1'`, iOS
+commitMaterial), then ask variationMaterialQuantityError, which refuses a blank. Export the default (for example
+VARIATION_MATERIAL_DEFAULT_QUANTITY) and say it in RULEBOOK §22.
 
 Add contract ruleCalls for each. Bump the rulebook version and note it in the changelog.
 ```

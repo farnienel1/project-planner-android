@@ -203,12 +203,15 @@ class CatalogueEditContentTest {
         assertEquals(1, saves)
     }
 
-    @Test fun aSaveOnItsWayGreysOutSaveAndCancel() {
+    /** iOS's Cancel is never greyed out: a slow save does not hold the person in the sheet. */
+    @Test fun aSaveOnItsWayGreysOutSaveButNotCancel() {
+        var cancels = 0
         rule.setContent {
-            CatalogueEditorContent(CatalogueEditorUi(null, cable, null, units, busy = true), onCancel = {}, onSave = {}, onChange = {}, onUnit = {}, onMeasure = {}, onRetryUnits = {})
+            CatalogueEditorContent(CatalogueEditorUi(null, cable, null, units, busy = true), onCancel = { cancels++ }, onSave = {}, onChange = {}, onUnit = {}, onMeasure = {}, onRetryUnits = {})
         }
         rule.onNodeWithTag("catalogueEditor.save").assertIsNotEnabled()
-        rule.onNodeWithTag("catalogueEditor.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("catalogueEditor.cancel").assertIsEnabled().performClick()
+        assertEquals(1, cancels)
     }
 
     @Test fun withoutTheUnitsTheSheetSaysSo() {

@@ -1,11 +1,14 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -72,6 +75,10 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Navigator
+import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -183,6 +190,27 @@ class ManagerReviewContentTest {
         onSheet("pay.review.expenses.e1")
         rule.onNodeWithTag("pay.sheet.labourNotShown").assertDoesNotExist()
         rule.onNodeWithTag("pay.review.heldForBookingCheck").assertDoesNotExist()
+    }
+
+    /** A signed copy without its labour is saved built again once per visit (web and iOS), never under an open box or another save. */
+    @Test fun aFrozenSignedCopyIsBuiltAgainOncePerVisit() {
+        val asked = mutableListOf<String>()
+        var doc by mutableStateOf("timesheet_ollie_1")
+        var needed by mutableStateOf(false)
+        var idle by mutableStateOf(false)
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent { RebuildSignedCopyOnce(doc, needed, idle) { asked += doc } }
+        rule.runOnIdle { needed = true }
+        rule.runOnIdle { assertEquals("something is open", emptyList<String>(), asked) }
+        rule.runOnIdle { idle = true }
+        rule.runOnIdle { assertEquals(listOf("timesheet_ollie_1"), asked) }
+        // Its own save makes the page busy and idle again; then the phone is turned.
+        rule.runOnIdle { idle = false }
+        rule.runOnIdle { idle = true }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { assertEquals("once per visit", listOf("timesheet_ollie_1"), asked) }
+        rule.runOnIdle { doc = "timesheet_ollie_2" }
+        rule.runOnIdle { assertEquals(listOf("timesheet_ollie_1", "timesheet_ollie_2"), asked) }
     }
 
     @Test fun aTickApprovesThatLine() {
@@ -381,6 +409,37 @@ class ManagerReviewContentTest {
         rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = REVISION_KEY) }
         onSheet("pay.manager.correct.button").assertIsNotEnabled()
         onSheet("pay.manager.correct.saving").assertTextEquals("Saving…")
+    }
+
+    /**
+     * The phone is turned while "Correct this timesheet" (or "Cancel revision") runs: the version it gives takes the page's place on
+     * the new screen. Failed before: it was opened on the pages of the old one. A page that was left opens nothing.
+     */
+    @Test fun aNewVersionTakesThePagesPlaceOnATurnedPhone() {
+        var version by mutableStateOf<VersionToOpen?>(null)
+        lateinit var nav: Navigator
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            PageHost(selectTab = {}, tabs = {}, always = { nav = LocalNavigator.current }, page = { page ->
+                OpensVersion(page, version, onOpened = { version = null })
+                Text(page.arg("doc").orEmpty(), Modifier.testTag("doc"))
+            })
+        }
+        fun visit(): String = rule.runOnIdle {
+            nav.open(Routes.TIMESHEET, "doc" to "exported", "person" to "ollie")
+            nav.top!!.visit
+        }
+        val asked = visit()
+        tester.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { version = VersionToOpen(asked, "revision") }
+        rule.onNodeWithTag("doc").assertTextEquals("revision")
+        rule.runOnIdle { assertEquals(Triple(1, "ollie", null), Triple(nav.depth, nav.top?.arg("person"), version)) }
+
+        val left = visit()
+        rule.runOnIdle { nav.back() }
+        visit()
+        rule.runOnIdle { version = VersionToOpen(left, "revision") }
+        rule.onNodeWithTag("doc").assertTextEquals("exported")
     }
 
     /** RULEBOOK §8 1.90.0, 1.98.0: a draft is sent once something differs, and cancelled after a question. */
@@ -623,6 +682,46 @@ class ManagerReviewContentTest {
         draw()
         onSign("pay.managerSign.confirm").performClick()
         assertEquals(newer, asked.last())
+    }
+
+    /**
+     * Android closed the app while the Sign Off page was open and brings it back: the sheet is read again first, then its bookings.
+     * Failed before: the page closed at once, with nothing changed, and the mark it left closed the next one.
+     */
+    @Test fun theSignOffPageWaitsForTheSheetWhenAndroidBringsTheAppBack() {
+        var signing by mutableStateOf(true)
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(sheet()))
+        val tester = StateRestorationTester(rule)
+        tester.setContent { SheetContent(state, onBack = {}, manager = ManagerReviewActions(signOpen = signing, onSignOpen = { signing = it })) }
+        fun startsAgain() {
+            rule.runOnIdle { state = PageState.Loading }
+            tester.emulateSavedInstanceStateRestore()
+            rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+            assertTrue("waits for the sheet", signing)
+        }
+        rule.onNodeWithTag("pay.managerSign.page").assertExists()
+        startsAgain()
+        rule.runOnIdle { state = PageState.Ready(sheet(managed.copy(wait = ManagerWait("Loading bookings…", false), totals = null, signOff = open.copy(enabled = false)))) }
+        rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+        assertTrue("waits for its bookings", signing)
+        rule.runOnIdle { state = PageState.Ready(sheet()) }
+        rule.onNodeWithTag("pay.managerSign.page").assertExists()
+
+        // Another manager signed it off meanwhile: the page goes.
+        startsAgain()
+        rule.runOnIdle { state = PageState.Ready(sheet(signedOff, managerSigned = true)) }
+        rule.waitForIdle()
+        assertEquals(false, signing)
+        // The person signed it again since: opened now, the page stays.
+        rule.runOnIdle { state = PageState.Ready(sheet(managed.copy(request = newer))) }
+        rule.runOnIdle { signing = true }
+        rule.onNodeWithTag("pay.managerSign.page").assertExists()
+
+        // The sheet changed meanwhile: nothing is signed for unseen.
+        startsAgain()
+        rule.runOnIdle { state = PageState.Ready(sheet()) }
+        rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+        assertEquals(false, signing)
     }
 
     /** The sheet changed since the page opened: the page goes, and the rulebook's words stand by the button, over the new figures. */

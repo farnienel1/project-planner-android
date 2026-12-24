@@ -24,6 +24,9 @@ import us.projectplanner.android.data.PersonalAuditPhoto
 import us.projectplanner.android.data.PersonalAuditProgress
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
 /**
@@ -89,6 +92,24 @@ class PersonalSiteAuditCreateContentTest {
         rule.onNodeWithTag("personalAuditCreate.photo.ph1.taken").assertExists()
         rule.onNodeWithText("Taken 11 Dec 2026").assertExists()
         rule.onNodeWithTag("personalAuditCreate.photo.ph1.title.counter").assertExists()
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together (parity A53). */
+    @Test fun theFormStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            PersonalSiteAuditCreateContent(ready, onClose = {}, onEdit = {}, onEditPhoto = { _, _ -> }, onRemovePhoto = {}, onTakePhoto = {}, onChoosePhoto = {}, onSave = {})
+        }) {
+            // The words that must be whole, then the boxes and buttons that must be in reach.
+            for (tag in listOf("personalAuditCreate.note", "personalAuditCreate.photo.ph1.taken", "personalAuditCreate.photo.ph1.remove", "personalAuditCreate.cancel", "personalAuditCreate.save")) {
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            for (tag in listOf("personalAuditCreate.type.Snags", "personalAuditCreate.jobName", "personalAuditCreate.date", "personalAuditCreate.photo.ph1.title", "personalAuditCreate.takePhoto", "personalAuditCreate.choosePhoto")) {
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+        }
     }
 
     @Test fun typingEditsTheDraft() {

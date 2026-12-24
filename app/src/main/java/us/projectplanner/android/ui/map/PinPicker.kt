@@ -56,7 +56,7 @@ private val PointSaver = listSaver<MapPoint?, Double>(
  */
 @Composable
 fun PinPickerDialog(pin: MapPoint?, start: MapPoint?, onCancel: () -> Unit, onUse: (MapPoint) -> Unit, saving: Boolean = false, message: String? = null) {
-    Dialog(onDismissRequest = { if (!saving) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         PinPickerContent(pin, start, onCancel, onUse, saving, message)
     }
 }
@@ -68,7 +68,7 @@ internal fun PinPickerContent(pin: MapPoint?, start: MapPoint?, onCancel: () -> 
     Column(Modifier.fillMaxSize().background(PPInk.Page).testTag("pinPicker")) {
         Column(Modifier.fillMaxWidth().ppNavyPlainBar().statusBarsPadding().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onCancel, enabled = !saving, modifier = Modifier.testTag("pinPicker.cancel")) {
+                TextButton(onClick = onCancel, modifier = Modifier.testTag("pinPicker.cancel")) {
                     Text(stringResource(R.string.pin_picker_cancel), color = Color.White)
                 }
                 val ready = chosen != null && !saving

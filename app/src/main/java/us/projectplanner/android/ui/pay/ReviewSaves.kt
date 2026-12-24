@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.shownToReviewer
 import us.projectplanner.android.ui.components.PageState
@@ -23,6 +25,14 @@ internal class ReviewAnswer(
     val asksWhetherSaved: Boolean = false,
     val feedback: SaveFeedback? = FeedbackDecision.save(succeeded = message == null),
 )
+
+/**
+ * Nobody pressed anything, so a signed copy built again whose answer never came back says nothing, as on the person's own page
+ * ([us.projectplanner.android.data.OwnTimesheetSaver.rebuildSignedCopy]): the page shows the live figures either way, and the
+ * next visit looks again.
+ */
+internal fun isLeftUnsaid(action: ManagerAction, outcome: ManagerSaveOutcome): Boolean =
+    action == ManagerAction.RebuildSignedCopy && outcome == ManagerSaveOutcome.Unconfirmed
 
 /**
  * The saves on Review Timesheet, one after the other. A save is compared with the sheet as the page showed it

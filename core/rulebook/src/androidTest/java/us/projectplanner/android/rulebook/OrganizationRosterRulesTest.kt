@@ -61,6 +61,24 @@ class OrganizationRosterRulesTest {
         assertEquals(OrganizationRosterLevel("admin", false, "users"), engine.organizationLevelFor("ORG", "A", users[0], "operative", "SA"))
     }
 
+    /**
+     * RULEBOOK §14, §16 (1.12.0), the cases of web's own test: a visitor is active here unless their membership of this
+     * company says not, whatever their own company's `isActive` says; at home the account's own flag counts too.
+     */
+    @Test fun aVisitorIsActiveHereUnlessTheirMembershipSaysNot() = runTest {
+        val company = JsonObject(obj("creatorUserId" to "SA") + ("members" to members))
+        suspend fun active(user: JsonObject, membership: JsonObject?, id: String = "M2") = engine.organizationMemberActive("ORG", id, company, user, membership)
+        val visitor = users[2]
+        val offAtHome = JsonObject(visitor + ("isActive" to JsonPrimitive(false)))
+        assertEquals("no membership of its own", true, active(visitor, null))
+        assertEquals(true, active(offAtHome, null))
+        assertEquals(true, active(offAtHome, obj("role" to "manager", "accountActive" to true)))
+        assertEquals(false, active(visitor, obj("role" to "manager", "accountActive" to false)))
+        assertEquals("the older key", false, active(visitor, obj("role" to "manager", "isActive" to false)))
+        assertEquals("at home here", false, active(JsonObject(users[0] + ("isActive" to JsonPrimitive(false))), null, id = "A"))
+        assertEquals("nobody here", false, active(users[3], null, id = "STRANGER"))
+    }
+
     /** The toggles of a level laid over another company's admin read back as that level, also where the flags stood apart. */
     @Test fun theLevelsTogglesReadBackAsThatLevel() = runTest {
         val elsewhere = mapOf<String, JsonPrimitive>("role" to JsonPrimitive("admin"), "adminAccess" to JsonPrimitive(true), "isSuperAdmin" to JsonPrimitive(true), "timesheetSelfSign" to JsonPrimitive(true))

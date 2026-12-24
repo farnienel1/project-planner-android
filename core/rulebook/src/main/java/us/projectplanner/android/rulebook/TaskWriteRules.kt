@@ -46,6 +46,25 @@ suspend fun RulebookEngine.taskFields(input: JsonObject): JsonObject? =
 suspend fun RulebookEngine.taskWriteFields(before: JsonObject?, next: JsonObject): JsonElement? =
     call("taskWriteFields", twArgs(before ?: JsonNull, next)).valueOrNull()
 
+/** [taskEditFields]: the fields for [taskWriteFields] (its `next`), and what the person is told in place of "Changes saved" (null: nothing). */
+data class TaskEditAnswer(val fields: JsonObject, val message: String?)
+
+/**
+ * `taskEditFields({ stored, opened, next })` → `{ fields, message }` (RULEBOOK §34 "Two people on one task", 1.174.0): the
+ * save of one task two people have open. Only what this person changed since their screen opened is in `fields`, laid over
+ * the task as it is [stored] now; [opened] and [next] are [taskFields] of the task as the screen opened it and as they save
+ * it. iOS: `taskEditFields(stored:opened:next:)` beside `taskFields`, the name web's v1.174.0 note proposes (iOS main has
+ * no wrapper yet).
+ */
+suspend fun RulebookEngine.taskEditFields(stored: JsonObject, opened: JsonObject, next: JsonObject): TaskEditAnswer? {
+    val answer = call("taskEditFields", twArgs(JsonObject(mapOf("stored" to stored, "opened" to opened, "next" to next)))).valueOrNull() as? JsonObject ?: return null
+    val fields = answer["fields"] as? JsonObject ?: return null
+    return when (val message = answer["message"]) {
+        null, JsonNull -> TaskEditAnswer(fields, null)
+        else -> TaskEditAnswer(fields, message.twText() ?: return null)
+    }
+}
+
 /**
  * `taskStatusChangeFields(task, status, { completedBy, now })` → `{ status, completedAt, completedBy }` (RULEBOOK §23:
  * kept when the task is already completed, set on completing, null for any other status). [task] carries the stored
