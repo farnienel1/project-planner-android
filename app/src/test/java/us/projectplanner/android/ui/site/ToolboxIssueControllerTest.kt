@@ -133,6 +133,8 @@ class ToolboxIssueControllerTest {
         assertEquals("ID-1", request.issueId)
         assertEquals("Ladders", request.talk?.get("title")?.jsonPrimitive?.content)
         assertEquals(listOf("U-2", "U-1"), request.recipientUserIds)
+        // "Sign as issuer" is ticked when the page opens, as on web.
+        assertEquals(true, request.includeIssuer)
         assertEquals(false, request.scheduled)
         assertNull(request.publishAtMs)
         assertEquals(roster, request.roster)
@@ -189,6 +191,28 @@ class ToolboxIssueControllerTest {
         assertEquals("ID-1", opened)
         assertNull(c.form.value)
         assertEquals(ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false), c.outcome.value)
+    }
+
+    /** The earlier press had sent another talk: this one stays picked, under an id of its own, so the next press sends it. */
+    @Test fun aTalkPickedAfterAnotherWentOutIsSentByTheNextPress() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller()
+        c.openIssue()
+        c.edit { it.copy(talk = ladders, chosen = listOf("U-1")) }
+        answer = { ToolboxIssueOutcome.Unconfirmed }
+        c.send { }
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, c.outcome.value)
+        assertEquals("ID-1", c.form.value?.issueId)
+        answer = { ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false, sameTalk = false) }
+        var opened: String? = "untouched"
+        c.send { opened = it }
+        assertEquals("nothing opens over the page", "untouched", opened)
+        assertEquals(ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false, sameTalk = false), c.outcome.value)
+        assertEquals(ladders, c.form.value?.talk)
+        answer = { ToolboxIssueOutcome.Saved("ID-2") }
+        c.send { opened = it }
+        assertEquals(listOf("ID-1", "ID-1", "ID-2"), issued.map { it.issueId })
+        assertNull(c.form.value)
+        assertNull(opened)
     }
 
     @Test fun aSecondPressWhileSendingDoesNothingAndNothingChanges() = runTest(UnconfinedTestDispatcher()) {

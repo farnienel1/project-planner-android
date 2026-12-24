@@ -44,6 +44,7 @@ class ToolboxIssuerTest {
     private val online = MutableStateFlow(true)
     private val rowsWritten = mutableListOf<JsonObject>()
     private var noticeReport: (JsonObject) -> NoticeReport = { NoticeReport(written = 1) }
+    private var scheduledIds = emptyList<String>()
 
     private val sender = obj("""{"id":"u1","firstName":"Sam","surname":"Test","email":"sam@test.example"}""")
     private val session = Session("u1", "sam@test.example", "o1", "TEST", "Europe/London", "admin", sender, JsonObject(emptyMap()))
@@ -66,6 +67,12 @@ class ToolboxIssuerTest {
             put("offlineAvailability") { _ -> JsonPrimitive("onlineOnly") }
             put("OFFLINE_ONLINE_ONLY_MESSAGE") { _ -> JsonPrimitive("You need a connection.") }
             put("normalizeDocumentId") { a -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) }
+            // The reader's rows are the stored ones here; [scheduledIds] are the talks still waiting for their time.
+            put("parseHealthSafetyDocument") { a -> a[0] }
+            put("toolboxScheduledTalks") { _ ->
+                val rows = scheduledIds.map { """{"issueId":"$it","title":"Ladders","whenText":"","recipientsText":""}""" }
+                obj("""{"title":"Scheduled","emptyText":"None","rows":$rows}""")
+            }
             if (issued.isNotEmpty()) put("toolboxTalkIssueWrite") { a -> issueInputs += a[0].jsonObject; next(issues) }
             if (added.isNotEmpty()) put("toolboxTalkAddRecipientsWrite") { a -> addInputs += a[0].jsonObject; next(adds) }
         }
@@ -146,7 +153,8 @@ class ToolboxIssuerTest {
     }
 
     @Test fun aScheduledTalkCarriesItsTimeAndIsAMergeForAFirstTalk() = runTest {
-        issuer(rules(listOf(issue("scheduled for later")))).issue(session, request(scheduled = true, publishAtMs = 1_798_531_200_000))
+        val outcome = issuer(rules(listOf(issue("scheduled for later")))).issue(session, request(scheduled = true, publishAtMs = 1_798_531_200_000))
+        assertEquals(ToolboxIssueOutcome.Saved(issueId, scheduled = true), outcome)
         assertEquals(JsonPrimitive(true), issueInputs.single()["scheduled"])
         assertEquals(JsonPrimitive(1_798_531_200_000), issueInputs.single()["publishAt"])
         val issue = sink.committedMerges.single().second.rows("issues").single()
@@ -189,8 +197,175 @@ class ToolboxIssuerTest {
     @Test fun aRetryWithAnotherTalkAddsNobody() = runTest {
         sink.docs[path] = storedIssue(talkId = "TBT-GEN-002")
         val outcome = issuer(rules(listOf(issue("a retry with other people")), listOf(add("two more people")))).issue(session, request())
-        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false), outcome)
+        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false, sameTalk = false), outcome)
         assertTrue(addInputs.isEmpty() && sink.committedUpdates.isEmpty())
+    }
+
+    /** The talk stored already may still wait for its time: the page does not say it was sent. */
+    @Test fun aRetryOnAScheduledTalkSaysItIsScheduled() = runTest {
+        sink.docs[path] = storedIssue()
+        scheduledIds = listOf(issueId.lowercase())
+        val outcome = issuer(rules(listOf(issue("a retry: already stored")), listOf(add("only people who have it")))).issue(session, request(people = listOf("U-1")))
+        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false, scheduled = true), outcome)
+    }
+
+    // MARK: Saved, and the answer lost
+
+    private fun ids(answer: JsonObject) = answer["notices"]!!.jsonArray.map { it.jsonObject["id"] }
+
+    private fun stored(people: String) = obj("""{"issues":[{"id":"ISSUE-1","recipientUserIds":[$people]}]}""")
+
+    /** Before transaction [run], the server holds what the lost save stored. */
+    private fun storedBefore(run: Int, document: JsonObject) {
+        sink.beforeTransaction = { if (it == run) sink.docs[path] = document }
+    }
+
+    /** Firestore runs the transaction again after a lost reply: the second run finds them all there, and they are still told. */
+    @Test fun peopleAddedByASaveWhoseReplyWasLostAreStillTold() = runTest {
+        sink.docs[path] = stored("\"old-ann\"")
+        sink.lostReplies.addLast(null)
+        storedBefore(2, stored("\"old-ann\",\"U-2\",\"U-4\""))
+        val added = add("two more people")
+        val outcome = issuer(rules(added = listOf(added, add("only people who have it")))).addPeople(session, addRequest())
+        assertEquals(ToolboxIssueOutcome.Saved("ISSUE-1"), outcome)
+        assertEquals(2, sink.transactionRuns)
+        assertEquals(1, sink.committedUpdates.size)
+        assertEquals(ids(added), rowsWritten.map { it["id"] })
+    }
+
+    /** The reply is lost for good: the page cannot say it was sent or not. The next press finds them there and tells them. */
+    @Test fun theNextPressTellsThePeopleOfASaveThatCouldNotBeConfirmed() = runTest {
+        for (code in listOf("unavailable", "deadline-exceeded", "aborted")) {
+            rowsWritten.clear()
+            sink.docs[path] = stored("\"old-ann\"")
+            sink.lostReplies.addLast(Refusal(code))
+            storedBefore(sink.transactionRuns + 2, stored("\"old-ann\",\"U-2\",\"U-4\""))
+            val added = add("two more people")
+            val issuer = issuer(rules(added = listOf(added, add("only people who have it"))))
+            assertEquals(code, ToolboxIssueOutcome.Unconfirmed, issuer.addPeople(session, addRequest()))
+            assertTrue(code, rowsWritten.isEmpty())
+            assertEquals(code, ToolboxIssueOutcome.Saved("ISSUE-1"), issuer.addPeople(session, addRequest()))
+            assertEquals(code, ids(added), rowsWritten.map { it["id"] })
+            // Settled: a third press has nobody new and tells nobody.
+            assertEquals(code, ToolboxIssueOutcome.NobodyNew, issuer.addPeople(session, addRequest()))
+            assertEquals(code, ids(added).size, rowsWritten.size)
+        }
+    }
+
+    /** Another person is picked before the next press: they are added, and the first ones are told with them. */
+    @Test fun aNextPressWithSomebodyElseStillTellsTheFirst() = runTest {
+        sink.docs[path] = stored("\"old-ann\"")
+        sink.lostReplies.addLast(Refusal("unavailable"))
+        storedBefore(2, stored("\"old-ann\",\"U-2\",\"U-4\""))
+        val first = add("two more people")
+        val second = JsonObject(first + ("notices" to JsonArray(listOf(JsonObject(first["notices"]!!.jsonArray.first().jsonObject + mapOf("id" to JsonPrimitive("N-5"), "userId" to JsonPrimitive("U-5")))))))
+        val issuer = issuer(rules(added = listOf(first, second)))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.addPeople(session, addRequest()))
+        assertEquals(ToolboxIssueOutcome.Saved("ISSUE-1"), issuer.addPeople(session, addRequest(people = listOf("U-5"))))
+        assertEquals((ids(second) + ids(first)).toSet(), rowsWritten.map { it["id"] }.toSet())
+        assertEquals(ids(first).size + 1, rowsWritten.size)
+    }
+
+    /** The save never arrived after all: nobody is told of it, and the next press saves it. */
+    @Test fun aSaveThatNeverArrivedIsMadeByTheNextPress() = runTest {
+        sink.docs[path] = stored("\"old-ann\"")
+        sink.transactionErrors.addLast(Refusal("unavailable"))
+        val added = add("two more people")
+        val issuer = issuer(rules(added = listOf(added)))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.addPeople(session, addRequest()))
+        assertTrue(rowsWritten.isEmpty() && sink.committedUpdates.isEmpty())
+        assertEquals(ToolboxIssueOutcome.Saved("ISSUE-1"), issuer.addPeople(session, addRequest()))
+        assertEquals(1, sink.committedUpdates.size)
+        assertEquals(ids(added), rowsWritten.map { it["id"] })
+    }
+
+    /** One press of Issue, run twice by Firestore, is one talk sent: never "had already been sent". */
+    @Test fun onePressRunTwiceIsSavedNotAlreadySent() = runTest {
+        sink.lostReplies.addLast(null)
+        val first = issue("the job’s first talk")
+        val outcome = issuer(rules(listOf(first, JsonObject(issue("a retry: already stored") + ("notices" to first["notices"]!!))))).issue(session, request(includeIssuer = true))
+        assertEquals(ToolboxIssueOutcome.Saved(issueId), outcome)
+        assertEquals(1, sink.committedMerges.size)
+        assertEquals(ids(first), rowsWritten.map { it["id"] })
+    }
+
+    @Test fun theSamePressAgainAfterALostReplyIsSaved() = runTest {
+        sink.lostReplies.addLast(Refusal("unavailable"))
+        val first = issue("the job’s first talk")
+        val again = JsonObject(issue("a retry: already stored") + ("notices" to first["notices"]!!))
+        val issuer = issuer(rules(listOf(first, again)))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.issue(session, request()))
+        assertEquals(ToolboxIssueOutcome.Saved(issueId), issuer.issue(session, request()))
+        assertEquals(1, sink.committedMerges.size)
+        assertEquals(ids(first), rowsWritten.map { it["id"] })
+    }
+
+    /** Another talk is picked after a lost reply: the first is said to be saved, and the one picked now not to be sent. */
+    @Test fun anotherTalkPickedAfterALostReplyIsNotSaidToBeSent() = runTest {
+        sink.lostReplies.addLast(Refusal("unavailable"))
+        val first = issue("the job’s first talk")
+        val again = JsonObject(issue("a retry: already stored") + ("notices" to first["notices"]!!))
+        val issuer = issuer(rules(listOf(first, again), listOf(add("two more people"))))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.issue(session, request()))
+        val outcome = issuer.issue(session, request(picked = obj("""{"id":"TBT-GEN-002","title":"Hot works"}""")))
+        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false, sameTalk = false), outcome)
+        assertTrue(addInputs.isEmpty())
+        // The first talk's people are told of the first talk.
+        assertEquals(ids(first), rowsWritten.map { it["id"] })
+    }
+
+    /** People picked since are added by a save whose reply was lost too: said, and told once. */
+    @Test fun peopleAddedByARetryRunTwiceAreToldOnce() = runTest {
+        sink.docs[path] = storedIssue()
+        sink.lostReplies.addLast(null)
+        val added = add("two more people")
+        // The sample's own issue id, as this form's: the plan's row is found by it.
+        val plan = JsonObject(added + ("update" to JsonObject(added["update"]!!.jsonObject + ("issues" to JsonArray(listOf(
+            JsonObject(added["update"]!!.jsonObject["issues"]!!.jsonArray.first().jsonObject + ("id" to JsonPrimitive(issueId))),
+        ))))))
+        storedBefore(2, storedIssue(people = "\"old-ann\",\"U-1\",\"U-2\",\"U-4\""))
+        // The second run names everybody on the stored talk, the person just added too, whose id there is another one.
+        val first = issue("a retry with other people")
+        val second = JsonObject(first + ("notices" to JsonArray(first["notices"]!!.jsonArray + obj("""{"id":"OTHER-ID","userId":"U-4"}"""))))
+        val outcome = issuer(rules(listOf(first, second), listOf(plan, add("only people who have it")))).issue(session, request())
+        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = true), outcome)
+        assertEquals(listOf("U-2", "U-4"), rowsWritten.map { it["userId"]!!.jsonPrimitive.content }.sorted())
+        assertEquals((ids(first) + ids(added)).toSet(), rowsWritten.map { it["id"] }.toSet())
+    }
+
+    /** "Not sent" is only said when nothing may be stored: a refusal that follows a lost reply does not settle it. */
+    @Test fun aRefusalAfterALostReplyIsStillNotConfirmed() = runTest {
+        sink.transactionErrors.addLast(Refusal("unavailable"))
+        sink.transactionErrors.addLast(Refusal("permission-denied"))
+        val issuer = issuer(rules(listOf(issue("the job’s first talk"))))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.issue(session, request()))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.issue(session, request()))
+    }
+
+    /** The connection went before anything was handed over: that is known, and said. */
+    @Test fun noConnectionBeforeTheSaveIsOffline() = runTest {
+        sink.beforeTransaction = { throw Refusal("unavailable") }
+        assertEquals(ToolboxIssueOutcome.Offline("You need a connection."), issuer(rules(listOf(issue("the job’s first talk")))).issue(session, request()))
+        sink.beforeTransaction = { throw Refusal("internal") }
+        val outcome = issuer(rules(listOf(issue("the job’s first talk")))).issue(session, request())
+        assertTrue(outcome.toString(), outcome is ToolboxIssueOutcome.Failed)
+    }
+
+    /** A late notice a manager may neither read nor write over may be stored already: it is not called "not notified". */
+    @Test fun aLateNoticeTheSenderMayNotReadIsNotCountedAsUntold() = runTest {
+        sink.docs[path] = storedIssue()
+        noticeReport = { NoticeReport(notWritten = 1, unreadable = 1) }
+        val again = issuer(rules(listOf(issue("a retry: already stored")), listOf(add("only people who have it")))).issue(session, request(people = listOf("U-1")))
+        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false), again)
+        assertEquals(1, rowsWritten.size)
+        // The first time, a refusal is a person who was not told.
+        sink.docs.clear()
+        assertEquals(ToolboxIssueOutcome.Saved(issueId, notTold = 2), issuer(rules(listOf(issue("the job’s first talk")))).issue(session, request()))
+        // A late one that simply failed is not told either.
+        noticeReport = { NoticeReport(notWritten = 1) }
+        sink.docs[path] = storedIssue()
+        val failed = issuer(rules(listOf(issue("a retry: already stored")), listOf(add("only people who have it")))).issue(session, request(people = listOf("U-1")))
+        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false, notTold = 1), failed)
     }
 
     // MARK: More people
@@ -203,6 +378,10 @@ class ToolboxIssuerTest {
         assertEquals(listOf("old-ann", "U-2", "U-4"), fields.rows("issues").single()["recipientUserIds"])
         assertEquals("Ladders", addInputs.single()["talkTitle"]!!.jsonPrimitive.content)
         assertEquals(expected["notices"]!!.jsonArray.size, rowsWritten.size)
+        // On a talk still scheduled the page says so, should somebody not be told.
+        scheduledIds = listOf("issue-1")
+        sink.docs[path] = obj("""{"issues":[{"id":"ISSUE-1"}]}""")
+        assertEquals(ToolboxIssueOutcome.Saved("ISSUE-1", scheduled = true), issuer(rules(added = listOf(expected))).addPeople(session, addRequest()))
     }
 
     /** A talk only the job's older document holds is added to there, not refused as deleted. */

@@ -510,15 +510,22 @@ internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> U
 @Composable
 internal fun ToolboxIssueOutcomeAlert(outcome: ToolboxIssueOutcome, onClose: () -> Unit) {
     val lines = when (outcome) {
-        is ToolboxIssueOutcome.Saved -> listOfNotNull(notTold(outcome.notTold))
-        is ToolboxIssueOutcome.AlreadySent ->
-            listOfNotNull(stringResource(if (outcome.addedNow) R.string.tbi_already_sent_added else R.string.tbi_already_sent), notTold(outcome.notTold))
+        is ToolboxIssueOutcome.Saved -> listOfNotNull(notTold(outcome.notTold, outcome.scheduled))
+        is ToolboxIssueOutcome.AlreadySent -> {
+            val words = when {
+                !outcome.sameTalk -> R.string.tbi_other_talk_sent
+                outcome.scheduled -> if (outcome.addedNow) R.string.tbi_already_scheduled_added else R.string.tbi_already_scheduled
+                else -> if (outcome.addedNow) R.string.tbi_already_sent_added else R.string.tbi_already_sent
+            }
+            listOfNotNull(stringResource(words), notTold(outcome.notTold, outcome.scheduled))
+        }
         ToolboxIssueOutcome.NobodyNew -> listOf(stringResource(R.string.tbi_nobody_new))
         is ToolboxIssueOutcome.Refused -> listOf(outcome.message)
         is ToolboxIssueOutcome.Offline -> listOf(outcome.message)
         ToolboxIssueOutcome.RulesUnavailable -> listOf(stringResource(R.string.engine_failed))
         is ToolboxIssueOutcome.Failed ->
             listOf(outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tbi_not_sent_reason, it) } ?: stringResource(R.string.tbi_not_sent))
+        ToolboxIssueOutcome.Unconfirmed -> listOf(stringResource(R.string.tbi_unconfirmed))
     }
     if (lines.isEmpty()) return
     AlertDialog(
@@ -530,4 +537,5 @@ internal fun ToolboxIssueOutcomeAlert(outcome: ToolboxIssueOutcome, onClose: () 
 }
 
 @Composable
-private fun notTold(count: Int): String? = if (count > 0) pluralStringResource(R.plurals.tbi_not_told, count, count) else null
+private fun notTold(count: Int, scheduled: Boolean): String? =
+    if (count > 0) pluralStringResource(if (scheduled) R.plurals.tbi_not_told_scheduled else R.plurals.tbi_not_told, count, count) else null

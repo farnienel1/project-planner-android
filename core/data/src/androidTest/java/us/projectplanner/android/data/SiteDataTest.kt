@@ -330,7 +330,7 @@ class SiteDataTest {
         assertNull(page.others.single().url)
     }
 
-    /** RULEBOOK §39: a talk waiting for its time is not issued: not listed, not counted, and nobody is asked to sign it. */
+    /** RULEBOOK §39: a talk waiting for its time is not issued: not listed, and nobody is waited for. */
     @Test fun aScheduledTalkIsKeptApartFromTheOnesSent() = runTest(timeout = 120.seconds) {
         val w = world(mapOf(
             "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
@@ -350,7 +350,8 @@ class SiteDataTest {
         val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
         assertEquals(listOf("I1"), page.issues.map { it.id })
         assertEquals(1, page.pendingSignatures)
-        assertEquals(0, page.pendingMine)
+        // The rulebook's banner counts the scheduled one too, as the iPhone's (§39, an open owner question).
+        assertEquals(1, page.pendingMine)
         assertEquals(1, page.signOffTotal)
         assertEquals("Scheduled Toolbox Talks", page.scheduled.title)
         val waiting = page.scheduled.talks.single()

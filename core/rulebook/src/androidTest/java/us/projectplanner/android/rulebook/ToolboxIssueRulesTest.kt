@@ -101,7 +101,7 @@ class ToolboxIssueRulesTest {
 
     @Test fun everySelectedTextSampleAnswersAsTheContract() = runTest {
         samples("toolboxRecipientsSelectedText").forEach {
-            assertEquals(it.name(), it["expected"]?.jsonPrimitive?.content, engine.toolboxRecipientsSelectedText(it.args()[0].jsonPrimitive.int))
+            assertEquals(it.name(), it["expected"]?.jsonPrimitive?.content, engine.toolboxRecipientsSelectedText(it.getValue("input").jsonPrimitive.int))
         }
     }
 
@@ -148,6 +148,43 @@ class ToolboxIssueRulesTest {
             assertEquals(sample.name(), expected.objects("rows").map { it.words("issueId") to it.words("whenText") }, answer?.rows?.map { it.issueId to it.whenText })
             assertEquals(sample.name(), expected.objects("rows").map { it.words("recipientsText") }, answer?.rows?.map { it.recipientsText })
         }
+    }
+
+    // MARK: The counts
+
+    @Test fun theCountsAnswerAsTheContract() = runTest {
+        samples("toolboxTalkAwaitingCount").forEach { sample ->
+            val input = sample.input()
+            assertEquals(
+                sample.name(), sample.getValue("expected").jsonPrimitive.int,
+                engine.toolboxTalkAwaitingCount(input.objects("issues"), input.objects("signatures"), input.objects("roster"), input.getValue("nowMs").jsonPrimitive.long),
+            )
+        }
+        samples("toolboxTalkSignOffTotals").forEach { sample ->
+            val input = sample.input()
+            val answer = engine.toolboxTalkSignOffTotals(input.objects("issues"), input.objects("signatures"), input.getValue("nowMs").jsonPrimitive.long)
+            assertEquals(sample.name(), sample.expected().getValue("signed").jsonPrimitive.int, answer?.signed)
+            assertEquals(sample.name(), sample.expected().getValue("total").jsonPrimitive.int, answer?.total)
+        }
+        samples("toolboxTalksToSign").forEach { sample ->
+            val input = sample.input()
+            assertEquals(
+                sample.name(), sample.expected().getValue("bannerCount").jsonPrimitive.int,
+                engine.toolboxTalksToSignBannerCount(
+                    input.objects("issues"), input.objects("signatures"), input.texts("personIds"), input.getValue("nowMs").jsonPrimitive.long, input.words("timeZone")!!,
+                ),
+            )
+        }
+    }
+
+    /** Every unsigned row on the job, and none on a job without any (iOS `pendingSignatureCount`). */
+    @Test fun awaitingCountsEveryUnsignedRowOnTheJob() = runTest {
+        fun row(issue: String, user: String, status: String) = objOf("""{"id":"$issue-$user","issueId":"$issue","userId":"$user","status":"$status"}""")
+        val issues = listOf("I1", "I2", "I9").map { objOf("""{"id":"$it","talkId":"T1","status":"awaiting"}""") }
+        val rows = listOf(row("I1", "u1", "signed"), row("I1", "u2", "pending"), row("I1", "u3", "signed"), row("I2", "u1", "pending"), row("I9", "u4", "signed"))
+        assertEquals(2, engine.toolboxTalkAwaitingCount(issues, rows, emptyList(), 1_798_104_600_000))
+        assertEquals(0, engine.toolboxTalkAwaitingCount(emptyList(), emptyList(), emptyList(), 1_798_104_600_000))
+        assertEquals(ToolboxSignOffTotals(3, 5), engine.toolboxTalkSignOffTotals(issues, rows, 1_798_104_600_000))
     }
 
     // MARK: The library

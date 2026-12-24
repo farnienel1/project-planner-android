@@ -275,6 +275,48 @@ suspend fun RulebookEngine.toolboxScheduledTalks(
     )
 }
 
+// MARK: - The counts
+
+/**
+ * `toolboxTalkAwaitingCount({ issues, signatures, nowMs, roster })`: the signatures still waited for on the job's issued
+ * (not scheduled) talks. Somebody who signed under another of their ids ([roster]) is not waited for. The lists are the
+ * health & safety reader's rows (iOS `pendingSignatureCount`).
+ */
+suspend fun RulebookEngine.toolboxTalkAwaitingCount(issues: List<JsonObject>, signatures: List<JsonObject>, roster: List<JsonObject>, nowMs: Long): Int? {
+    val input = JsonObject(mapOf(
+        "issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "roster" to JsonArray(roster), "nowMs" to JsonPrimitive(nowMs),
+    ))
+    return call("toolboxTalkAwaitingCount", args(input)).valueOrNull().longOrNull()?.toInt()
+}
+
+data class ToolboxSignOffTotals(val signed: Int, val total: Int)
+
+/** `toolboxTalkSignOffTotals({ issues, signatures, nowMs })`: signed out of everyone the issued talks went to (iOS `trackingSignOffTotals`). */
+suspend fun RulebookEngine.toolboxTalkSignOffTotals(issues: List<JsonObject>, signatures: List<JsonObject>, nowMs: Long): ToolboxSignOffTotals? {
+    val input = JsonObject(mapOf("issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "nowMs" to JsonPrimitive(nowMs)))
+    val answer = call("toolboxTalkSignOffTotals", args(input)).valueOrNull() as? JsonObject ?: return null
+    return ToolboxSignOffTotals(answer["signed"].longOrNull()?.toInt() ?: return null, answer["total"].longOrNull()?.toInt() ?: return null)
+}
+
+/**
+ * `toolboxTalksToSign({ issues, signatures, personIds, nowMs, timeZone }).bannerCount`: the iPhone's banner and tab count,
+ * "N toolbox talks to sign". [personIds] is every id the person goes by. It also counts a talk still scheduled
+ * (RULEBOOK §39: an open owner question of 23 Dec 2026), so it can be more than the talks listed.
+ */
+suspend fun RulebookEngine.toolboxTalksToSignBannerCount(
+    issues: List<JsonObject>,
+    signatures: List<JsonObject>,
+    personIds: List<String>,
+    nowMs: Long,
+    timeZone: String,
+): Int? {
+    val input = JsonObject(mapOf(
+        "issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "personIds" to strings(personIds),
+        "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
+    ))
+    return (call("toolboxTalksToSign", args(input)).valueOrNull() as? JsonObject)?.get("bannerCount").longOrNull()?.toInt()
+}
+
 // MARK: - The writes
 
 /** What `toolboxTalkIssueWrite` / `toolboxTalkAddRecipientsWrite` say to do (`action`). */

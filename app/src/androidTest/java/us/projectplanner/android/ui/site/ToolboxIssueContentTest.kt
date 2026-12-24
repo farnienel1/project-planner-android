@@ -112,6 +112,8 @@ class ToolboxIssueContentTest {
     }
 
     @Test fun aTalkIsPickedAndSentToTheChosenPeople() {
+        // "Sign as issuer" starts ticked, which makes the sender one of its people ([onlyTheSenderCanSignIt]).
+        form = form.copy(includeIssuer = false)
         show()
         rule.onNodeWithText("Issue toolbox talk").assertIsDisplayed()
         rule.onNodeWithText("Select a toolbox talk from the library to continue.").assertIsDisplayed()
@@ -203,10 +205,15 @@ class ToolboxIssueContentTest {
     @Test fun onlyTheSenderCanSignIt() {
         form = form.copy(talk = ladders)
         show()
-        reach("toolboxIssue.issuer").assertIsOff().performClick()
-        assertTrue(form.includeIssuer)
+        // Ticked when the page opens, as on web.
+        reach("toolboxIssue.issuer").assertIsOn()
         rule.onNodeWithTag("toolboxIssue.selected").assertDoesNotExist()
         rule.onNodeWithTag("toolboxIssue.send").assertIsEnabled()
+        reach("toolboxIssue.issuer").performClick()
+        assertFalse(form.includeIssuer)
+        reach("toolboxIssue.issuer").assertIsOff()
+        rule.onNodeWithTag("toolboxIssue.selected").assertIsDisplayed()
+        rule.onNodeWithTag("toolboxIssue.send").assertIsNotEnabled()
     }
 
     @Test fun whileItIsBeingSentTheButtonIsOff() {
@@ -289,7 +296,27 @@ class ToolboxIssueContentTest {
         says(ToolboxIssueOutcome.NobodyNew, "Everyone you picked already has this talk, so nothing was sent.")
         says(ToolboxIssueOutcome.AlreadySent("I1", addedNow = false), "This talk had already been sent, so it was not sent again. The page shows who has it.")
         says(ToolboxIssueOutcome.AlreadySent("I1", addedNow = true), "This talk had already been sent. The people you picked since then now have it too.")
+        says(
+            ToolboxIssueOutcome.Unconfirmed,
+            "We could not confirm that the talk was saved. Check your connection, then press the button again. It will not be sent to anybody twice.",
+        )
+        says(
+            ToolboxIssueOutcome.AlreadySent("I1", addedNow = false, sameTalk = false),
+            "The talk you picked first was saved. The one picked now was not sent. Press the button again to send it too.",
+        )
+        says(
+            ToolboxIssueOutcome.AlreadySent("I1", addedNow = false, scheduled = true),
+            "This talk had already been scheduled, so it was not saved again. The page shows who will get it.",
+        )
+        says(
+            ToolboxIssueOutcome.AlreadySent("I1", addedNow = true, scheduled = true),
+            "This talk had already been scheduled. The people you picked since then will get it too.",
+        )
         says(ToolboxIssueOutcome.Saved("I1", notTold = 2), "The talk is saved, but 2 people could not be notified. They will still see it to sign in the app.")
+        says(
+            ToolboxIssueOutcome.Saved("I1", notTold = 1, scheduled = true),
+            "The talk is scheduled, but 1 person could not be notified. They will see it to sign in the app once it goes out.",
+        )
     }
 
     // MARK: Phone conditions

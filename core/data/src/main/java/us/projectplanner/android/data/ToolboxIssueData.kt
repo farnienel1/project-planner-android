@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -23,7 +24,10 @@ sealed interface ToolboxPeople {
     data object Loading : ToolboxPeople
     data object RulesUnavailable : ToolboxPeople
 
-    /** [roster] is every users document, for the writes; [offline]: a list is this phone's copy, not the server's. */
+    /**
+     * [roster] is every users document, for the writes; [offline]: a list is this phone's copy, not the server's, so
+     * somebody may be missing.
+     */
     data class Ready(val sources: ToolboxPeopleSources, val roster: List<JsonObject>, val offline: Boolean) : ToolboxPeople
 }
 
@@ -49,20 +53,33 @@ internal suspend fun readPlatformTalks(engine: RulebookEngine, reader: DocumentR
  * `store.users`, `bookings`, `managerSiteBookings` and `loadPlatformToolboxLibrary`). Reading only: which talks and
  * people are offered is `toolboxTalkPicker`'s and `toolboxTalkRecipientChoices`' answer.
  *
- * The bookings are the ones the app already holds (iOS uses its loaded list too), so "Live" knows the people booked on
- * the job within that download, not its whole history (known issue #580).
+ * "Live" is anybody booked on the job on any day, so the pages ask for the full booking archive (RULEBOOK §1;
+ * [OrganizationData.needWholeBookingHistory]) and stay loading until that download has started, as [JobActiveUsersData]:
+ * the people of the shorter one are never shown as if they were all (known issue #581).
  */
-class ToolboxIssueData(
+class ToolboxIssueData internal constructor(
     private val engine: RulebookEngine,
-    org: OrganizationData,
     private val reader: DocumentReader,
+    /** Users, operatives, managers, bookings, manager site bookings. */
+    lists: Flow<List<Live?>>,
+    /** [OrganizationData.downloadStartUnanswered]: the full archive could not be asked for. */
+    downloadUnanswered: Flow<Boolean>,
+    needWholeHistory: () -> Unit,
 ) {
+    constructor(engine: RulebookEngine, org: OrganizationData, reader: DocumentReader) : this(
+        engine, reader, combine(org.users, org.operatives, org.managers, org.bookings, org.managerBookings) { it.toList() },
+        org.downloadStartUnanswered, org::needWholeBookingHistory,
+    )
+
     /** The platform's library ([readPlatformTalks]), read each time the page opens. */
     val platformTalks: Flow<ToolboxPlatformTalks> = flow { emit(readPlatformTalks(engine, reader)) }
 
-    val people: Flow<ToolboxPeople> = combine(org.users, org.operatives, org.managers, org.bookings, org.managerBookings) { lists ->
-        if (lists.any { it is Live.RulesUnavailable }) return@combine ToolboxPeople.RulesUnavailable
-        val rows = lists.map { it as? Live.Rows ?: return@combine ToolboxPeople.Loading }
+    /** The full archive is asked for each time a page opens (this is collected while one is open). */
+    val people: Flow<ToolboxPeople> = combine(lists, downloadUnanswered) { live, unanswered ->
+        if (live.any { it is Live.RulesUnavailable }) return@combine ToolboxPeople.RulesUnavailable
+        val rows = live.map { it as? Live.Rows ?: return@combine ToolboxPeople.Loading }
+        val bookings = rows.subList(3, 5)
+        if (bookings.any { it.window != DownloadStart.From(null) }) return@combine if (unanswered) ToolboxPeople.RulesUnavailable else ToolboxPeople.Loading
         ToolboxPeople.Ready(
             sources = ToolboxPeopleSources(
                 users = JsonArray(rows[0].items),
@@ -72,9 +89,9 @@ class ToolboxIssueData(
                 managerSiteBookings = slim(rows[4].items, MANAGER_BOOKING_FIELDS),
             ),
             roster = rows[0].items,
-            offline = rows.any { it.failedSources > 0 },
+            offline = rows.any { it.failedSources > 0 } || bookings.any { it.fromCache },
         )
-    }
+    }.onStart { needWholeHistory() }
 
     /** Only the fields the rule reads, so a long booking list crosses to the engine once per keystroke cheaply. */
     private fun slim(rows: List<JsonObject>, fields: Set<String>) = JsonArray(rows.map { row -> JsonObject(row.filterKeys { it in fields }) })

@@ -29,6 +29,9 @@ import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
+import us.projectplanner.android.rulebook.toolboxTalkAwaitingCount
+import us.projectplanner.android.rulebook.toolboxTalkSignOffTotals
+import us.projectplanner.android.rulebook.toolboxTalksToSignBannerCount
 import us.projectplanner.android.rulebook.variationDateTextEach
 
 /**
@@ -130,17 +133,20 @@ data class HealthSafetyPage(
     val issues: List<HsIssueView>,
     val rams: List<HsRamsView>,
     val others: List<HsOtherView>,
-    /** How many issues this person has still to sign (iOS `operativeSegments` / `operativeContent` `pendingMine`). */
+    /**
+     * How many talks this person has still to sign: the rulebook's `bannerCount` as it is (iOS `operativeSegments` /
+     * `operativeContent` `pendingMine`). It also counts a talk still scheduled, which [issues] leaves out.
+     */
     val pendingMine: Int = 0,
     /** This person's name for "Signed by …": `rosterPersonName` of their profile, else their email (iOS `signerName`). */
     val signerName: String? = null,
     /** `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`, for a signature this phone has not had confirmed yet. */
     val signedOfflineLabel: String? = null,
-    /** Every signature row still `pending` on the job (iOS `pendingSignatureCount`, the Tracking tab's count). */
+    /** `toolboxTalkAwaitingCount`: the signatures still waited for (iOS `pendingSignatureCount`, the Tracking tab's count). */
     val pendingSignatures: Int = 0,
     /**
-     * Tracking's sign-off hero (iOS `trackingSignOffTotals`): the signed rows and all rows of the issues already sent
-     * (iOS `visibleIssues`).
+     * Tracking's sign-off hero (`toolboxTalkSignOffTotals`; iOS `trackingSignOffTotals`): the signed rows and all rows
+     * of the issues already sent.
      */
     val signOffSigned: Int = 0,
     val signOffTotal: Int = 0,
@@ -212,7 +218,9 @@ class HealthSafetyData(
         val signatures = parsed.siteRows("signatures")
         val ramsRows = parsed.siteRows("ramsDocuments")
         val otherRows = parsed.siteRows("otherDocuments")
-        val waiting = engine.toolboxScheduledTalks(issues, talks, ramsRows, nowMs(), session.timeZone) ?: return Built(SiteState.RulesUnavailable)
+        // One moment for every question, so a talk going live now is not scheduled in one answer and issued in another.
+        val at = nowMs()
+        val waiting = engine.toolboxScheduledTalks(issues, talks, ramsRows, at, session.timeZone) ?: return Built(SiteState.RulesUnavailable)
         val waitingIds = waiting.rows.map { it.issueId }.toSet()
         val statuses = engine.healthSafetyIssueStatuses(issues, signatures) ?: return Built(SiteState.RulesUnavailable)
         val ramsById = ramsRows.associateBy { it.text("id").orEmpty() }
@@ -238,7 +246,10 @@ class HealthSafetyData(
             ?: return Built(SiteState.RulesUnavailable)
         val signedOfflineLabel = engine.healthSafetySignedOfflineLabel() ?: return Built(SiteState.RulesUnavailable)
         val signerName = engine.rosterPersonName(session.user) ?: return Built(SiteState.RulesUnavailable)
-        val sentSignatures = signatures.filter { it.text("issueId").orEmpty() !in waitingIds }
+        val awaiting = engine.toolboxTalkAwaitingCount(issues, signatures, users.items, at) ?: return Built(SiteState.RulesUnavailable)
+        val totals = engine.toolboxTalkSignOffTotals(issues, signatures, at) ?: return Built(SiteState.RulesUnavailable)
+        val toSign = engine.toolboxTalksToSignBannerCount(issues, signatures, ownIds(viewer.viewer.viewer), at, session.timeZone)
+            ?: return Built(SiteState.RulesUnavailable)
         val counts = HsSignatureCounts.perIssue(issues.map { it.text("id").orEmpty() }, signatures)
         val signerViews = signers(signatures, users.items) ?: return Built(SiteState.RulesUnavailable)
         val signersByIssue = signatures.indices.groupBy({ signatures[it].text("issueId").orEmpty() }, { signerViews[it] })
@@ -314,12 +325,12 @@ class HealthSafetyData(
         val page = SiteState.Ready(
             HealthSafetyPage(
                 SiteJob.find(jobs.items, jobId, kind), operativeMode, issueViews, ramsViews, otherViews,
-                pendingMine = issueViews.count { it.mine != null && !it.mine.signed },
+                pendingMine = toSign,
                 signerName = signerName.ifEmpty { session.user.text("email")?.trim()?.ifEmpty { null } },
                 signedOfflineLabel = signedOfflineLabel,
-                pendingSignatures = HsSignatureCounts.pending(sentSignatures),
-                signOffSigned = issueViews.sumOf { it.signedCount },
-                signOffTotal = issueViews.sumOf { it.signatureCount },
+                pendingSignatures = awaiting,
+                signOffSigned = totals.signed,
+                signOffTotal = totals.total,
                 scheduled = HsScheduledTalks(
                     waiting.title, waiting.emptyText,
                     waiting.rows.mapNotNull { row -> viewById[row.issueId]?.let { HsScheduledTalk(it, row.title, row.whenText, row.recipientsText) } },
@@ -331,13 +342,17 @@ class HealthSafetyData(
         return Built(page, issues.filter { it.text("id").orEmpty() in waitingIds }.mapNotNull { it.siteLong("publishAtMs") }.minOrNull())
     }
 
+    /** Every id this person goes by: the viewer's `personIdSet` answer plus the sign-in uid (iOS `myIdKeys`). */
+    private fun ownIds(viewer: JsonObject): List<String> =
+        (viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty() + session.uid
+
     /**
      * For each issue, this person's signature row (iOS `myAssignedIssueEntries`: the first row of the issue whose user is
-     * one of the person's ids). The ids are the viewer's `personIdSet` answer plus the sign-in uid (iOS `myIdKeys`), and
-     * every id is compared as `normalizeDocumentId` gives it. Null when the engine had no answer.
+     * one of the person's [ownIds]). Every id is compared as `normalizeDocumentId` gives it. Null when the engine had no
+     * answer.
      */
     private suspend fun mySignatures(viewer: JsonObject, issues: List<JsonObject>, signatures: List<JsonObject>): List<JsonObject?>? {
-        val ownIds = (viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty() + session.uid
+        val ownIds = ownIds(viewer)
         val signers = signatures.map { it.text("userId").orEmpty() }
         val keys = engine.normalizeDocumentIds(ownIds + signers) ?: return null
         val mine = keys.take(ownIds.size).filter { it.isNotEmpty() }.toSet()
@@ -406,12 +421,13 @@ class HealthSafetyData(
 }
 
 /**
- * Counts of the rulebook reader's signature rows (`parseHealthSafetyDocument`'s folded `signatures`, each `status`
- * already `normalizeHSSignatureStatus`'s `pending` or `signed`). Counting only: who signed is the reader's answer.
+ * "N of M operatives signed" on one issue's card: counts of the rulebook reader's signature rows
+ * (`parseHealthSafetyDocument`'s folded `signatures`, each `status` already `normalizeHSSignatureStatus`'s `pending` or
+ * `signed`). Counting only: who signed is the reader's answer, and the job's own counts are the rulebook's
+ * (`toolboxTalkAwaitingCount`, `toolboxTalkSignOffTotals`).
  */
 internal object HsSignatureCounts {
     const val SIGNED = "signed"
-    const val PENDING = "pending"
 
     data class Progress(val signed: Int, val total: Int)
 
@@ -423,7 +439,4 @@ internal object HsSignatureCounts {
             Progress(rows.count { it.text("status") == SIGNED }, rows.size)
         }
     }
-
-    /** iOS `pendingSignatureCount`: every row still `pending`. */
-    fun pending(signatures: List<JsonObject>): Int = signatures.count { it.text("status") == PENDING }
 }

@@ -61,8 +61,8 @@ data class ToolboxIssueForm(
     /** The chip chosen, as the rulebook gave it; null: the first ("All"). */
     val peopleTrade: String? = null,
     val chosen: List<String> = emptyList(),
-    /** "Sign as issuer". Off until asked for: the iPhone never adds the sender. */
-    val includeIssuer: Boolean = false,
+    /** "Sign as issuer", ticked when the page opens as on web (the iPhone has no such box). Not on "Send to further operatives". */
+    val includeIssuer: Boolean = true,
 )
 
 /** A person chosen for the talk, for "Names selected recipients". */
@@ -264,7 +264,8 @@ class ToolboxIssueController(
     /**
      * "Issue now" / "Schedule talk" / "Add recipients". A press while one is being sent does nothing. Saved, or already
      * sent: the page closes and [onSent] gets the issue whose people should be shown (null: nothing to open). Anything
-     * else keeps the page open with everything picked, and the same issue id for the next press.
+     * else keeps the page open with everything picked, and the same issue id for the next press; only when an earlier
+     * press had sent another talk does the one picked now get an id of its own, so the next press sends it.
      */
     fun send(onOutcome: (ToolboxIssueOutcome) -> Unit = {}, onSent: (alreadySentIssueId: String?) -> Unit) {
         val form = _form.value ?: return
@@ -284,9 +285,9 @@ class ToolboxIssueController(
                     onSent(null)
                 }
                 is ToolboxIssueOutcome.AlreadySent -> {
-                    _form.value = null
+                    _form.update { if (outcome.sameTalk) null else it?.copy(issueId = newId()) }
                     _outcome.value = outcome
-                    onSent(outcome.issueId)
+                    if (outcome.sameTalk) onSent(outcome.issueId)
                 }
                 else -> _outcome.value = outcome
             }

@@ -130,9 +130,12 @@ object FeedbackOutcomes {
 
     /** Issuing a toolbox talk or sending it to more people (parity A54): iOS `Feedback.saved(issued)` after `issueTalk`. */
     fun toolboxIssue(result: ToolboxIssueOutcome): SaveFeedback? = when (result) {
-        is ToolboxIssueOutcome.Saved, is ToolboxIssueOutcome.AlreadySent -> saved
+        is ToolboxIssueOutcome.Saved -> saved
+        // Another talk had gone out: the one picked now was not sent.
+        is ToolboxIssueOutcome.AlreadySent -> if (result.sameTalk) saved else refused
         ToolboxIssueOutcome.NobodyNew -> null
-        is ToolboxIssueOutcome.Refused, is ToolboxIssueOutcome.Offline, ToolboxIssueOutcome.RulesUnavailable, is ToolboxIssueOutcome.Failed -> refused
+        is ToolboxIssueOutcome.Refused, is ToolboxIssueOutcome.Offline, ToolboxIssueOutcome.RulesUnavailable, is ToolboxIssueOutcome.Failed,
+        ToolboxIssueOutcome.Unconfirmed -> refused
     }
 
     /** Removing an issued toolbox talk or RAMS (parity A54): iOS `Feedback.saved(removed)` after `removeIssue`. */
