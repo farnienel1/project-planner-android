@@ -27,7 +27,6 @@ import us.projectplanner.android.data.SubcontractorFirmSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
-import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome

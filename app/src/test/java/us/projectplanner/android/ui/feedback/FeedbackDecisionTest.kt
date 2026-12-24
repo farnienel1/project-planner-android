@@ -10,7 +10,6 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.ClaimOutcome
-import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.ClashApprovalResult
 import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeletionOutcome

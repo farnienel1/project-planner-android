@@ -14,7 +14,8 @@ P763. timesheetSavePlan can blank a note on a first signature.
   note, because the person did not change it.
 - Wanted: with `loaded: null`, a stored note the person did not change on the page is kept. If they did write one, theirs is saved.
 - Please check price work, expenses and late extras stored in the same moment too, and add a contract example for each.
-- Android gives the stored note back to the plan until then (known issue #776).
+- Android always passes the sheet on the page as `loaded`, the empty one too (`timesheetLoadedSheet` of nothing), so it keeps the note. An app that
+  passes null for "nothing stored" loses it; please check that the web page and the iPhone do not.
 
 P764. Whether the line manager's decisions count on the person's own sheet should be a function.
 - §8 (1.167.0) says it in words: they count on every sheet that is not exported; an exported sheet no line manager signed keeps the
@@ -25,8 +26,9 @@ P764. Whether the line manager's decisions count on the person's own sheet shoul
 - Wanted: one function of the stored sheet (for example timesheetDecisionsApply(sheet)), used by TimesheetPeriodPage and by the apps, so
   that no app writes the condition. Contract examples: not signed; signed off; exported without a line manager; exported with a
   signed copy; a revision.
-- Android has the condition in one place until then (known issue #777).
+- Android waits for it: until then its own page shows the amounts entered until the line manager signs (known issue #777), and the person's own
+  document is not offered (#699).
 ```
 
-**Android then:** sync the rulebook, pass `loaded` as it is and drop the note line (P763), and replace `OwnSheetDecisions` with the
-function (P764). `OwnTimesheetSignRulesEmulatorTest.aNoteFromAnotherPhoneIsKept` and `OwnTimesheetLabourTest` hold both cases already.
+**Android then:** sync the rulebook, use the function on the person's own page, and bring in the document from branch `use-rulebook-1167`
+(P764, with P765). Nothing changes for P763: `OwnTimesheetSignRulesEmulatorTest.aNoteFromAnotherPhoneIsKept` holds the case already.

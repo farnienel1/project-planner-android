@@ -245,7 +245,7 @@ class OwnSheetSignContentTest {
             ))
         }
         draw()
-        val newer = page.copy(total = "£762.00", request = request.copy(endDayKey = "2026-12-16"), shown = shown.copy(stored = false))
+        val newer = page.copy(total = "£762.00", request = request.copy(endDayKey = "2026-12-16"), shown = shown.copy(sheet = JsonObject(mapOf("managerNote" to JsonPrimitive("newer")))))
         signing = SheetSigning(true, SignOffer.Open(false, newer))
         fun total(words: String) {
             onPage("pay.sign.total")
