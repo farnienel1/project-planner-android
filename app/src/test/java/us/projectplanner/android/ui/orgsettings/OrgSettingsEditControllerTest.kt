@@ -62,8 +62,9 @@ class OrgSettingsEditControllerTest {
         var postcodeAnswer: String? = "SW1X 9HR"
         override suspend fun postcodeInput(text: String) = postcodeAnswer
         override suspend fun currencyChoices() = listOf(CurrencyChoice("GBP", "Pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
+        var hoursAnswer = true
         override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String) =
-            HoursPreview(if (policy["standardDayStart"] == JsonPrimitive("07:15")) "30-minute steps" else null, "line", "sat", "sun")
+            HoursPreview(if (policy["standardDayStart"] == JsonPrimitive("07:15")) "30-minute steps" else null, "line", "sat", "sun").takeIf { hoursAnswer }
         /** Held until completed, when set: the rulebook still answering. */
         var weekendHold: CompletableDeferred<Unit>? = null
         override suspend fun weekendSameAsWeekday(policy: JsonObject, on: Boolean): Map<String, JsonElement>? {
@@ -336,6 +337,31 @@ class OrgSettingsEditControllerTest {
         saves.weekendHold!!.complete(Unit)
         testScheduler.runCurrent()
         assertEquals(JsonPrimitive(7.0), (c.currentHours()!!["saturday"] as JsonObject)["countsAsStandardHours"])
+    }
+
+    /** RULEBOOK §4.3 (1.19.0): Sunday takes Saturday's rules, lunch break included, and nothing of its own stays. */
+    @Test fun sameSetupAsSaturdayCopiesSaturdaysRules() = scope {
+        val (c, _) = controller()
+        fun day(name: String) = c.currentHours()!![name] as JsonObject
+        c.hoursField(listOf("saturday"), JsonObject(mapOf("allHoursAtMultiplierMode" to JsonPrimitive(true), "allHoursMultiplier" to JsonPrimitive(2), "breakPaid" to JsonPrimitive(false), "sameAsSaturday" to JsonPrimitive(false))))
+        c.hoursField(listOf("sunday"), JsonObject(mapOf("allHoursAtMultiplierMode" to JsonPrimitive(false), "countsAsFollowsWeekday" to JsonPrimitive(true), "sameAsSaturday" to JsonPrimitive(false))))
+        c.sundaySameAsSaturday(true)
+        assertEquals(JsonObject(day("saturday") + ("sameAsSaturday" to JsonPrimitive(true))), day("sunday"))
+        // Off again: Sunday keeps what it took.
+        c.sundaySameAsSaturday(false)
+        assertEquals(day("saturday"), day("sunday"))
+    }
+
+    /** No answer is not the same as still loading: the page says "Couldn't load the rules — try again". */
+    @Test fun hoursWithNoAnswerSaySo() = scope {
+        val (c, saves) = controller()
+        assertFalse(c.state.value.hoursUnanswered)
+        saves.hoursAnswer = false
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:15"))
+        assertTrue(c.state.value.hoursUnanswered)
+        saves.hoursAnswer = true
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("08:00"))
+        assertFalse(c.state.value.hoursUnanswered)
     }
 
     @Test fun aPressStillAnsweringIsDroppedByClear() = scope {

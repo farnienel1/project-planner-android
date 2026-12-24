@@ -429,6 +429,7 @@ fun OrgSettingsPageScreen(
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,
+                sundaySameAsSaturday = e::sundaySameAsSaturday,
                 weekendSameAsWeekday = e::weekendSameAsWeekday,
                 weekendCountsAsStep = e::weekendCountsAsStep,
                 openSchedule = e::openSchedule,

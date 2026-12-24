@@ -114,6 +114,7 @@ internal fun LazyListScope.hoursPage(
             }
         }
     }
+    if (edit.hoursUnanswered) item { SettingsFooter(stringResource(R.string.engine_failed), "$tag.rulesUnavailable") }
     workingHoursHistory(historyCard(edit.mayEdit, settings.hours.history), tag)
     workingHoursPictures(d.policy, preview?.glance, tag)
     item { GroupTitle(stringResource(R.string.hours_weekday_title)) }
@@ -182,7 +183,7 @@ private fun WeekendCard(d: HoursDraft, day: String) = SettingsCard {
     Block { Note(stringResource(if (saturday) R.string.hours_saturday_intro else R.string.hours_sunday_intro)) }
     val same = !saturday && d.flag(day, "sameAsSaturday")
     if (!saturday) {
-        SwitchRow(stringResource(R.string.org_edit_same_as_saturday), same, "${d.tag}.$day.same", d.enabled, stringResource(R.string.hours_same_as_saturday_note)) { d.set(JsonPrimitive(it), day, "sameAsSaturday") }
+        SwitchRow(stringResource(R.string.org_edit_same_as_saturday), same, "${d.tag}.$day.same", d.enabled, stringResource(R.string.hours_same_as_saturday_note)) { d.actions.sundaySameAsSaturday(it) }
     }
     if (same) {
         Block { Note(stringResource(R.string.hours_sunday_as_saturday), "${d.tag}.$day.asSaturday") }
@@ -218,7 +219,10 @@ private fun ColumnScope.Window(d: HoursDraft, day: String) {
             { TimeBox(d, stringResource(R.string.hours_window_end), "$day.end", day, "definedWindowEnd") },
         )
     }
-    d.edit.hoursPreview?.countsAs?.get(day)?.let { box ->
+    val box = d.edit.hoursPreview?.countsAs?.get(day)
+    // No answer for this one box (the whole page's is said at the top).
+    if (box == null && d.edit.hoursPreview != null) Block { Note(stringResource(R.string.engine_failed), "${d.tag}.$day.countsAs.unanswered") }
+    box?.let {
         SwitchRow(box.sameAsWeekdayLabel, box.sameAsWeekday, "${d.tag}.$day.sameAsWeekday", d.enabled) { d.actions.weekendSameAsWeekday(day, it) }
         if (!box.sameAsWeekday) CountsAsRow(d, day, box)
     }

@@ -390,6 +390,30 @@ class AnnualLeaveContentTest {
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), months)
     }
 
+    /** iOS `HolidayView`'s card while the leave could not be read: over both pages, in place of "Last updated". */
+    @Test fun leaveThatCouldNotBeReadSaysSoAndOffersRetry() {
+        var retries = 0
+        rule.showUnderEachCondition(content = {
+            AnnualLeaveContent(ready().copy(offline = true, leaveFailed = true), onPage = { pages += it }, onMonth = { months += it }, onRetry = { retries++ })
+        }) { condition ->
+            for ((tag, words) in listOf("title" to "Some annual leave data could not be synced.", "note" to "What this phone already has may still be shown.")) {
+                rule.onNodeWithTag("leave.syncFailed.$tag").assertTextEquals(words).assertTextNotCut()
+                if (condition.dark) rule.textOf("leave.syncFailed.$tag").assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("leave.lastUpdated").assertDoesNotExist()
+            val before = retries
+            rule.onNodeWithTag("leave.retry2").assertUsable().performClick()
+            assertEquals(before + 1, retries)
+        }
+    }
+
+    /** Another list that could not be read keeps "Last updated"; the leave itself is there. */
+    @Test fun anotherListThatCouldNotBeReadKeepsLastUpdated() {
+        show(ready().copy(offline = true))
+        rule.onNodeWithTag("leave.lastUpdated").assertIsDisplayed()
+        rule.onNodeWithTag("leave.syncFailed").assertDoesNotExist()
+    }
+
     /**
      * Launch checklist 6.7: the Team page at the largest text, in dark mode, on a small phone and all together: the
      * team hero, a request waiting, the team calendar (month arrows, weekdays, days, a day's summary and the legend)

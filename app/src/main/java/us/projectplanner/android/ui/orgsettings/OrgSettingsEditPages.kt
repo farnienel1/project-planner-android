@@ -113,6 +113,8 @@ data class OrgEditActions(
     val currency: (String) -> Unit = {},
     val hoursField: (List<String>, JsonElement) -> Unit = { _, _ -> },
     val hoursFrom: (String) -> Unit = {},
+    /** "Same setup as Saturday" on Sunday. */
+    val sundaySameAsSaturday: (Boolean) -> Unit = {},
     /** "Same as Monday–Friday" on `saturday` / `sunday`. */
     val weekendSameAsWeekday: (String, Boolean) -> Unit = { _, _ -> },
     /** + (true) or − on that day's "Counts as". */

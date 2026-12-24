@@ -197,7 +197,8 @@ fun AnnualLeaveScreen(
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
-        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askBankHolidaysAgain) },
+        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askAgain) },
+        onRetry = viewModel::askAgain,
         book = BookActions(
             onDay = viewModel::tapDay,
             onSlot = viewModel::pickSlot,
@@ -241,6 +242,7 @@ internal fun AnnualLeaveContent(
     onTeamMonth: (Int) -> Unit = {},
     onPerson: (String) -> Unit = {},
     refresh: PageRefresh? = null,
+    onRetry: () -> Unit = {},
     book: BookActions = BookActions(),
     tooltip: DayTooltip? = null,
     onTooltipClosed: () -> Unit = {},
@@ -268,7 +270,8 @@ internal fun AnnualLeaveContent(
                         Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
                     }
                     is LeaveUi.Ready -> {
-                        if (ui.offline) item {
+                        if (ui.leaveFailed) item { LeaveNotRead(onRetry) }
+                        else if (ui.offline) item {
                             Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                         }
                         if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
@@ -291,6 +294,18 @@ internal fun AnnualLeaveContent(
             },
             modifier = Modifier.testTag("leave.book.error"),
         )
+    }
+}
+
+/** iOS `HolidayView`'s card over either page while the leave could not be read: what the phone holds stays below it. */
+@Composable
+private fun LeaveNotRead(onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("leave.syncFailed"),
+    ) {
+        Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.syncFailed.title"))
+        Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("leave.syncFailed.note"))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("leave.retry2")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
     }
 }
 

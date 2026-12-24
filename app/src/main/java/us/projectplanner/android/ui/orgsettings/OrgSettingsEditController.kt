@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.CompanyChoices
 import us.projectplanner.android.data.CompanyLogoChange
 import us.projectplanner.android.data.LOGO_UPLOAD_FAILED_CODE
@@ -119,6 +120,8 @@ data class OrgEditState(
     /** Where the "Effective from" picker starts ([OrgSettingsSaves.firstScheduleDay]); null until (or without) an answer. */
     val firstScheduleDay: String? = null,
     val hoursPreview: HoursPreview? = null,
+    /** The rulebook had no answer for the hours shown: the page says so. */
+    val hoursUnanswered: Boolean = false,
     val schedule: ScheduleOptionsDraft? = null,
     val newItem: String = "",
     val cutOff: CutOffDraft? = null,
@@ -389,6 +392,17 @@ class OrgSettingsEditController(
         refreshHoursPreview()
     }
 
+    /**
+     * "Same setup as Saturday". On: Sunday takes Saturday's rules, lunch break included (RULEBOOK §4.3, 1.19.0; iOS
+     * `draft.sunday = draft.saturday`), so it still has them when the switch goes off again.
+     */
+    fun sundaySameAsSaturday(on: Boolean) {
+        val same = JsonPrimitive(on)
+        val saturday = (currentHours()?.get("saturday") as? JsonObject)?.takeIf { on }
+        if (saturday == null) hoursField(listOf("sunday", "sameAsSaturday"), same)
+        else hoursField(listOf("sunday"), JsonObject(saturday + ("sameAsSaturday" to same)))
+    }
+
     /** "Same as Monday–Friday" on [day] (`saturday` / `sunday`), as the rulebook stores it. */
     fun weekendSameAsWeekday(day: String, on: Boolean) = weekendChange(day) { saves.weekendSameAsWeekday(it, on) }
 
@@ -427,7 +441,7 @@ class OrgSettingsEditController(
         val loaded = hoursBase?.second ?: base?.policy ?: return
         scope.launch {
             val preview = saves.hoursPreview(policy, loaded, s.timeZone)
-            if (currentHours() == policy) mutable.update { it.copy(hoursPreview = preview) }
+            if (currentHours() == policy) mutable.update { it.copy(hoursPreview = preview, hoursUnanswered = preview == null) }
         }
     }
 

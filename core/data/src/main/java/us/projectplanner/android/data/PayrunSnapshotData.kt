@@ -76,7 +76,8 @@ class PayrunSnapshotData(
     private val zone = session.timeZone
     private val orgId = session.organizationId
     val builder = PayrunSnapshotBuilder(engine, zone)
-    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs)
+    /** `privatePay` not read yet, or not to be had, is never "off": pay on the users documents would then be shown as theirs. */
+    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs, unreadSwitchIsOff = false)
 
     val load: Flow<PayrunSnapshotLoad> = flow {
         when (engine.canOpenWeeklyReport(session.userDocument)) {
@@ -169,7 +170,7 @@ class PayrunSnapshotData(
         val profiles = values[1] as RosterPayProfiles
         val lists = values.subList(2, 5).map { it as Live? }
         if (profiles is RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return PayrunSnapshotLoad.RulesUnavailable
-        if (profiles is RosterPayProfiles.Loading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
+        if (profiles is RosterPayProfiles.Loading || profiles is RosterPayProfiles.SwitchLoading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
         if (profiles is RosterPayProfiles.Unavailable) {
             return engine.reportPayFailedMessage()?.let(PayrunSnapshotLoad::Stopped) ?: PayrunSnapshotLoad.RulesUnavailable
         }

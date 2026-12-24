@@ -2,6 +2,9 @@ package us.projectplanner.android.ui.orgsettings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.R
 import us.projectplanner.android.data.CompanyDetailsView
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CurrencyView
@@ -77,7 +81,7 @@ class WorkingHoursPageTest {
         scheduleLocations = listOf("Office", "Yard"),
         warnings = WarningsView("numberOfDays", 7, true, false, WeekendCoverView(false, null, null), WeekendCoverView(false, null, null), 0, null),
         cutOff = CutOffView(true, "14:00", false, false),
-        payRuns = PayRunsView.NotSetUp,
+        payRuns = PayRunsView(null, "date_ranges", listOf("1st – 15th"), listOf(1 to 15), "Monday", "Sunday", "specific_dates", listOf("20th"), "Friday", "Off", "", null, ""),
     )
 
     private fun base(policy: JsonObject) = OrgSettingsEditBase(
@@ -104,6 +108,7 @@ class WorkingHoursPageTest {
             edit.copy(mayEdit = true, gates = mapOf(OrgSettingsSave.Hours to ActionGate.Enabled)),
             OrgEditActions(
                 hoursField = { path, value -> fields += path to (value as JsonPrimitive).content },
+                sundaySameAsSaturday = { asked += "sunday:$it" },
                 weekendSameAsWeekday = { day, on -> asked += "same:$day:$on" },
                 weekendCountsAsStep = { day, up -> asked += "step:$day:$up" },
                 openSchedule = { asked += "openSchedule" },
@@ -159,6 +164,27 @@ class WorkingHoursPageTest {
             fields,
         )
         rule.onAllNodesWithTag(tag("sunday.breakStart")).assertCountEquals(0)
+    }
+
+    /** "Same setup as Saturday" is one press of its own: it copies Saturday's rules, not only the flag. */
+    @Test fun sameSetupAsSaturdayAsksForTheCopy() {
+        val content = page()
+        rule.setContent { content() }
+        reach("sunday.same").performClick()
+        assertEquals(listOf("sunday:false"), asked)
+        assertEquals(emptyList<Pair<List<String>, String>>(), fields)
+    }
+
+    /** No answer from the rulebook is said, never a box that is simply not there. */
+    @Test fun aBoxWithNoAnswerSaysSo() {
+        val words = rule.activity.getString(R.string.engine_failed)
+        var edit by mutableStateOf(OrgEditState(hoursPreview = preview.copy(countsAs = emptyMap())))
+        rule.setContent { page(edit = edit)() }
+        reach("saturday.countsAs.unanswered").assertTextEquals(words)
+        rule.onAllNodesWithTag(tag("saturday.countsAs")).assertCountEquals(0)
+        edit = OrgEditState(hoursPreview = null, hoursUnanswered = true)
+        rule.waitForIdle()
+        reach("rulesUnavailable").assertTextEquals(words)
     }
 
     /** #73 (4): the switch and the − / + ask the rulebook; with the switch on there is no number to change. */
