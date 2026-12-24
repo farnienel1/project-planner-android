@@ -57,10 +57,17 @@ There is one document per person, `users/{uid}/private/taxIds`. `canViewSensitiv
 `firestore.rules` gives it only to the person and to admins of the company the account names. So an admin of B is refused
 the read, and the save. Please have the rulebook answer who may see and change them for a person of another company.
 
-## 4. Profile photo
+## 4. Profile photo and mobile number
 
 `profilePhotoWriteFields` writes `profilePhotoURL` on the one account, so a photo changed in B changes it in A.
 `homeCompanyEditRefusal` does not count it. Please say whether it belongs to the person's own company like the toggles.
+
+The mobile number is the same: `mobileNumber` is on the one account (RULEBOOK §11), and `homeCompanyEditRefusal` lets it
+through. Web (`EditUserProfile.tsx`, `prepareSaveUser`) and the iPhone (`patchUserIdentity`) offer it. `firestore.rules` let
+only the person themselves and their **own** company's admins and operative managers write there. So an admin of B alone who
+types a new number for Sam is refused, with the rest of that save, and an admin of both companies changes it in A. Android
+shows it to read only (since 24 Dec). Please say whether it is refused outside the person's own company with the same
+sentence as the toggles, or stays one number that either company's admin may change; the second needs the security rules too.
 
 ## 5. What a save copies onto their Operatives entry here
 
