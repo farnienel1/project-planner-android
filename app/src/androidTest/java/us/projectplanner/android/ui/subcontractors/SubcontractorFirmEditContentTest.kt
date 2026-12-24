@@ -112,6 +112,24 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("firmEditor.offline").assertTextEquals("Connect to the internet to change this")
     }
 
+    /** iOS's Cancel is never greyed out: a slow save does not hold the person in either sheet. */
+    @Test fun cancelWorksWhileSaving() {
+        var cancels = 0
+        var firmSheet by mutableStateOf(true)
+        val saving = FirmSaveState(busy = true)
+        rule.setContent {
+            if (firmSheet) FirmEditorContent(editor, saving, { cancels++ }, {}, {}, {}, {}, {})
+            else OperativeEditorContent(operative.copy(ready = true), saving, { cancels++ }, {}, {}, {}, {})
+        }
+        rule.onNodeWithTag("firmEditor.save").assertIsNotEnabled()
+        rule.onNodeWithTag("firmEditor.cancel").assertIsEnabled().performClick()
+        assertEquals(1, cancels)
+        firmSheet = false
+        rule.onNodeWithTag("operativeEditor.save").assertIsNotEnabled()
+        rule.onNodeWithTag("operativeEditor.cancel").assertIsEnabled().performClick()
+        assertEquals(2, cancels)
+    }
+
     @Test fun theOperativeSheet() {
         val forms = mutableListOf<SubcontractorContactForm>()
         val trades = mutableListOf<String>()

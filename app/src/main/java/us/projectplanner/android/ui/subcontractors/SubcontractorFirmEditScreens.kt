@@ -103,7 +103,7 @@ private fun EditorPage(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !save.busy, modifier = Modifier.testTag("$tag.cancel")) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
             }
             TextButton(onClick = onSave, enabled = canSave, modifier = Modifier.testTag("$tag.save")) {

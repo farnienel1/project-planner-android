@@ -29,9 +29,9 @@ import us.projectplanner.android.rulebook.SubcontractorContactForm
 
 /**
  * The sub contractor firm editor's writes (parity A46) against canned rulebook answers
- * (`subcontractor-firm-canned.json`, the packed rulebook run with node). The fake engine answers only a call
- * whose arguments match exactly, so these tests also prove what Android passes: the firm as typed, the stored operatives
- * exactly as stored and the ones the editor opened. The real engine: `SubcontractorFormRulesTest`; web's security rules:
+ * (`subcontractor-firm-canned.json`, the packed rulebook run with node; an edit's answers were changed by hand for
+ * 1.174.0). The fake engine answers only a call whose arguments match exactly, so these tests also prove what Android
+ * passes: the firm as typed, the stored operatives exactly as stored and the whole firm as the editor opened it. The real engine: `SubcontractorFormRulesTest`; web's security rules:
  * `SubcontractorFirmEmulatorTest`.
  */
 class SubcontractorFirmEditorTest {
@@ -142,7 +142,8 @@ class SubcontractorFirmEditorTest {
     /**
      * A colleague renamed the firm and changed its trade, website and address since it was opened: adding an operative
      * writes the operatives alone, and changing the address writes the address alone. Before, the opened name, trade,
-     * website and address were written back over theirs.
+     * website and address were written back over theirs. The firm as opened goes to the rulebook, which leaves out what
+     * this person did not change (RULEBOOK §1 "Two people edit one document", 1.174.0).
      */
     @Test fun aColleaguesChangeSinceItWasOpenedStays() = runTest {
         val changed = refs["changed"]!!.jsonObject
@@ -155,6 +156,21 @@ class SubcontractorFirmEditorTest {
         val again = server(changed)
         assertEquals(engine.missed.toString(), SubcontractorFirmSave.Saved, editor(engine, again).save(manager, opened, asOpened.copy(address = "9 New Road")))
         assertEquals(saved + ("address" to "9 New Road"), again.committedUpdates.single().second)
+    }
+
+    /**
+     * A colleague added Bea's phone number since the firm was opened; this person changed her email: both stay.
+     * Before 1.174.0 the whole operative was written as this person had it, so the number was emptied again.
+     */
+    @Test fun anOperativesEmailHereAndTheirNumberMeanwhileBothStay() = runTest {
+        val engine = engine()
+        val sink = server(refs["changedOperative"]!!.jsonObject)
+        val e = editor(engine, sink)
+        val bea = opened["contacts"]!!.jsonArray[1].jsonObject
+        val form = SubcontractorContactForm("c2", "Bea", "Birch", "bea@bolt.test", "", "Installer", "", createdAtMs = bea["createdAtMs"])
+        assertEquals(engine.missed.toString(), SubcontractorFirmSave.Saved, e.save(manager, opened, asOpened.copy(contacts = e.contactsWith(asOpened.contacts, form)!!)))
+        val row = contacts(sink.committedUpdates.single().second)[1]
+        assertEquals("bea@bolt.test" to "0161 496 0000", row["email"] to row["contactNumber"])
     }
 
     /** Firestore runs a transaction again when its answer is lost: the operative is there once, and it is saved. */

@@ -2,11 +2,13 @@ package us.projectplanner.android.ui.subcontractors
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.Session
@@ -61,7 +63,8 @@ data class FirmNotSaved(val message: String?, val person: String? = null)
  * The firm and operative editors' sheets (parity A46; iOS `SubcontractorsView` "+", `SubcontractorFirmDetailView`'s
  * pencil, Add and an operative's row). It keeps what is typed; whether it may be saved, what an operative and the firm
  * come to, and what is written are [SubcontractorFirmEditing]'s, asked of the rulebook. A sheet stays open until the save
- * is answered, so a refusal keeps what was typed (iOS closes the operative's sheet first).
+ * is answered, so a refusal keeps what was typed (iOS closes the operative's sheet first), unless Cancel closes it first:
+ * the save then carries on, and a refusal still says so.
  */
 class SubcontractorFirmEditorController(
     private val engine: RulebookEngine,
@@ -185,17 +188,22 @@ class SubcontractorFirmEditorController(
         if (row != null) _save.update { it.copy(busy = true) }
         scope.launch {
             val before = if (row != null) firmInput(row).contacts else _firm.value?.input?.contacts.orEmpty()
-            val contacts = editing.contactsWith(before, ui.form)
+            // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
+            val (contacts, saved) = withContext(NonCancellable) {
+                val rows = editing.contactsWith(before, ui.form)
+                rows to if (row != null && rows != null) editing.save(session, row, firmInput(row).copy(contacts = rows)) else null
+            }
             when {
                 contacts == null -> {
-                    _save.update { it.copy(busy = false) }
+                    if (sheet == mine) _save.update { it.copy(busy = false) }
                     _notSaved.value = FirmNotSaved(null)
                 }
-                row == null -> {
+                saved != null -> show(saved, mine, person)
+                // Into the firm sheet it was opened from, never one opened since.
+                sheet == mine -> {
                     _firm.update { it?.copy(input = it.input.copy(contacts = contacts)) }
                     _operative.value = null
                 }
-                else -> show(editing.save(session, row, firmInput(row).copy(contacts = contacts)), mine, person)
             }
         }
     }
@@ -206,7 +214,7 @@ class SubcontractorFirmEditorController(
         if (!ui.ready || !_save.value.open) return
         val mine = sheet
         _save.update { it.copy(busy = true) }
-        scope.launch { show(editing.save(session, ui.opened, ui.input), mine, null) }
+        scope.launch { show(withContext(NonCancellable) { editing.save(session, ui.opened, ui.input) }, mine, null) }
     }
 
     private suspend fun show(result: SubcontractorFirmSave, mine: Int, person: String?) {
@@ -227,9 +235,12 @@ class SubcontractorFirmEditorController(
         }
     }
 
-    /** Cancel on the open sheet: the operative's first (back to the firm sheet when it came from there). */
+    /**
+     * Cancel and back on the open sheet: the operative's first (back to the firm sheet when it came from there). Also while
+     * a save is on its way, which carries on (iOS's Cancel is never greyed out; owner decision 17 Nov: a save never sticks
+     * on "Saving…").
+     */
     fun cancel() {
-        if (_save.value.busy) return
         if (_operative.value != null && _firm.value != null) _operative.value = null else close()
     }
 

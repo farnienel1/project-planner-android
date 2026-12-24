@@ -302,7 +302,7 @@ class SubcontractorsViewModel @Inject constructor(
     override fun startAgain() {
         search("")
         chooseTrade(null)
-        // An operative's sheet over the firm's, then the firm's; neither while it is being saved.
+        // An operative's sheet over the firm's, then the firm's; a save on its way carries on.
         repeat(2) { _controller.value?.cancel() }
         docs.cancelPending()
         docs.cancelEdit()

@@ -16,6 +16,7 @@ import us.projectplanner.android.data.MaterialSendRecipient
 import us.projectplanner.android.data.MaterialSendResult
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerEditing
+import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
 import us.projectplanner.android.rulebook.MaterialWhatsAppInput
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
@@ -593,8 +594,9 @@ class MaterialSendListController(
 
     /**
      * Stores the typed mobile on the chosen contact: the wholesaler editor's save of the firm as last read with that one
-     * phone changed (`wholesalerFields` → `wholesalerWriteFields`, only what changed), as iOS `saveWholesaler`. A server
-     * that is slow to answer keeps "Saving…" until it does.
+     * phone changed (`wholesalerFields` → `wholesalerWriteFields`, only what changed), as iOS `saveWholesaler`. The firm as
+     * last read is what the save is judged against, so only that phone is laid over what is stored. A server that is slow
+     * to answer keeps "Saving…" until it does.
      */
     fun saveMobile() {
         val editing = wholesalers ?: return
@@ -607,11 +609,11 @@ class MaterialSendListController(
         } ?: return
         val firmId = firm.text("id")?.takeIf(String::isNotBlank) ?: return
         val mobile = ui.phone.trim()
-        val stored = wholesalerInput(firm)
-        val input = stored.copy(contacts = stored.contacts.map { if (it.id == contact.id) it.copy(phone = mobile) else it })
+        val read = wholesalerInput(firm)
+        val input = read.copy(contacts = read.contacts.map { if (it.id == contact.id) it.copy(phone = mobile) else it })
         _whatsApp.update { it?.copy(savingMobile = true, hint = null) }
         scope.launch {
-            var result = editing.save(s, firmId, input)
+            var result = editing.save(s, WholesalerOpened(firmId, read), input)
             (result as? WholesalerSave.WaitingForServer)?.let { result = it.confirmation.outcome() }
             Feedback.saved(FeedbackOutcomes.wholesaler(result))
             val hint = when (val r = result) {

@@ -98,11 +98,12 @@ interface SubcontractorFirmEditing {
  * - **Who**: `canManageSubcontractors(users/{uid})`, asked before every write and by the screens before showing "+",
  *   Edit and Add (web `firestore.rules` lets any member of the organisation write a firm without its documents).
  * - **Offline**: `offlineAvailability('subcontractors.save')`: online only.
- * - **The fields**: `subcontractorFirmFields(firm, { nowMs, storedContacts, openedContacts })`, then
+ * - **The fields**: `subcontractorFirmFields(firm, { nowMs, storedContacts, opened })`, then
  *   `subcontractorWriteFields(stored, next)`: only what changed. An edit is one transaction on the stored firm, whose
- *   `contacts` are passed as stored, so an operative another device added stays; a name, trade, website or address the
- *   person left as the editor opened it is the stored one, so a colleague's change to it is never written over.
- *   `documents` is never in the payload.
+ *   `contacts` are passed as stored, with the firm as the editor opened it (1.174.0, RULEBOOK §1 "Two people edit one
+ *   document"): the rulebook leaves out a name, trade, website or address this person did not change, and lays only the
+ *   boxes they changed of an operative over the stored row, so what a colleague saved meanwhile stays. `documents` is
+ *   never in the payload.
  * - **The company's trades**: once the server has the firm, its trade and its operatives' join
  *   `settings/tradeTypeInventory` through `tradeTypeInventoryWriteFields` (iOS `mergeOrganizationTradeTypes`), from
  *   [scope] and best effort: the firm is saved either way.
@@ -172,19 +173,18 @@ class SubcontractorFirmEditor(
     private suspend fun edit(session: Session, id: String, opened: JsonObject, input: SubcontractorFirmInput): SubcontractorFirmSave {
         val path = path(session, id)
         val now = nowMs()
-        val openedContacts = (opened[CONTACTS] as? JsonArray)?.mapNotNull { it as? JsonObject }
         // Firestore may run the body again after a commit whose answer was lost: nothing is left to write then, and it is saved.
         val wrote = AtomicBoolean(false)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(path) ?: return@transaction Edited(gone = true)
-            val firm = input.overStored(opened, stored).json(id, opened["createdAtMs"])
-            val answer = engine.subcontractorFirmFields(firm, now, stored[CONTACTS] as? JsonArray, openedContacts) ?: noAnswer()
+            val answer = engine.subcontractorFirmFields(input.json(id, opened["createdAtMs"]), now, stored[CONTACTS] as? JsonArray, opened) ?: noAnswer()
             val whole = answer.value ?: return@transaction Edited()
             val write = RulebookWrite.fromAnswer(engine.subcontractorWriteFields(stored, whole.withoutTimes())) ?: noAnswer()
             val (set, tokens) = contactTimes(write.set, whole.contactTimestampFields) { seconds, nanos -> timestamp(seconds, nanos) }
             if (!write.isEmpty) wrote.set(true)
             update(path, RulebookWrite(set, write.remove), withMetadata = true, tokens = tokens)
-            Edited(whole.fields, wrote.get())
+            // The firm as saved: the stored one with what this save changed.
+            Edited(JsonObject(stored + whole.fields), wrote.get())
         }
         return when (result) {
             is TransactionResult.Committed -> when {
@@ -195,18 +195,6 @@ class SubcontractorFirmEditor(
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> SubcontractorFirmSave.RulesUnavailable
             is TransactionResult.Failed -> SubcontractorFirmSave.Failed(result.message)
         }
-    }
-
-    /**
-     * The input with every field the person left as [opened] taken from [stored]: a colleague's change since is kept. A
-     * stored firm with no name or trade (not one this app reads) keeps what was typed.
-     */
-    private fun SubcontractorFirmInput.overStored(opened: JsonObject, stored: JsonObject): SubcontractorFirmInput {
-        fun kept(typed: String, field: String) = if (typed == opened.text(field).orEmpty()) stored.text(field).orEmpty() else typed
-        return copy(
-            name = kept(name, "name").ifBlank { name }, trade = kept(trade, "subcontractorType").ifBlank { trade },
-            website = kept(website, "website"), address = kept(address, "address"),
-        )
     }
 
     /** The firm as `subcontractorFirmFields` reads it. */

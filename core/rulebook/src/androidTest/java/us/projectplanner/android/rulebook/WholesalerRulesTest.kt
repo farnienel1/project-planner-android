@@ -7,8 +7,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,7 +21,7 @@ import org.junit.runner.RunWith
  * The wholesaler editor wrappers (WholesalerRules.kt, parity A51) answer from the real packed rulebook: RULEBOOK §1
  * (`parseWholesalerDocument`'s primary contact, `wholesalerWriteFields`) and §28 (1.128.0: `wholesalerFields`, P68 a;
  * `canManageWholesalers`, P256). Each expected value is what the packed `canonical-business.js` 1.128.0 answered under
- * node.
+ * node; an edit with the firm as opened (1.174.0) is the contract's own samples.
  */
 @RunWith(AndroidJUnit4::class)
 class WholesalerRulesTest {
@@ -90,6 +93,67 @@ class WholesalerRulesTest {
         assertNull(noContact.fields)
         assertEquals("Add at least one contact with name and email.", noContact.error)
         assertTrue(noContact.contactTimestampFields.isEmpty())
+    }
+
+    private fun contractSamples() = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it.text("function") == "wholesalerFields" }
+
+    /**
+     * Every contract sample of `wholesalerFields` Android can ask, through the wrapper: a new firm's, and an edit's with
+     * the firm as opened, its id and the stored primary contact (1.174.0, "both people's changes stay"). Not
+     * `contactsOptional` (the iPhone's screens only), nor a `wholesalerId` without `opened`, which Android never sends.
+     */
+    @Test fun theContractsWholesalerFields() = runTest {
+        val samples = contractSamples().filter {
+            val context = it.getValue("args").jsonArray[2].jsonObject
+            "contactsOptional" !in context && ("wholesalerId" in context) == ("opened" in context)
+        }
+        assertTrue("the contract has samples of an edit", samples.count { "opened" in it.getValue("args").jsonArray[2].jsonObject } >= 7)
+        for (sample in samples) {
+            val name = sample.text("name")
+            val args = sample.getValue("args").jsonArray
+            val context = args[2].jsonObject
+            val edit = (context["opened"] as? JsonObject)?.let { WholesalerEditContext(context.str("wholesalerId")!!, it, context["storedPrimaryContactId"]) }
+            val answer = engine.wholesalerFields(args[0].jsonObject, args[1], context.str("nowIso")!!, edit)
+            assertNotNull(name, answer)
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(name, CanonicalJson.write(expected["fields"]), CanonicalJson.write(answer!!.fields))
+            assertEquals(name, expected.str("error"), answer.error)
+            assertEquals(name, expected.getValue("contactTimestampFields").jsonArray.map { it.jsonPrimitive.content }, answer.contactTimestampFields)
+        }
+    }
+
+    /**
+     * An edit of a contact stored without an id (1.156.0, P290), with the contract's own stored rows: it is found by the id
+     * the reader gave it, so its time and the field another app wrote stay, and a contact this sheet did not open stays too.
+     */
+    @Test fun aContactStoredWithoutAnIdKeepsItsTimeAndFields() = runTest {
+        val args = contractSamples().first { it.text("name")!!.startsWith("1.156.0") }.getValue("args").jsonArray
+        val input = args[0].jsonObject
+        val opened = JsonObject(input + ("contacts" to JsonArray(input.getValue("contacts").jsonArray.map { JsonObject(it.jsonObject - "phone") })))
+        val answer = engine.wholesalerFields(input, args[1], "2026-12-22T09:00:00Z", WholesalerEditContext("W1", opened, null))!!
+        assertNull(answer.error)
+        assertEquals("only the contacts changed", setOf("contacts", "primaryContactId"), answer.fields!!.keys)
+        val (sam, al) = (answer.fields!!["contacts"] as JsonArray).map { it as JsonObject }
+        assertEquals("DF712060-8DBF-8B1A-8D17-7202D4272CF0", sam.str("id"))
+        assertEquals(1_766_000_000_000L, sam.millis("createdAt"))
+        assertEquals("1", sam.str("fax"))
+        assertEquals("07", sam.str("phone"))
+        assertEquals("K2", al.str("id"))
+    }
+
+    /** What an edit leaves out is not written: the address a colleague changed stays when only the trade changed here. */
+    @Test fun aBoxNobodyHereChangedIsNotWritten() = runTest {
+        val changed = JsonObject(stored + mapOf("address" to JsonPrimitive("5 Side Street"), "trade" to JsonPrimitive("Fixings")))
+        val opened = obj(
+            """{"name":"Bolt Trade","address":"1 High Street","trade":"Fixings","accountNumber":"",
+                "contacts":[{"id":"C1","name":"Al","email":"al@bolt.test","phone":"07","isPrimary":true}]}""",
+        )
+        val edit = WholesalerEditContext("w2", opened, changed["primaryContactId"])
+        val fields = engine.wholesalerFields(JsonObject(opened + ("trade" to JsonPrimitive("Electrical"))), changed["contacts"], "2026-12-17T10:00:00Z", edit)!!.fields!!
+        assertTrue("address" !in fields)
+        assertEquals(JsonPrimitive("Electrical"), (engine.wholesalerWriteFields(changed, fields) as JsonObject)["set"]!!.jsonObject["trade"])
+        assertTrue("address" !in (engine.wholesalerWriteFields(changed, fields) as JsonObject)["set"]!!.jsonObject)
     }
 
     /** Admins and managers outside operative mode, as web `firestore.rules` `isOrgManagerOrAdmin`. */
