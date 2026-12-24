@@ -78,11 +78,11 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
-import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
@@ -901,21 +901,12 @@ internal fun LazyListScope.claimReportItems(
     if (saved?.failed == true) item { ClaimNote(copy.savedReportsFailed, "pay.past.reports.failed") }
     if (rows.isNotEmpty() && !wordsMissing) {
         item { Text(stringResource(R.string.pay_claims_saved_reports), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) }
-        item {
-            PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.past.reports") {
-                rows.forEachIndexed { i, row ->
-                    if (i > 0) RowDivider()
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !ui.busy, role = Role.Button) { onShare(row) }.padding(14.dp).testTag("pay.past.reports.${row.id}"),
-                    ) {
-                        Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(
-                            if (ui.sharing == row.id) stringResource(R.string.pay_claims_making_pdf) else stringResource(R.string.pay_claims_saved_report_line, row.itemCount, row.generated),
-                            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-                        )
-                    }
-                }
-            }
+        items(rows.size) { i ->
+            val row = rows[i]
+            OvertimeTile(
+                row.title, "pay.past.reports.${row.id}", { onShare(row) }, enabled = !ui.busy,
+                subtitle = if (ui.sharing == row.id) stringResource(R.string.pay_claims_making_pdf) else stringResource(R.string.pay_claims_saved_report_line, row.itemCount, row.generated),
+            )
         }
     }
     ui.notice?.let { item { NoticeRow(it, "pay.past.reports.notice") } }

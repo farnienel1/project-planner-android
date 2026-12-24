@@ -762,8 +762,8 @@ fun MenuRow(
      */
     family: PPFamily?,
     /**
-     * The title's weight on the iPhone's row for this page: regular on `PPMenuRowLabel`, semibold on `OvertimeTile`,
-     * `managerTile` and others. No default, so every row says which it copies.
+     * The title's weight on the iPhone's row for this page: regular on `PPMenuRowLabel`, semibold on `managerTile`
+     * and others. No default, so every row says which it copies.
      */
     titleWeight: FontWeight,
     titleSize: TextUnit = 17.sp,

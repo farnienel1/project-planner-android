@@ -7,10 +7,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -26,7 +29,13 @@ import us.projectplanner.android.data.SiteAuditJob
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class SiteAuditContentTest {
@@ -184,6 +193,39 @@ class SiteAuditContentTest {
         rule.onNodeWithText("Create Personal Site Audit").assertIsDisplayed()
         rule.onNodeWithTag("personalAudits.create").performClick()
         assertEquals(1, created)
+    }
+
+    /** iOS `OvertimeTile` (PersonalSiteAuditViews.swift:59–62): each audit is a card with words only, its items counted under its title. */
+    @Test fun aPersonalAuditsRowIsWordsWithItsItemCount() {
+        val one = personalPage.audits.single()
+        val two = one.copy(id = "pa2", title = "Fire doors", items = one.items + one.items.single().copy(id = "it2"))
+        val opened = mutableListOf<String>()
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage.copy(audits = listOf(one, two))), onBack = {}, onOpen = { opened += it }) }
+        rule.assertWordsOnlyRow("personalAudits.row.pa1", one.title)
+        rule.onNodeWithTag("personalAudits.row.pa1.subtitle", useUnmergedTree = true).assertTextEquals("1 item")
+        rule.onNodeWithTag("personalAudits.row.pa2.subtitle", useUnmergedTree = true).assertTextEquals("2 items")
+        rule.onNodeWithTag("personalAudits.row.pa2").performClick()
+        assertEquals(listOf("pa2"), opened)
+    }
+
+    /** `parsePersonalSiteAuditDocument` does not dedupe ids: two audits with one id must not crash the list. */
+    @Test fun duplicatePersonalAuditIdsDoNotCrashTheList() {
+        val audit = personalPage.audits.single()
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage.copy(audits = listOf(audit, audit.copy(title = "Second")))), onBack = {}, onOpen = {}) }
+        rule.onNodeWithText("Second").assertExists()
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
+    @Test fun personalAuditsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { PersonalSiteAuditsContent(PageState.Ready(personalPage), onBack = {}, onOpen = {}, onCreate = {}) }) { condition ->
+            rule.onNodeWithTag("personalAudits.page").performScrollToNode(hasTestTag("personalAudits.create"))
+            rule.onNodeWithTag("personalAudits.create").assertUsable()
+            rule.assertTextsNotCut("personalAudits.create")
+            rule.onNodeWithTag("personalAudits.page").performScrollToNode(hasTestTag("personalAudits.row.pa1"))
+            rule.onNodeWithTag("personalAudits.row.pa1").assertUsable()
+            rule.assertTextsNotCut("personalAudits.row.pa1")
+            if (condition.dark) rule.textOf("personalAudits.row.pa1").assertStandsOutInDark()
+        }
     }
 
     @Test fun noCreateButtonWithoutAHandler() {

@@ -97,6 +97,7 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -626,14 +627,14 @@ internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onB
                 }
             }
             if (ready.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audit_personal_empty), "personalAudits.empty") }
-            else item {
-                PPCard {
-                    ready.audits.forEachIndexed { index, audit ->
-                        if (index > 0) RowDivider()
-                        // iOS `OvertimeTile`: `.body` semibold (PersonalSiteAuditViews.swift:59).
-                        MenuRow(audit.title, Icons.Rounded.Lock, "personalAudits.row.${audit.id}", onClick = { onOpen(audit.id) }, family = null, titleWeight = FontWeight.SemiBold, tint = PPInk.Violet, tile = PPInk.VioletTint)
-                    }
-                }
+            // No keys: `parsePersonalSiteAuditDocument` does not dedupe ids.
+            else items(ready.audits.size) { i ->
+                val audit = ready.audits[i]
+                // iOS `OvertimeTile` with how many items it has (PersonalSiteAuditViews.swift:59–62).
+                OvertimeTile(
+                    audit.title, "personalAudits.row.${audit.id}", { onOpen(audit.id) },
+                    subtitle = pluralStringResource(R.plurals.site_audit_item_total, audit.items.size, audit.items.size),
+                )
             }
         }
     }
