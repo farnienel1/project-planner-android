@@ -61,7 +61,7 @@ data class PersonalAuditPhoto(
 
 /**
  * What is typed into Create Personal Site Audit (iOS `PersonalSiteAuditCreateView`'s fields). [date] is the
- * organisation's day (`YYYY-MM-DD`). There is no type: the builder stores "General" until P130 (b) (owner Q91).
+ * organisation's day (`YYYY-MM-DD`).
  */
 data class PersonalAuditDraft(
     val jobNumber: String = "",
@@ -70,6 +70,8 @@ data class PersonalAuditDraft(
     val date: String = "",
     val authorName: String = "",
     val photos: List<PersonalAuditPhoto> = emptyList(),
+    /** One of `SITE_AUDIT_TYPES` (known issue #78 (1)). Blank: the builder stores "General". */
+    val type: String = "",
 )
 
 /** Where a save is (iOS `saving`: "Uploading photo i of n", then "Saving audit"). */
@@ -286,11 +288,11 @@ class PersonalSiteAuditEditor(
         uploader.deleteEach(allowed) { stillSignedIn(session) }
     }
 
-    /** The draft as the rulebook reads it (iOS `draft(_:)`); `type` left blank, so the builder stores "General" (Q91). */
+    /** The draft as the rulebook reads it (iOS `draft(_:)`). */
     private fun shape(draft: PersonalAuditDraft, items: List<JsonObject>): JsonObject = JsonObject(
         mapOf(
             "jobNumber" to JsonPrimitive(draft.jobNumber), "jobName" to JsonPrimitive(draft.jobName),
-            "type" to JsonPrimitive(""), "customTitle" to JsonPrimitive(draft.customTitle), "date" to JsonPrimitive(draft.date),
+            "type" to JsonPrimitive(draft.type), "customTitle" to JsonPrimitive(draft.customTitle), "date" to JsonPrimitive(draft.date),
             "authorName" to JsonPrimitive(draft.authorName), "items" to JsonArray(items),
         ),
     )

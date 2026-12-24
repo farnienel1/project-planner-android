@@ -1,0 +1,295 @@
+package us.projectplanner.android.ui.site
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.SiteAuditDraft
+import us.projectplanner.android.data.SiteAuditDraftItem
+import us.projectplanner.android.data.SiteAuditDraftJob
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.data.SiteAuditJobChoice
+import us.projectplanner.android.data.SiteAuditSendState
+import us.projectplanner.android.data.SiteAuditView
+import us.projectplanner.android.data.SiteAuditsPage
+import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import us.projectplanner.android.rulebook.SiteAuditListStats
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/** A new site audit's pages (parity A53; iOS `SiteAuditCreateFlowView`): what the owner taps, step by step. */
+@RunWith(AndroidJUnit4::class)
+class SiteAuditCreateContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val job = SiteAuditDraftJob("p1", "projects", "J-1", "High Street")
+    private val item = SiteAuditDraftItem("i1", "i1.photo", "door.jpg", takenAtMs = 1_796_000_000_000, title = "Door", comments = "Sticks", assignee = "Pat Paye")
+    private val draft = SiteAuditDraft("a1", "General", "2026-12-24", "Pat Paye", job = job)
+    private val base = SiteAuditCreateUi(
+        draft = draft,
+        types = listOf("Pre-Start", "General", "Variations", "Snags"),
+        labels = mapOf("customTitle" to "Title (optional)", "title" to "Title", "comments" to "Comments", "assignee" to "Assignee", "location" to "Location", "annotations" to "Annotations"),
+        dateText = "24 Dec 2026",
+        counters = mapOf("customTitle" to SiteAuditFieldCounter("0 / 200", over = false, blocksSave = false)),
+        taken = mapOf("i1" to "24 Dec 2026"),
+    )
+
+    /** Records what was asked, and applies the changes so the page moves as in the app. */
+    private inner class Recorder(first: SiteAuditCreateUi) : SiteAuditCreateActions {
+        var ui by mutableStateOf(first)
+        val asked = mutableListOf<String>()
+        override fun next() { asked += "next" }
+        override fun back(): Boolean { asked += "back"; return true }
+        override fun edit(change: (SiteAuditDraft) -> SiteAuditDraft) { ui = ui.copy(draft = ui.draft?.let(change)) }
+        override fun newItem() { asked += "new" }
+        override fun openItem(id: String) { asked += "open $id" }
+        override fun editItem(change: (SiteAuditDraftItem) -> SiteAuditDraftItem) { ui = ui.copy(item = ui.item?.let(change)) }
+        override fun saveItem() { asked += "save" }
+        override fun closeItem() { asked += "close" }
+        override fun removeItem(id: String) { asked += "remove $id" }
+        override fun submit() { asked += "submit" }
+        override fun photo(item: SiteAuditDraftItem): File? = null
+    }
+
+    private val jobs = PageState.Ready(
+        SiteAuditJobChoice(
+            allowed = true,
+            jobs = listOf(SiteAuditJob("p1", "projects", "J-1", "High Street"), SiteAuditJob("p2", "projects", "J-2", "Low Road")),
+            tabs = mapOf("active" to setOf("p1"), "upcoming" to emptySet(), "completed" to setOf("p2")),
+        ),
+    )
+
+    private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers()): Recorder {
+        val r = Recorder(ui)
+        rule.setContent {
+            SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send)
+        }
+        return r
+    }
+
+    private fun scroll(page: String, tag: String) = rule.onNodeWithTag("$page.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun detailsChooseATypeAndTheJobIsLocked() {
+        val r = show(base.copy(jobLocked = true))
+        rule.onNodeWithText("New audit").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditCreate.type.General").assertIsSelected()
+        rule.onNodeWithTag("siteAuditCreate.type.Snags").performClick()
+        assertEquals("Snags", r.ui.draft!!.type)
+        scroll("siteAuditCreate", "siteAuditCreate.customTitle")
+        rule.onNodeWithTag("siteAuditCreate.customTitle").performTextInput("Plant room")
+        assertEquals("Plant room", r.ui.draft!!.customTitle)
+        rule.onNodeWithText("J-1", substring = true).assertExists()
+        rule.onNodeWithTag("siteAuditCreate.next").assertIsEnabled().performClick()
+        assertEquals(listOf("next"), r.asked)
+    }
+
+    @Test fun aJobIsPickedFromTheActiveOnesFirst() {
+        val r = show(base.copy(draft = draft.copy(job = null)))
+        rule.onNodeWithTag("siteAuditCreate.next").assertIsNotEnabled()
+        scroll("siteAuditCreate", "siteAuditCreate.job")
+        rule.onNodeWithText("Select Project/Small Works").assertExists()
+        rule.onNodeWithTag("siteAuditCreate.job").performClick()
+        rule.onNodeWithTag("siteAuditJob.tab.active").assertIsSelected()
+        rule.onNodeWithTag("siteAuditJob.row.p1").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditJob.row.p2").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditJob.tab.all").performClick()
+        rule.onNodeWithTag("siteAuditJob.row.p2").performClick()
+        assertEquals("p2", r.ui.draft!!.job!!.id)
+        rule.onNodeWithTag("siteAuditCreate.next").assertIsEnabled()
+    }
+
+    @Test fun anEmptyListOfJobsSaysSo() {
+        show(base.copy(draft = draft.copy(job = null)))
+        scroll("siteAuditCreate", "siteAuditCreate.job")
+        rule.onNodeWithTag("siteAuditCreate.job").performClick()
+        rule.onNodeWithTag("siteAuditJob.smallWorks").performClick()
+        rule.onNodeWithTag("siteAuditJob.empty").assertIsDisplayed()
+    }
+
+    @Test fun itemsAreAddedOpenedAndRemoved() {
+        var many = 0
+        val r = show(base.copy(step = SiteAuditStep.Items), pickers = SiteAuditPickers(many = { many++ }))
+        rule.onNodeWithText("No items yet").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditItems.preview").assertIsNotEnabled()
+        rule.onNodeWithTag("siteAuditItems.add").performClick()
+        rule.onNodeWithTag("siteAuditItems.multiAdd").performClick()
+        assertEquals(1, many)
+        rule.runOnIdle { r.ui = r.ui.copy(draft = draft.copy(items = listOf(item, item.copy(id = "i2", title = ""))), problem = "Each photo needs a title before the audit can be saved.") }
+        rule.onNodeWithText("2 items · Draft saved on this phone").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditItems.problem").assertExists()
+        scroll("siteAuditItems", "siteAuditItems.row.i2")
+        rule.onNodeWithText("#2 Untitled item").assertExists()
+        rule.onNodeWithTag("siteAuditItems.row.i2").performClick()
+        rule.onNodeWithTag("siteAuditItems.row.i2.delete", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("siteAuditItems.preview").assertIsEnabled().performClick()
+        assertEquals(listOf("new", "open i2", "remove i2", "next"), r.asked)
+    }
+
+    @Test fun theItemEditor() {
+        var taken = 0
+        var library = 0
+        val r = show(base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "", title = ""), itemIsNew = true), pickers = SiteAuditPickers(take = { taken++ }, library = { library++ }))
+        rule.onNodeWithText("New item").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditItem.take").performClick()
+        rule.onNodeWithTag("siteAuditItem.library").performClick()
+        assertEquals(1 to 1, taken to library)
+        scroll("siteAuditItem", "siteAuditItem.title")
+        rule.onNodeWithTag("siteAuditItem.title").performTextInput("Door")
+        assertEquals("Door", r.ui.item!!.title)
+        scroll("siteAuditItem", "siteAuditItem.save")
+        rule.onNodeWithTag("siteAuditItem.save").assertIsNotEnabled()
+        rule.runOnIdle { r.ui = r.ui.copy(item = r.ui.item!!.copy(photo = "i1.photo"), itemReady = true) }
+        scroll("siteAuditItem", "siteAuditItem.save")
+        rule.onNodeWithTag("siteAuditItem.save").performClick()
+        rule.onNodeWithTag("siteAuditItem.cancel").performClick()
+        assertEquals(listOf("save", "close"), r.asked)
+    }
+
+    @Test fun thePreviewSubmits() {
+        val r = show(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item), customTitle = "Plant room")))
+        rule.onNodeWithText("Audit preview").assertIsDisplayed()
+        rule.onNodeWithText("Plant room").assertExists()
+        rule.onNodeWithText("1 photo item").assertExists()
+        scroll("siteAuditPreview", "siteAuditPreview.submit")
+        rule.onNodeWithTag("siteAuditPreview.submit").performClick()
+        rule.onNodeWithTag("siteAuditPreview.edit").performClick()
+        assertEquals(listOf("submit", "back"), r.asked)
+    }
+
+    @Test fun whatStopsItIsSaid() {
+        val r = show(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item.copy(title = ""))), problem = "Each photo needs a title before the audit can be saved.", notice = SiteAuditNotice.NotKept))
+        scroll("siteAuditPreview", "siteAuditPreview.submit")
+        rule.onNodeWithTag("siteAuditPreview.submit").assertIsNotEnabled()
+        scroll("siteAuditPreview", "siteAuditCreate.notice")
+        rule.onNodeWithTag("siteAuditCreate.notice").assertTextEquals("Could not keep this audit on the phone. Nothing was sent; your work is still here.")
+        assertEquals(emptyList<String>(), r.asked)
+    }
+
+    @Test fun aNotSentAuditIsTriedAgainOrDiscarded() {
+        var retried = 0
+        var discarded = 0
+        show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.NotSent("Storage refused"), SiteAuditSendActions(retry = { retried++ }, discard = { discarded++ }))
+        rule.onNodeWithText("Not uploaded — tap Retry upload").assertIsDisplayed()
+        rule.onNodeWithText("Last error: Storage refused").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditSubmitted.retry").performClick()
+        rule.onNodeWithTag("siteAuditSubmitted.discard").performClick()
+        rule.onNodeWithTag("siteAudit.delete.cancel").performClick()
+        assertEquals(1 to 0, retried to discarded)
+        rule.onNodeWithTag("siteAuditSubmitted.discard").performClick()
+        rule.onNodeWithTag("siteAudit.delete.confirm").performClick()
+        assertEquals(1, discarded)
+    }
+
+    @Test fun aSavedAuditIsOpened() {
+        var opened = 0
+        val r = show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, SiteAuditSendActions(open = { opened++ }))
+        rule.onNodeWithText("Saved").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditSubmitted.discard").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditSubmitted.open").performClick()
+        rule.onNodeWithTag("siteAuditSubmitted.done").performClick()
+        assertEquals(1, opened)
+        assertEquals(listOf("closed"), r.asked)
+    }
+
+    @Test fun withoutTheRulebookThePageSaysSo() {
+        var again = 0
+        show(SiteAuditCreateUi(retry = { again++ }))
+        rule.onNodeWithTag("siteAuditCreate.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditCreate.retryRules").performClick()
+        assertEquals(1, again)
+    }
+
+    @Test fun theHubStartsAnAuditAndHoldsTheDrafts() {
+        val asked = mutableListOf<String>()
+        val kept = draft.copy(items = listOf(item), customTitle = "Plant room", updatedAtMs = 1_798_110_000_000)
+        val sent = draft.copy(id = "a2", job = null, items = listOf(item), submittedAtMs = 1)
+        rule.setContent {
+            SiteAuditHubContent(
+                onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London", drafts = listOf(kept, sent), states = mapOf("a2" to SiteAuditSendState.NotSent()),
+                onCreate = { asked += "new" }, onDraft = { asked += "open $it" }, onDelete = { asked += "delete $it" },
+            )
+        }
+        rule.onNodeWithTag("siteAudit.new").performClick()
+        rule.onNodeWithText("General · Plant room · J-1", substring = true).assertExists()
+        rule.onNodeWithText("1 item · saved 24 Dec 2026", substring = true).assertExists()
+        scroll("siteAudit", "siteAudit.draft.a1")
+        rule.onNodeWithTag("siteAudit.draft.a1").performClick()
+        rule.onNodeWithTag("siteAudit.draft.a1.delete", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("Delete this draft?").assertIsDisplayed()
+        rule.onNodeWithTag("siteAudit.delete.confirm").performClick()
+        scroll("siteAudit", "siteAudit.draft.a2")
+        rule.onNodeWithText("Not uploaded — tap Retry upload").assertExists()
+        assertEquals(listOf("new", "open a1", "delete a1"), asked)
+    }
+
+    /** Known issue #25: an operative browses audits too, and only somebody who may start one is offered it. */
+    @Test fun theHubWithoutTheRightToAdd() {
+        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London") }
+        rule.onNodeWithTag("siteAudit.new").assertDoesNotExist()
+        rule.onNodeWithTag("siteAudit.projects").assertExists()
+    }
+
+    @Test fun eachPageUnderEachCondition() {
+        val pages = listOf(
+            Triple(base, "siteAuditCreate", "siteAuditCreate.visibility"),
+            Triple(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item))), "siteAuditItems", "siteAuditItems.row.i1"),
+            Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem", "siteAuditItem.save"),
+            Triple(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item))), "siteAuditPreview", "siteAuditPreview.submit"),
+            Triple(base.copy(step = SiteAuditStep.Submitted), "siteAuditSubmitted", "siteAuditSubmitted.done"),
+        )
+        var page by mutableStateOf(pages.first())
+        val bar = mapOf("siteAuditCreate" to "siteAuditCreate.next", "siteAuditItems" to "siteAuditItems.preview", "siteAuditItem" to "siteAuditItem.cancel")
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(page.first, Recorder(page.first), onClose = {}, sending = SiteAuditSendState.NotSent("No connection")) }) {
+            pages.forEach { shown ->
+                rule.runOnIdle { page = shown }
+                rule.waitForIdle()
+                val (_, name, last) = shown
+                bar[name]?.let { rule.onNodeWithTag(it).assertIsDisplayed() }
+                scroll(name, last)
+                rule.onNodeWithTag(last).assertIsDisplayed()
+            }
+        }
+    }
+
+    private fun audit(id: String, type: String) = SiteAuditView(
+        id = id, type = type, customTitle = "Audit $id", jobNumber = "J-1", jobName = "High Street", authorName = "Bo Boss",
+        dayKey = "2026-12-07", dayText = "7 Dec 2026", createdAtMs = 1_796_634_000_000, items = emptyList(), chip = type,
+    )
+    private val auditsPage = SiteAuditsPage(
+        SiteJob("p1", "projects", "J-1", "High Street"), listOf(audit("s1", "Snags"), audit("g1", "General")),
+        stats = SiteAuditListStats(2, 0, 0, listOf("Pre-Start" to 0, "General" to 1, "Variations" to 0, "Snags" to 1)),
+    )
+
+    @Test fun aJobsListAddsAnAuditAndFiltersByType() {
+        var added = 0
+        rule.setContent { JobSiteAuditsContent(PageState.Ready(auditsPage), onBack = {}, onOpen = {}, onAdd = { added++ }) }
+        rule.onNodeWithContentDescription("Add site audit").performClick()
+        assertEquals(1, added)
+        rule.onNodeWithText("All 2").assertIsDisplayed()
+        rule.onNodeWithTag("siteAudits.chip.Snags").performClick()
+        rule.onNodeWithTag("siteAudits.row.s1").assertExists()
+        rule.onNodeWithTag("siteAudits.row.g1").assertDoesNotExist()
+        rule.onNodeWithTag("siteAudits.chip.Pre-Start").performClick()
+        rule.onNodeWithTag("siteAudits.empty").assertExists()
+    }
+}

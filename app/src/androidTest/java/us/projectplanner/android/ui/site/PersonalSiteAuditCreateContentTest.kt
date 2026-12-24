@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -39,11 +41,12 @@ class PersonalSiteAuditCreateContentTest {
             "jobNumber" to "Job number", "jobName" to "Job name", "customTitle" to "Title",
             "title" to "Photo title", "location" to "Location", "comments" to "Comments",
         ),
+        types = listOf("Pre-Start", "General", "Variations", "Snags"),
     )
     private val photo = PersonalAuditPhoto("ph1", UploadSource(File("/nonexistent/ph1.jpg"), "ph1.jpg", "image/jpeg", photo = true), title = "Door", takenAtMs = 1796000000000)
     private val ready = PersonalAuditFormUi(
         words = words,
-        draft = PersonalAuditDraft(jobName = "Shop", date = "2026-12-11", authorName = "Bo", photos = listOf(photo)),
+        draft = PersonalAuditDraft(jobName = "Shop", type = "General", date = "2026-12-11", authorName = "Bo", photos = listOf(photo)),
         dateText = "11 Dec 2026",
         counters = mapOf(
             PersonalAuditFormUi.counterKey("jobName") to SiteAuditFieldCounter("4 / 200", over = false, blocksSave = false),
@@ -64,6 +67,15 @@ class PersonalSiteAuditCreateContentTest {
     /** [PPPage] is a lazy list ("personalAuditCreate.page"): bring a row into it before looking for it. */
     private fun scrollTo(tag: String) {
         rule.onNodeWithTag("personalAuditCreate.page").performScrollToNode(hasTestTag(tag))
+    }
+
+    /** iOS's four type tiles: one chosen, another tapped (known issue #78 (1)). */
+    @Test fun aTypeIsChosen() {
+        var draft = ready.draft
+        show(ready, onEdit = { change -> draft = change(draft) })
+        rule.onNodeWithTag("personalAuditCreate.type.General").assertIsSelected()
+        rule.onNodeWithTag("personalAuditCreate.type.Snags").assertIsNotSelected().performClick()
+        assertEquals("Snags", draft.type)
     }
 
     @Test fun theRulebooksWordsAndTheDay() {

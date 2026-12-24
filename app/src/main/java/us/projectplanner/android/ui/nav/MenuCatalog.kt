@@ -134,6 +134,8 @@ object Routes {
     const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
     /** Create Personal Site Audit (no args). */
     const val PERSONAL_SITE_AUDIT_CREATE = "personalSiteAuditCreate"
+    /** A new site audit: args `job` and `kind` when made from a job, `draft` for one kept on this phone, else none. */
+    const val SITE_AUDIT_CREATE = "siteAuditCreate"
     /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
     const val JOB_HEALTH_SAFETY = "jobHealthSafety"
     /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */

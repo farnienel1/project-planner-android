@@ -90,6 +90,7 @@ import us.projectplanner.android.ui.site.JobSiteAuditsScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditCreateScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditsScreen
+import us.projectplanner.android.ui.site.SiteAuditCreateScreen
 import us.projectplanner.android.ui.site.SiteAuditDetailScreen
 import us.projectplanner.android.ui.site.SiteAuditHubScreen
 import us.projectplanner.android.ui.site.SiteAuditJobsScreen
@@ -195,10 +196,15 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             else VariationDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
         }
         Routes.SITE_AUDIT -> SiteAuditHubScreen(
+            hiltViewModel(key = page.encode()), session,
             onBack = nav::back,
             onBrowse = { kind -> nav.open(Routes.SITE_AUDIT_JOBS, "kind" to kind) },
             onPersonal = { nav.open(Routes.PERSONAL_SITE_AUDITS) },
-            browse = !session.operativeMode,
+            onCreate = { draft -> if (draft == null) nav.open(Routes.SITE_AUDIT_CREATE) else nav.open(Routes.SITE_AUDIT_CREATE, "draft" to draft) },
+        )
+        Routes.SITE_AUDIT_CREATE -> SiteAuditCreateScreen(
+            hiltViewModel(key = page.encode()), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), onClose = nav::back,
+            onOpenAudit = { audit, job -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to job.id, "kind" to job.kind) },
         )
         Routes.SITE_AUDIT_JOBS -> page.arg("kind")?.takeIf { it in JOB_KINDS }?.let { kind ->
             SiteAuditJobsScreen(hiltViewModel(key = page.encode()), session, shared, kind, onBack = nav::back) { id ->
@@ -206,9 +212,11 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             }
         } ?: NotBuiltYet(page)
         Routes.JOB_SITE_AUDITS -> jobArgs(page)?.let { (id, kind) ->
-            JobSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { audit ->
-                nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind)
-            }
+            JobSiteAuditsScreen(
+                hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back,
+                onOpen = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind) },
+                onAdd = { nav.open(Routes.SITE_AUDIT_CREATE, "job" to id, "kind" to kind) },
+            )
         } ?: NotBuiltYet(page)
         Routes.SITE_AUDIT_DETAIL -> {
             val id = page.arg("id")
@@ -395,8 +403,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
             onBack = nav::back,
             // iOS `attachmentCard` opens the linked audit's `SiteAuditView`; Android's page for it is the job's audit page.
-            // Not in operative mode: which audits an operative may see has no rulebook function yet (known issue #25).
-            onOpenAudit = if (session.operativeMode) null else { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
+            // That page lists only the audits this person may see (`siteAuditsVisibleToViewer`).
+            onOpenAudit = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
         )
         Routes.PERSON_LEAVE -> PersonLeaveScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),

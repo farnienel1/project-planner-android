@@ -1,0 +1,335 @@
+package us.projectplanner.android.data
+
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+
+/**
+ * Saving a new site audit on a job (parity A53, RULEBOOK §29 "Saving never loses an audit") against hand-canned rulebook
+ * answers: it is on the phone before anything is sent, each photo goes to its own name and is never sent twice, the audit
+ * is written once and never over one that is there, and whatever is not sent stays with Retry and Discard. The real
+ * answers: `SiteAuditRulesTest`; the real security rules: `SiteAuditRulesEmulatorTest` (both emulator).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SiteAuditSenderTest {
+    private class FakeStore : ObjectStore {
+        val puts = mutableListOf<String>()
+        val deletes = mutableListOf<String>()
+        var failing: String? = null
+        var hangs = false
+        override suspend fun put(path: String, file: File, contentType: String) {
+            puts += path
+            if (hangs) awaitCancellation()
+            failing?.let { if (path.endsWith(it)) throw IllegalStateException("Storage refused") }
+        }
+        override suspend fun delete(path: String) { deletes += path }
+    }
+
+    private val folder = Files.createTempDirectory("site-audit-drafts").toFile()
+
+    @After fun clear() { folder.deleteRecursively() }
+
+    private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(pairs.toMap())
+    private fun text(value: String?) = JsonPrimitive(value)
+
+    private val user = obj("id" to text("u1"), "role" to text("operative"))
+    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", user, user)
+    private val owner = SiteAuditDraftOwner(session)
+
+    private var mayAdd: JsonElement = JsonPrimitive(true)
+    private var builds = true
+    private var mayDelete: (String) -> Boolean = { true }
+    private val built = mutableListOf<JsonArray>()
+
+    private fun answers(): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+        "canOpenSiteAudit" to { _ -> mayAdd },
+        "offlineAvailability" to { a -> text(if (a[0].jsonPrimitive.content == "site_audit.submit") "allowedOffline" else "onlineOnly") },
+        "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "imageDimensionsFromHeader" to { _ -> JsonNull },
+        "photoPrepareRefusal" to { _ -> JsonNull },
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "detectUploadContentType" to { _ -> text("image/jpeg") },
+        "uploadAllowed" to { a ->
+            val kind = a[0].jsonObject["kind"]!!.jsonPrimitive.content
+            if (kind == "site_audit_photo") obj("allowed" to JsonPrimitive(true), "contentType" to text("image/jpeg"))
+            else obj("allowed" to JsonPrimitive(false), "reason" to text("kind"), "message" to text("wrong kind $kind"))
+        },
+        "uploadFileExtension" to { _ -> text("jpg") },
+        "siteAuditPhotoObjectPath" to { a ->
+            val i = a[0].jsonObject
+            fun v(key: String) = i[key]!!.jsonPrimitive.content
+            text("organizations/${v("organizationId")}/siteAudits/${v("kind")}/${v("auditId")}/${v("userId")}_${i["createdAtMs"]!!.jsonPrimitive.long + i["index"]!!.jsonPrimitive.long}.${v("extension")}")
+        },
+        // As the rulebook: photos first, then their titles, then the day (its job name is only the placeholder).
+        "personalSiteAuditValidationError" to { a ->
+            val draft = a[0].jsonObject
+            val items = draft["items"]!!.jsonArray
+            when {
+                draft["jobName"]!!.jsonPrimitive.content.isBlank() -> text("Enter a job name.")
+                items.isEmpty() -> text("Add at least one photo.")
+                items.any { it.jsonObject["title"]!!.jsonPrimitive.content.isBlank() } -> text("Each photo needs a title before the audit can be saved.")
+                draft["date"]!!.jsonPrimitive.content.length != 10 -> text("Enter a valid audit date.")
+                else -> JsonNull
+            }
+        },
+        "siteAuditFieldLimitError" to { a ->
+            a[0].jsonObject.entries.firstOrNull { (_, v) -> v.jsonPrimitive.content.length > 20 }?.let { text("${it.key} is too long.") } ?: JsonNull
+        },
+        "organizationDayStartMs" to { a -> if (a[0].jsonPrimitive.content == "2026-12-24") JsonPrimitive(1_798_070_400_000) else JsonNull },
+        "siteAuditWriteFields" to { a -> built += a; if (builds) obj("set" to a[1], "remove" to JsonArray(emptyList())) else JsonNull },
+        "taskViewerRole" to { _ -> obj("isAdmin" to JsonPrimitive(false)) },
+        "fileDeletePermission" to { a -> obj("allowed" to JsonPrimitive(mayDelete(a.toString()))) },
+    )
+
+    private inner class Rig(test: TestScope, online: Boolean = true, var signedIn: String? = "u1", photoLimitMs: Long = SiteAuditSender.PHOTO_LIMIT_MS) {
+        private val dispatcher = UnconfinedTestDispatcher(test.testScheduler)
+        val engine = CannedEngine(answers())
+        val sink = FakeSink()
+        val objects = FakeStore()
+        val online = MutableStateFlow(online)
+        val drafts = SiteAuditDraftStore({ folder }, dispatcher)
+        /** What the server says of the audit's document; null: the read fails. */
+        var read: DocumentRead = DocumentRead.Missing
+        /** Storage's link for a path; null: there is none (nothing stored, or no connection). */
+        var link: (String) -> String? = { "https://files.test/$it" }
+        val sender = SiteAuditSender(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+            object : DocumentReader {
+                override suspend fun serverThenCache(path: String): DocumentRead = error("only the server's word counts")
+                override suspend fun serverOnly(path: String): DocumentRead = read
+            },
+            StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
+            drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs,
+        )
+
+        fun state(id: String = "A1") = sender.states.value[id]
+        suspend fun kept() = drafts.drafts(owner).first()
+    }
+
+    private suspend fun Rig.item(id: String, place: Int, title: String = "Door"): SiteAuditDraftItem {
+        val file = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+        val name = drafts.addPhoto(owner, "A1", id, file)!!
+        return SiteAuditDraftItem(id, name, "camera.jpg", takenAtMs = 1_798_100_000_000 + place, place = place, title = title, comments = "Sticks", assignee = "Pat Paye", location = "Front", annotations = "Top hinge")
+    }
+
+    private suspend fun Rig.draft(vararg items: SiteAuditDraftItem) = SiteAuditDraft(
+        "A1", "Snags", "2026-12-24", "Pat Paye", SiteAuditDraftJob("p1", "projects", "J-1", "High Street"), " Plant room ", items.toList(), nextPlace = items.size,
+    )
+
+    private suspend fun Rig.twoPhotos() = draft(item("I1", 0), item("I2", 1, "Window"))
+    private val document = "organizations/org1/siteAudits/A1"
+
+    @Test fun anAuditIsSentPhotoByPhotoThenWrittenOnce() = runTest {
+        val r = Rig(this)
+        assertEquals(SiteAuditSubmit.Kept, r.sender.submit(session, r.twoPhotos()))
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        val names = listOf("organizations/org1/siteAudits/project/A1/u1_5000.jpg", "organizations/org1/siteAudits/project/A1/u1_5001.jpg")
+        assertEquals(names, r.objects.puts)
+        // Nothing before it to compare with: a new document.
+        assertEquals(JsonNull, built.single()[0])
+        val (path, fields) = r.sink.committed.single().single()
+        assertEquals(document, path)
+        fields!!
+        assertEquals(
+            mapOf(
+                "id" to "A1", "organizationId" to "org1", "projectId" to "p1", "projectJobNumber" to "J-1", "projectName" to "High Street", "type" to "Snags",
+                "customTitle" to "Plant room", "authorName" to "Pat Paye", "date" to "TIMESTAMP(1798070400000)", "createdAt" to "TIMESTAMP(5000)",
+                "createdByUserId" to "u1", "visibleToOperatives" to true, "updatedBy" to "u1", "updatedFrom" to "android",
+            ),
+            fields - "items",
+        )
+        assertEquals(
+            mapOf(
+                "id" to "I1", "title" to "Door", "location" to "Front", "assignee" to "Pat Paye", "comments" to "Sticks", "annotations" to "Top hinge",
+                "imageURL" to "https://files.test/${names[0]}", "imageCapturedAt" to "TIMESTAMP(1798100000000)", "createdAt" to "TIMESTAMP(1798100000000)",
+            ),
+            (fields["items"] as List<*>).first(),
+        )
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+        assertEquals("nothing of it stays on the phone", 0, folder.walkTopDown().count { it.isFile })
+    }
+
+    @Test fun whatTheRulebookRefusesIsNeitherKeptAsSubmittedNorSent() = runTest {
+        val r = Rig(this)
+        val good = r.twoPhotos()
+        val cases = listOf(
+            good.copy(items = emptyList()) to "Add at least one photo.",
+            good.copy(items = good.items.map { if (it.id == "I2") it.copy(title = " ") else it }) to "Each photo needs a title before the audit can be saved.",
+            good.copy(date = "") to "Enter a valid audit date.",
+            good.copy(customTitle = "x".repeat(21)) to "customTitle is too long.",
+            good.copy(items = good.items.map { it.copy(annotations = "x".repeat(21)) }) to "annotations is too long.",
+        )
+        for ((draft, words) in cases) assertEquals(SiteAuditSubmit.Refused(words), r.sender.submit(session, draft))
+        assertEquals(SiteAuditSubmit.NotAllowed, r.sender.submit(session, good.copy(job = null)))
+        mayAdd = JsonPrimitive(false)
+        assertEquals(SiteAuditSubmit.NotAllowed, r.sender.submit(session, good))
+        mayAdd = JsonNull
+        assertEquals(SiteAuditSubmit.RulesUnavailable, r.sender.submit(session, good))
+        assertTrue(r.objects.puts.isEmpty())
+        assertTrue(r.sink.written.isEmpty() && r.sink.committed.isEmpty())
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+    }
+
+    @Test fun offlineItIsKeptAndGoesByItselfWhenTheConnectionIsBack() = runTest {
+        val r = Rig(this, online = false)
+        assertEquals(SiteAuditSubmit.Kept, r.sender.submit(session, r.twoPhotos()))
+        assertEquals(SiteAuditSendState.Waiting, r.state())
+        assertTrue(r.objects.puts.isEmpty())
+        assertEquals(5_000L, r.kept().single().submittedAtMs)
+        r.online.value = true
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals(1, r.sink.committed.size)
+    }
+
+    /** The app was closed meanwhile: opening it again as that person sends what waits, and leaves a draft being written alone. */
+    @Test fun whatWaitsIsSentWhenThatPersonOpensTheAppAgain() = runTest {
+        val before = Rig(this, online = false)
+        before.sender.submit(session, before.twoPhotos())
+        before.drafts.save(owner, before.draft().copy(id = "A2"))
+        val r = Rig(this)
+        r.sender.sendWaiting(session)
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals(listOf("A2"), r.kept().map { it.id })
+        assertNull(r.state("A2"))
+    }
+
+    @Test fun aPhotoThatFailsIsTheOnlyOneSentAgainAndUnderTheSameName() = runTest {
+        val r = Rig(this)
+        r.objects.failing = "5001.jpg"
+        r.link = { path -> "https://files.test/$path".takeUnless { path.endsWith("5001.jpg") } }
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.NotSent("Storage refused"), r.state())
+        assertTrue(r.sink.committed.isEmpty())
+        assertEquals(listOf(true, false), r.kept().single().items.map { it.imageUrl != null })
+        r.objects.failing = null
+        r.link = { "https://files.test/$it" }
+        r.sender.retry(session, "A1")
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals(listOf("5000.jpg", "5001.jpg", "5001.jpg"), r.objects.puts.map { it.substringAfter("u1_") })
+    }
+
+    /** Storage refuses a second photo at a name: when that very photo is there, the first answer was only lost. */
+    @Test fun aPhotoThatIsAlreadyThereCountsAsSent() = runTest {
+        val r = Rig(this)
+        r.objects.failing = "5000.jpg"
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.Saved, r.state())
+    }
+
+    @Test fun aPhotoThatNeverFinishesStopsTheTryAndKeepsTheAudit() = runTest {
+        val r = Rig(this, photoLimitMs = 1_000)
+        r.objects.hangs = true
+        r.link = { null }
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.Uploading(1, 2), r.state())
+        advanceTimeBy(1_001)
+        assertEquals(SiteAuditSendState.NotSent(), r.state())
+        assertEquals(1, r.kept().size)
+    }
+
+    @Test fun anAuditAlreadySavedIsNeverWrittenAgain() = runTest {
+        val r = Rig(this)
+        r.sink.docs[document] = obj("customTitle" to text("Changed since"))
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals(text("Changed since"), r.sink.docs.getValue(document)["customTitle"])
+        assertTrue(r.sink.committed.single().isEmpty())
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+    }
+
+    @Test fun aLostReplyWritesItOnce() = runTest {
+        val r = Rig(this)
+        r.sink.lostReplies += null
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals(listOf(1, 0), r.sink.committed.map { it.size })
+    }
+
+    @Test fun aServerRefusalKeepsItUntilRetryOrDiscard() = runTest {
+        val r = Rig(this)
+        r.sink.transactionErrors += Refusal("permission-denied")
+        r.sender.submit(session, r.twoPhotos())
+        assertTrue("got ${r.state()}", r.state() is SiteAuditSendState.NotSent)
+        assertEquals(1, r.kept().size)
+        mayDelete = { "5000.jpg" in it }
+        r.sender.discard(session, "A1")
+        assertNull(r.state())
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+        assertEquals("only what the rulebook lets this person delete", listOf("5000.jpg"), r.objects.deletes.map { it.substringAfter("u1_") })
+    }
+
+    /** A saved audit's photos are never deleted, nor when the server did not say whether it was saved. */
+    @Test fun discardLeavesThePhotosOfAnAuditThatMayBeSaved() = runTest {
+        for (read in listOf(DocumentRead.Found(emptyMap(), fromCache = false), DocumentRead.Failed(IllegalStateException("offline")))) {
+            val r = Rig(this)
+            r.sink.transactionErrors += Refusal("unavailable")
+            r.read = read
+            r.sender.submit(session, r.twoPhotos())
+            r.sender.discard(session, "A1")
+            assertTrue(r.objects.deletes.isEmpty())
+            assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+        }
+    }
+
+    @Test fun noFieldsFromTheRulebookWritesNothing() = runTest {
+        builds = false
+        val r = Rig(this)
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.NotSent(rulesUnavailable = true), r.state())
+        assertTrue(r.sink.committed.isEmpty())
+        assertEquals(1, r.kept().size)
+    }
+
+    @Test fun nothingIsSentAsSomebodyElse() = runTest {
+        val r = Rig(this, signedIn = "u2")
+        r.sender.submit(session, r.twoPhotos())
+        assertTrue(r.objects.puts.isEmpty())
+        assertTrue(r.sink.committed.isEmpty())
+        assertEquals("kept for when they are back", 1, r.kept().size)
+    }
+
+    @Test fun aChosenSignOutStopsTheSendAndDeletesOnlyThatPersonsDrafts() = runTest {
+        val r = Rig(this)
+        r.objects.hangs = true
+        r.sender.submit(session, r.twoPhotos())
+        val other = SiteAuditDraftOwner("u2", "org1")
+        r.drafts.save(other, r.draft().copy(id = "B1"))
+        r.drafts.save(owner.copy(organizationId = "org2"), r.draft().copy(id = "A2"))
+        assertEquals(2, r.sender.draftCount())
+        r.sender.clearOnSignOut()
+        assertEquals(0, r.sender.draftCount())
+        assertEquals(listOf("5000.jpg", "5001.jpg"), r.objects.deletes.map { it.substringAfter("u1_") })
+        assertTrue(r.sink.committed.isEmpty())
+        assertEquals(listOf("B1"), r.drafts.drafts(other).first().map { it.id })
+        assertTrue(r.sender.states.value.isEmpty())
+    }
+}

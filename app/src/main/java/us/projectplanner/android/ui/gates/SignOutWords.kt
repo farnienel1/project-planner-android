@@ -11,6 +11,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SignOutConfirmationText
@@ -24,16 +25,14 @@ import us.projectplanner.android.rulebook.signOutFinishingSyncText
 data class SignOutWords(val question: SignOutConfirmationText?, val finishing: String?)
 
 /**
- * Site audit drafts kept on this phone, which iOS counts into the question (`SiteAuditDraftStore.draftCount`). Android
- * keeps none: a personal audit is filled in and saved in one go, never stored as a draft on the phone.
+ * The app's one [RulebookEngine], for the sign-out question (shown before a session exists too, on the gates), and its
+ * [SiteAuditSender]: the site audit drafts on this phone are counted into it (iOS `SiteAuditDraftStore.draftCount`).
  */
-private const val SITE_AUDIT_DRAFTS_ON_PHONE = 0
-
-/** The app's one [RulebookEngine], for the sign-out question (shown before a session exists too, on the gates). */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface SignOutWordsEntryPoint {
     fun rulebookEngine(): RulebookEngine
+    fun siteAudits(): SiteAuditSender
 }
 
 /** The engine the sign-out question asks; null (the app) uses the app's one engine. Screen tests give a failing one. */
@@ -48,14 +47,13 @@ val LocalSignOutEngine = staticCompositionLocalOf<RulebookEngine?> { null }
 fun rememberSignOutWords(pendingCount: Int): SignOutWords? {
     val context = LocalContext.current
     val given = LocalSignOutEngine.current
-    val engine = given ?: remember(context) {
-        EntryPointAccessors.fromApplication(context.applicationContext, SignOutWordsEntryPoint::class.java).rulebookEngine()
-    }
+    val app = if (given != null) null else remember(context) { EntryPointAccessors.fromApplication(context.applicationContext, SignOutWordsEntryPoint::class.java) }
+    val engine = given ?: app!!.rulebookEngine()
     val state by engine.state.collectAsStateWithLifecycle()
     val words by produceState<SignOutWords?>(null, engine, pendingCount, state) {
         value = when (state) {
             is EngineState.Ready -> SignOutWords(
-                engine.signOutConfirmationText(pendingCount, SITE_AUDIT_DRAFTS_ON_PHONE),
+                engine.signOutConfirmationText(pendingCount, app?.siteAudits()?.draftCount() ?: 0),
                 engine.signOutFinishingSyncText(),
             )
             EngineState.Starting -> value
