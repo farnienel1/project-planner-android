@@ -43,7 +43,6 @@ import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.OwnerLine
 import us.projectplanner.android.data.PayRunsView
-import us.projectplanner.android.data.RoleCounts
 import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
@@ -56,7 +55,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
-/** The hub's owner line, role counts and "Since" (parity A70), and Working hours' two pictures of the draft (A72). */
+/** The hub's owner line and "Since" (parity A70), and Working hours' two pictures of the draft (A72). */
 @RunWith(AndroidJUnit4::class)
 class OrgHubPeopleContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -72,20 +71,18 @@ class OrgHubPeopleContentTest {
         cutOff = CutOffView(true, "14:00", false, false),
         payRuns = PayRunsView(null, "date_ranges", listOf("1st – 15th"), listOf(1 to 15), "Monday", "Sunday", "specific_dates", listOf("20th"), "Friday", "Off", "", null, ""),
     )
-    private val people = OrganisationHubPeople(AccountLoad.Ready(OwnerLine("Ann Boss", isYou = true)), AccountLoad.Ready(RoleCounts(1, 3, 12)), "2026-10-04")
+    private val people = OrganisationHubPeople(AccountLoad.Ready(OwnerLine("Ann Boss", isYou = true)), "2026-10-04")
     private val page = "organisationSettingsHub.page"
 
     @androidx.compose.runtime.Composable
     private fun Hub(people: OrganisationHubPeople) = OrgSettingsHubContent(AccountLoad.Ready(settings), onBack = {}, onOpen = { _, _ -> }, people = people)
 
-    @Test fun theHubNamesTheOwnerAndCountsTheRoles() {
+    @Test fun theHubNamesTheOwnerAndSince() {
         rule.setContent { Hub(people) }
         rule.onNodeWithTag("organisationSettingsHub.ownerName", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("Ann Boss · you")
         rule.onNodeWithTag("organisationSettingsHub.since").assertTextEquals("Since Oct '26")
         rule.onNodeWithTag(page).performScrollToNode(hasTestTag("organisationSettingsHub.calendarBadgeClock"))
         rule.onNodeWithText("2 location options in My Schedule", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag(page).performScrollToNode(hasTestTag("organisationSettingsHub.person3Fill"))
-        rule.onNodeWithText("1 admin · 3 managers · 12 ops", useUnmergedTree = true).assertExists()
     }
 
     @Test fun whileThePeopleLoadNothingIsClaimed() {
