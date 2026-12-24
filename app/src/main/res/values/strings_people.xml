@@ -133,7 +133,7 @@
     </plurals>
     <string name="subcontractors_group">Firms</string>
     <string name="subcontractors_empty_title">No sub contractors yet</string>
-    <string name="subcontractors_empty_body">Sub contractors added on the iPhone or web app show here, ready to book on projects and small works.</string>
+    <string name="subcontractors_empty_body">Sub contractors show here, ready to book on projects and small works.</string>
     <string name="subcontractors_more">More</string>
     <string name="subcontractors_more_count">(+%1$d)</string>
     <string name="firm_title">Firm details</string>

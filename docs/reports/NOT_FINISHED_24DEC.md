@@ -76,11 +76,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - When somebody else changed the same deadline first, what you typed is not carried over: type it again after Refresh (601).
 
 ## Materials and wholesalers
-- An operative changing or deleting a line they added: use the iPhone or web app (240).
-- Adding a typed material to the catalogue at the same time: add it on the catalogue page (240).
-- Saving a mobile number typed for WhatsApp to the contact: change the contact on the Wholesalers page (65, 300).
-- Sending an email again by itself when it fails: press Send again (300).
-- Searching wholesalers, their order figures, and what was sent to them: use the iPhone or web app (24).
+- The catalogue's three figures (brands, categories, added today): the list itself is complete; see them on the iPhone or web app (681).
 
 ## Variations
 - Adding a variation: use the iPhone or web app (519).
@@ -92,7 +88,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding, changing or removing qualifications, expiry dates and certificates: use the iPhone or web app (252).
-- Adding or changing a sub contractor and its operatives: use the iPhone or web app (76, 630).
 - Sending a failed set-up email again: use the iPhone or web app (151).
 
 ## Company settings
