@@ -205,7 +205,8 @@ class TasksDataTest {
         assertTrue("got $page", page is SiteState.Ready)
         val users = (page as SiteState.Ready).value.users!!
         val al = users.people.single()
-        assertEquals(listOf("op-op-row", "operative", "Al Op", "Operative", "AO"), listOf(al.id, al.kind, al.name, al.subtitle, al.initials))
+        // 1.160.0: the row is named after their account (`personId`), not the Operatives row their booking is stored under.
+        assertEquals(listOf("op-op-uid", "operative", "Al Op", "Operative", "AO"), listOf(al.id, al.kind, al.name, al.subtitle, al.initials))
         assertEquals(1, al.days)
         assertEquals("2026-12-08", al.firstDayKey)
         assertEquals(listOf("b1" to "2026-12-08"), al.dayRows.map { it.bookingId to it.dayKey })

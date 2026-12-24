@@ -298,6 +298,8 @@ data class EditSlotSave(val fields: EditSlotFields, val hoursChanged: Boolean)
  * the break kept on; a Full day no times and the break choice only when the screen shows it ([fullDayBreakRemoved], null
  * when it does not). Hours nobody changed are given back exactly as [stored], whatever the word: the rule compares the
  * chip, the times with those the screen opened on ([openedStart], [openedEnd]) and the break with the stored one.
+ * [storedCollection] is where the booking is stored now: another one than [collection] is a move between the labour and
+ * the manager schedule, which keeps the hours in that collection's own word.
  * The write itself stays [bookingUpdateWriteFields] / [managerSiteBookingUpdateWriteFields]. iOS twin: none yet; iOS
  * decides it in Swift (`OperativeCustomHoursSheet.validateAndSave`, `ScheduleBookingEditSave`).
  */
@@ -311,6 +313,7 @@ suspend fun RulebookEngine.editSlotSave(
     openedStart: String?,
     openedEnd: String?,
     stored: EditSlotFields?,
+    storedCollection: String = collection,
 ): EditSlotSave? = answer("editSlotSave", JsonObject(mapOf(
     "chip" to JsonPrimitive(chip),
     "collection" to JsonPrimitive(collection),
@@ -321,7 +324,7 @@ suspend fun RulebookEngine.editSlotSave(
     )),
     "fullDayBreakRemoved" to (fullDayBreakRemoved?.let(::JsonPrimitive) ?: JsonNull),
     "openedTimes" to if (openedStart == null || openedEnd == null) JsonNull else startEnd(openedStart, openedEnd),
-    "stored" to (stored?.let { JsonObject(it.asInput() + ("collection" to JsonPrimitive(collection))) } ?: JsonNull),
+    "stored" to (stored?.let { JsonObject(it.asInput() + ("collection" to JsonPrimitive(storedCollection))) } ?: JsonNull),
 ))).slotSave()
 
 /**
@@ -568,13 +571,15 @@ suspend fun RulebookEngine.overtimeReopenedMessage(dayKey: String, jobNumber: St
 
 /**
  * `overtimeReopenedNotifications({ organizationId, before, after, organization, timeZone, roster, operatives, users,
- * actorUserId, reviews, requests })` (1.146.0, P72; RULEBOOK §25 "Who hears that a line reopened"): the inbox rows a
+ * actorUserId, reviews, requests, changeId })` (1.146.0, P72; RULEBOOK §25 "Who hears that a line reopened"): the inbox rows a
  * booking change writes when it reopens an overtime line, one `notificationCreateFields` input per person, whole: who,
  * type, words, `relatedId`, `deepLinkUserId` and `dayKey`. Empty when nothing reopened or nobody is told.
  *
  * @param before the booking before the change (`OvertimeBookingInput`); [after] null for a deleted booking.
  * @param users the users rows, for the person's name.
  * @param reviews the person's overtime reviews and [requests] their requests; null when the editor may not read them.
+ * @param changeId one id for this change (1.159.0, P573): each row then carries its document `id`, the same on every
+ *   retry; null or blank, no row has one.
  * @return null without an answer, or when a row does not read. iOS: `NotificationService.notifyOvertimeLineReopened`
  *   (Swift, over the three rules above, until it syncs 1.146.0).
  */
@@ -590,6 +595,7 @@ suspend fun RulebookEngine.overtimeReopenedNotifications(
     actorUserId: String,
     reviews: List<JsonObject>?,
     requests: List<JsonObject>?,
+    changeId: String? = null,
 ): List<JsonObject>? {
     val rows = answer("overtimeReopenedNotifications", JsonObject(mapOf(
         "organizationId" to JsonPrimitive(organizationId),
@@ -603,6 +609,6 @@ suspend fun RulebookEngine.overtimeReopenedNotifications(
         "actorUserId" to JsonPrimitive(actorUserId),
         "reviews" to (reviews?.let { JsonArray(it) } ?: JsonNull),
         "requests" to (requests?.let { JsonArray(it) } ?: JsonNull),
-    ))) as? JsonArray ?: return null
+    ) + changeId?.let { mapOf("changeId" to JsonPrimitive(it)) }.orEmpty())) as? JsonArray ?: return null
     return rows.map { it as? JsonObject ?: return null }
 }

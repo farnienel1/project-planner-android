@@ -42,7 +42,7 @@ class JobActiveUsersContentTest {
     )
     private val jo = user("staff-u-jo", "staff", "Jo Hall", "Manager / staff", "JH", listOf(JobActiveUserDay("m1", "2026-12-07", "8", "FULL DAY")), "8")
     private val firm = user("sub-f-1", "subcontractor", "Steele Roofing", "Roofer", "SR", listOf(JobActiveUserDay("s1", "2026-12-08", "4", "AM")), "4")
-    private val unknown = user("op-6a9632ba-1111", "operative", "Unknown person · 6A9632BA", "Operative", "UP", listOf(JobActiveUserDay("b3", "2026-12-09", "4", "AM")), "4")
+    private val unknown = user("op-6a9632ba-1111", "operative", "Unknown person · 6A9632BA", "Not linked to a person", "UP", listOf(JobActiveUserDay("b3", "2026-12-09", "4", "AM")), "4")
     private val page = JobActiveUsersPage(
         SiteJob("JOB-1", "projects", "P-104", "High Street"), found = true, allowed = true,
         users = JobActiveUsers(listOf(al, jo, firm, unknown)), complete = true,

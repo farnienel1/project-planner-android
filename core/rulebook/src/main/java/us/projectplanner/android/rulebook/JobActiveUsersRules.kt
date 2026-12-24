@@ -76,7 +76,8 @@ private fun JsonElement?.activeUsers(): List<JobActiveUser>? = (this as? JsonArr
  * booked on the job. The booking lists are the readers' rows, the whole download (the rule picks the job's own, leaves
  * cancelled ones and firms without an open booking out, and puts one person's ids together); [users] are
  * `parseUserDocument` rows with their same-email ids (`rosterPeople`); [policyState] the organisation's working-hours
- * state, read on each booking's own day. Null: no answer.
+ * state, read on each booking's own day; [formerPeople] the names kept of deleted people (`{ id, name }`, RULEBOOK §11
+ * "Former people"), null when they are not read (Android reads them nowhere yet, known issue #572). Null: no answer.
  */
 suspend fun RulebookEngine.jobActiveUsers(
     jobId: String,
@@ -89,6 +90,7 @@ suspend fun RulebookEngine.jobActiveUsers(
     subcontractors: List<JsonObject>,
     policyState: JsonElement,
     timeZone: String,
+    formerPeople: List<JsonObject>? = null,
 ): JobActiveUsers? {
     val answer = call("jobActiveUsers", JsonArray(listOf(JsonObject(mapOf(
         "job" to JsonObject(mapOf("id" to JsonPrimitive(jobId))),
@@ -100,7 +102,7 @@ suspend fun RulebookEngine.jobActiveUsers(
             "operatives" to JsonArray(operatives),
             "managers" to JsonArray(managers),
             "subcontractors" to JsonArray(subcontractors),
-        )),
+        ) + formerPeople?.let { mapOf("formerPeople" to JsonArray(it)) }.orEmpty()),
         "policyState" to policyState,
         "timeZone" to JsonPrimitive(timeZone),
     ))))).valueOrNull() as? JsonObject ?: return null

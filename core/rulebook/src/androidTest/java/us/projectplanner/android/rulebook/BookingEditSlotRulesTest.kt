@@ -92,6 +92,7 @@ class BookingEditSlotRulesTest {
                 openedStart = opened?.text("start"),
                 openedEnd = opened?.text("end"),
                 stored = stored(input),
+                storedCollection = (input["stored"] as? JsonObject)?.text("collection") ?: input.text("collection")!!,
             )
             val name = e.getValue("name").jsonPrimitive.content
             assertNotNull(name, got)
