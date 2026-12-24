@@ -26,6 +26,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 
 @RunWith(AndroidJUnit4::class)
 class DailyOverviewContentTest {
@@ -290,17 +291,25 @@ class DailyOverviewContentTest {
 
     /**
      * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, the top buttons
-     * (close, Today, previous and next day) can be seen and pressed, and the figures and a job's people can be
-     * scrolled to.
+     * (Done, Today, previous and next day) can be seen and pressed, and the figures, the Other card and a job's people
+     * with their type chips can be scrolled to, no word or number cut or split.
      */
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
             DailyOverviewContent(
-                OverviewUi.Ready(view(isToday = false)),
+                OverviewUi.Ready(view(isToday = false).copy(
+                    overtimeText = "4.5h OT × 1.5 = 6.75h", standardLabel = "Weekend window hrs", standardHint = "07:30–13:00 counts as a full day",
+                    otherGroups = listOf(PlaceGroup("office", "Office", listOf(
+                        PersonRow("m1", "Mia Man", "MM", "AM 07:30–11:45", "4h", "manager", personKey = "P2", tone = "halfDay"),
+                        PersonRow("m2", "Max Mo", "MM", "17:00–19:00", "2h", "manager", personKey = "P3", tone = "otOnly", overtimeColour = true),
+                    ))),
+                )),
                 onClose = { closes++ }, onToday = { todays++ }, onBack = { backs++ }, onNext = { nexts++ },
             )
         }) { condition ->
             rule.onNodeWithTag("dailyOverview.close").assertUsable().performClick()
+            rule.assertTextsNotCut("dailyOverview.close")
+            rule.assertTextsNotCut("dailyOverview.title")
             rule.onNodeWithTag("dailyOverview.today").assertUsable().performClick()
             rule.textOf("dailyOverview.today").assertTextNotCut()
             rule.onNodeWithTag("dailyOverview.viewByDate").assertUsable()
@@ -309,7 +318,15 @@ class DailyOverviewContentTest {
             rule.onNodeWithTag("dailyOverview.chevronRight").assertUsable().performClick()
             rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertUsable()
             rule.onNodeWithTag("dailyOverview.hours").assertUsable().assertTextNotCut()
-            rule.onNodeWithText("Standard hrs").assertUsable()
+            for (figure in listOf("dailyOverview.standard", "dailyOverview.overtime", "dailyOverview.jobsActive")) {
+                rule.onNodeWithTag(figure).assertUsable()
+                rule.assertTextsNotCut(figure)
+            }
+            rule.onNodeWithTag("dailyOverview.other").assertUsable()
+            for (row in listOf("m1", "m2", "b1")) {
+                rule.onNodeWithTag("dailyOverview.row.$row.type", useUnmergedTree = true).assertUsable().assertTextNotCut()
+                if (condition.dark) rule.onNodeWithTag("dailyOverview.row.$row.type", useUnmergedTree = true).assertStandsOutInDark()
+            }
             rule.onNodeWithTag("dailyOverview.job.job-1").assertUsable()
             rule.onNodeWithText("Ollie Op").assertUsable()
             if (condition.dark) rule.onNodeWithText("Ollie Op", useUnmergedTree = true).assertStandsOutInDark()

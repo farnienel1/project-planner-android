@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -66,6 +65,8 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.ppNavyHeader
@@ -181,15 +182,16 @@ internal fun DailyOverviewContent(
         ) {
             // iOS's inline bar title is a fixed 17 pt at every text size.
             val barTitle = with(LocalDensity.current) { 17.dp.toSp() }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                NavyCircleButton(R.drawable.ic_close, stringResource(R.string.close), "dailyOverview.close", onClose)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
                     stringResource(R.string.overview_title), fontSize = barTitle, fontWeight = FontWeight.SemiBold, color = Color.White,
                     textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).testTag("dailyOverview.title"),
+                    modifier = Modifier.testTag("dailyOverview.title"),
                 )
-                // As wide as the close button, so the title is centred.
-                Spacer(Modifier.width(40.dp))
+                // iOS's trailing "Done", the bar's fixed 17 pt too.
+                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterEnd).testTag("dailyOverview.close")) {
+                    Text(stringResource(R.string.done), fontSize = barTitle, fontWeight = FontWeight.SemiBold, color = Color.White)
+                }
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
@@ -323,33 +325,19 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier, onGlow: Boolea
                 }
             }
         }
-        Row(Modifier.padding(top = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(view.standardHoursText, view.standardLabel, caption, Modifier.weight(1f), hint = view.standardHint)
-            StatDivider()
-            // iOS `overtimeStatText`: the rulebook's sum ("4.5h OT × 1.5 = 6.75h"), else its clock hours ("12h OT", "0h OT").
-            Stat(view.overtimeText ?: stringResource(R.string.overview_overtime_hours, view.overtimeHoursText), stringResource(R.string.overview_overtime), caption, Modifier.weight(1f))
-            StatDivider()
-            Stat(view.jobsCount.toString(), pluralStringResource(R.plurals.overview_jobs_active_label, view.jobsCount), caption, Modifier.weight(1f))
-        }
+        NavyStats(
+            listOf(
+                NavyStat(view.standardHoursText, view.standardLabel, "dailyOverview.standard", hint = view.standardHint),
+                // iOS `overtimeStatText`: the rulebook's sum ("4.5h OT × 1.5 = 6.75h"), else its clock hours ("12h OT", "0h OT").
+                NavyStat(view.overtimeText ?: stringResource(R.string.overview_overtime_hours, view.overtimeHoursText), stringResource(R.string.overview_overtime), "dailyOverview.overtime"),
+                NavyStat(view.jobsCount.toString(), pluralStringResource(R.plurals.overview_jobs_active_label, view.jobsCount), "dailyOverview.jobsActive"),
+            ),
+            Modifier.padding(top = 16.dp),
+            labelColour = caption,
+        )
         TeamCard(view, Modifier.padding(top = 18.dp))
     }
 }
-
-/** iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202), its label and, on a set-window weekend day, the [hint]. */
-@Composable
-private fun Stat(value: String, label: String, labelColour: Color, modifier: Modifier = Modifier, hint: String? = null) {
-    Column(modifier) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = labelColour)
-        hint?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = labelColour, modifier = Modifier.padding(top = 4.dp).testTag("dailyOverview.standardHint"))
-        }
-    }
-}
-
-/** iOS `PPStatDivider`. */
-@Composable
-private fun StatDivider() = Box(Modifier.width(1.dp).fillMaxHeight().background(PPColor.OnNavyStroke))
 
 /** "Where the team is": the location bar and its legend (display only: the bar's widths are the counts' shares). */
 @OptIn(ExperimentalLayoutApi::class)
