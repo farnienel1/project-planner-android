@@ -55,12 +55,11 @@ class OddRecordsTest {
         "wholesalers" to { parseWholesalers(it) },
         "site audits" to { parseSiteAudits(it, ZONE) },
         "personal site audits" to { parsePersonalSiteAudits(it, ZONE) },
-        "variations on the page" to { parseVariationDocuments(it, leaveOutOdd = true) },
         "clients" to { parseClients(it) },
         "notifications" to { parseNotifications(it, ZONE, "org") },
     )
 
-    /** The lists that feed pay, overtime, a clash, a balance or another check. */
+    /** The lists that feed pay, overtime, a total, a clash, a balance or another check. */
     private val strict: Map<String, suspend RulebookEngine.(List<StoredDocument>) -> List<JsonObject>?> = mapOf(
         "pay-rate history" to { parsePayRateHistoryDocuments(it, ZONE) },
         "pay profiles" to { parsePayProfiles(it) },
@@ -81,7 +80,7 @@ class OddRecordsTest {
         "managers" to { parseManagers(it) },
         "sub contractors" to { parseSubcontractors(it) },
         "former people" to { parseFormerPeople(it) },
-        "variations a number is checked against" to { parseVariationDocuments(it) },
+        "variations" to { parseVariationDocuments(it) },
     )
 
     @Test fun aListThatFeedsNoFigureKeepsEveryOtherRecord() = runBlocking {
