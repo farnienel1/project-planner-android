@@ -465,7 +465,8 @@ internal fun ToolboxLibraryContent(
 
 /**
  * The rulebook's talks with its search, chips, count and headings: "View Library" on the issue form and the Library tab
- * draw the same list. [end] is what each talk's card ends with; a tap on the card is [onOpen]. Every tag starts with [tag].
+ * draw the same list. [belowChips] is the tab's own button under the chips; [end] is what each talk's card ends with; a
+ * tap on the card is [onOpen]. Every tag starts with [tag].
  */
 internal fun LazyListScope.toolboxLibraryItems(
     library: ToolboxTalkPicker,
@@ -476,10 +477,12 @@ internal fun LazyListScope.toolboxLibraryItems(
     onSearch: (String) -> Unit,
     onTrade: (String?) -> Unit,
     onOpen: (ToolboxPickerTalk) -> Unit,
+    belowChips: (@Composable () -> Unit)? = null,
     end: @Composable (ToolboxPickerTalk) -> Unit,
 ) {
     item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", onSearch) }
     item(key = "$tag.trade") { ChipRow(library.trades, trade, "$tag.trade", onTrade) }
+    belowChips?.let { item { it() } }
     if (incomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "$tag.incomplete") }
     item {
         Text(
