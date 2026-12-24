@@ -93,6 +93,7 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedPills
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -704,7 +705,7 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
  */
 @Composable
 private fun InitialsAvatar(name: String, size: Dp) {
-    val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+    val initials = nameInitials(name)
     val fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }
     Box(Modifier.size(size).clip(CircleShape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
         // The line height is fixed too: the theme's grows with the text size and would not fit the circle.
@@ -826,6 +827,7 @@ internal fun WizardHoursSheetHost(sheet: WizardHoursSheet) {
             onKeepBreak = sheet::keepBreak,
             onPayFullDay = sheet::payFullDay,
             onGoBack = sheet::goBack,
+            onCloseRefusal = sheet::closeRefusal,
         ),
     )
 }

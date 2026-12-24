@@ -705,6 +705,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
     ui.offlineMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("jobForm.offline")) }
     }
+    // Why Save is grey: the rulebook's one message for an edit (`jobFormRequiredProgress`'s `firstError`), as under Create.
+    ui.requiredMessage?.takeIf { ui.offlineMessage == null }?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("jobForm.saveHint")) }
+    }
     item { SectionHeader(stringResource(R.string.job_form_section_project)) }
     item {
         FormCard {

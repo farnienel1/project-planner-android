@@ -97,6 +97,18 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.createHint").assertIsDisplayed().assertTextEquals("Fill the 7 required fields to continue")
     }
 
+    /** Edit job: a greyed Save says why, in the rulebook's words, as Create does. */
+    @Test fun anUnfinishedEditSaysWhySaveIsGrey() {
+        show(ready(creating = false, input = filled.copy(siteName = "")).copy(requiredMessage = "Fill the required fields to continue"))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.saveHint"))
+        rule.onNodeWithTag("jobForm.saveHint").assertIsDisplayed().assertTextEquals("Fill the required fields to continue")
+    }
+
+    @Test fun aFinishedEditHasNoHint() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.saveHint").assertDoesNotExist()
+    }
+
     @Test fun editShowsTheRulebooksDuration() {
         show(ready(creating = false))
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.editDuration"))

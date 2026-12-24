@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,11 +34,14 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -71,6 +76,7 @@ import us.projectplanner.android.data.OrgSettingsSave
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.settings.CardDivider
@@ -192,6 +198,7 @@ internal fun OrgSettingsEditContent(
     var askCancel by rememberSaveable { mutableStateOf(false) }
     // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
     var picking by rememberSaveable { mutableStateOf(false) }
+    var askItem by rememberSaveable { mutableStateOf(false) }
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         if (section == OrgSection.Warnings && picking) {
             BackHandler { picking = false }
@@ -227,6 +234,14 @@ internal fun OrgSettingsEditContent(
                 title = stringResource(section.titleRes()),
                 tag = tag,
                 onBack = back,
+                actions = {
+                    if (section == OrgSection.Schedule && edit.saving == null) {
+                        OnNavyCircleButton(
+                            36.dp, "$tag.addItem", onClick = { actions.newItem(""); askItem = true },
+                            label = stringResource(R.string.org_edit_add_item_title), glyph = Icons.Rounded.Add,
+                        )
+                    }
+                },
             ) {
                 when (section) {
                     OrgSection.Company -> companyPage(edit, base, actions, tag, settings.logoUrl)
@@ -264,6 +279,25 @@ internal fun OrgSettingsEditContent(
             },
         )
     }
+    if (askItem) {
+        val close = { askItem = false; actions.newItem("") }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(stringResource(R.string.org_edit_add_item_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.org_edit_add_item_message), modifier = Modifier.padding(bottom = 12.dp).testTag("$tag.addItemMessage"))
+                    EditField(stringResource(R.string.org_edit_new_item), edit.newItem, "$tag.newItem", enabled = true, padded = false, onChange = actions.newItem)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { askItem = false; actions.addItem() }, enabled = edit.newItem.isNotBlank(), modifier = Modifier.testTag("$tag.add")) {
+                    Text(stringResource(R.string.org_edit_add))
+                }
+            },
+            dismissButton = { TextButton(onClick = close, modifier = Modifier.testTag("$tag.addItemCancel")) { Text(stringResource(R.string.org_edit_cancel)) } },
+        )
+    }
     if (askSchedule) ScheduleHoursDialog(edit, actions, tag, onDismiss = { askSchedule = false })
     if (askCancel) {
         AlertDialog(
@@ -285,7 +319,7 @@ internal fun OrgSection.titleRes(): Int = when (this) {
     OrgSection.Currency -> R.string.org_currency
     OrgSection.Hours -> R.string.org_working_hours
     OrgSection.Leave -> R.string.org_annual_leave
-    OrgSection.Schedule -> R.string.org_schedule_options
+    OrgSection.Schedule -> R.string.org_schedule_section
     OrgSection.Warnings -> R.string.org_warnings
     OrgSection.CutOff -> R.string.org_material_cut_off
     OrgSection.PayRuns -> R.string.org_payment_runs
@@ -421,10 +455,19 @@ private fun LazyListScope.currencyPage(edit: OrgEditState, base: OrgSettingsEdit
 
 // MARK: Schedule options
 
+/** iOS `MyScheduleGeneralOptionsView`: the intro, the three standard options, then the company's own ones. "+" is in the bar. */
 private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
     val d = edit.schedule ?: base.scheduleOptions
     val enabled = edit.saving == null
-    item { GroupTitle(stringResource(R.string.org_schedule_section)) }
+    item {
+        SettingsCard(Modifier.padding(top = 16.dp)) {
+            Text(
+                stringResource(R.string.org_schedule_intro), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.intro"),
+            )
+        }
+    }
+    item { GroupTitle(stringResource(R.string.org_schedule_additional)) }
     item {
         SettingsCard {
             SwitchRow(stringResource(R.string.org_edit_office), d.showOffice, "$tag.office", enabled) { actions.schedule(d.copy(showOffice = it)) }
@@ -432,21 +475,22 @@ private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEdit
             SwitchRow(stringResource(R.string.org_edit_wfh), d.showWorkingFromHome, "$tag.wfh", enabled) { actions.schedule(d.copy(showWorkingFromHome = it)) }
             CardDivider()
             SwitchRow(stringResource(R.string.org_edit_site_survey), d.showSiteSurvey, "$tag.siteSurvey", enabled) { actions.schedule(d.copy(showSiteSurvey = it)) }
-            d.customItems.forEachIndexed { index, item ->
-                CardDivider()
-                SwitchRow(item, d.customItemEnabled[item] ?: true, "$tag.custom.$index", enabled) { actions.schedule(d.copy(customItemEnabled = d.customItemEnabled + (item to it))) }
-                TextButton(onClick = { actions.removeItem(item) }, enabled = enabled, modifier = Modifier.padding(start = 8.dp).testTag("$tag.custom.$index.remove")) {
-                    Text(stringResource(R.string.org_edit_remove), color = PPInk.RedText)
-                }
-            }
         }
     }
+    if (d.customItems.isEmpty()) return
+    item { GroupTitle(stringResource(R.string.org_schedule_custom)) }
     item {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { EditField(stringResource(R.string.org_edit_new_item), edit.newItem, "$tag.newItem", enabled, padded = false, onChange = actions.newItem) }
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = actions.addItem, enabled = enabled && edit.newItem.isNotBlank(), modifier = Modifier.testTag("$tag.add")) {
-                Text(stringResource(R.string.org_edit_add))
+        SettingsCard {
+            d.customItems.forEachIndexed { index, item ->
+                if (index > 0) CardDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        SwitchRow(item, d.customItemEnabled[item] ?: true, "$tag.custom.$index", enabled) { actions.schedule(d.copy(customItemEnabled = d.customItemEnabled + (item to it))) }
+                    }
+                    IconButton(onClick = { actions.removeItem(item) }, enabled = enabled, modifier = Modifier.padding(end = 6.dp).testTag("$tag.custom.$index.remove")) {
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.org_edit_remove_item, item), tint = PPInk.RedText)
+                    }
+                }
             }
         }
     }

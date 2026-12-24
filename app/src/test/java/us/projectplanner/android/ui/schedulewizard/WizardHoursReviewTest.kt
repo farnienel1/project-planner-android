@@ -1,0 +1,131 @@
+package us.projectplanner.android.ui.schedulewizard
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.ScheduleHoursChoice
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.booking.EditorMessage
+
+/**
+ * The hours sheet as ⚙ on a timesheet's labour line opens it (iOS `TimesheetPayrollLineEditHoursSheet`), with the packed
+ * script's recorded answers ([SCHEDULE_WIZARD_ANSWERS]) for 07:30 to 16:00 on Mon 14 Dec 2026.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class WizardHoursReviewTest {
+    private val day = "2026-12-14"
+    private val recorded = SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS
+
+    /** The recorded question of [function] for these hours with their break removed, asked for 16:00 to 16:00. */
+    private fun sameTimes(function: String): String {
+        val hours = """"workStartTime":"07:30","workEndTime":"16:00""""
+        return recorded.keys.first { it.startsWith("$function ") && day in it && """$hours,"isBreakRemoved":true,"otMultiplierOverride":null""" in it }
+            .replace(hours, """"workStartTime":"16:00","workEndTime":"16:00"""")
+    }
+    private val sameTimesHours = """{"totalPaidHours":8.5,"standardHours":8.5,"outsideHours":0,"outsideMultiplier":1.5,"workedHours":8.5,"unpaidBreakHours":0,"segments":[{"kind":"standardWindow","clockStart":"07:30","clockEnd":"16:00","baseHours":8.5,"multiplier":1,"paidHours":8.5,"workedHours":8.5}],"standardPartDayHours":8,"overtimePartDayHours":8}"""
+    private val answers = recorded + mapOf(
+        // What the page shows for 16:00 to 16:00 (node, rulebook 1.167.0).
+        sameTimes("payrollHoursResult") to sameTimesHours,
+        "payrollMultipliedHours [$sameTimesHours]" to "null",
+        sameTimes("bookingHoursBreakdownDays") to "null",
+        // `customHoursTimesError(…, { allowOvernight: true })` (node, rulebook 1.167.0).
+        """customHoursTimesError ["07:30","16:00",{"allowOvernight":true}]""" to "null",
+        """customHoursTimesError ["16:00","16:00",{"allowOvernight":true}]""" to "\"Enter a start and a finish time that are different.\"",
+    )
+    private val policy: JsonObject = answers.keys.first { it.startsWith("unpaidBreakAppliesOnDay ") && day in it }.substringAfter(' ').let { Json.parseToJsonElement(it).jsonArray[0].jsonObject }
+
+    private inner class Recorded : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        private fun answer(key: String): RuleAnswer = answers[key]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer(key)
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer("$function $args")
+        override suspend fun batch(calls: List<RuleCall>) = calls.map { answer((if (it.constant) "#" else "") + "${it.function} ${it.args}") }
+    }
+
+    private val priced = mutableListOf<ScheduleHoursChoice>()
+    private val saved = mutableListOf<ScheduleHoursChoice>()
+    private val closed = mutableListOf<ScheduleHoursChoice?>()
+
+    private fun CoroutineScope.sheet(
+        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), save: (ScheduleHoursChoice) -> String? = { null },
+    ) = WizardHoursSheet(
+        Recorded(), "Europe/London", this,
+        WizardHoursSheetInput(
+            listOf(day), mapOf(day to policy), policy, JsonObject(emptyMap()), emptyList(), "CUSTOM_HOURS", "07:30" to "16:00",
+            initial = ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "16:00", breakRemoved = breakRemoved, rate = null), personName = null,
+            review = HoursReview("Mon 14 Dec · J-1", "Saving changes the booking itself.", overtimeLine, amount = { priced += it; amount }, save = { saved += it; save(it) }),
+        ),
+    ) { closed += it }
+
+    private suspend fun WizardHoursSheet.shown() = ui.first { !it.loading }
+
+    @Test fun aStandardLineShowsItsBreakAndWhatTheBookingWouldPay() = runTest(UnconfinedTestDispatcher()) {
+        val ui = backgroundScope.sheet().shown()
+        assertEquals(listOf("Mon 14 Dec · J-1", "Saving changes the booking itself.", "£255.00", null, false), ui.review!!.run { listOf(subtitle, note, amount, refusal, saving) })
+        assertNull("not a new booking", ui.create)
+        assertNull("the button says Save to booking, with no hours", ui.saveLabel)
+        assertNotNull(ui.breakCard)
+        assertNull("its rate is the overtime line's to change", ui.rateCard)
+        assertEquals(ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "16:00", breakRemoved = true, rate = null), priced.last())
+    }
+
+    @Test fun anOvertimeLineShowsItsRateAndNoBreak() = runTest(UnconfinedTestDispatcher()) {
+        val ui = backgroundScope.sheet(overtimeLine = true).shown()
+        assertNull(ui.breakCard)
+        assertNotNull(ui.rateCard)
+    }
+
+    @Test fun hoursThatCannotBeSavedShowNoAmount() = runTest(UnconfinedTestDispatcher()) {
+        assertNull(backgroundScope.sheet(amount = Answered(null)).shown().review!!.amount)
+        assertTrue("no rulebook answer", backgroundScope.sheet(amount = null).shown().rulesUnavailable)
+    }
+
+    @Test fun aRefusedSaveKeepsTheSheetOpenAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {
+        var answer: String? = "You can't change this booking from the timesheet."
+        val sheet = backgroundScope.sheet(save = { answer })
+        sheet.shown()
+        sheet.save()
+        advanceUntilIdle()
+        assertEquals(answer, sheet.ui.value.review!!.refusal)
+        assertTrue(closed.isEmpty())
+        sheet.closeRefusal()
+        assertNull(sheet.ui.value.review!!.refusal)
+
+        answer = null
+        sheet.save()
+        advanceUntilIdle()
+        assertEquals(List(2) { ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "16:00", breakRemoved = true, rate = null) }, saved)
+        assertEquals(saved.last(), closed.single())
+    }
+
+    @Test fun timesTheRulebookRefusesAreNotSaved() = runTest(UnconfinedTestDispatcher()) {
+        val sheet = backgroundScope.sheet()
+        sheet.shown()
+        sheet.setStart(16 * 60)
+        sheet.save()
+        advanceUntilIdle()
+        assertEquals(EditorMessage.Text("Enter a start and a finish time that are different."), sheet.ui.value.error)
+        assertTrue(saved.isEmpty() && closed.isEmpty())
+        sheet.cancel()
+        assertEquals(listOf<ScheduleHoursChoice?>(null), closed)
+    }
+}

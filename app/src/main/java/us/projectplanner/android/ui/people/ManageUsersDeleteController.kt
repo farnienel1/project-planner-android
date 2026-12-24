@@ -36,7 +36,7 @@ data class RowDeleteTarget(val id: String, val name: String)
 
 /**
  * Manage users' row Delete (parity A55, known issue #250). Every decision is the rulebook's: whether the row offers
- * Delete is [EditUserState.Ready.deleteAllowed], `userDeleteRefusal` alone (iOS `userStore.canDeleteUser(user)`, which
+ * Delete is [EditUserState.Ready.deleteAllowed], `userDeleteRefusal` (iOS `userStore.canDeleteUser(user)`, which
  * asks the same rule), and the delete is [UserDeleting]
  * (`UserDeleter`: `userDeleteRefusal`, `lineManagerChangeBlock`, `userDeleteWrites`, `formerPersonRecordFields`; iOS
  * `UserStore.deleteUser`). Online only, as iOS (`smartCache.isOnline`).

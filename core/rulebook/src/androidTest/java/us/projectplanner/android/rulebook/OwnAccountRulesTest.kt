@@ -21,6 +21,14 @@ import org.junit.runner.RunWith
 class OwnAccountRulesTest {
     private val engine get() = TestEngine.engine
 
+    /** As iOS `PlannerUIInitials.from`: a single word gives its first two letters (known issue #167). */
+    @Test fun initialsAreTwoWordsLettersOrOneWordsFirstTwo() = runTest {
+        assertEquals(
+            mapOf("Ann Marie Lee" to "AM", "Madonna" to "MA", " " to "?"),
+            engine.nameInitials(listOf("Ann Marie Lee", "Madonna", " ", "Madonna")),
+        )
+    }
+
     @Test fun aNewMobileNumberIsTheOnlyFieldSet() = runTest {
         val before = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700"), "firstName" to JsonPrimitive("Ann")))
         val answer = engine.userProfileWriteFields(before, JsonObject(mapOf("mobileNumber" to JsonPrimitive("0712"))))

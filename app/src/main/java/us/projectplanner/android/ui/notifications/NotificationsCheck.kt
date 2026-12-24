@@ -113,7 +113,7 @@ data class PushCheckUi(
 
 /**
  * What the card shows: the permission (null while it is read), what "Open notification settings" does, and the push
- * rows ([push]; null leaves them out, as before A15) with "Send test notification" and "Check again".
+ * rows ([push]; null leaves them out, for a test of the rest) with "Send test notification" and "Check again".
  */
 data class NotificationsCheckUi(
     val permission: NotificationPermission?,
@@ -176,7 +176,7 @@ internal fun pushTestText(result: PushTestResult?): Pair<Int, List<String>>? = w
  * No, red), "Last saved" ([lastSavedText]), "Send test notification" and "Check again" side by side with the test's result under them, "Open
  * notification settings" when the permission is off (iOS shows its button only for `.denied`), and iOS's footer under
  * the card. Not shown: "Apple registration" (Android has no separate step: Firebase gives the token itself). Without the push rows ([push]
- * null) one "later update" line stands in for them.
+ * null) only "Permission" is shown.
  */
 @Composable
 internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
@@ -267,15 +267,6 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("notificationsCheck.result"),
                 )
             }
-        }
-        if (check.push == null) {
-            CardDivider()
-            Text(
-                stringResource(R.string.notifications_check_later),
-                style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink2,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("notificationsCheck.comingLater"),
-            )
         }
         if (check.permission == NotificationPermission.TurnedOff) {
             TextButton(

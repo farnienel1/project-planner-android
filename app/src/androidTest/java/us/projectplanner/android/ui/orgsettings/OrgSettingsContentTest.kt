@@ -145,6 +145,19 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("Sunday: Same as Saturday", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** An admin gets this read-only page only when the rulebook gave its editor nothing to start from, and is told so. */
+    @Test fun anAdminWhoCannotEditIsToldWhyAndNobodyElseIs() {
+        var mayEdit by mutableStateOf<Boolean?>(true)
+        rule.setContent { OrgSettingsPageContent(OrgSection.Company, AccountLoad.Ready(settings), onBack = {}, mayEdit = mayEdit) }
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        mayEdit = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertDoesNotExist()
+        mayEdit = null
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertDoesNotExist()
+    }
+
     @Test fun nobodyButAnAdminSeesTheWorkingHoursHistory() {
         rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = false) }
         rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.sunday"))
@@ -234,8 +247,8 @@ class OrgSettingsContentTest {
             OrgSettingsEditContent(OrgSection.Schedule, withHistory.copy(edit = base), OrgEditState(mayEdit = true), OrgEditActions(schedule = { picked += it }), onBack = {})
         }
         rule.onNodeWithTag("orgSettings.schedule.office").assertIsNamedSwitch("Office").assertIsOn()
-        rule.onNodeWithTag("orgSettings.schedule.wfh").assertIsNamedSwitch("Working from home")
-        rule.onNodeWithTag("orgSettings.schedule.siteSurvey").assertIsNamedSwitch("Site survey")
+        rule.onNodeWithTag("orgSettings.schedule.wfh").assertIsNamedSwitch("Working From Home")
+        rule.onNodeWithTag("orgSettings.schedule.siteSurvey").assertIsNamedSwitch("Site Survey")
         rule.onNodeWithText("Office", useUnmergedTree = true).performClick()
         assertEquals(listOf(false), picked.map { it.showOffice })
         rule.assertNoUnnamedToggles()
@@ -532,14 +545,43 @@ class OrgSettingsContentTest {
 
     @Test fun theScheduleOptionsFitEveryPhone() = rule.showUnderEachCondition(content = {
         val options = ScheduleOptionsDraft(customItems = listOf("Collecting materials from the yard"))
-        OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase.copy(scheduleOptions = options)), OrgEditState(mayEdit = true, newItem = "Training"), OrgEditActions(), onBack = {})
+        OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase.copy(scheduleOptions = options)), OrgEditState(mayEdit = true), OrgEditActions(), onBack = {})
     }) {
-        listOf("office", "wfh", "siteSurvey", "custom.0", "custom.0.remove", "newItem", "add").forEach { name ->
+        rule.onNodeWithTag("orgSettings.schedule.addItem").assertUsable()
+        listOf("intro", "office", "wfh", "siteSurvey", "custom.0", "custom.0.remove").forEach { name ->
             val tag = "orgSettings.schedule.$name"
             rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasTestTag(tag))
             rule.onNodeWithTag(tag).assertUsable()
-            if (name != "newItem") rule.assertTextsNotCut(tag)
+            if (name != "custom.0.remove") rule.assertTextsNotCut(tag)
         }
+    }
+
+    /** iOS `MyScheduleGeneralOptionsView`: "+" opens "Add My Schedule Item"; Cancel forgets the name, Add hands it over. */
+    @Test fun aScheduleItemIsAddedThroughThePopUp() {
+        var state by mutableStateOf(OrgEditState(mayEdit = true))
+        var added = 0
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Schedule, settings.copy(edit = leaveBase), state,
+                OrgEditActions(newItem = { state = state.copy(newItem = it) }, addItem = { added++ }), onBack = {},
+            )
+        }
+        rule.onNodeWithText("My Schedule: Add or remove admin/manager", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("CUSTOM ITEMS").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.schedule.newItem").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.schedule.addItem").performClick()
+        rule.onNodeWithText("Create an extra booking option for admin/manager My Schedule.").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.schedule.add").assertIsNotEnabled()
+        rule.onNodeWithTag("orgSettings.schedule.newItem").performTextReplacement("Yard")
+        rule.onNodeWithTag("orgSettings.schedule.addItemCancel").performClick()
+        assertEquals("", state.newItem)
+        assertEquals(0, added)
+        rule.onNodeWithTag("orgSettings.schedule.addItem").performClick()
+        rule.onNodeWithTag("orgSettings.schedule.newItem").performTextReplacement("Training")
+        rule.onNodeWithTag("orgSettings.schedule.add").performClick()
+        assertEquals(1, added)
+        assertEquals("Training", state.newItem)
+        rule.onNodeWithTag("orgSettings.schedule.newItem").assertDoesNotExist()
     }
 
     @Test fun theCutOffTimeIsChosenFromTheList() {

@@ -88,8 +88,6 @@ object Routes {
     const val JOB_TASKS = "jobTasks"
     /** A job's Site Location page: args `id` and `kind`. */
     const val JOB_LOCATION = "jobLocation"
-    /** A job's Manage section not built on Android yet: args `id`, `kind` and `section` (a `JobTile` name). */
-    const val JOB_SECTION = "jobSection"
     /** A task's page: arg `id`. */
     const val TASK = "task"
     /** One deadline of a job: args `id`, `kind` and `deadline`. */
@@ -206,7 +204,7 @@ sealed interface MenuTarget {
     /** "Edit main menu bar": the bar's icons jiggle and can be dragged (iOS `.mainMenuEditTabBar`). */
     data object EditTabBar : MenuTarget
 
-    /** "Reset password": Firebase Auth's reset email to the signed-in address (iOS `.mainMenuResetPassword`). */
+    /** "Reset password": the reset email to the signed-in address (iOS `.mainMenuResetPassword`). */
     data object ResetPassword : MenuTarget
 
     /** "Sign out": the app's sign-out question (iOS `.mainMenuSignOut`). */

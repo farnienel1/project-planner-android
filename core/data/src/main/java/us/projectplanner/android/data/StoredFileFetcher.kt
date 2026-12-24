@@ -40,9 +40,10 @@ sealed interface FetchOutcome {
     /**
      * The file, downloaded into the viewer's temporary folder (the caller deletes it on close). [name] is the last part
      * of the link's decoded path (its extension is the file's, when it has one); [contentType] is what the rulebook's
-     * `detectUploadContentType` reads in its first bytes (null: a kind it does not know).
+     * `detectUploadContentType` reads in its first bytes (null: a kind it does not know). [serverType] is the content type
+     * the file server gave, if any.
      */
-    data class Fetched(val file: File, val name: String, val contentType: String?) : FetchOutcome
+    data class Fetched(val file: File, val name: String, val contentType: String?, val serverType: String? = null) : FetchOutcome
 
     /** The server answered [code] (not 2xx). Nothing is kept. */
     data class HttpStatus(val code: Int) : FetchOutcome
@@ -185,7 +186,8 @@ class StoredFileFetcher(
             return FetchOutcome.HttpStatus(answer.status)
         }
         if (!target.exists()) target.createNewFile()
-        // The kind for Share comes from the file's own first bytes, as the rulebook reads an upload's.
+        val serverType = answer.mimeType
+        // An image's kind comes from the file's own first bytes, as the rulebook reads an upload's (a Word file's reads "zip").
         val head = try {
             target.inputStream().use { input -> ByteArray(HEAD_BYTES).let { it.copyOf(input.read(it).coerceAtLeast(0)) } }
         } catch (e: IOException) {
@@ -206,7 +208,7 @@ class StoredFileFetcher(
             }
             answer.value
         }
-        return FetchOutcome.Fetched(target, nameOf(url), contentType)
+        return FetchOutcome.Fetched(target, nameOf(url), contentType, serverType)
     }
 
     companion object {

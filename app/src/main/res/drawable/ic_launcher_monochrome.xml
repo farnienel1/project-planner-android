@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon in one colour, for Android 13's themed icons: ic_launcher_foreground's shapes with the tick cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M508,796h116a12,12 0,0 1 12,12v256a12,12 0,0 1 -12,12h-116a12,12 0,0 1 -12,-12v-256a12,12 0,0 1 12,-12z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M710,636h116a12,12 0,0 1 12,12v416a12,12 0,0 1 -12,12h-116a12,12 0,0 1 -12,-12v-416a12,12 0,0 1 12,-12z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M912,476h116a12,12 0,0 1 12,12v576a12,12 0,0 1 -12,12h-116a12,12 0,0 1 -12,-12v-576a12,12 0,0 1 12,-12zM933.8,728.2L955.4,749.8L1007.6,688.8A11,11 0,0 1 1024.4,703.2L964.4,773.2A11,11 0,0 1 948.2,773.8L918.2,743.8A11,11 0,0 1 933.8,728.2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M463,1076h610a7,7 0,0 1 7,7a7,7 0,0 1 -7,7h-610a7,7 0,0 1 -7,-7a7,7 0,0 1 7,-7z" />
+</vector>

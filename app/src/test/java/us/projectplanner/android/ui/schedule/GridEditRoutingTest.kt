@@ -111,4 +111,12 @@ class GridEditRoutingTest {
         assertFalse(GridEditRouting.mayBookPeople(false))
         assertFalse(GridEditRouting.mayBookPeople(null))
     }
+
+    @Test fun thePageSaysSoWhenTheRulebookHadNoAnswerAboutBooking() {
+        assertTrue(GridEditRouting.bookingUnanswered(viewerLoading = false, people = null, sub = null))
+        assertTrue(GridEditRouting.bookingUnanswered(viewerLoading = false, people = true, sub = null))
+        // A no is an answer, and a viewer still loading is not a failure.
+        assertFalse(GridEditRouting.bookingUnanswered(viewerLoading = false, people = false, sub = false))
+        assertFalse(GridEditRouting.bookingUnanswered(viewerLoading = true, people = null, sub = null))
+    }
 }

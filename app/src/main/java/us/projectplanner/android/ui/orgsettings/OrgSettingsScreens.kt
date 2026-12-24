@@ -483,7 +483,7 @@ internal fun OrgSettingsPageContent(
             OrgSection.Currency -> R.string.org_currency
             OrgSection.Hours -> R.string.org_working_hours
             OrgSection.Leave -> R.string.org_annual_leave
-            OrgSection.Schedule -> R.string.org_schedule_options
+            OrgSection.Schedule -> R.string.org_schedule_section
             OrgSection.Warnings -> R.string.org_warnings
             OrgSection.CutOff -> R.string.org_material_cut_off
             OrgSection.PayRuns -> R.string.org_payment_runs
@@ -499,6 +499,10 @@ internal fun OrgSettingsPageContent(
         plainBar = section != OrgSection.Warnings,
     ) {
         stateItems(settings.asPageState(), tag) { s ->
+            // An admin sees this page only when its editor's starting values have no rulebook answer: why nothing can be pressed.
+            if (mayEdit == true && !editable(section, s, OrgEditState(mayEdit = true))) {
+                item { SettingsFooter(stringResource(R.string.engine_failed), "$tag.editUnavailable") }
+            }
             when (section) {
                 OrgSection.Company -> item {
                     SettingsCard {
@@ -559,7 +563,6 @@ internal fun OrgSettingsPageContent(
                 OrgSection.Leave -> {
                     val l = s.leave
                     item { SettingsFooter(stringResource(R.string.org_leave_applies)) }
-                    item { SettingsFooter(stringResource(R.string.org_leave_elsewhere)) }
                     item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
                     item { SettingsCard { ValueRow(stringResource(R.string.org_leave_days_per_year), stringResource(R.string.org_leave_days_value, oneDecimalText(l.daysPerYear)), "$tag.days") } }
                     item { GroupTitle(stringResource(R.string.org_leave_year)) }
