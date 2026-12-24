@@ -139,6 +139,11 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val vm: PayViewModel = hiltViewModel()
     vm.open(session, shared)
     val person = page.arg("person") ?: session.uid
+    // The booking download reaches back to the first day of the timesheet or overtime on screen (iOS
+    // `PayInputsLoad.ensurePeriodBookings` → `noteScheduleNeedsDate`): an operative's jobs are read from the bookings
+    // held (`jobQueryPlan`), so an earlier day's job would have no number or name on the sheet they sign.
+    val periodStart = page.arg("start").takeIf { page.route == Routes.OVERTIME_LINES || (page.route == Routes.TIMESHEET && person == session.uid) }
+    LaunchedEffect(periodStart) { if (!periodStart.isNullOrBlank()) shared.need("pay", listOf(periodStart)) }
     // A range of one kind: overtime lines, else the price work / expenses list (iOS `OvertimeLinesView`, `PayeClaimsRangeView`).
     val openRange = { kind: String, start: String, end: String ->
         if (kind == "overtime") nav.open(Routes.OVERTIME_LINES, "person" to person, "start" to start, "end" to end)
