@@ -105,6 +105,7 @@ internal class LeaveWarningRows(private val engine: RulebookEngine, private val 
                 title = row.text("title") ?: return null,
                 message = row.text("message") ?: return null,
                 severity = row.text("severity"),
+                rule = row,
             )
         }
     }

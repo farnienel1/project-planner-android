@@ -73,9 +73,9 @@ class UnbookedWarningRowsTest {
         val listed = rows(engine())!!
         assertEquals(
             listOf(
-                NoticeRow("unbooked-2026-12-15-u-ada", NoticeRow.UNBOOKED, "2026-12-15", "", "Ada Booked is missing 8h on Tuesday 15 December.", severity = "high"),
-                NoticeRow("unbooked-2026-12-15-u-bob", NoticeRow.UNBOOKED, "2026-12-15", "", "Bob Free is missing 8h on Tuesday 15 December.", severity = "high"),
-                NoticeRow("unbooked-2026-12-16-u-bob", NoticeRow.UNBOOKED, "2026-12-16", "", "Bob Free is missing 8h on Wednesday 16 December.", severity = "high"),
+                NoticeRow("unbooked-2026-12-15-u-ada", NoticeRow.UNBOOKED, "2026-12-15", "", "Ada Booked is missing 8h on Tuesday 15 December.", severity = "high", rule = nodeRows[0].jsonObject),
+                NoticeRow("unbooked-2026-12-15-u-bob", NoticeRow.UNBOOKED, "2026-12-15", "", "Bob Free is missing 8h on Tuesday 15 December.", severity = "high", rule = nodeRows[1].jsonObject),
+                NoticeRow("unbooked-2026-12-16-u-bob", NoticeRow.UNBOOKED, "2026-12-16", "", "Bob Free is missing 8h on Wednesday 16 December.", severity = "high", rule = nodeRows[2].jsonObject),
             ),
             listed,
         )

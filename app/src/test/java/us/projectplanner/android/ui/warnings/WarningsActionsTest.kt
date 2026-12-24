@@ -38,6 +38,16 @@ class WarningsActionsTest {
         assertEquals(WarningsMessageKind.ONLINE_ONLY, WarningsActions.unapproveMessage(ClashApprovalResult.OnlineOnly))
     }
 
+    /** Any refusal or failure is the rulebook's `WARNING_DISMISS_COPY.failed`, as web. */
+    @Test fun dismissSaysTheRulebooksWords() {
+        assertNull(WarningsActions.dismissMessage(ClashApprovalResult.Saved))
+        assertEquals(WarningsMessageKind.DISMISS_FAILED, WarningsActions.dismissMessage(ClashApprovalResult.NotAllowed))
+        assertEquals(WarningsMessageKind.DISMISS_FAILED, WarningsActions.dismissMessage(ClashApprovalResult.Failed("x", "permission-denied")))
+        assertEquals(WarningsMessageKind.ONLINE_ONLY, WarningsActions.dismissMessage(ClashApprovalResult.OnlineOnly))
+        assertEquals(WarningsMessageKind.RULES_UNAVAILABLE, WarningsActions.dismissMessage(ClashApprovalResult.RulesUnavailable))
+        assertEquals(WarningsMessageKind.PENDING_SYNC, WarningsActions.dismissMessage(ClashApprovalResult.PendingSync))
+    }
+
 
 
     private class Canned(private val answers: Boolean = true) : RulebookEngine {

@@ -1,0 +1,123 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+
+/**
+ * The page's cards ([WarningCards]): what each rule row becomes, which cards may be dismissed, and what a missing answer
+ * leaves. The stand-in answers with what node gave from the packed script for the same rows (`warningCard`,
+ * `warningDismissRequest`, `unbookedWarningDays`, `WARNING_DISMISS_COPY`); the real engine is checked on the emulator
+ * (`WarningCardRulesTest`, `ScheduleDataTest.theCardsAndTheirDismissAreTheRulebooks`).
+ */
+class WarningCardsTest {
+    private fun row(kind: String, key: String, dayKey: String, rule: String) =
+        NoticeRow(key, kind, dayKey, "title", "message", rule = Json.parseToJsonElement(rule).jsonObject)
+
+    private val ada = row(NoticeRow.UNBOOKED, "unbooked-2026-12-15-u-ada", "2026-12-15", """{"id":"unbooked-2026-12-15-u-ada","dayKey":"2026-12-15"}""")
+    private val bob = row(NoticeRow.UNBOOKED, "unbooked-2026-12-15-u-bob", "2026-12-15", """{"id":"unbooked-2026-12-15-u-bob","dayKey":"2026-12-15"}""")
+    private val leave = row(NoticeRow.LEAVE, "leave-clash-2026-11-17-u-sam-L2", "2026-11-17", """{"id":"leave-clash-2026-11-17-u-sam-L2","dayKey":"2026-11-17"}""")
+    private val expired = row(NoticeRow.QUALIFICATION, "qual-op1-cscs", "2026-12-05", """{"id":"qual-op1-cscs","operativeId":"op1","qualificationId":"cscs","dayKey":"2026-12-05","daysUntilExpiry":-3}""")
+    private val expiring = row(NoticeRow.QUALIFICATION, "qual-op2-ipaf", "2026-12-20", """{"id":"qual-op2-ipaf","operativeId":"op2","qualificationId":"ipaf","dayKey":"2026-12-20","daysUntilExpiry":3}""")
+    private val clash = ClashCard("b1|b2", "operative", "2026-12-08", "Ollie Op", emptyList())
+
+    /** Node's `WARNING_DISMISS_COPY`. */
+    private val dismissCopy = Json.parseToJsonElement(
+        """{"title":"Dismiss this warning?","body":"Are you sure you would like to dismiss this warning? Any warnings that are dismissed will not reappear again.","notice":"All admins will get a notification with who dismissed it and what was dismissed. It also appears in the notification centre on Home.","confirm":"Dismiss permanently","confirming":"Dismissing…","cancel":"Keep warning","button":"Dismiss","failed":"Could not dismiss this warning. Try again."}""",
+    )
+
+    private val asked = mutableListOf<JsonObject>()
+
+    private fun card(input: JsonObject): JsonElement {
+        asked += input
+        return when (val kind = input.getValue("kind").jsonPrimitive.content) {
+            "leave" -> Json.parseToJsonElement("""{"kind":"leave","title":"Booked during annual leave","severity":"high","severityLabel":"HIGH","sentence":[{"text":"Sam Twologins is booked.","strong":false}],"people":[{"id":null,"name":"Sam Twologins","subtitle":"Full day annual leave · 17 November 2026","badge":null}],"lines":[[{"text":"Yard","strong":true},{"text":" 07:30–16:00 overlaps leave 07:30–16:00","strong":false}]],"note":null,"bookLabel":null,"dismissible":true}""")
+            "qualification" -> {
+                val gone = input.getValue("row").jsonObject.getValue("daysUntilExpiry").jsonPrimitive.content.toInt() < 0
+                Json.parseToJsonElement("""{"kind":"qualification","title":"${if (gone) "Qualification expired" else "Qualification expiry"}","severity":"low","severityLabel":"LOW","sentence":[{"text":"CSCS","strong":false}],"people":[],"lines":[],"note":${if (gone) "\"Dismissing hides this on web and iOS until a new expiry date is saved.\"" else "null"},"dismissible":$gone}""")
+            }
+            else -> error("not asked for $kind")
+        }
+    }
+
+    private val answers: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "unbookedWarningDays" to { a ->
+            assertEquals(listOf(ada.rule, bob.rule), (a[0] as JsonArray).toList())
+            Json.parseToJsonElement("""[{"dayKey":"2026-12-15","people":[{"id":"unbooked-2026-12-15-u-ada"},{"id":"unbooked-2026-12-15-u-bob"}],"card":{"kind":"unbooked","title":"Unbooked labour","severity":"high","severityLabel":"HIGH","sentence":[{"text":"2 people are not booked on ","strong":false},{"text":"15 December 2026","strong":true},{"text":".","strong":false}],"people":[{"id":"unbooked-2026-12-15-u-ada","name":"Ada Booked","subtitle":"Unbooked labour","badge":"−8h"},{"id":"unbooked-2026-12-15-u-bob","name":"Bob Free","subtitle":"Unbooked labour","badge":"−3.5h"}],"lines":[],"note":null,"bookLabel":"Book labour for this day","dismissible":true},"dismiss":{"kind":"unbooked","label":"Unbooked labour","keys":["unbooked-2026-12-15-u-ada","unbooked-2026-12-15-u-bob"],"title":"Unbooked labour","detail":"Unbooked labour on Tue 15 Dec 2026: Ada Booked, Bob Free. 2 people are not booked."}}]""")
+        },
+        "warningCard" to { a -> card(a[0].jsonObject) },
+        "warningDismissRequest" to { a ->
+            assertEquals("leave", a[0].jsonObject.getValue("kind").jsonPrimitive.content)
+            Json.parseToJsonElement("""{"kind":"leave","label":"Annual leave","keys":["leave-clash-2026-11-17-u-sam-L2"],"title":"Booked during annual leave","detail":"Sam Twologins on Tue 17 Nov 2026: Booked during annual leave."}""")
+        },
+        "WARNING_DISMISS_COPY" to { _ -> dismissCopy },
+    )
+
+    @Test fun aDaysUnbookedPeopleShareOneCardThatDismissesThemAll() = runTest {
+        val cards = WarningCards.of(CannedEngine(answers), listOf(ada, clash, bob))
+        val day = cards.byRow.getValue(ada.key)
+        // The same card for both rows, and none for the clash (P544).
+        assertEquals(day, cards.byRow.getValue(bob.key))
+        assertEquals(setOf(ada.key, bob.key), cards.byRow.keys)
+        assertEquals("unbooked-day-2026-12-15", day.key)
+        assertEquals("2026-12-15", day.dayKey)
+        assertEquals("Unbooked labour", day.title)
+        assertEquals("high", day.severity)
+        assertEquals(listOf(CardWords("2 people are not booked on ", false), CardWords("15 December 2026", true), CardWords(".", false)), day.sentence)
+        assertEquals(listOf(CardPerson("Ada Booked", "−8h"), CardPerson("Bob Free", "−3.5h")), day.people)
+        val ask = day.dismiss as NoticeDismiss.Ask
+        assertEquals(listOf(ada.key, bob.key), ask.keys)
+        assertEquals("Unbooked labour on Tue 15 Dec 2026: Ada Booked, Bob Free. 2 people are not booked.", ask.detail)
+        assertEquals("Dismiss this warning?", cards.copy!!.title)
+    }
+
+    @Test fun aLeaveCardKeepsItsBookingsLineAndAsksFirst() = runTest {
+        val card = WarningCards.of(CannedEngine(answers), listOf(leave)).byRow.getValue(leave.key)
+        assertEquals(listOf(listOf(CardWords("Yard", true), CardWords(" 07:30–16:00 overlaps leave 07:30–16:00", false))), card.lines)
+        assertEquals(listOf(leave.key), (card.dismiss as NoticeDismiss.Ask).keys)
+        // The rule's own row goes back in, untouched.
+        assertEquals(leave.rule, asked.single()["row"])
+    }
+
+    @Test fun onlyAnExpiredQualificationMayBeDismissed() = runTest {
+        val cards = WarningCards.of(CannedEngine(answers), listOf(expired, expiring)).byRow
+        assertEquals(NoticeDismiss.Qualification("op1", "cscs", "2026-12-05"), cards.getValue(expired.key).dismiss)
+        assertEquals("Dismissing hides this on web and iOS until a new expiry date is saved.", cards.getValue(expired.key).note)
+        assertNull(cards.getValue(expiring.key).dismiss)
+    }
+
+    /** One family with no answer keeps its plain rows; the others still have their cards. */
+    @Test fun aFamilyWithNoAnswerHasNoCardAndTheOthersStay() = runTest {
+        val noDays = WarningCards.of(CannedEngine(answers - "unbookedWarningDays"), listOf(ada, leave)).byRow
+        assertEquals(setOf(leave.key), noDays.keys)
+        val noRequest = WarningCards.of(CannedEngine(answers - "warningDismissRequest"), listOf(ada, bob, leave)).byRow
+        assertEquals(setOf(ada.key, bob.key), noRequest.keys)
+    }
+
+    /**
+     * Without the question's words nothing can be asked. The cards still show and still say which of them has a Dismiss,
+     * so the page can say "Couldn't load the rules — try again" where it would be.
+     */
+    @Test fun withoutTheQuestionsWordsTheCardsStillSayWhichHaveADismiss() = runTest {
+        val cards = WarningCards.of(CannedEngine(answers - "WARNING_DISMISS_COPY"), listOf(ada, bob, leave, expired))
+        assertNull(cards.copy)
+        assertEquals(4, cards.byRow.size)
+        assertEquals(WarningCards.of(CannedEngine(answers), listOf(ada, bob, leave, expired)).byRow, cards.byRow)
+        assertTrue(cards.byRow.values.all { it.dismiss != null })
+    }
+
+    @Test fun nothingButClashesAsksNothing() = runTest {
+        val engine = CannedEngine(answers)
+        assertEquals(NoticeCards(), WarningCards.of(engine, listOf(clash)))
+        assertEquals(emptyList<String>(), engine.calls)
+    }
+}

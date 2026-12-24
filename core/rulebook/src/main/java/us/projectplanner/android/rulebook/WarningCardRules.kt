@@ -116,6 +116,15 @@ suspend fun RulebookEngine.qualificationDismissWriteFields(
 suspend fun RulebookEngine.warningRemovedNotice(actorName: String, request: JsonObject): JsonObject? =
     call("warningRemovedNotice", args(JsonObject(mapOf("actorName" to JsonPrimitive(actorName), "request" to request)))).valueOrNull() as? JsonObject
 
+/**
+ * `companyActivityRecipients(actor, roster)`: who gets a company notice such as `warning_removed`: every active admin
+ * outside operative mode, never [actor]. Null without an answer. iOS: `CanonicalBusinessEngine.companyActivityRecipients`
+ * (`NotificationService.saveCompanyActivityNotice`).
+ */
+suspend fun RulebookEngine.companyActivityRecipients(actor: JsonObject, roster: List<JsonObject>): List<String>? =
+    (call("companyActivityRecipients", args(actor, JsonArray(roster))).valueOrNull() as? JsonArray)
+        ?.map { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content ?: return null }
+
 /** The Dismiss question's words (`WARNING_DISMISS_COPY`): title, body, notice, confirm, confirming, cancel, button, failed. */
 data class WarningDismissCopy(
     val title: String,

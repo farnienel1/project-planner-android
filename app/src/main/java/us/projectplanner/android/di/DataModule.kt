@@ -41,6 +41,7 @@ import us.projectplanner.android.data.recordLastSeen
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
+import us.projectplanner.android.data.WarningDismissals
 import us.projectplanner.android.ui.home.HomeMetricsStore
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.home.HomeQuickActionStore
@@ -741,6 +742,27 @@ object DataModule {
     @Provides @Singleton
     fun provideClashApprovals(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): ClashApprovals =
         ClashApprovals(engine, writer, connectivity.isOnline)
+
+    /**
+     * Warnings' Dismiss (parity A34, rulebook 1.149.0): `warningDismissWrites` in one batch, or
+     * `qualificationDismissWriteFields`, online only, staff only; then the admins' `warningRemovedNotice` through
+     * [BookingLeaveNotices], from the app's scope so a closing page never stops it.
+     */
+    @Provides @Singleton
+    fun provideWarningDismissals(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): WarningDismissals = WarningDismissals(
+        engine, writer, connectivity.isOnline,
+        rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+        notices = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     /** Each person's Warnings sort on this phone (iOS `WarningsSortPreference`). */
     @Provides @Singleton

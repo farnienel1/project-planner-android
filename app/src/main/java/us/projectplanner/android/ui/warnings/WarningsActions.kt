@@ -1,8 +1,9 @@
 package us.projectplanner.android.ui.warnings
 
 import us.projectplanner.android.data.ClashApprovalResult
+import us.projectplanner.android.rulebook.WarningDismissCopy
 
-/** What Warnings says after Approve or Un-approve. Words only: no rule (JVM-tested). */
+/** What Warnings says after Approve, Un-approve or Dismiss. Words only: no rule (JVM-tested). */
 enum class WarningsMessageKind {
     /** iOS: "Only admins and managers can approve clashes." */
     APPROVE_REFUSED,
@@ -15,6 +16,9 @@ enum class WarningsMessageKind {
 
     /** iOS: "Could not un-approve this clash. Check your connection, or ask an admin." */
     UNAPPROVE_FAILED,
+
+    /** The rulebook's `WARNING_DISMISS_COPY.failed` ([WarningsMessage.text]): "Could not dismiss this warning. Try again." */
+    DISMISS_FAILED,
 
     /** The server did not confirm in time: Firestore sends it when it can. */
     PENDING_SYNC,
@@ -52,5 +56,27 @@ object WarningsActions {
         is ClashApprovalResult.Failed -> WarningsMessageKind.UNAPPROVE_FAILED
     }
 
+    /** Dismiss's message: any refusal or failure is the rulebook's `failed`, as web (iOS shows none, only its refusal haptic). */
+    fun dismissMessage(result: ClashApprovalResult): WarningsMessageKind? = when (result) {
+        ClashApprovalResult.Saved -> null
+        ClashApprovalResult.PendingSync -> WarningsMessageKind.PENDING_SYNC
+        ClashApprovalResult.OnlineOnly -> WarningsMessageKind.ONLINE_ONLY
+        ClashApprovalResult.RulesUnavailable -> WarningsMessageKind.RULES_UNAVAILABLE
+        ClashApprovalResult.NotAllowed, is ClashApprovalResult.Failed -> WarningsMessageKind.DISMISS_FAILED
+    }
+
     private const val PERMISSION_DENIED = "permission-denied"
 }
+
+/**
+ * The Dismiss question on screen (iOS `WarningDismissConfirmationSheet`): the rulebook's [copy], the warning's own
+ * [title] and [detail] (`warningDismissRequest`), and what the last try came to ([problem]) with the question still open.
+ */
+data class DismissQuestion(
+    val title: String,
+    val detail: String,
+    val copy: WarningDismissCopy,
+    /** Being dismissed: "Dismissing…", both buttons off. */
+    val busy: Boolean = false,
+    val problem: WarningsMessage? = null,
+)

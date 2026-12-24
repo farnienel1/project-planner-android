@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -104,8 +105,8 @@ data class ClashCard(
 ) : WarningRow
 
 /**
- * A warning row other than a clash, listed plainly with the rulebook's own [title] and [message] (no Dismiss yet,
- * known issue #23): qualification expiry rows (`qualificationExpiryRows`, `withoutDismissedQualificationRows`),
+ * A warning row other than a clash, with the rulebook's own [title] and [message]; the page shows it as the rulebook's
+ * card ([NoticeCard], built from [rule]): qualification expiry rows (`qualificationExpiryRows`, `withoutDismissedQualificationRows`),
  * unverified accounts (`unverifiedOperativeRows`, no day: [dayKey] is empty, as iOS sorts them undated), material
  * cut-off rows (`materialCutOffWarningRows`, dated tomorrow), unbooked labour (`unbookedLabourRows`, one row per
  * person and day, with no title: the rule gives none, known issue #108) and annual leave (`leaveCoverageRowsForDays`:
@@ -122,6 +123,8 @@ data class NoticeRow(
     val detail: String? = null,
     /** The row's `severity` ("low" for all three kinds, as the rulebook gives it). */
     override val severity: String? = null,
+    /** The rule's own row, whole: what `warningCard`, `warningDismissRequest` and `unbookedWarningDays` take back. */
+    val rule: JsonObject? = null,
 ) : WarningRow {
     companion object {
         const val QUALIFICATION = "qualification"
@@ -195,6 +198,8 @@ sealed interface WarningsState {
          * no figure until they have run.
          */
         val waiting: List<String> = emptyList(),
+        /** The rulebook's cards for [active]'s rows other than clashes ([WarningCards]), when the page asked for them. */
+        val cards: NoticeCards = NoticeCards(),
     ) : WarningsState
 }
 
@@ -247,7 +252,8 @@ data class WarningsWords(
  * holidays and is named as not run when either can't be read.
  *
  * Each row keeps the rulebook's `severity` and the list's High / Medium / Low figures are `warningSeverityCounts`
- * (1.137.0, P380); iOS's other card words are Swift (P64).
+ * (1.137.0, P380). For the page, the rows other than clashes are drawn as the rulebook's cards with their Dismiss
+ * ([WarningCards], 1.149.0, P63 / P64); [WarningDismissals] writes it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WarningsData(
@@ -429,8 +435,9 @@ class WarningsData(
      * page's offline label, as iOS shows its "Last updated" label over a scan of what its stores hold; so it is when
      * the server has not answered within [WAIT_FOR_SERVER_MS] (iOS shows its saved list and "Weak signal" then).
      * [online] has no default: a caller that left it out would be treated as always online.
+     * [cards]: also build the page's cards and their Dismiss ([WarningCards]); Home only counts, so it does not ask.
      */
-    fun clashes(direction: String, online: Flow<Boolean>): Flow<WarningsState> {
+    fun clashes(direction: String, online: Flow<Boolean>, cards: Boolean = false): Flow<WarningsState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings,
             org.managerBookings, org.jobs, sources.decisions, sources.midnight, sources.dismissedWarnings, materials,
@@ -444,6 +451,10 @@ class WarningsData(
             .flatMapLatest { built -> withMaterialRows(built, direction) }
             .distinctUntilChanged()
             .mapLatest { state -> withCounts(engine, state) }
+            .mapLatest { state -> 
+                // Off the main thread: a payment run of a large organisation can list a thousand unbooked rows.
+                if (cards && state is WarningsState.Ready) state.copy(cards = withContext(Dispatchers.Default) { WarningCards.of(engine, state.active) }) else state
+            }
             .distinctUntilChanged()
         return waitForServer(scan, online)
     }
@@ -481,7 +492,7 @@ class WarningsData(
             val key = (row.text("resolutionKey") ?: row.text("id"))?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val dayKey = row.text("dayKey") ?: return@mapNotNull null
             if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
-            NoticeRow(key, NoticeRow.MATERIALS, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), row.text("projectLabel"), row.text("severity"))
+            NoticeRow(key, NoticeRow.MATERIALS, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), row.text("projectLabel"), row.text("severity"), rule = row)
         }
     }
 
@@ -855,7 +866,7 @@ class WarningsData(
             val key = row.text("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val message = row.text("message") ?: return@mapNotNull null
             if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
-            NoticeRow(key, NoticeRow.UNVERIFIED, "", row.text("title").orEmpty(), message, severity = row.text("severity"))
+            NoticeRow(key, NoticeRow.UNVERIFIED, "", row.text("title").orEmpty(), message, severity = row.text("severity"), rule = row)
         }
     }
 
@@ -918,7 +929,7 @@ class WarningsData(
             val dayKey = row.text("dayKey") ?: return@mapNotNull null
             val active = engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null
             if (!active) return@mapNotNull null
-            NoticeRow(key, NoticeRow.QUALIFICATION, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), severity = row.text("severity"))
+            NoticeRow(key, NoticeRow.QUALIFICATION, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), severity = row.text("severity"), rule = row)
         }
     }
 
