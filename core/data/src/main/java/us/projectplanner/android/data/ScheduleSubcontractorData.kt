@@ -109,7 +109,7 @@ class ScheduleSubcontractorData(
         val orgDoc = rows[0]; val managers = rows[1]; val firms = rows[2]; val jobs = rows[3]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else ScheduleSubcontractorState.Loading
-        val job = jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return ScheduleSubcontractorState.NotFound
+        val job = jobs.jobsKindFirst(jobCollection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return ScheduleSubcontractorState.NotFound
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable

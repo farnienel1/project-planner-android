@@ -414,7 +414,7 @@ class HealthSafetyData(
         }
         val page = SiteState.Ready(
             HealthSafetyPage(
-                SiteJob.find(jobs.items, jobId, kind), operativeMode, issueViews, ramsViews, otherViews,
+                SiteJob.find(jobs.jobsKindFirst(kind), jobId, kind), operativeMode, issueViews, ramsViews, otherViews,
                 pendingMine = lists.bannerCount,
                 signerName = signerName.ifEmpty { session.user.text("email")?.trim()?.ifEmpty { null } },
                 signedOfflineLabel = signedOfflineLabel,

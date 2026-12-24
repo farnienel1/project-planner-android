@@ -234,7 +234,7 @@ class AccountData(
         val banner = if (isAdmin && loaded) engine.payePaydayBanner(orgDoc, loaded = true, viewerIsAdmin = true) ?: return unavailable else null
         val enabled = engine.dataCheckPanelEnabled(config, session.organizationId) ?: return unavailable
         val dataHealth = loaded && (engine.dataCheckPanelVisible(isAdmin, enabled) ?: return unavailable)
-        val rows = (jobs as? Live.Rows)?.items
+        val rows = jobs as? Live.Rows
         return AccountLoad.Ready(
             SettingsHub(
                 header = header,
@@ -243,8 +243,8 @@ class AccountData(
                 companyWide = isAdmin && loaded,
                 payeBanner = banner?.value,
                 dataHealth = dataHealth,
-                projectDocuments = rows?.count { it.text("collection") == "projects" },
-                smallWorksDocuments = rows?.count { it.text("collection") == "smallWorks" },
+                projectDocuments = rows?.jobsOfKind("projects")?.size,
+                smallWorksDocuments = rows?.jobsOfKind("smallWorks")?.size,
             ),
             offline = doc.failedSources > 0,
         )

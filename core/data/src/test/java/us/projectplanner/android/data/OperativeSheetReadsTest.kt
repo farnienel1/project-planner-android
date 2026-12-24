@@ -33,6 +33,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
@@ -101,6 +102,7 @@ class OperativeSheetReadsTest {
             val queries = if (!staff && ids.jsonArray.isEmpty()) "" else listOf("projects", "smallWorks").joinToString(",") { if (staff) """{"kind":"all","collection":"$it"}""" else """{"kind":"documents","collection":"$it","ids":$ids}""" }
             json("""{"queries":[$queries]}""")
         },
+        cannedWorkDocuments,
         "parseJobDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseInvoicing" to { json("{}") },
         "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },

@@ -15,6 +15,22 @@ private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.ma
 
 private fun JsonElement?.string(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
+/**
+ * `workDocuments(projects, smallWorks)`: the rows of both collections, each id once (compared without case), projects
+ * first. A job stored in both under one id (older builds did that) is the project; a placeholder is no job. The rows come
+ * back as they were passed: only their ids and job numbers are sent, as iOS `ProjectWorksMerge.uniqueWorks` does. Two
+ * empty lists are not asked about. Null without an answer. iOS: `CanonicalBusinessEngine.workDocuments`.
+ */
+suspend fun RulebookEngine.workDocuments(projects: List<JsonObject>, smallWorks: List<JsonObject>): List<JsonObject>? {
+    if (projects.isEmpty() && smallWorks.isEmpty()) return emptyList()
+    fun sent(rows: List<JsonObject>) =
+        JsonArray(rows.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "jobNumber" to (it["jobNumber"] ?: JsonNull))) })
+    val kept = call("workDocuments", args(sent(projects), sent(smallWorks))).valueOrNull().objects() ?: return null
+    val byId = HashMap<JsonElement, JsonObject>()
+    for (row in projects + smallWorks) row["id"]?.let { byId.putIfAbsent(it, row) }
+    return kept.map { byId[it["id"] ?: return null] ?: return null }
+}
+
 /** `worksListMembership(jobs, kind)`: the documents of [kind] (`projects` / `smallWorks`) a list holds, once by id. */
 suspend fun RulebookEngine.worksListMembership(jobs: List<JsonObject>, kind: String): List<JsonObject>? =
     call("worksListMembership", args(JsonArray(jobs), JsonPrimitive(kind))).valueOrNull().objects()

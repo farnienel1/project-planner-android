@@ -59,6 +59,9 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.withMemberNames
 import us.projectplanner.android.rulebook.withOrganizationLineManagers
+import us.projectplanner.android.rulebook.workDocuments
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /** A live list read through a rulebook reader. */
 sealed interface Live {
@@ -92,7 +95,36 @@ sealed interface Live {
         val serverAnswered: Boolean = !fromCache,
         /** [PlannedRows.signalLost], for the lists made by `read` (the booking lists among them); false on any other. */
         val signalLost: Boolean = false,
-    ) : Live
+        /**
+         * For [OrganizationData.jobs] only: the small works documents left out of [items] because a project has their id
+         * (older builds stored a job in both collections). The project stands for the job wherever it is looked up by id;
+         * the Small works list and that small work's own pages still show it ([jobsOfKind]).
+         */
+        val twinSmallWorks: List<JsonObject> = emptyList(),
+    ) : Live {
+        /**
+         * [OrganizationData.jobs] only: the jobs of one collection, [kind] `projects` or `smallWorks`, as iOS
+         * `ProjectStore.smallWorks` (`ProjectWorksMerge.smallWorksList`) and web's own list of each collection have them.
+         */
+        fun jobsOfKind(kind: String): List<JsonObject> =
+            items.filter { it.text("collection") == kind } + if (kind == SMALL_WORKS) twinSmallWorks else emptyList()
+
+        /**
+         * [OrganizationData.jobs] only: [jobsOfKind], then the rest, for a page of a job of [kind] that looks its job up by
+         * id: a small work whose id a project has too is found as the small work. Null: a page that knows no kind.
+         */
+        fun jobsKindFirst(kind: String?): List<JsonObject> = if (kind == null) items else jobsOfKind(kind) + items
+
+        /**
+         * [OrganizationData.jobs] only: every stored job, one in both collections twice, the project first (iOS
+         * `projectStore.projects + projectStore.smallWorks`): for a rule that sorts them by kind itself. Never for a map by id.
+         */
+        val everyJob: List<JsonObject> get() = if (twinSmallWorks.isEmpty()) items else items + twinSmallWorks
+
+        private companion object {
+            const val SMALL_WORKS = "smallWorks"
+        }
+    }
 }
 
 /** The signed-in person as every read plan takes them (`JobAccessViewer`), and their own booking ids. */
@@ -621,17 +653,48 @@ class OrganizationData(
         }
     }.distinctUntilChanged()
 
-    /** Each slice keeps its jobs when the reader makes nothing of a snapshot (iOS ProjectStore.swift:552, :685-691). */
+    /** The two lists `workDocuments` was last asked with, and its answer: asked again only when one of them changes. */
+    private class JobsOnce(val projects: List<JsonObject>, val smallWorks: List<JsonObject>, val jobs: List<JsonObject>, val twins: List<JsonObject>)
+
+    @Volatile private var jobsOnce: JobsOnce? = null
+
+    /** `workDocuments` of both collections, and the small works it left out because a project has their id. Null: no answer. */
+    private suspend fun onceEach(projects: List<JsonObject>, smallWorks: List<JsonObject>): JobsOnce? {
+        jobsOnce?.takeIf { it.projects == projects && it.smallWorks == smallWorks }?.let { return it }
+        val jobs = engine.workDocuments(projects, smallWorks) ?: return null
+        val kept: MutableSet<JsonObject> = Collections.newSetFromMap(IdentityHashMap())
+        kept += jobs
+        // Asked on their own, the small works are each listed once and without a placeholder; mostly none is left out.
+        val twins = if (smallWorks.all { it in kept }) emptyList() else {
+            (engine.workDocuments(emptyList(), smallWorks) ?: return null).filterNot { it in kept }
+        }
+        return JobsOnce(projects, smallWorks, jobs, twins).also { jobsOnce = it }
+    }
+
+    /**
+     * The organisation's jobs, each id once, projects first (`workDocuments`; iOS `ProjectStore.projects` through
+     * `ProjectWorksMerge.uniqueWorks`): a job older builds stored in both collections under one id is the project, on every
+     * page that looks a job up by id. Its small works document is in [Live.Rows.twinSmallWorks], for the Small works list
+     * and its own pages. The rule runs once per change of either list. No answer: [Live.RulesUnavailable], asked again on
+     * Retry. Each slice keeps its jobs when the reader makes nothing of a snapshot (iOS ProjectStore.swift:552, :685-691).
+     */
     val jobs: Flow<Live?> = combine(
         jobPlan.rows({ it.collection == "projects" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "projects", zone) },
         jobPlan.rows({ it.collection == "smallWorks" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "smallWorks", zone) },
-    ) { a, b ->
-        when {
-            a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
-            a is Live.Rows && b is Live.Rows -> Live.Rows(a.items + b.items, a.fromCache || b.fromCache, a.failedSources + b.failedSources, a.stored + b.stored)
-            else -> null
+    ) { a, b -> a to b }
+        .mapLatestAgain(listener.retryAsks, { it is Live.RulesUnavailable }) { (a, b) ->
+            when {
+                a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
+                a is Live.Rows && b is Live.Rows -> onceEach(a.items, b.items)?.let { once ->
+                    Live.Rows(
+                        once.jobs, a.fromCache || b.fromCache, a.failedSources + b.failedSources, a.stored + b.stored,
+                        twinSmallWorks = once.twins,
+                    )
+                } ?: Live.RulesUnavailable
+                else -> null
+            }
         }
-    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+        .distinctUntilChanged().shareIn(scope, sharing, 1)
 
     // MARK: Annual leave (iOS HolidayStore)
 
