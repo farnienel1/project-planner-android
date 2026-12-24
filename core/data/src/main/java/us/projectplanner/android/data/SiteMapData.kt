@@ -6,8 +6,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
@@ -225,11 +227,12 @@ internal suspend fun RulebookEngine.siteMapStoredPin(latitude: JsonElement?, lon
 
 /**
  * Where one [job] goes on its Location page's small map, by the site map's own rule (`siteMapPlacement`), live. Null
- * without a job or a place. A postcode still to be looked up is asked of [lookup] in [scope].
+ * without a job or a place. A postcode still to be looked up is asked of [lookup] in [scope]; one that could not be
+ * reached is asked for again when the page opens and when the phone is back online ([online]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-fun jobPlace(engine: RulebookEngine, lookup: PostcodeLookup, job: Flow<JsonObject?>, scope: CoroutineScope): Flow<MapPoint?> =
-    combine(job.distinctUntilChanged(), lookup.known) { row, known -> row to known }
+fun jobPlace(engine: RulebookEngine, lookup: PostcodeLookup, job: Flow<JsonObject?>, online: Flow<Boolean>, scope: CoroutineScope): Flow<MapPoint?> {
+    val place = combine(job.distinctUntilChanged(), lookup.known) { row, known -> row to known }
         .mapLatest { (row, known) ->
             if (row == null) return@mapLatest null
             val postcode = engine.siteMapPostcodeEach(listOf(row))?.single()?.value
@@ -237,7 +240,8 @@ fun jobPlace(engine: RulebookEngine, lookup: PostcodeLookup, job: Flow<JsonObjec
             if (placement?.kind == "pending" && postcode != null) scope.launch { lookup.ask(listOf(postcode)) }
             placement?.point
         }
-        .distinctUntilChanged()
+    return merge(place, flow { lookup.retryWheneverOnline(online) }).distinctUntilChanged()
+}
 
 /** Someone booked on the job that day: their name and times, as Daily Overview's job card writes them. */
 data class SiteMapPerson(val name: String, val times: String)

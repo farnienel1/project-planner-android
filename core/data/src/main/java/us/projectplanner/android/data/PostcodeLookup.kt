@@ -2,9 +2,11 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,6 +73,9 @@ class PostcodeLookup(
 
     /** Forgets the lookups that could not be reached, so the map asks again ("Retry", back online). */
     fun retryFailed() = _known.update { known -> known.filterValues { it !is PostcodeAnswer.Failed } }
+
+    /** [retryFailed] now if the phone is online, and each time it comes back online (as web), for as long as this is collected. */
+    suspend fun retryWheneverOnline(online: Flow<Boolean>) = online.distinctUntilChanged().collect { if (it) retryFailed() }
 
     private suspend fun lookUp(url: String, batch: List<String>): Map<String, PostcodeAnswer> {
         val failed = batch.associateWith { PostcodeAnswer.Failed }

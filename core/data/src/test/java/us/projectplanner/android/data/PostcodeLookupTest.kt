@@ -2,10 +2,14 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,6 +44,17 @@ class PostcodeLookupTest {
                 !rules -> null
                 function == "POSTCODES_IO_BULK_URL" -> JsonPrimitive("https://api.postcodes.io/postcodes")
                 function == "POSTCODES_IO_BULK_LIMIT" -> JsonPrimitive(limit)
+                function == "siteMapPostcode" -> JsonPrimitive("SW1X 9HR")
+                // siteMapPlacement(site, postcodes, failedPostcodes): found, failed or still to be looked up.
+                function == "siteMapPlacement" -> {
+                    val point = (args[1] as JsonObject)["SW1X 9HR"]
+                    val kind = when {
+                        point != null -> "postcode"
+                        (args[2] as JsonArray).isNotEmpty() -> "lookupFailed"
+                        else -> "pending"
+                    }
+                    JsonObject(mapOf("kind" to JsonPrimitive(kind), "postcode" to JsonPrimitive("SW1X 9HR")) + (point?.let { mapOf("coordinates" to it) } ?: emptyMap()))
+                }
                 function == "parsePostcodesIoBulk" && args == JsonArray(listOf(Json.parseToJsonElement(body))) ->
                     Json.parseToJsonElement("""{"SW1X 9HR":{"latitude":51.49,"longitude":-0.16},"ZZ1 1ZZ":null}""")
                 else -> null
@@ -94,6 +109,38 @@ class PostcodeLookupTest {
         lookup.retryFailed()
         lookup.ask(listOf("SW1X 9HR"))
         assertEquals(point, lookup.known.value["SW1X 9HR"])
+    }
+
+    /**
+     * A job's Location page ([jobPlace]): a lookup that failed offline is asked for again when the phone is back online,
+     * without the site map being opened, and when the page is opened again.
+     */
+    @Test fun aJobsPlaceIsAskedForAgainOnceBackOnline() = runTest {
+        val server = answers().apply { answer = { throw IOException("offline") } }
+        val lookup = PostcodeLookup(Canned(), folder.root, server)
+        val online = MutableStateFlow(false)
+        val job = flowOf(JsonObject(mapOf("id" to JsonPrimitive("job1"), "siteAddress" to JsonPrimitive("35 Pont Street, London, SW1X 9HR"))))
+        val places = mutableListOf<MapPoint?>()
+        val page = launch { jobPlace(Canned(), lookup, job, online, backgroundScope).collect { places += it } }
+        lookup.known.first { it["SW1X 9HR"] == PostcodeAnswer.Failed }
+        assertEquals("one try while offline", 1, server.sent.size)
+        assertTrue(places.all { it == null })
+
+        server.answer = { HttpAnswer(200, emptyMap(), body.encodeToByteArray()) }
+        online.value = true
+        lookup.known.first { it["SW1X 9HR"] == point }
+        page.cancel()
+        assertEquals(2, server.sent.size)
+        assertEquals(point.point, jobPlace(Canned(), lookup, job, online, backgroundScope).first { it != null })
+    }
+
+    @Test fun aFailedPlaceIsAskedForAgainWhenThePageOpensOnline() = runTest {
+        val server = answers().apply { answer = { throw IOException("offline") } }
+        val lookup = PostcodeLookup(Canned(), folder.root, server)
+        lookup.ask(listOf("SW1X 9HR"))
+        server.answer = { HttpAnswer(200, emptyMap(), body.encodeToByteArray()) }
+        val job = flowOf(JsonObject(mapOf("id" to JsonPrimitive("job1"))))
+        assertEquals(point.point, jobPlace(Canned(), lookup, job, flowOf(true), backgroundScope).first { it != null })
     }
 
     @Test fun noMoreThanTheRulebooksLimitGoInOneRequest() = runTest {

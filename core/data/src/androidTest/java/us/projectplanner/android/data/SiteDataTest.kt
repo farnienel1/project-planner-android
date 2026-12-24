@@ -463,8 +463,8 @@ class SiteDataTest {
         val rows = (w.org.jobs.first { it is Live.Rows } as Live.Rows).items.associateBy { it.text("id") }
         val folder = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "site-map-test-${java.util.UUID.randomUUID()}")
         val lookup = PostcodeLookup(engine, folder, Postcodes())
-        assertEquals(MapPoint(51.4975, -0.1612), jobPlace(engine, lookup, flowOf(rows["p-pin"]), w.scope).first())
-        assertEquals(MapPoint(51.49, -0.16), jobPlace(engine, lookup, flowOf(rows["p-code"]), w.scope).first { it != null })
-        assertNull(jobPlace(engine, lookup, flowOf(rows["p-now"]), w.scope).first())
+        assertEquals(MapPoint(51.4975, -0.1612), jobPlace(engine, lookup, flowOf(rows["p-pin"]), flowOf(true), w.scope).first())
+        assertEquals(MapPoint(51.49, -0.16), jobPlace(engine, lookup, flowOf(rows["p-code"]), flowOf(true), w.scope).first { it != null })
+        assertNull(jobPlace(engine, lookup, flowOf(rows["p-now"]), flowOf(true), w.scope).first())
     }
 }

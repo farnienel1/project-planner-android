@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -83,18 +84,20 @@ class JobDetailViewModel @Inject constructor(private val lookup: PostcodeLookup)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobUi.Loading)
 
     private val engine = MutableStateFlow<RulebookEngine?>(null)
+    private val online = MutableStateFlow<Flow<Boolean>>(flowOf(false))
 
     /** Where the job goes on the Location page's small map ([jobPlace]). Worked out only while that page shows. */
     val place: StateFlow<MapPoint?> = engine
         .flatMapLatest { engine ->
             if (engine == null) return@flatMapLatest flowOf(null)
             val job = data.flatMapLatest { it?.state ?: flowOf(JobDetailState.Loading) }.map { (it as? JobDetailState.Ready)?.job }
-            jobPlace(engine, lookup, job, viewModelScope)
+            jobPlace(engine, lookup, job, online.flatMapLatest { it }, viewModelScope)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
+        online.value = shared.isOnline
         engine.value = shared.engine
         val org = shared.organization(session)
         val tasks = TasksData(shared.engine, org, session, viewModelScope)

@@ -125,7 +125,7 @@ class SiteMapViewModel @Inject constructor(private val editor: JobEditor, privat
             session = session,
         )
         // Back online: the postcodes that could not be looked up are asked for again (as web).
-        viewModelScope.launch { shared.isOnline.distinctUntilChanged().collect { online -> if (online) lookup.retryFailed() } }
+        viewModelScope.launch { lookup.retryWheneverOnline(shared.isOnline) }
         viewModelScope.launch {
             days.withLock {
                 val today = shared.engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone)
