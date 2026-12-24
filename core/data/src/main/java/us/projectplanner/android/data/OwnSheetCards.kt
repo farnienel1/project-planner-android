@@ -238,7 +238,8 @@ internal class OwnSheetCardBuilder(
 internal class OwnSheetCardReads(
     private val engine: RulebookEngine,
     private val org: OrganizationData,
-    private val listener: PlannedListener,
+    /** Every stored sheet of the person's, as My Timesheets reads them. */
+    private val versions: Flow<PlannedRows>,
     private val session: Session,
     /** The region's bank holidays; null (no source given) counts none, as iOS does until they have loaded. */
     private val bankHolidays: BankHolidays?,
@@ -262,7 +263,7 @@ internal class OwnSheetCardReads(
         val holidays: Flow<List<String>> = bankHolidays?.watch(flowOf(organization), years)?.mapLatest { it.dayKeys } ?: flowOf(emptyList())
         val waited = flow { emit(false); delay(offlineWaitMs); emit(true) }
         val reads: Flow<Reads?> = combine(
-            listener.listen(session.organizationId, TeamTimesheetReads.own(session.uid, ids)), org.leave, holidays, waited,
+            versions, org.leave, holidays, waited,
         ) { versions, leave, days, late ->
             when {
                 leave is Live.RulesUnavailable -> Reads.RulesUnavailable

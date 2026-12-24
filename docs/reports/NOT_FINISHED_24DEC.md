@@ -39,6 +39,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
   right, and changed bookings do show when you sign (403).
 - Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
+- With the "enforced reads" switch on, an operative who has two people records on one email may see no bookings and can't sign their
+  timesheet, on the iPhone too: use the web app, and check the timesheet for missing days (722).
 - Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
 - The company logo on the Weekly report PDF: use the iPhone if you need it (592).
 

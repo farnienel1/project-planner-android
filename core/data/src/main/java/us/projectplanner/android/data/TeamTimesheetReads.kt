@@ -41,19 +41,4 @@ internal object TeamTimesheetReads {
         val asked = ids.toSet()
         return ids.filter(uuid::matches).flatMap { listOf(it.uppercase(), it.lowercase()) }.distinct() - asked
     }
-
-    /**
-     * My Timesheets under every id the signed-in person goes by. Their own id is a read that must answer; an older login
-     * the rules refuse is left out (web `loadTimesheetClaimSheets`, iOS `PersonTimesheetLookup.gather`).
-     */
-    fun own(uid: String, ids: List<String>): List<PlannedQuery> = underEveryId(COLLECTION, listOf(uid) + ids)
-
-    /**
-     * One person's rows of [collection] under every id they go by, a read per id. The first of [ids], their current one,
-     * must answer. The rules let nobody but an admin read another of them (an old login, a second one on the same email,
-     * an Operatives row), and that refusal means no rows there, never a page that says it could not load (web
-     * `listenPersonPayeClaims`, `personTimesheetDocs`; iOS counts a failure for the first id only).
-     */
-    fun underEveryId(collection: String, ids: List<String>): List<PlannedQuery> =
-        ids.filter(String::isNotBlank).distinct().mapIndexed { i, id -> PlannedQuery.Where(collection, "userId", "==", listOf(id), skipRefused = i > 0) }
 }

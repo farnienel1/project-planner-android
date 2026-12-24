@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.activePaymentRunSummary
 import us.projectplanner.android.rulebook.bookingPersonIdHint
+import us.projectplanner.android.rulebook.bookingQueryPlan
 import us.projectplanner.android.rulebook.canOpenUserTimesheets
 import us.projectplanner.android.rulebook.canEditPayeClaims
 import us.projectplanner.android.rulebook.canReviewPayeClaims
@@ -208,6 +209,10 @@ internal fun ownsSheet(myIds: List<String>, personId: String): Boolean =
 
 /** The pay-rate history collection (a path, as `UserDeleter`; the rulebook names no constant for it). */
 private const val RATE_HISTORY = "operativeDayRateHistory"
+
+/** The collections of labour and manager site bookings, as the rulebook's `bookingQueryPlan` names them. */
+private const val LABOUR_BOOKINGS = "bookings"
+private const val SITE_BOOKINGS = "managerSiteBookings"
 
 /** My Timesheets (iOS `MyTimesheetsHubView`): the current run's sheet id and the person's stored sheets. */
 data class MyTimesheets(
@@ -492,6 +497,8 @@ class PayData(
         /** Users with their `StaffAccountRole`, `timesheetSelfSigned` and `sameEmailUserIds` (`UserTimesheetQueueMember`). */
         val members: List<JsonObject>,
         val operatives: List<JsonObject>,
+        /** The signed-in person's `bookingQueryPlan` ([siteBookings]); null when the rulebook gave no answer. */
+        val bookingPlan: List<PlannedQuery>?,
         val offline: Boolean,
         /** [users] are the server's, not this phone's copy of them. */
         val rosterLoaded: Boolean = false,
@@ -549,9 +556,10 @@ class PayData(
             "role" to role,
         ))
         val operativeRows = operatives.items.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
+        val bookingPlan = viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads) }
         val offline = orgTimedOut || listOf(users, operatives, orgDoc).any { it.failedSources > 0 }
         return PayLoad.Ready(
-            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, offline, rosterLoaded = !users.fromCache && users.failedSources == 0),
+            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline, rosterLoaded = !users.fromCache && users.failedSources == 0),
             offline = offline,
         )
     }
@@ -573,6 +581,51 @@ class PayData(
     internal fun live(collection: String, field: String, values: List<String>, op: String = "=="): List<PlannedQuery> =
         if (op == "in") values.distinct().chunked(10).map { PlannedQuery.Where(collection, field, "in", it) }
         else values.distinct().map { PlannedQuery.Where(collection, field, "==", listOf(it)) }
+
+    /**
+     * The labour bookings of [personId], who goes by [ids] (`operativeId ==` each). Where the signed-in person's
+     * `bookingQueryPlan` reads their own bookings only, their own page asks for the ids that plan lists, as every other
+     * page of theirs does: the rules refuse an id that is not proved theirs, and that would fail the page. Null: no
+     * rulebook answer.
+     */
+    internal fun labourBookings(b: Base, personId: String, ids: List<String>): Flow<PlannedRows>? {
+        val plan = b.bookingPlan ?: return null
+        val own = if (personId != session.uid) emptyList() else plan.filterIsInstance<PlannedQuery.Where>().filter { it.collection == LABOUR_BOOKINGS }.flatMap { it.values }
+        return listener.listen(orgId, live(LABOUR_BOOKINGS, "operativeId", own.ifEmpty { ids }))
+    }
+
+    /**
+     * The manager site bookings of a person who goes by [ids] (`userId ==` each), as far as the signed-in person may ask:
+     * only when THEIR `bookingQueryPlan` reads the collection (iOS `FirebaseBackend.bookingReadSources`). The rules
+     * refuse it to an operative once `enforcedReads` is on, so it is then not asked: an empty, complete answer from the
+     * server, never a failed read. Null: no rulebook answer.
+     */
+    internal fun siteBookings(b: Base, ids: List<String>): Flow<PlannedRows>? {
+        val plan = b.bookingPlan ?: return null
+        return listenOrNone(if (plan.any { it.collection == SITE_BOOKINGS }) live(SITE_BOOKINGS, "userId", ids) else emptyList())
+    }
+
+    private fun listenOrNone(queries: List<PlannedQuery>): Flow<PlannedRows> =
+        if (queries.isEmpty()) flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0)) else listener.listen(orgId, queries)
+
+    /**
+     * A person's own documents of [collection]: `userId ==` their users id ([ids]' first), and the [others] (their other
+     * ids). The rules let a person, and their line manager, read them under the users id only, so another read that is
+     * refused is no rows and never a failure: web `listenPersonPayeClaims` / `personTimesheetDocs`, iOS
+     * `listenPersonPayeClaims` / `PersonTimesheetLookup.gather`. Only the first read's failure is one.
+     */
+    private fun underEveryId(collection: String, ids: List<String>, others: List<PlannedQuery> = emptyList()): Flow<PlannedRows> {
+        val queries = live(collection, "userId", ids) + others
+        return combine(queries.map { listener.listen(orgId, listOf(it)) }) { parts ->
+            val read = parts.filterIndexed { i, part -> i == 0 || part.failedSources == 0 }
+            PlannedRows(
+                parts.flatMap { it.documents }.distinctBy(StoredDocument::id),
+                fromCache = read.any { it.fromCache },
+                failedSources = parts.first().failedSources,
+                pendingWrites = read.any { it.pendingWrites },
+            )
+        }
+    }
 
     /** Nothing from the server yet and nothing cached: may only mean "offline", never "none". */
     private fun cacheOnlyEmpty(rows: PlannedRows) = rows.fromCache && rows.documents.isEmpty() && rows.failedSources == 0
@@ -957,14 +1010,14 @@ class PayData(
 
     /**
      * My Timesheets: the person's stored sheets under every id they go by (`userId ==` each `personIdSet` id, as iOS
-     * `listPersonTimesheetStates`), the latest version of each run, bucketed by `timesheetListBucket`. "Pending" is
+     * `listPersonTimesheetStates`, a refused other id left out: [underEveryId]), the latest version of each run, bucketed by `timesheetListBucket`. "Pending" is
      * a sheet waiting for the line manager (`awaiting`); every other stored sheet is "Past".
      */
     val myTimesheets: Flow<PayLoad<MyTimesheets>> = base.then { b ->
         val ids = (b.timesheetViewer["aliasIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
         val current = engine.timesheetDocumentId(session.uid, b.run.startDayKey, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val selfSigned = selfSigned(listOf(session.user), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
-        listener.listen(orgId, TeamTimesheetReads.own(session.uid, ids))
+        underEveryId("settings", (listOf(session.uid) + ids).distinct())
             .distinctUntilChanged()
             .settled({ listOf(it) }) { rows, offline ->
                 buildMine(rows, b, current, selfSigned, offline)
@@ -1023,7 +1076,8 @@ class PayData(
                     signElsewhere = own && personId != session.uid,
                 )
             }
-        if (!own) page else OwnSheetCardReads(engine, org, listener, session, bankHolidays, offlineWaitMs).with(page, myIds, b.organization, b.users, b.operatives)
+        if (!own) page else OwnSheetCardReads(engine, org, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
+            .with(page, myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 
     /** The reads behind the person's own labour lines, or what stops them. */
@@ -1036,7 +1090,7 @@ class PayData(
 
     /**
      * The person's own labour inputs, live (web `TimesheetPeriodPage`, iOS `MyTimesheetView.payrollLines`): their labour
-     * and manager site bookings under every id `overtimePersonIds` gives, the organisation's operatives and jobs, their
+     * and manager site bookings ([siteBookings]) under every id `overtimePersonIds` gives, the organisation's operatives and jobs, their
      * pay profile while `privatePay` is on ([RosterPayOverlay], [OwnPayProfile]) and the pay-rate history `rateHistoryQueryPlan` lets them
      * read. A cache-only read waits [offlineWaitMs], then is used and shown offline.
      */
@@ -1065,11 +1119,12 @@ class PayData(
             "people" -> live(RATE_HISTORY, "userId", (plan["userIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty())
             else -> return flowOf(OwnLabourRead.RulesUnavailable)
         }
-        val history: Flow<PlannedRows> = if (historyQueries.isEmpty()) flowOf(PlannedRows(emptyList(), false, 0)) else listener.listen(orgId, historyQueries)
+        val labourRows = labourBookings(b, session.uid, ids) ?: return flowOf(OwnLabourRead.RulesUnavailable)
+        val siteRows = siteBookings(b, ids) ?: return flowOf(OwnLabourRead.RulesUnavailable)
         val bookings = combine(
-            listener.listen(orgId, live("bookings", "operativeId", ids)),
-            listener.listen(orgId, live("managerSiteBookings", "userId", ids)),
-            history,
+            labourRows,
+            siteRows,
+            listenOrNone(historyQueries),
         ) { labour, site, rates -> Triple(labour, site, rates) }
         return combine(bookings, org.operatives, org.jobs, waited(), ownPay) { (labour, site, rates), operatives, jobs, waited, pay ->
             if (operatives is Live.RulesUnavailable || jobs is Live.RulesUnavailable || pay == null) return@combine OwnLabourRead.RulesUnavailable
@@ -1342,8 +1397,8 @@ class PayData(
 
     /**
      * One person's overtime lines in a range (`payeOvertimeLines`): their labour bookings (`operativeId ==`) and manager
-     * site bookings (`userId ==`) under every `overtimePersonIds` id, their overtime requests and reviews, as iOS
-     * `FirebaseBackend+Overtime`. Each booking goes in as `OvertimeBookingInput` (iOS `OvertimeBookingInputs`: the reader's
+     * site bookings ([siteBookings]) under every `overtimePersonIds` id, their overtime requests and reviews
+     * (`userId ==` their users id, the only one the rules let them read), as iOS `FirebaseBackend+Overtime`. Each booking goes in as `OvertimeBookingInput` (iOS `OvertimeBookingInputs`: the reader's
      * fields, its organisation day, and the job's number and site name).
      */
     fun overtimeLines(personId: String, start: String, end: String): Flow<PayLoad<OvertimeLines>> = base.then { b ->
@@ -1359,12 +1414,14 @@ class PayData(
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
         val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
         val empty = engine.textConstant("OVERTIME_NO_LINES_MESSAGE")
-        if (ids == null || totalLabel == null || empty == null) return flowOf(PayLoad.RulesUnavailable)
+        val labourRows = labourBookings(b, personId, ids.orEmpty())
+        val siteRows = siteBookings(b, ids.orEmpty())
+        if (ids == null || totalLabel == null || empty == null || labourRows == null || siteRows == null) return flowOf(PayLoad.RulesUnavailable)
         return combine(
-            listener.listen(orgId, live("bookings", "operativeId", ids)),
-            listener.listen(orgId, live("managerSiteBookings", "userId", ids)),
-            listener.listen(orgId, live("overtimeRequests", "userId", ids)),
-            listener.listen(orgId, live("overtimeReviews", "userId", ids)),
+            labourRows,
+            siteRows,
+            listener.listen(orgId, live("overtimeRequests", "userId", listOf(personId))),
+            listener.listen(orgId, live("overtimeReviews", "userId", listOf(personId))),
             org.jobs,
         ) { bookings, managerBookings, requests, reviews, jobs -> listOf(bookings, managerBookings, requests, reviews) to jobs }
             .distinctUntilChanged()
@@ -1429,7 +1486,8 @@ class PayData(
     /**
      * One person's price work ([kind] `priceWork`) or expenses (`expense`) in a range: read under every
      * `overtimePersonIds` id (`userId ==`), plus `personUserId ==` their users id when the viewer is someone else, as iOS
-     * `listenPersonPayeClaims`; reviews likewise. Shown only when `canViewPayeClaims`.
+     * `listenPersonPayeClaims`; reviews likewise ([underEveryId]). As web and iOS, without the Operatives rows' ids: a
+     * claim is filed under the login. Shown only when `canViewPayeClaims`.
      */
     fun claims(personId: String, kind: String, start: String, end: String): Flow<PayLoad<PayeClaims>> = base.then { b ->
         val person = personOf(b, personId)
@@ -1445,7 +1503,7 @@ class PayData(
     private suspend fun claims(b: Base, person: JsonObject, profile: JsonObject?, none: PayeClaims, kind: String, start: String, end: String): Flow<PayLoad<PayeClaims>> {
         val personId = person.text("id").orEmpty()
         val paye = withPay(person, profile)?.let { engine.isPayeAccount(it) }
-        val ids = engine.overtimePersonIds(person, b.users, b.operatives)
+        val ids = engine.overtimePersonIds(person, b.users, emptyList())
         val collection = engine.textConstant(if (kind == "expense") "EXPENSE_ITEMS_COLLECTION" else "PRICE_WORK_ITEMS_COLLECTION")
         val reviewsCollection = engine.textConstant("PAYE_CLAIM_REVIEWS_COLLECTION")
         if (paye == null || ids == null || collection == null || reviewsCollection == null) return flowOf(PayLoad.RulesUnavailable)
@@ -1462,9 +1520,8 @@ class PayData(
         val reviewer = engine.canReviewPayeClaims(session.user, person, b.users)
         if (writable == null || reviewer == null) return flowOf(PayLoad.RulesUnavailable)
         val other = ids.first() != session.uid
-        fun queries(target: String) = TeamTimesheetReads.underEveryId(target, ids) +
-            if (other) listOf(PlannedQuery.Where(target, "personUserId", "==", listOf(ids.first()), skipRefused = true)) else emptyList()
-        return combine(listener.listen(orgId, queries(collection)), listener.listen(orgId, queries(reviewsCollection))) { items, reviews -> items to reviews }
+        fun read(target: String) = underEveryId(target, ids, others = if (other) live(target, "personUserId", listOf(ids.first())) else emptyList())
+        return combine(read(collection), read(reviewsCollection)) { items, reviews -> items to reviews }
             .distinctUntilChanged()
             .settled({ (items, reviews) -> listOf(items, reviews) }) { (items, reviews), offline ->
                 val unavailable = PayLoad.RulesUnavailable

@@ -33,14 +33,4 @@ class TeamTimesheetReadsTest {
         val read = TeamTimesheetReads.queries(emptyList(), emptyList()).single() as PlannedQuery.Where
         assertEquals(PlannedQuery.Where("settings", "exportedAt", "!=", emptyList(), skipRefused = true), read)
     }
-
-    @Test fun claimsMustAnswerForThePersonsCurrentIdOnly() {
-        val reads = TeamTimesheetReads.underEveryId("priceWorkItems", listOf("now", "old", "operative-row", "old")).map { it as PlannedQuery.Where }
-        assertEquals(listOf("now" to false, "old" to true, "operative-row" to true), reads.map { it.values.single() to it.skipRefused })
-        assertTrue(reads.all { it.collection == "priceWorkItems" && it.field == "userId" && it.op == "==" })
-    }
-
-    @Test fun myOwnIdMustAnswerButAnOlderLoginMayBeRefused() {
-        assertEquals(listOf("me" to false, "old" to true), TeamTimesheetReads.own("me", listOf("me", "old", "")).map { it as PlannedQuery.Where }.map { it.values.single() to it.skipRefused })
-    }
 }
