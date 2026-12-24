@@ -1006,6 +1006,26 @@ class OrgSettingsEditControllerTest {
         assertNull(c.state.value.logo)
     }
 
+    /** Fails without the fix: the name was saved, but another try at the logo wrote it back over a newer one. */
+    @Test fun anotherTryAtTheLogoNeverSavesTheDetailsAgain() = scope {
+        for (waits in listOf(false, true)) {
+            val (c, saves) = controller()
+            if (waits) saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { SettingsSave.Saved })
+            saves.logoAnswer = SettingsSave.Failed("", LOGO_UPLOAD_FAILED_CODE)
+            val hold = CompletableDeferred<Unit>().also { saves.logoHold = it }
+            c.company(base().company.copy(name = "Acme Ltd"))
+            c.pick(pdf())
+            c.save(OrgSettingsSave.Company)
+            c.baseChanged(base().copy(company = base().company.copy(name = "Acme Ltd")))
+            hold.complete(Unit)
+            assertEquals(OrgNote.LogoFailed(""), c.state.value.notes[OrgSettingsSave.Company])
+            c.baseChanged(base().copy(company = base().company.copy(name = "Acme Group")))
+            assertEquals("Acme Group", c.currentCompany()!!.name)
+            c.save(OrgSettingsSave.Company)
+            assertEquals("waits: $waits", listOf("company", "logo", "logo"), saves.calls)
+        }
+    }
+
     @Test fun refusedDetailsStopTheLogoAndKeepBoth() = scope {
         val (c, saves) = controller()
         saves.answer = SettingsSave.Invalid("Name, country, address line 1 and town are required.")

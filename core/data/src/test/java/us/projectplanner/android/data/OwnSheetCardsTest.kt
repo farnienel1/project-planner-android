@@ -246,11 +246,20 @@ class OwnSheetCardsTest {
         assertEquals(ReviewLeave(rulesUnavailable = true), shown().reviewLeave)
     }
 
-    /** Somebody at the operative level with `operativeOwnLeave` on reads only their own leave: the person's may be missing. */
-    @Test fun aReviewerWhoReadsOnlyTheirOwnLeaveIsToldSo() = runTest {
-        val shown = reviewLeave(MutableStateFlow(Live.Rows(emptyList(), fromCache = false, failedSources = 0)), every = false, rules = answers("leaveRecordsForAccount" to JsonArray(emptyList())))
+    /**
+     * Somebody at the operative level with `operativeOwnLeave` on may read only their own leave. No connection brings the person's, so
+     * nothing is said, as on the iPhone; a plan nobody has answered for is still a read that failed.
+     */
+    @Test fun aReviewerWhoMayReadOnlyTheirOwnLeaveIsToldNothing() = runTest {
+        val none = answers("leaveRecordsForAccount" to JsonArray(emptyList()))
+        for (source in listOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0), null)) {
+            val shown = reviewLeave(MutableStateFlow(source), every = false, rules = none)
+            advanceTimeBy(1_100)
+            assertEquals(ReviewLeave(), shown().reviewLeave)
+        }
+        val unknown = reviewLeave(MutableStateFlow(Live.Rows(emptyList(), fromCache = false, failedSources = 0)), every = null, rules = none)
         advanceTimeBy(1_100)
-        assertEquals(ReviewLeave(notLoaded = true), shown().reviewLeave)
+        assertEquals(ReviewLeave(notLoaded = true), unknown().reviewLeave)
     }
 
     @Test fun aReviewersLeaveIsNeverGuessed() = runTest {

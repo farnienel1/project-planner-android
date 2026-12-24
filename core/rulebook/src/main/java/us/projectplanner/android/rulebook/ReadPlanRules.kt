@@ -182,6 +182,9 @@ suspend fun RulebookEngine.bookingQueryPlan(viewer: JsonObject, ownBookingIds: L
     return plannedQueries(call("bookingQueryPlan", args(viewer, JsonArray(emptyList()), JsonObject(options))).valueOrNull())
 }
 
+/** `leaveQueryPlan`'s answer. [readsEveryLeave]: the queries read the whole company's leave, not only the viewer's own. */
+data class LeaveReadPlan(val queries: List<PlannedQuery>, val readsEveryLeave: Boolean)
+
 /**
  * `leaveQueryPlan(viewer, { ownIds, email, operativeOwnLeave })`: the `holidayBookings` reads.
  * iOS: `FirebaseBackend.leaveReadDecision` / `LeaveReadDecision.decide`.
@@ -191,16 +194,18 @@ suspend fun RulebookEngine.leaveQueryPlan(
     ownIds: List<String>,
     email: String?,
     operativeOwnLeave: Boolean,
-): List<PlannedQuery>? = plannedQueries(
-    call(
+): LeaveReadPlan? {
+    val plan = call(
         "leaveQueryPlan",
         args(viewer, JsonObject(mapOf(
             "ownIds" to strings(ownIds),
             "email" to str(email),
             "operativeOwnLeave" to JsonPrimitive(operativeOwnLeave),
         ))),
-    ).valueOrNull(),
-)
+    ).valueOrNull()
+    val every = ((plan as? JsonObject)?.get("readsEveryLeave") as? JsonPrimitive)?.booleanOrNull ?: return null
+    return LeaveReadPlan(plannedQueries(plan) ?: return null, every)
+}
 
 // MARK: - How far back bookings are downloaded (rulebook §1)
 
