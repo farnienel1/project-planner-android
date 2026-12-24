@@ -49,6 +49,8 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackHaptic
 import us.projectplanner.android.ui.feedback.FeedbackPlaying
+import us.projectplanner.android.data.ReadRetries
+import us.projectplanner.android.ui.offline.ConnectionRefresh
 
 /**
  * The lists' model with stand-in rulebook answers: a new visit to the tab starts again, and the ⚙ My list's Save
@@ -256,5 +258,42 @@ class WorksListViewModelTest {
         assertNull(h.model.sheet.value)
         answer.complete(Unit)
         assertNull(h.model.sheet.value)
+    }
+
+    /** The jobs could not be read: Retry asks for them again, "Loading projects..." shows meanwhile, then the jobs. */
+    @Test fun aListThatFailedLoadsAgainOnRetryAndShowsItsJobs() = runTest(UnconfinedTestDispatcher()) {
+        val state = MutableStateFlow<WorksListState>(list.copy(counts = mapOf("all" to 0), failedSources = 1))
+        val h = harness(list = state)
+        val retries = ReadRetries()
+        val answer = CompletableDeferred<Unit>()
+        retries.add {
+            backgroundScope.launch {
+                answer.await()
+                state.value = list.copy(visible = listOf(job("j1")), counts = mapOf("all" to 1))
+            }
+        }
+        val refresh = ConnectionRefresh(backgroundScope, retries::askAndWait) {}
+        fun shown() = h.model.ui.value.whileAsking(refresh.refreshing.value)
+
+        assertTrue((shown() as WorksUi.Ready).offline)
+        refresh.refresh()
+        assertEquals(WorksUi.Loading, shown())
+        answer.complete(Unit)
+        assertFalse(refresh.refreshing.value)
+        val loaded = shown() as WorksUi.Ready
+        assertFalse(loaded.offline)
+        assertEquals(1, loaded.counts["all"])
+    }
+
+    /** Jobs held from before stay on the page while a pull asks again; a list that failed once more says so again. */
+    @Test fun jobsHeldStayWhileAPullAsksAgain() = runTest(UnconfinedTestDispatcher()) {
+        val held = harness(list = MutableStateFlow(list.copy(counts = mapOf("all" to 2), failedSources = 1))).model.ui.value
+        assertEquals(held, held.whileAsking(true))
+        val none = harness(list = MutableStateFlow(list.copy(counts = mapOf("all" to 0), failedSources = 1))).model.ui.value
+        assertEquals(WorksUi.Loading, none.whileAsking(true))
+        assertEquals(none, none.whileAsking(false))
+        // Nothing failed: an empty list stays an empty list.
+        val empty = harness(list = MutableStateFlow(list.copy(counts = mapOf("all" to 0)))).model.ui.value
+        assertEquals(empty, empty.whileAsking(true))
     }
 }

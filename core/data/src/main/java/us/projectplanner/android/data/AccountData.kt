@@ -461,7 +461,9 @@ class AccountData(
     private fun inboxRead(): Flow<InboxRead> = combine(
         listener.listen(session.organizationId, inboxQuery(session.uid)),
         org.viewer,
-    ) { rows, viewer -> rows to viewer }
+        // Pull to refresh: the reader and the inbox rules are asked again; the same answer changes nothing.
+        listener.askRounds(),
+    ) { rows, viewer, _ -> rows to viewer }
         .mapLatest { (stored, viewer) ->
             if (viewer is ViewerState.RulesUnavailable) return@mapLatest InboxRead.RulesUnavailable
             if (viewer !is ViewerState.Ready) return@mapLatest InboxRead.Loading

@@ -117,9 +117,10 @@ fun HomeScreen(
     }
     // P209: the admins' task-limit banner, above the navy header as iOS draws it (`taskLimitWarningBanner`).
     val taskLimit = (figures as? HomeFiguresState.Ready)?.taskLimit
-    // iOS `refreshHomeConnection`: the ↻ button and pull to refresh send what is waiting (online only), then Home's
-    // figures are asked again from the lists the listeners hold (`refreshHomeDerivedData`). The asks reuse the attached
-    // listeners: a repeated answer is dropped before it reaches a listener's switch (`HomeCardsData`'s compliance).
+    // iOS `refreshHomeConnection`: the ↻ button, pull to refresh and Home's Try again ask for the reads that failed again
+    // and send what is waiting (online only), then Home's figures are asked again from the lists the listeners hold
+    // (`refreshHomeDerivedData`). The asks reuse the attached listeners: a repeated answer is dropped before it reaches a
+    // listener's switch (`HomeCardsData`'s compliance).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val refresh = {
         refresher.refresh {
@@ -169,7 +170,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 16.dp),
                     figures = figures,
                     onCustomise = { (figures as? HomeFiguresState.Ready)?.customise?.let { home.openCustomise(it.chosen) } },
-                    onRetry = home::retry,
+                    onRetry = refresh,
                 )
                 // iOS `homeSecondaryStatusRow`: the Warnings and Tasks chips, 18 below.
                 HomeStatusChips(
@@ -191,7 +192,7 @@ fun HomeScreen(
             ) {
                 // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
                 // iOS order: Getting started, then Quick actions (RULEBOOK §38, P207), then the insurance reminder.
-                HomeCardsContent(cards, onRetry = extras::retry, onOpen = openTarget, hideProblem = hideProblem, onHide = extras::hide) {
+                HomeCardsContent(cards, onRetry = refresh, onOpen = openTarget, hideProblem = hideProblem, onHide = extras::hide) {
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         HomeQuickActionsHeader(
                             customising = customising,
@@ -213,7 +214,7 @@ fun HomeScreen(
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     HomeSheetSections(
                         homeState,
-                        onRetry = home::retry,
+                        onRetry = refresh,
                         onOpenSchedule = { nav.open(Routes.MY_SCHEDULE) },
                         onOpenSiteMap = { nav.open(Routes.SITE_MAP) },
                     )

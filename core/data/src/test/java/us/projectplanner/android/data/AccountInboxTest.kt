@@ -68,7 +68,7 @@ class AccountInboxTest {
         StoredDocument(id, json("""{"userId":"ollie","type":"$type","title":"$id","createdAtMs":$atMs,"isRead":$read}"""))
 
     /** The `notifications` collection, answered as Firestore answers the query asked: its order and limit count. */
-    private class Store(val notes: MutableStateFlow<List<StoredDocument>>) : PlannedListener {
+    private class Store(val notes: MutableStateFlow<List<StoredDocument>>, override val retryAsks: Flow<Unit>? = null) : PlannedListener {
         val asked = mutableListOf<List<PlannedQuery>>()
         private fun StoredDocument.at() = data.getValue("createdAtMs").jsonPrimitive.long
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
@@ -90,7 +90,7 @@ class AccountInboxTest {
     private val me = JsonObject(mapOf("id" to JsonPrimitive("ollie")))
     private val session = Session("ollie", "ollie@example.test", "org1", "Acme", "Europe/London", "operative", me, me)
 
-    private fun TestScope.account(store: Store): AccountData {
+    private fun TestScope.account(store: Store, rules: Map<String, (JsonArray) -> JsonElement> = this@AccountInboxTest.rules): AccountData {
         val engine = CannedEngine(rules)
         val now = { start + testScheduler.currentTime }
         val config = MutableStateFlow<JsonObject?>(null)
@@ -120,6 +120,23 @@ class AccountInboxTest {
         data.inbox.first { it is AccountLoad.Ready }
         val mine = listOf(PlannedQuery.Where("notifications", "userId", "==", listOf("ollie"), PlannedQuery.Newest("createdAt", 150)))
         assertEquals(listOf(mine, mine), store.asked)
+    }
+
+    // MARK: Pull to refresh
+
+    /** The rulebook did not answer for the inbox: a pull asks it again, over the same rows. */
+    @Test fun aPullAsksTheInboxRulesAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val working = rules.toMutableMap().also { it -= "inboxNotificationVisibleToUser" }
+        val data = account(Store(MutableStateFlow(listOf(note("n1", start - minute))), retries.asked), working)
+        var inbox: AccountLoad<List<InboxRow>>? = null
+        backgroundScope.launch { data.inbox.collect { inbox = it } }
+        advanceTimeBy(minute)
+        assertFalse(inbox is AccountLoad.Ready)
+        working += rules
+        retries.askAndWait()
+        advanceTimeBy(minute)
+        assertEquals(listOf("n1"), ids(inbox))
     }
 
     // MARK: A reminder that falls due while the app is open (#720)

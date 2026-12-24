@@ -411,4 +411,17 @@ class WorksListContentTest {
         }
         assertEquals(PhoneCondition.entries.size, pulls)
     }
+
+    /** iOS `showsBlockingLoader`: Retry on a list that failed shows "Loading projects..." until the answer is in. */
+    @Test fun retryOnAFailedListShowsLoading() {
+        val failed = ready(rows = emptyList()).copy(counts = mapOf("all" to 0), offline = true)
+        val refreshing = mutableStateOf(false)
+        rule.setContent {
+            WorksListContent(WorksKind.Projects, failed, onChoose = {}, refresh = PageRefresh(refreshing.value) { refreshing.value = true })
+        }
+        rule.onNodeWithTag("projects.list").performScrollToNode(hasTestTag("projects.retry"))
+        rule.onNodeWithTag("projects.retry").performClick()
+        rule.onNodeWithTag("projects.retry").assertDoesNotExist()
+        rule.onNodeWithTag("projects.loading").assertExists()
+    }
 }

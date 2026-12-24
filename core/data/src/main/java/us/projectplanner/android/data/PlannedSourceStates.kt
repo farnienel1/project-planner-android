@@ -104,6 +104,12 @@ internal class PlannedSourceStates(private val size: Int) {
 
     fun isSkipped(index: Int): Boolean = skipped[index] != null
 
+    /** [index]'s last answer was an error and it is asked again. */
+    fun isFailed(index: Int): Boolean = failed[index]
+
+    /** [index] is not asked again on a timer ([refused]). */
+    fun isStopped(index: Int): Boolean = stopped[index] != null
+
     fun rows(): PlannedRows {
         val seen = HashSet<String>()
         val merged = ArrayList<StoredDocument>()

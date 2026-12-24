@@ -26,9 +26,9 @@ class AppForegrounds {
  * - new claims on the ID token ([AuthClaimsRefreshes]; iOS `reloadOpenOrganizationData(claimsRefreshed: true)`);
  * - a return to the app ([AppForegrounds]; iOS `ReloadOnForeground.swift`: "a listener that failed removed itself;
  *   returning to the app attaches it again", and `LiveListenerClock.resetFailures`: "a launch, foreground return or
- *   organisation switch starts the retries afresh");
- * - Retry on a page whose read failed ([ReadRetries]).
- * A listener that is attached and working is never touched (iOS: "no-op when attached").
+ *   organisation switch starts the retries afresh").
+ * A listener that is attached and working is never touched (iOS: "no-op when attached"). Retry and pull to refresh are
+ * [ReadRetries], which also says when each read asked again has answered.
  */
-fun listenerReattachTriggers(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, retries: ReadRetries): Flow<Any?> =
-    merge(claims.refreshes, foregrounds.returns, retries.asked)
+fun listenerReattachTriggers(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds): Flow<Any?> =
+    merge(claims.refreshes, foregrounds.returns)

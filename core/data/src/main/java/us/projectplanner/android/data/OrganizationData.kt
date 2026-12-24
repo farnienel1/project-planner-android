@@ -168,6 +168,12 @@ class OrganizationData(
 
     private fun all(collection: String) = listOf<PlannedQuery>(PlannedQuery.All(collection))
 
+    /** Retry and pull to refresh ([ReadRetries]), for a page's own rulebook questions ([mapLatestAgain]). */
+    val asked: Flow<Unit>? = listener.retryAsks
+
+    /** Puts the viewer and the read plans to the rulebook again on each ask; the same answer changes nothing. */
+    private val askRounds: Flow<Int> = listener.askRounds()
+
     /**
      * `securitySwitchOn(config, org, "privatePay")`, and true while `platformConfig/app` has not been read, as My Profile
      * passes it ([AccountData]; iOS `SecuritySwitchContext.privatePay || !hasRead`: no pay key is written onto a roster
@@ -202,13 +208,15 @@ class OrganizationData(
         else parity.track(key, ParityQuery.Plan(org, queries, dateFromMs)) { listener.listen(org, queries, dateFromMs) }
         return source
             .distinctUntilChanged()
-            .readLive(
-                refuseUnread = refuseUnread,
-                rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
-                parse = parse,
-            ) { rows, items ->
-                if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
-                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered, signalLost = rows.signalLost)
+            .readAgain(listener.retryAsks) { snapshots ->
+                snapshots.readLive(
+                    refuseUnread = refuseUnread,
+                    rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
+                    parse = parse,
+                ) { rows, items ->
+                    if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
+                    Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered, signalLost = rows.signalLost)
+                }
             }
             .distinctUntilChanged()
     }
@@ -311,7 +319,8 @@ class OrganizationData(
             .shareIn(this, SharingStarted.Lazily, 1)
         val lineManagers = memberLineManagers.stateIn(this, SharingStarted.Eagerly, null)
         val organization = listener.listenOrganization(org).map { it.documents.firstOrNull()?.data }.filterNotNull().distinctUntilChanged()
-        val others = combine(listed, organization) { rows, document -> engine.unlistedPeople(org, rows.documents, document, session.uid) }
+        val others = combine(listed, organization, ::Pair)
+            .mapLatestAgain(listener.retryAsks, { it == null }) { (rows, document) -> engine.unlistedPeople(org, rows.documents, document, session.uid) }
             .distinctUntilChanged()
             .flatMapLatest { unlisted ->
                 when {
@@ -347,16 +356,18 @@ class OrganizationData(
 
     private fun people(documents: Flow<PlannedRows?>): Flow<Live> =
         combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
-            .readLiveOf(
-                rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
-                refuseUnread = true,
-                rowCount = { it.size },
-                parse = { input ->
-                    val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
-                    if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
-                },
-            ) { rows, items ->
-                Live.Rows(items, rows.fromCache, rows.failedSources)
+            .readAgain(listener.retryAsks) { snapshots ->
+                snapshots.readLiveOf(
+                    rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
+                    refuseUnread = true,
+                    rowCount = { it.size },
+                    parse = { input ->
+                        val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
+                        if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                    },
+                ) { rows, items ->
+                    Live.Rows(items, rows.fromCache, rows.failedSources)
+                }
             }
             .distinctUntilChanged()
 
@@ -402,7 +413,7 @@ class OrganizationData(
      * Loading while the people lists load; RulesUnavailable when a list or a viewer rule had no answer. No plan is ever
      * made on a guess, and the screens can tell "still loading" from "Couldn't load the rules".
      */
-    val viewer: Flow<ViewerState> = combine(users, operatives, platformConfig) { users, operatives, config ->
+    val viewer: Flow<ViewerState> = combine(users, operatives, platformConfig, askRounds) { users, operatives, config, _ ->
         if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@combine ViewerState.RulesUnavailable
         users as Live.Rows
         operatives as Live.Rows
@@ -507,8 +518,8 @@ class OrganizationData(
         var started = false
         downloadStartUnansweredState.value = false
         emit(DownloadStart.Loading)
-        combine(neededDayKeys, today, downloadStartAttempts, wholeHistoryNeeded) { needed, today, attempt, whole ->
-            Triple((needed + listOfNotNull(today)).distinct().sorted(), whole, attempt)
+        combine(neededDayKeys, today, downloadStartAttempts, wholeHistoryNeeded, askRounds) { needed, today, attempt, whole, round ->
+            Triple((needed + listOfNotNull(today)).distinct().sorted(), whole, attempt to round)
         }
             .distinctUntilChanged()
             .filter { (needed, whole, _) -> needed.isNotEmpty() || whole }
@@ -541,7 +552,7 @@ class OrganizationData(
     // MARK: Bookings (iOS BookingStore, ManagerScheduleStore, SubcontractorBookingStore)
 
     /** The booking plan and its start; null while loading; a null plan inside means the engine had no answer. */
-    private val bookingPlan: Flow<Planned> = combine(viewer, downloadStart) { viewer, start ->
+    private val bookingPlan: Flow<Planned> = combine(viewer, downloadStart, askRounds) { viewer, start, _ ->
         when {
             viewer is ViewerState.RulesUnavailable || start is DownloadStart.RulesUnavailable -> Planned.RulesUnavailable
             viewer !is ViewerState.Ready || start !is DownloadStart.From -> Planned.Loading
@@ -598,7 +609,7 @@ class OrganizationData(
      * operative never sees a false "no jobs"; the listeners restart only when the plan itself changes, so staff keep
      * their whole-collection listeners while bookings change.
      */
-    private val jobPlan: Flow<Planned> = combine(viewer, bookings) { viewer, bookings ->
+    private val jobPlan: Flow<Planned> = combine(viewer, bookings, askRounds) { viewer, bookings, _ ->
         when {
             viewer is ViewerState.RulesUnavailable || bookings is Live.RulesUnavailable -> Planned.RulesUnavailable
             viewer !is ViewerState.Ready || bookings !is Live.Rows -> Planned.Loading
@@ -624,7 +635,7 @@ class OrganizationData(
 
     // MARK: Annual leave (iOS HolidayStore)
 
-    private val leavePlan: Flow<Planned> = viewer.map { viewer ->
+    private val leavePlan: Flow<Planned> = combine(viewer, askRounds) { viewer, _ ->
         when (viewer) {
             ViewerState.Loading -> Planned.Loading
             ViewerState.RulesUnavailable -> Planned.RulesUnavailable

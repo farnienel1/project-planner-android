@@ -58,6 +58,9 @@
     <string name="tasks_loading">Loading tasks…</string>
     <string name="tasks_empty_completed">No completed tasks</string>
     <string name="tasks_empty_overdue">No overdue tasks</string>
+    <!-- iOS `TaskStoreAnswers.failedMessage` and its Retry: the tasks could not be read. -->
+    <string name="tasks_load_failed">Tasks did not finish loading. Check the connection and try again.</string>
+    <string name="tasks_retry">Retry</string>
     <string name="tasks_empty_active_mine">Nothing assigned to you</string>
     <string name="tasks_empty_active_everyone">No active tasks</string>
     <string name="tasks_empty_active_everyone_body">Active tasks from every project and small work appear here.</string>

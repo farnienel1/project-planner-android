@@ -52,9 +52,18 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 @Composable
-fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel: WeeklyReportViewModel, onClose: () -> Unit, onPayrun: () -> Unit = {}) {
+fun WeeklyReportScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: WeeklyReportViewModel,
+    onClose: () -> Unit,
+    onPayrun: () -> Unit = {},
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "weeklyReport.refresh"),
+) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(session, visit) { viewModel.open(session, shared, visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
@@ -62,7 +71,11 @@ fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel
     val ui = if (shown == visit) latest else WeeklyReportUi.Loading
     // `canOpenWeeklyReport` false: the page closes (iOS dismisses it).
     LaunchedEffect(ui) { if (ui == WeeklyReportUi.Locked) onClose() }
-    WeeklyReportContent(ui, onClose = onClose, onPick = viewModel::pick, onCustom = viewModel::pickCustom, onPayrun = onPayrun, onGenerate = viewModel::generate)
+    WeeklyReportContent(
+        ui, onClose = onClose, onPick = viewModel::pick, onCustom = viewModel::pickCustom, onPayrun = onPayrun,
+        // Generate and Try again: a read that failed is asked for again at once, or the report would wait for its next turn.
+        onGenerate = { refresher.refresh(); viewModel.generate() },
+    )
     val made = ((ui as? WeeklyReportUi.Ready)?.generate as? ReportGenerate.Made)?.files
     val context = LocalContext.current
     if (made != null) {

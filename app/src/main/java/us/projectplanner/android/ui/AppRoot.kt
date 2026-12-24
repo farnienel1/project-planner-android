@@ -75,6 +75,7 @@ import us.projectplanner.android.ui.push.NotificationPermissionPrompt
 import us.projectplanner.android.ui.push.PushTapRouting
 import us.projectplanner.android.ui.reminders.LocalRemindersHost
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.offline.OfflineSyncViewModel
 import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.offline.NotSyncedHost
@@ -331,6 +332,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
             LaunchedEffect(session) { quickCreateModel.open(session, sessionData) }
             // The More rows' details (`mainMenuRowDetails`) from the session's own lists.
             LaunchedEffect(session) { menuModel.openDetails(session, sessionData) }
+            val menuRefresher: ConnectionRefreshViewModel = hiltViewModel(key = "menu.refresh")
             val quickCreate by quickCreateModel.kinds.collectAsStateWithLifecycle()
             val syncUi by sync.ui.collectAsStateWithLifecycle()
             val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
@@ -373,7 +375,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                             onSignOut = onSignOut,
                             quickCreate = quickCreate,
                             details = menuModel.details,
-                            onDetailsRetry = menuModel::retryDetails,
+                            onDetailsRetry = { menuRefresher.refresh(menuModel::retryDetails) },
                             insidePage = insidePage,
                         ) { shown ->
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.

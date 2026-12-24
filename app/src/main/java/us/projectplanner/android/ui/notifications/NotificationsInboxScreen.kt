@@ -202,8 +202,8 @@ fun NotificationsInboxScreen(
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val inbox by viewModel.inbox.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    // iOS `.refreshable { notificationService.loadNotifications() }`: the inbox is a live listener here and is kept
-    // (known issue #85), so a pull sends what is waiting (online only) and the rows stay.
+    // iOS `.refreshable { notificationService.loadNotifications() }`: the inbox is asked for again when its live
+    // read failed, and kept when it works (known issue #85); what is waiting is sent (online only) and the rows stay.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }) { row ->
         // iOS `NotificationsView.open`: a tap marks the row read, closes the inbox (`dismiss()`) and routes the row as a

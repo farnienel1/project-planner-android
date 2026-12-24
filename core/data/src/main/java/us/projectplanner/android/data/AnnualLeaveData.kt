@@ -440,7 +440,7 @@ class AnnualLeaveData(
             queue.map { entries -> entries.filter { it.operation == OutboxOperation.LEAVE_CREATE } }.distinctUntilChanged(),
         )
         return combine(sources) { it.toList() }
-            .mapLatest { values -> build(monthOffset, teamMonthOffset, values) }
+            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable }) { values -> build(monthOffset, teamMonthOffset, values) }
             .distinctUntilChanged()
     }
 
