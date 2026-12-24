@@ -342,6 +342,21 @@ class ManagerReviewContentTest {
         assertEquals(PhoneCondition.entries.size, saves.size)
     }
 
+    /** The rulebook's longest question (overtime that takes the whole booking, asked of somebody who can't book it again). */
+    @Test fun theRemovalQuestionHoldsUnderEachPhoneCondition() {
+        val longest = bookingRemoval.copy(warning = bookingRemoval.warning.copy(notes = listOf(
+            "The whole booking is overtime, so removing the overtime removes the booking.", "This cannot be undone.", "You do not manage this job, so only a manager of the job can book it again.",
+        )))
+        rule.showUnderEachCondition(content = {
+            SheetContent(PageState.Ready(sheet()), onBack = {}, manager = ManagerReviewActions(removal = BookingRemovalUi(request = request, removal = longest)))
+        }) { _ ->
+            rule.onNodeWithText("Mon 30 Nov · J-1").assertExists()
+            rule.assertTextsNotCut("pay.manager.removeBooking")
+            rule.onNodeWithTag("pay.manager.removeBooking.confirm").assertUsable()
+            rule.onNodeWithTag("pay.manager.removeBooking.cancel").assertUsable()
+        }
+    }
+
     @Test fun theSignOffPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }) { condition ->
             onSign("pay.managerSign.as")
