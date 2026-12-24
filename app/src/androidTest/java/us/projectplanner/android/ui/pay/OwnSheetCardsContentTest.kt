@@ -92,6 +92,17 @@ class OwnSheetCardsContentTest {
         to("pay.sheet.payRuns.note").assertTextEquals("Send every sheet by Monday noon.")
     }
 
+    /** A failed or late read of the leave is said under the period's lines, never shown as no leave. */
+    @Test fun leaveThatCouldNotBeLoadedIsSaid() {
+        var shown by mutableStateOf(sheet(cards))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
+        to("pay.sheet.leave.h1").assertExists()
+        none("pay.sheet.leave.notLoaded")
+        shown = sheet(OwnSheetCards(leaveNotLoaded = true))
+        rule.waitForIdle()
+        to("pay.sheet.leave.notLoaded").assertTextEquals("Annual leave could not be loaded, so a day off may be missing here. Check your connection, then reopen this page.")
+    }
+
     @Test fun aSheetWaitsForNoCardAndSaysWhatIsDoneElsewhere() {
         var shown by mutableStateOf(sheet(null, SheetPayRuns("Run", null)))
         rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
@@ -111,9 +122,9 @@ class OwnSheetCardsContentTest {
     }
 
     @Test fun theCardsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {
-        SheetContent(PageState.Ready(sheet(cards)), onBack = {})
+        SheetContent(PageState.Ready(sheet(cards.copy(leaveNotLoaded = true))), onBack = {})
     }) {
-        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.payRuns")) {
+        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
             to(tag).assertExists()
             rule.assertTextsNotCut(tag)
         }

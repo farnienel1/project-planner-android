@@ -1,8 +1,14 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.PlannedQuery
 
 /** Which reads User timesheets and My Timesheets make ([TeamTimesheetReads]); what the rules refuse is `PlannedSourceStatesTest`. */
@@ -32,5 +38,13 @@ class TeamTimesheetReadsTest {
     @Test fun theWholeCompanysExportedSheetsAreRead() {
         val read = TeamTimesheetReads.queries(emptyList(), emptyList()).single() as PlannedQuery.Where
         assertEquals(PlannedQuery.Where("settings", "exportedAt", "!=", emptyList(), skipRefused = true), read)
+    }
+
+    /** The rulebook's number counts the current pay run; without it the page says the rules could not be loaded. */
+    @Test fun howFarBackIsTheRulebooksNumberLessTheCurrentRun() = runTest {
+        suspend fun earlier(vararg rules: Pair<String, (JsonArray) -> JsonElement>) = TeamTimesheetReads.earlierRuns(CannedEngine(mapOf(*rules)))
+        assertEquals(3, earlier("TIMESHEET_CHANGE_SCAN_RUNS" to { JsonPrimitive(4) }))
+        assertNull(earlier())
+        assertNull(earlier("TIMESHEET_CHANGE_SCAN_RUNS" to { JsonPrimitive(0) }))
     }
 }

@@ -73,6 +73,8 @@ data class OwnSheetCards(
     /** "Changed by your line manager" (`timesheetReviewerChangesForPerson`). */
     val byManager: SheetChanges? = null,
     val leave: List<SheetLeaveLine> = emptyList(),
+    /** The server has not answered for the person's leave (a failed or late read): [leave] may be short, and the page says so. */
+    val leaveNotLoaded: Boolean = false,
     /** The rules gave no answer for one of the cards: the page says so in their place. */
     val rulesUnavailable: Boolean = false,
 )
@@ -96,7 +98,9 @@ data class OwnCardsInput(
 )
 
 /** The other reads behind the cards. [versions]: every stored sheet of the person's; null when that read failed. */
-internal data class OwnCardsReads(val versions: List<StoredDocument>?, val leave: List<JsonObject>, val nonWorkingDayKeys: List<String>)
+internal data class OwnCardsReads(
+    val versions: List<StoredDocument>?, val leave: List<JsonObject>, val nonWorkingDayKeys: List<String>, val leaveNotLoaded: Boolean = false,
+)
 
 /** `{ heading, summary, rows, collapsedCount, showAllLabel }` of a changes card; null without a whole answer. */
 internal fun sheetChangesOf(answer: JsonObject): SheetChanges? = SheetChanges(
@@ -139,7 +143,7 @@ internal class OwnSheetCardBuilder(
             roster = roster.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "firstName" to (it["firstName"] ?: JsonNull), "surname" to (it["surname"] ?: JsonNull))) },
             timeZone = timeZone,
         )?.let(::sheetChangesOf) ?: return null
-        val cards = OwnSheetCards(byManager = byManager.takeIf { it.rows.isNotEmpty() }, leave = leave)
+        val cards = OwnSheetCards(byManager = byManager.takeIf { it.rows.isNotEmpty() }, leave = leave, leaveNotLoaded = reads.leaveNotLoaded)
         // Without the pay run's versions nobody can say whether an update to an exported sheet is due.
         val versions = reads.versions ?: return cards
 
@@ -237,7 +241,8 @@ internal class OwnSheetCardBuilder(
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class OwnSheetCardReads(
     private val engine: RulebookEngine,
-    private val org: OrganizationData,
+    /** The leave the signed-in person may read ([OrganizationData.leave]; null: nothing yet). */
+    private val leave: Flow<Live?>,
     /** Every stored sheet of the person's, as My Timesheets reads them. */
     private val versions: Flow<PlannedRows>,
     private val session: Session,
@@ -263,15 +268,17 @@ internal class OwnSheetCardReads(
         val holidays: Flow<List<String>> = bankHolidays?.watch(flowOf(organization), years)?.mapLatest { it.dayKeys } ?: flowOf(emptyList())
         val waited = flow { emit(false); delay(offlineWaitMs); emit(true) }
         val reads: Flow<Reads?> = combine(
-            versions, org.leave, holidays, waited,
+            versions, leave, holidays, waited,
         ) { versions, leave, days, late ->
             when {
                 leave is Live.RulesUnavailable -> Reads.RulesUnavailable
-                (leave !is Live.Rows || leave.fromCache || versions.fromCache && versions.failedSources == 0) && !late -> null
+                (leave !is Live.Rows || !leave.serverAnswered || versions.fromCache && versions.failedSources == 0) && !late -> null
                 else -> Reads.Ready(OwnCardsReads(
                     versions = versions.documents.takeIf { versions.failedSources == 0 }?.map { StoredDocument(it.id, it.data) },
                     leave = (leave as? Live.Rows)?.items.orEmpty(),
                     nonWorkingDayKeys = days,
+                    // The person's own request still waiting to send is not a missing answer ([Live.Rows.serverAnswered]).
+                    leaveNotLoaded = leave !is Live.Rows || !leave.serverAnswered || leave.failedSources > 0,
                 ))
             }
         }

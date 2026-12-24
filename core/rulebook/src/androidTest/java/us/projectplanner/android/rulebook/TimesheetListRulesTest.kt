@@ -152,6 +152,10 @@ class TimesheetListRulesTest {
         )
     }
 
+    @Test fun theListsLookAtTheRulebooksNumberOfPayRuns() = runTest {
+        assertEquals(6, engine.timesheetChangeScanRuns())
+    }
+
     @Test fun someoneWhoHasLeftIsNamedByTheirRecordElseByTheirId() = runTest {
         val people = engine.parseFormerPeople(listOf(StoredDocument("jane", json("""{"displayName":"Jane Smith","personIds":["jane","old-jane"]}"""))))!!
         assertEquals("Jane Smith", engine.formerPersonForId("OLD-JANE", people)!!.value!!.word("displayName"))

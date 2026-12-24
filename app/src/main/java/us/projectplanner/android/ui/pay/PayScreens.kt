@@ -130,14 +130,14 @@ import us.projectplanner.android.ui.theme.PPSystem
 /** The User Timesheets tabs (iOS `ManagerTimesheetListTab`). */
 enum class UserTimesheetsTab { Awaiting, Signed, Exported }
 
-/**
- * Draws one pay page from its route. Nothing here writes; the overtime lines page ([OvertimeLinesPage], parity A68), the
- * claims pages and Review Timesheet's ✓ / ✕ ([PayViewModel.decide], A67) write through their own controllers.
- */
 /** The first day [page] shows bookings of: an overtime range's, or the person's own timesheet's ([ownPage]); else null. */
 internal fun firstDayToDownload(page: Page, ownPage: Boolean): String? =
     page.arg("start")?.takeIf { it.isNotBlank() && (page.route == Routes.OVERTIME_LINES || (page.route == Routes.TIMESHEET && ownPage)) }
 
+/**
+ * Draws one pay page from its route. Nothing here writes; the overtime lines page ([OvertimeLinesPage], parity A68), the
+ * claims pages and Review Timesheet's ✓ / ✕ ([PayViewModel.decide], A67) write through their own controllers.
+ */
 @Composable
 fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val nav = LocalNavigator.current
@@ -739,7 +739,7 @@ internal fun SheetContent(
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
                 ownSheetTopCards(sheet)
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
-                item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty()) }
+                item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true) }
                 sheet.payRuns?.let { runs -> item { SheetPayRunsCard(runs) } }
             } else {
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
@@ -826,7 +826,7 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
  * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
  */
 @Composable
-internal fun SheetLabourCard(labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList()) {
+internal fun SheetLabourCard(labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false) {
     PPCard(tag = "pay.sheet.labourCard") {
         when (labour) {
             is SheetLabour.Waiting -> Text(
@@ -849,6 +849,7 @@ internal fun SheetLabourCard(labour: SheetLabour, leave: List<SheetLeaveLine> = 
                     SheetLabourLineRow(line)
                 }
                 SheetLeaveRows(leave, divider = labour.lines.isNotEmpty())
+                if (leaveNotLoaded) SheetLeaveNotLoaded(divider = labour.lines.isNotEmpty() || leave.isNotEmpty())
                 SheetLabourTotalsRows(labour.totals)
             }
         }

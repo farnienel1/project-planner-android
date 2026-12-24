@@ -1,5 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -15,6 +21,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.StoredDocument
 
 /** The cards of the person's own sheet ([OwnSheetCardBuilder]), with stand-in rulebook answers; the real ones are `PayDataTest`'s. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class OwnSheetCardsTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
@@ -119,5 +126,39 @@ class OwnSheetCardsTest {
         for (name in listOf("timesheetNextStep", "timesheetRevisionDue", "timesheetVersionsForPeriod", "timesheetLeaveLines", "hasActiveLineManager", "documentInstantMs")) {
             assertNull(name, build(answers() - name))
         }
+    }
+
+    private val page = SheetDetail(
+        documentId = "sheet1", personName = "Sam Jones", startDayKey = "2026-11-16", endDayKey = "2026-11-30", revisionLabel = "",
+        exists = true, bucket = "pending", operativeSigned = true, operativeSignedBy = "Sam Jones", operativeSignedDayKey = "2026-12-01",
+        managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+        expenses = emptyList(), labourTotal = null, extrasTotal = null, total = null, managerNote = null, timeZone = "Europe/London",
+        labour = labour, cardsInput = input(),
+    )
+
+    /** Known issue #401: no leave shown must never mean "not loaded", so a failed or late read is said, until the server answers. */
+    @Test fun leaveThatFailedOrIsLateIsSaidUntilTheServerAnswers() = runTest {
+        val source = MutableStateFlow<Live?>(null)
+        val session = Session("u1", "sam@example.test", "orgA", "Acme", "Europe/London", "operative", person, person)
+        val versions = flowOf(PlannedRows(reads.versions!!, fromCache = false, failedSources = 0))
+        var last: OwnSheetCards? = null
+        backgroundScope.launch {
+            OwnSheetCardReads(CannedEngine(answers()), source, versions, session, null, offlineWaitMs = 1_000)
+                .with(flowOf(PayLoad.Ready(page, offline = false)), listOf("u1"), JsonObject(emptyMap()), listOf(person), emptyList())
+                .collect { last = (it as PayLoad.Ready).value.cards }
+        }
+        advanceTimeBy(900)
+        assertNull("the sheet does not wait, and nothing is said too soon", last)
+        advanceTimeBy(200)
+        assertEquals("late", true, last!!.leaveNotLoaded)
+        source.value = Live.Rows(leave, fromCache = false, failedSources = 0)
+        runCurrent()
+        assertEquals(false to 1, last!!.leaveNotLoaded to last!!.leave.size)
+        source.value = Live.Rows(leave, fromCache = true, failedSources = 0, serverAnswered = true)
+        runCurrent()
+        assertEquals("their own request still to be sent", false, last!!.leaveNotLoaded)
+        source.value = Live.Rows(emptyList(), fromCache = true, failedSources = 1)
+        runCurrent()
+        assertEquals("failed", true, last!!.leaveNotLoaded)
     }
 }

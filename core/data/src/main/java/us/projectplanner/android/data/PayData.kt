@@ -843,7 +843,8 @@ class PayData(
         val ids = (idSets.flatten() + subjectRows.mapNotNull { it.text("id") }).distinct()
         val admin = b.role.flag("isAdmin") == true
         val recent = if (!admin) emptyList() else {
-            engine.timesheetPaymentRunPeriodsFromWindow(b.invoicing, b.today, TeamTimesheetReads.EARLIER_RUNS, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
+            val earlier = TeamTimesheetReads.earlierRuns(engine) ?: return@then flowOf(PayLoad.RulesUnavailable)
+            engine.timesheetPaymentRunPeriodsFromWindow(b.invoicing, b.today, earlier, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
         }
         combine(listener.listen(orgId, TeamTimesheetReads.queries(ids, recent.map { it.first })), if (admin) formerPeople() else flowOf(null)) { rows, former -> rows to former }
             .distinctUntilChanged()
@@ -1081,7 +1082,7 @@ class PayData(
                     signElsewhere = own && personId != session.uid,
                 )
             }
-        if (!own) page else OwnSheetCardReads(engine, org, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
+        if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
             .with(page, myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 

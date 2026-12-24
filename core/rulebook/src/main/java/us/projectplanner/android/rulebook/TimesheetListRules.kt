@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 // A timesheet's versions, its status and changes cards, its leave lines and the payment runs a list may be narrowed to
 // (parity A65, A66; RULEBOOK §8; web `lib/canonical/timesheetRevisions.ts`, `timesheetClarity.ts`, `timesheetPeriod.ts`,
@@ -158,6 +159,10 @@ suspend fun RulebookEngine.leaveSlotClockRanges(lines: List<Pair<String, String>
 }
 
 // MARK: - The recent pay runs, and people who have left
+
+/** How many pay runs the lists look at, the current one included (web `RECENT_PAY_RUN_COUNT`; iOS writes its own six). */
+suspend fun RulebookEngine.timesheetChangeScanRuns(): Int? =
+    (constant("TIMESHEET_CHANGE_SCAN_RUNS").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
 
 /**
  * `timesheetPaymentRunPeriodsFromWindow({ …window, referenceDayKey, lookbackCount, timeZone })`: the pay run of

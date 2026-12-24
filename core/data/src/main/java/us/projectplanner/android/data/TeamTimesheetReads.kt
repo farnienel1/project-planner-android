@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.timesheetChangeScanRuns
 
 /**
  * The reads behind User timesheets (parity A66; web `loadTimesheetQueueSheets` and `loadExportedTimesheetHistory`, iOS
@@ -8,8 +10,11 @@ import us.projectplanner.android.rulebook.PlannedQuery
  * sheet is on which list is the rulebook's answer over what they give.
  */
 internal object TeamTimesheetReads {
-    /** The current pay run and the five before it (web `RECENT_PAY_RUN_COUNT`, iOS `recentPayRuns`). */
-    const val EARLIER_RUNS = 5
+    /**
+     * How many pay runs before the current one are read by their first day: the rulebook's `TIMESHEET_CHANGE_SCAN_RUNS`,
+     * which counts the current one (web `RECENT_PAY_RUN_COUNT`, iOS `recentPayRuns`). Null: no rulebook answer.
+     */
+    suspend fun earlierRuns(engine: RulebookEngine): Int? = engine.timesheetChangeScanRuns()?.minus(1)?.takeIf { it >= 0 }
 
     private const val COLLECTION = "settings"
     private const val CHUNK = 10

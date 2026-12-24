@@ -112,6 +112,16 @@ internal fun SheetLeaveRows(leave: List<SheetLeaveLine>, divider: Boolean) {
     }
 }
 
+/** Leave the server has not answered for: said, so a missing day off never looks like none. */
+@Composable
+internal fun SheetLeaveNotLoaded(divider: Boolean) {
+    if (divider) RowDivider()
+    Text(
+        stringResource(R.string.own_leave_not_loaded), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("pay.sheet.leave.notLoaded"),
+    )
+}
+
 /**
  * iOS `paymentSummary`: the organisation's payment run and its note to everyone. The iPhone lists every run in Swift
  * wording; Android shows the rulebook's current run until the rulebook has those lines (P586, known issue #506).
