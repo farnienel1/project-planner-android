@@ -10,16 +10,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,6 +49,7 @@ import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.ui.familyTileIn
 import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.settings.recentPhotos
 import us.projectplanner.android.ui.theme.PPFamily
 
 /** The Organisation settings hub read line by line against iOS `OrganisationSettingsHubView` (parity A70). */
@@ -105,5 +115,22 @@ class OrgHubDetailsContentTest {
         rule.setContent { Hub(compliance = page) }
         scrollTo("organisationSettingsHub.insuranceAccreditations")
         rule.onNodeWithTag("organisationSettingsHub.complianceAttention", useUnmergedTree = true).assertTextEquals("2").assertContentDescriptionEquals("2 need attention")
+    }
+
+    /** iOS `orgLogoBadge` (`scaledToFit`, 6 in, on white): a wide logo is seen whole, not only its middle. */
+    @Test fun aWideLogoIsShownWhole() {
+        val url = "https://example.test/wide-logo.png"
+        val wide = ImageBitmap(240, 60).also { Canvas(it).drawRect(Rect(0f, 0f, 240f, 60f), Paint().apply { color = Color.Red }) }
+        rule.setContent {
+            recentPhotos["$url#${with(LocalDensity.current) { 60.dp.roundToPx() }}#false"] = wide
+            Hub(settings.copy(logoUrl = url))
+        }
+        val logo = rule.onNodeWithContentDescription("Company logo").assertIsDisplayed().captureToImage().toPixelMap()
+        fun at(x: Float, y: Float) = logo[(logo.width * x).toInt(), (logo.height * y).toInt()]
+        fun red(c: Color) = c.red > 0.9f && c.green < 0.1f
+        assertTrue("the logo's middle", red(at(0.5f, 0.5f)))
+        assertTrue("its left and right ends", red(at(0.04f, 0.5f)) && red(at(0.96f, 0.5f)))
+        assertTrue("nothing above and below a wide logo", !red(at(0.5f, 0.1f)) && !red(at(0.5f, 0.9f)))
+        rule.onNodeWithTag("organisationSettingsHub.initials").assertDoesNotExist()
     }
 }

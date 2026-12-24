@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -384,7 +385,11 @@ private fun OrgHero(s: OrganisationSettings) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(17.dp)
         val initials = s.company.abbreviation ?: s.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
-        RemotePhoto(s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp) {
+        // iOS `orgLogoBadge`: the whole logo, 6 in from the edges, on white.
+        RemotePhoto(
+            s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp,
+            contentScale = ContentScale.Fit, inset = 6.dp, description = stringResource(R.string.org_logo_preview),
+        ) {
             Box(Modifier.size(60.dp).clip(shape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
                 // iOS `orgInitialsBadge` and `PPNavyPageTitle` (OrganisationSettingsHubView.swift:355, :438): rounded bold.
                 Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
