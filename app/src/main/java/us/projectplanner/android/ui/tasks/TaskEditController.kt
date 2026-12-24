@@ -49,16 +49,21 @@ data class PersonChoice(val id: String, val name: String, val email: String = ""
 
 /**
  * The people the picker shows for what was typed and the trade picked, as iOS `TaskPeoplePickerSheet` (name, email or trade;
- * a display filter of the people offered, not a rule). Whoever is [picked] always stays, so they can be taken off.
+ * a display filter of the people offered, not a rule), A to Z by name. Whoever is [picked] always stays, so they can be
+ * taken off.
  */
 internal fun List<PersonChoice>.shownFor(search: String, trade: String?, picked: List<String>): List<PersonChoice> =
     filter { person -> person.matches(search, trade) || picked.any { it.equals(person.id, ignoreCase = true) } }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
 internal fun PersonChoice.matches(search: String, trade: String?): Boolean {
     val needle = search.trim()
     return (trade == null || this.trade == trade) &&
         (needle.isEmpty() || listOf(name, email, this.trade).any { it.contains(needle, ignoreCase = true) })
 }
+
+/** The line under a name, "trade · email" (iOS `managerRow` / `operativeRow`): tells two people with one name apart. */
+internal fun PersonChoice.detail(): String = listOf(trade, email).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** The Trade filter's choices: each trade of the people offered, once, in alphabetical order (iOS `tradeChoices`). */
 internal fun tradeChoices(people: List<PersonChoice>): List<String> = people.map { it.trade }.filter { it.isNotEmpty() }.distinct().sorted()

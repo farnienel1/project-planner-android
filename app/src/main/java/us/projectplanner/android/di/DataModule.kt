@@ -13,6 +13,8 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.PasswordResetSender
+import us.projectplanner.android.data.WebPasswordResetRoute
 import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
@@ -194,6 +196,11 @@ object DataModule {
     @Provides @Singleton
     fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
         AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+
+    /** "Forgot password?" and More's "Reset password": the website's reset route, and Firebase's own email only when the route says it cannot send. */
+    @Provides @Singleton
+    fun providePasswordResetSender(auth: AuthRepository): PasswordResetSender =
+        PasswordResetSender(WebPasswordResetRoute(), auth::sendPasswordReset)
 
     /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
     @Provides @Singleton
