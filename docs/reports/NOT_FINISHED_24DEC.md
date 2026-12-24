@@ -59,12 +59,12 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The small map on a job's Location page: use the Maps button there (171).
 
 ## Jobs and tasks
-- "Create manager" inside the job form: use the iPhone or web app first (149).
+- "Create manager" inside the job form: add the person with Add user, and choose them once they have signed in. The iPhone's
+  own button makes a manager who can't be chosen on the job (726).
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
 - Adding files or proof photos to a task: use the iPhone or web app; Android shows them (154).
 - Adding or changing a task without a signal: wait for a signal (154).
-- New task from the Tasks page itself: open the job's own Tasks page (154).
 
 ## Deadlines
 - Attaching a file: use the iPhone or web app; Android opens it (155).
