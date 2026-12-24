@@ -292,7 +292,7 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimePageActi
     }
 }
 
-/** iOS `lineDetail` without its Swift-worded "(asked …)" and "day …" parts (known issue #72, P97). */
+/** iOS `lineDetail` without its Swift-worded "(asked …)" and "day …" parts (known issue #72, P769). */
 private fun lineDetail(line: JsonObject): String {
     val start = line.text("start").orEmpty()
     val end = line.text("end").orEmpty()

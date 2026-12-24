@@ -322,8 +322,8 @@ class ClaimFormDialogTest {
     }
 
     /**
-     * Launch checklist 6.7: the Add price work form at the largest text and in dark mode, alone and together: Back,
-     * the fields, the days, the approvers, the evidence buttons and Cancel / Add can be reached and pressed, with their
+     * Launch checklist 6.7: the Add price work form at the largest text and in dark mode, alone and together: Cancel and
+     * Add on the bar, the fields, the days, the approvers, the evidence buttons and Add at the bottom can be reached and pressed, with their
      * words drawn whole. The form opens in a window of its own, the phone's full size, so the small phone does not
      * apply to it (checked by hand, see the PR).
      */
