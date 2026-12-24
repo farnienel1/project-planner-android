@@ -6,6 +6,7 @@
     <string name="ot_sent">Sent for approval.</string>
     <string name="ot_report_saved">Report saved. Send it to payroll yourself.</string>
     <string name="ot_pending_sync">Saved on this phone. Pending sync — it will sync when the connection recovers.</string>
+    <string name="ot_not_allowed">That change is not allowed on this booking.</string>
     <string name="ot_nothing_outside">Nothing on this booking is outside the working day.</string>
     <string name="ot_not_sent">%1$s (not sent)</string>
     <string name="ot_withdraw">Withdraw request (%1$s)</string>
