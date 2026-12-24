@@ -1394,6 +1394,27 @@ class BookLabourModelTest {
         assertEquals(1, saver.saved.size)
     }
 
+    /** The page takes a moment to go after its message's OK: a tap on Save in that moment books nothing more. */
+    @Test
+    fun aTapOnSaveAfterItsMessageClosedThePageBooksNothingMore() = runTest(UnconfinedTestDispatcher()) {
+        val reports = listOf(
+            BookingSaveReport(outcome(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone.")),
+            BookingSaveReport(outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")),
+            BookingSaveReport(CONFIRMED, replaceWarning = "The old booking is still there."),
+        )
+        for (report in reports) {
+            val saver = Saver(plan = { plan() }, report = { report })
+            val h = onHoursPage(saver = saver)
+            h.model.hoursSave()
+            advanceUntilIdle()
+            while (h.model.alert.value != null) h.model.alertDone(closes = true)
+            assertEquals(listOf(true), h.closed)
+            h.model.hoursSave()
+            advanceUntilIdle()
+            assertEquals(report.outcome.kind, 1, saver.saved.size)
+        }
+    }
+
     @Test
     fun eachPlaceOpensTheHoursPageAfresh() = runTest(UnconfinedTestDispatcher()) {
         val h = onHoursPage()
