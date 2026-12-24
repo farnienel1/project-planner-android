@@ -133,12 +133,21 @@ enum class UserTimesheetsTab { Awaiting, Signed, Exported }
  * Draws one pay page from its route. Nothing here writes; the overtime lines page ([OvertimeLinesPage], parity A68), the
  * claims pages and Review Timesheet's ✓ / ✕ ([PayViewModel.decide], A67) write through their own controllers.
  */
+/** The first day [page] shows bookings of: an overtime range's, or the person's own timesheet's ([ownPage]); else null. */
+internal fun firstDayToDownload(page: Page, ownPage: Boolean): String? =
+    page.arg("start")?.takeIf { it.isNotBlank() && (page.route == Routes.OVERTIME_LINES || (page.route == Routes.TIMESHEET && ownPage)) }
+
 @Composable
 fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val nav = LocalNavigator.current
     val vm: PayViewModel = hiltViewModel()
     vm.open(session, shared)
     val person = page.arg("person") ?: session.uid
+    // The booking download reaches back to the first day of the timesheet or overtime on screen (iOS
+    // `PayInputsLoad.ensurePeriodBookings` → `noteScheduleNeedsDate`): an operative's jobs are read from the bookings
+    // held (`jobQueryPlan`), so an earlier day's job would have no number or name on the sheet they sign.
+    val periodStart = firstDayToDownload(page, ownPage = person == session.uid)
+    LaunchedEffect(periodStart) { if (periodStart != null) shared.need("pay", listOf(periodStart)) }
     // A range of one kind: overtime lines, else the price work / expenses list (iOS `OvertimeLinesView`, `PayeClaimsRangeView`).
     val openRange = { kind: String, start: String, end: String ->
         if (kind == "overtime") nav.open(Routes.OVERTIME_LINES, "person" to person, "start" to start, "end" to end)
