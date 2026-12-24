@@ -71,6 +71,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
@@ -171,16 +172,8 @@ internal fun JobSchedulingContent(
     ) {
         when (ui) {
             JobSchedulingUi.Locked -> item {
-                PPCard(tag = "jobgrid.locked") {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Rounded.Lock, PPFamily.System)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(stringResource(R.string.jobgrid_locked_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                            Text(stringResource(R.string.jobgrid_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                        }
-                    }
-                }
+                // iOS: the system's `ContentUnavailableView`, no card (ProjectDetailView.swift:719–723).
+                UnavailableNotice(Icons.Rounded.Lock, stringResource(R.string.jobgrid_locked_title), "jobgrid.locked", detail = stringResource(R.string.jobgrid_locked))
             }
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
@@ -277,7 +270,7 @@ private fun BookingActionCard(
 
 @Composable
 private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, String) -> Unit) {
-    PPCard(tag = "jobgrid.row.${row.key}") {
+    PPCard(radius = 18.dp, tag = "jobgrid.row.${row.key}") {
         Column(Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GridInitials(row)

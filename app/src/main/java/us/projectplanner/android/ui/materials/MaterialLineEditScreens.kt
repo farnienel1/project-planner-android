@@ -152,7 +152,7 @@ internal fun MaterialLineEditorContent(
         }
         item { Section(stringResource(R.string.material_line_date_needed)) }
         item {
-            PPCard(tag = "materialLine.date", onClick = { picking = true }) {
+            PPCard(radius = 11.dp, tag = "materialLine.date", onClick = { picking = true }) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
@@ -162,7 +162,7 @@ internal fun MaterialLineEditorContent(
         }
         item { Section(stringResource(R.string.material_line_notes)) }
         item {
-            PPCard {
+            PPCard(radius = 11.dp) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     OutlinedTextField(
                         value = form.notes,

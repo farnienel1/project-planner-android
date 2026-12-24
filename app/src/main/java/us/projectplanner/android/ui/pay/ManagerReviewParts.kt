@@ -174,7 +174,7 @@ private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
     var asking by rememberSaveable { mutableStateOf(false) }
     val correction = managed.correction
     val cancel = managed.cancelChanges
-    PPCard(tag = "pay.manager.correct") {
+    PPCard(radius = 14.dp, tag = "pay.manager.correct") {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (correction != null && managed.making) {
                 Text(correction.activeNote, style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("pay.manager.correct.active"))
@@ -220,7 +220,7 @@ private fun AskFirst(label: String, question: String, keep: String, tag: String,
 private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevision, ui: SheetReviewUi, actions: ManagerReviewActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val draft = revision.draft
-    PPCard(tag = "pay.manager.revision") {
+    PPCard(radius = 14.dp, tag = "pay.manager.revision") {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { actions.onSendRevision(managed.request) }, enabled = draft.canSend && ui.busy == null, shape = RoundedCornerShape(12.dp),
@@ -603,7 +603,7 @@ internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack
     val saving = ui.busy == SIGN_KEY
     PPPage(title = stringResource(R.string.pay_manager_sign_title), tag = "pay.managerSign", onBack = onBack, systemBar = true) {
         item {
-            PPCard(tag = "pay.managerSign.card") {
+            PPCard(radius = 14.dp, tag = "pay.managerSign.card") {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.pay_manager_sign_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                     Text(

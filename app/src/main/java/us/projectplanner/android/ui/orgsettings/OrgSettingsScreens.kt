@@ -778,7 +778,7 @@ internal fun LazyListScope.workingHoursHistory(card: HistoryCard, tag: String) {
  */
 @Composable
 private fun WorkingHoursHistoryCard(card: HistoryCard, tag: String) {
-    PPCard(tag = tag) {
+    PPCard(radius = 16.dp, tag = tag) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.org_hours_history), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             when (card) {

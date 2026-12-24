@@ -1,9 +1,14 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -15,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,7 +41,9 @@ import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -68,6 +76,19 @@ class OwnSheetCardsContentTest {
 
     private fun to(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag, useUnmergedTree = true) }
     private fun none(tag: String) = assertEquals(tag, 0, rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size)
+
+    /** The iPhone's corners: 14 round the status card, 12 round the earlier versions and the pay runs (`timesheetCardChrome`, `paymentSummary`). */
+    @Test fun theCardsHaveThePhonesCorners() {
+        rule.setContent {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) {
+                OwnStatusCard(cards.status!!)
+                EarlierVersionsCard(cards.earlierTitle, cards.earlier, "Europe/London")
+                SheetPayRunsCard(runs)
+            }
+        }
+        rule.assertCornerRadius("pay.sheet.statusCard", 14.dp)
+        for (tag in listOf("pay.sheet.earlier", "pay.sheet.payRuns")) rule.assertCornerRadius(tag, 12.dp)
+    }
 
     @Test fun whoseTurnWhatChangedAndTheVersionsShowInTheIPhonesOrder() {
         rule.setContent { SheetContent(PageState.Ready(sheet(cards)), onBack = {}) }

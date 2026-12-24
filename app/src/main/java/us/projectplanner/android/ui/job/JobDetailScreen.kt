@@ -442,7 +442,7 @@ internal fun JobLocationContent(
     PPPage(systemBar = true, systemBarPage = PPInk.WorksCanvas, title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
         stateItems(ui.pageState(), "jobLocation") { job ->
             item {
-                PPCard(tag = "jobLocation.card") {
+                PPCard(radius = 12.dp, tag = "jobLocation.card") {
                     FlowRow(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))

@@ -52,7 +52,7 @@ internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCo
     (sheet.labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
     if (cards == null) return
     if (cards.rulesUnavailable) item {
-        PPCard(tag = "pay.sheet.cards.failed") { Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.padding(14.dp)) }
+        PPCard(radius = 14.dp, tag = "pay.sheet.cards.failed") { Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.padding(14.dp)) }
     }
     if (cards.earlier.isNotEmpty()) item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, sheet.timeZone) }
     cards.byManager?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changedByManager") } }
@@ -84,7 +84,7 @@ internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit
 /** iOS `TimesheetEarlierVersionsList`: each version before this one and when it was exported, read only. */
 @Composable
 internal fun EarlierVersionsCard(title: String, versions: List<EarlierVersion>, timeZone: String) {
-    PPCard(tag = "pay.sheet.earlier") {
+    PPCard(radius = 12.dp, tag = "pay.sheet.earlier") {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
             versions.forEach { version ->
@@ -135,7 +135,7 @@ internal fun SheetLeaveNotLoaded(divider: Boolean) {
  */
 @Composable
 internal fun SheetPayRunsCard(runs: SheetPayRuns) {
-    PPCard(tag = "pay.sheet.payRuns") {
+    PPCard(radius = 12.dp, tag = "pay.sheet.payRuns") {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.own_pay_runs), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Text(runs.label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.testTag("pay.sheet.payRuns.run"))
