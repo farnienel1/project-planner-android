@@ -57,7 +57,6 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
-import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.tabs.MainTab
@@ -96,33 +95,13 @@ import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.settings.WithSaveBar
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
-import android.content.ActivityNotFoundException
-import android.content.pm.PackageManager
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.withContext
-import us.projectplanner.android.data.PROFILE_PHOTO_UPLOAD_KIND
-import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaver
-import us.projectplanner.android.data.offline.ActionGate
-import us.projectplanner.android.rulebook.profilePhotoProcessFailedMessage
-import us.projectplanner.android.rulebook.profilePhotoTooLargeMessage
-import us.projectplanner.android.rulebook.uploadMaxBytes
-import us.projectplanner.android.ui.files.copyPicked
-import java.io.File
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
@@ -136,7 +115,7 @@ class MyProfileViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val writer: OwnAccountWriter,
     private val rowCopier: LinkedRowCopier,
-    private val photos: ProfilePhotoSaver,
+    photos: ProfilePhotoSaver,
 ) : ViewModel() {
     private val data = MutableStateFlow<AccountData?>(null)
     private var session: Session? = null
@@ -185,124 +164,11 @@ class MyProfileViewModel @Inject constructor(
         }
     }
 
-    private val photoState = MutableStateFlow(ProfilePhotoUi())
-
-    /** The photo's Change: the source dialog, "uploading" and the "Profile photo" alert (iOS `SettingsProfileDetailView`). */
-    val photo: StateFlow<ProfilePhotoUi> = photoState.asStateFlow()
-
-    /**
-     * Change was tapped: the source dialog opens when the rulebook allows the change now (`offlineAvailability`, online
-     * only); offline the alert says `OFFLINE_ONLINE_ONLY_MESSAGE` instead. iOS opens the dialog at once (it has no offline
-     * check; the upload would fail later).
-     */
-    fun changePhoto() {
-        if (photoState.value.uploading) return
-        viewModelScope.launch {
-            when (val gate = photos.gate()) {
-                ActionGate.Enabled -> photoState.update { it.copy(choosing = true) }
-                is ActionGate.Disabled -> photoState.update { it.copy(alert = PhotoAlert.Message(gate.message)) }
-                ActionGate.RulesUnavailable -> photoState.update { it.copy(alert = PhotoAlert.RulesUnavailable) }
-            }
-        }
-    }
-
-    /** The source dialog closed (a source was chosen, or Cancel). */
-    fun closePhotoChoice() = photoState.update { it.copy(choosing = false) }
-
-    /** The "Profile photo" alert with [text] alone (no camera app). */
-    fun showPhotoMessage(text: String) = photoState.update { it.copy(alert = PhotoAlert.Message(text)) }
-
-    /** A picked photo could not be read: "Could not upload profile photo: " + `PROFILE_PHOTO_PROCESS_FAILED_MESSAGE`. */
-    fun photoUnreadable() {
-        viewModelScope.launch {
-            val message = engine?.profilePhotoProcessFailedMessage()
-            photoState.update { it.copy(alert = message?.let { m -> PhotoAlert.CouldNotUpload(m) } ?: PhotoAlert.RulesUnavailable) }
-        }
-    }
-
-    /** A photo was picked or taken and copied to [file]: its square is chosen first (iOS `allowsEditing = true`). */
-    fun cropPhoto(file: File) {
-        photoState.value.cropping?.delete()
-        photoState.update { it.copy(cropping = file) }
-    }
-
-    /** "Choose" on the square: the photo is prepared and sent. */
-    internal fun photoCropped(square: PhotoSquare) {
-        val file = photoState.value.cropping ?: return
-        photoState.update { it.copy(cropping = null) }
-        photoPicked(file, square)
-    }
-
-    /** "Cancel" on the square (or a photo that cannot be shown): nothing is sent and the copy is deleted. */
-    fun cancelCrop(unreadable: Boolean = false) {
-        photoState.value.cropping?.delete()
-        photoState.update { it.copy(cropping = null) }
-        if (unreadable) photoUnreadable()
-    }
-
-    /** The "Profile photo" alert's OK. */
-    fun dismissPhotoAlert() = photoState.update { it.copy(alert = null) }
-
-    /**
-     * A photo was picked or taken and copied to [file] (deleted here when done). iOS `uploadPickedProfilePhoto` and
-     * `UserStore.updateUserProfilePhoto`: the 40 MB / 50 MP check on the picked photo (`photoPrepareRefusal`, its words
-     * alone, iOS `onRefused`), the redraw as JPEG under `UPLOAD_ALLOWED_TYPES.profile_photo.maxBytes`
-     * ([ProfilePhotoJpeg], the rulebook's `PROFILE_PHOTO_TOO_LARGE_MESSAGE` / `PROFILE_PHOTO_PROCESS_FAILED_MESSAGE`),
-     * then [ProfilePhotoSaver.save] (upload, then `users/{uid}`). The alert then says "Profile photo updated." or "Could
-     * not upload profile photo: …", as iOS.
-     */
-    internal fun photoPicked(file: File, square: PhotoSquare? = null) {
+    /** The photo's Change (iOS `SettingsProfileDetailView`): the person's own photo. */
+    internal val photoChange = ProfilePhotoChange(viewModelScope, photos) {
         val s = session
         val e = engine
-        if (s == null || e == null || photoState.value.uploading) {
-            file.delete()
-            return
-        }
-        photoState.update { it.copy(uploading = true, alert = null) }
-        viewModelScope.launch {
-            var prepared: File? = null
-            var alert: PhotoAlert = PhotoAlert.RulesUnavailable
-            try {
-                alert = run {
-                    when (val refused = photos.checkPicked(file)) {
-                        null -> Unit
-                        is ProfilePhotoOutcome.Refused -> return@run PhotoAlert.Message(refused.message)
-                        else -> return@run PhotoAlert.RulesUnavailable
-                    }
-                    val maxBytes = e.uploadMaxBytes(PROFILE_PHOTO_UPLOAD_KIND) ?: return@run PhotoAlert.RulesUnavailable
-                    val tooLarge = e.profilePhotoTooLargeMessage() ?: return@run PhotoAlert.RulesUnavailable
-                    val failed = e.profilePhotoProcessFailedMessage() ?: return@run PhotoAlert.RulesUnavailable
-                    val bytes = when (val fit = withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes, square) }) {
-                        is ProfilePhotoFit.Result.Fits -> fit.bytes
-                        ProfilePhotoFit.Result.TooLarge -> return@run PhotoAlert.CouldNotUpload(tooLarge)
-                        ProfilePhotoFit.Result.EncodeFailed -> return@run PhotoAlert.CouldNotUpload(failed)
-                    }
-                    val out = File(file.parentFile, "profile-upload-${UUID.randomUUID()}.jpg")
-                    prepared = out
-                    val written = withContext(Dispatchers.IO) { runCatching { out.writeBytes(bytes) }.isSuccess }
-                    if (!written) return@run PhotoAlert.CouldNotUpload(failed)
-                    photoAlert(e, photos.save(s, out))
-                }
-                Feedback.saved(alert == PhotoAlert.Updated)
-            } finally {
-                val done = alert
-                photoState.update { it.copy(uploading = false, alert = done) }
-                val left = prepared
-                withContext(NonCancellable + Dispatchers.IO) {
-                    file.delete()
-                    left?.delete()
-                }
-            }
-        }
-    }
-
-    private suspend fun photoAlert(engine: RulebookEngine, outcome: ProfilePhotoOutcome): PhotoAlert = when (outcome) {
-        ProfilePhotoOutcome.Saved -> PhotoAlert.Updated
-        ProfilePhotoOutcome.PendingSync -> engine.offlinePendingSyncLabel()?.let { PhotoAlert.Message(it) } ?: PhotoAlert.RulesUnavailable
-        is ProfilePhotoOutcome.Offline -> PhotoAlert.Message(outcome.message)
-        ProfilePhotoOutcome.RulesUnavailable -> PhotoAlert.RulesUnavailable
-        is ProfilePhotoOutcome.Refused -> PhotoAlert.CouldNotUpload(outcome.message)
-        is ProfilePhotoOutcome.Failed -> PhotoAlert.CouldNotUpload(outcome.message)
+        if (s == null || e == null) null else PhotoTarget(s, e, s.uid)
     }
 
     /** The Operatives row's copy after a late confirmation: it finishes even when the page has gone, as iOS's does. */
@@ -477,30 +343,6 @@ data class ProfileActions(
     val onDismissPhotoAlert: () -> Unit = {},
 )
 
-/** What the "Profile photo" alert says (iOS `profilePhotoUploadMessage`). */
-sealed interface PhotoAlert {
-    /** "Profile photo updated." */
-    data object Updated : PhotoAlert
-
-    /** The rulebook's words alone: a pick refusal (`photoPrepareRefusal`), `OFFLINE_ONLINE_ONLY_MESSAGE`, Pending sync. */
-    data class Message(val text: String) : PhotoAlert
-
-    /** "Could not upload profile photo: [detail]" ([detail] null: "Could not upload profile photo."). */
-    data class CouldNotUpload(val detail: String?) : PhotoAlert
-
-    /** "Couldn't load the rules — try again". */
-    data object RulesUnavailable : PhotoAlert
-}
-
-/** The photo row's state: the source dialog is open ([choosing]), a photo is being prepared and sent ([uploading]), the alert. */
-data class ProfilePhotoUi(
-    val choosing: Boolean = false,
-    val uploading: Boolean = false,
-    val alert: PhotoAlert? = null,
-    /** The picked photo whose square is being chosen ([ProfilePhotoCropDialog]). */
-    val cropping: File? = null,
-)
-
 @Composable
 fun MyProfileScreen(
     session: Session,
@@ -516,41 +358,9 @@ fun MyProfileScreen(
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val figures by viewModel.figures.collectAsStateWithLifecycle()
-    val photo by viewModel.photo.collectAsStateWithLifecycle()
+    val photo by viewModel.photoChange.ui.collectAsStateWithLifecycle()
+    val photoSource = rememberProfilePhotoSource(viewModel.photoChange)
     val nav = LocalNavigator.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val noCamera = stringResource(R.string.profile_photo_no_camera)
-    // The camera's file is kept across the activity being recreated while the camera is open.
-    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val shot = cameraPath?.let(::File)
-        cameraPath = null
-        if (shot == null) return@rememberLauncherForActivityResult
-        if (taken && shot.length() > 0) viewModel.cropPhoto(shot) else shot.delete()
-    }
-    val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        uri ?: return@rememberPhonePicker
-        scope.launch {
-            val copied = copyPicked(context, uri, { File(context.cacheDir, PHOTO_FOLDER).apply { mkdirs() } }, "profile", "")
-            if (copied != null) viewModel.cropPhoto(copied) else viewModel.photoUnreadable()
-        }
-    }
-    // iOS offers "Take Photo" only when `UIImagePickerController.isSourceTypeAvailable(.camera)`.
-    val hasCamera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
-    val takePhoto: () -> Unit = {
-        viewModel.closePhotoChoice()
-        // The camera writes into the viewers' folder (their FileProvider); the file is deleted once sent.
-        val file = File(File(context.cacheDir, "viewer").apply { mkdirs() }, "profile-photo-${UUID.randomUUID()}.jpg")
-        cameraPath = file.path
-        try {
-            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
-        } catch (e: ActivityNotFoundException) {
-            cameraPath = null
-            file.delete()
-            viewModel.showPhotoMessage(noCamera)
-        }
-    }
     // iOS `ProfileLeaveGuard.onLeave`: Continue on "Unsaved changes" (and a clean Back) throws the drafts away first.
     MyProfileContent(
         profile, { viewModel.discard(); onBack() }, onSettings, edit,
@@ -572,25 +382,17 @@ fun MyProfileScreen(
                 }
             },
             onRetryFigures = { refresher.refresh(viewModel::retryFigures) },
-            onChangePhoto = viewModel::changePhoto,
-            onTakePhoto = takePhoto.takeIf { hasCamera },
-            onPhotoLibrary = {
-                viewModel.closePhotoChoice()
-                library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
-            onClosePhotoChoice = viewModel::closePhotoChoice,
-            onDismissPhotoAlert = viewModel::dismissPhotoAlert,
+            onChangePhoto = viewModel.photoChange::start,
+            onTakePhoto = photoSource.takePhoto,
+            onPhotoLibrary = photoSource.library,
+            onClosePhotoChoice = viewModel.photoChange::closeChoice,
+            onDismissPhotoAlert = viewModel.photoChange::dismissAlert,
         ),
         figures,
         photo,
     )
-    photo.cropping?.let { file ->
-        ProfilePhotoCropDialog(file, onCancel = viewModel::cancelCrop, onUnreadable = { viewModel.cancelCrop(unreadable = true) }, onChoose = viewModel::photoCropped)
-    }
+    ProfilePhotoCropping(photo, viewModel.photoChange)
 }
-
-/** The cache folder a picked profile photo is copied into before it is redrawn (deleted once sent). */
-private const val PHOTO_FOLDER = "profile-photo"
 
 /**
  * iOS `SettingsProfileDetailView`: the photo with its Change button (rulebook P58), the person's
@@ -619,60 +421,7 @@ internal fun MyProfileContent(
             ProfilePage(profile, back, onSettings, edit, actions, figures, photo)
         }
     }
-    if (photo.choosing) PhotoSourceDialog(actions)
-    photo.alert?.let { PhotoAlertDialog(it, actions.onDismissPhotoAlert) }
-}
-
-/**
- * iOS `confirmationDialog("Profile photo")`: "Take Photo" (only with a camera), "Photo Library", Cancel. Android's
- * photo picker has no square crop as iOS's `allowsEditing` does (known issue #172).
- */
-@Composable
-private fun PhotoSourceDialog(actions: ProfileActions) {
-    AlertDialog(
-        onDismissRequest = actions.onClosePhotoChoice,
-        title = { Text(stringResource(R.string.profile_photo), modifier = Modifier.testTag("settingsProfileSheetsModifier.title")) },
-        text = {
-            Column {
-                actions.onTakePhoto?.let { take ->
-                    TextButton(onClick = take, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settingsProfileSheetsModifier.takePhoto")) {
-                        Text(stringResource(R.string.profile_photo_take))
-                    }
-                }
-                TextButton(
-                    onClick = actions.onPhotoLibrary,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settingsProfileSheetsModifier.photoLibrary"),
-                ) { Text(stringResource(R.string.profile_photo_library)) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = actions.onClosePhotoChoice, modifier = Modifier.testTag("settingsProfileSheetsModifier.cancel")) {
-                Text(stringResource(R.string.profile_photo_cancel))
-            }
-        },
-    )
-}
-
-/** iOS `.alert("Profile photo")` with OK and the message. */
-@Composable
-private fun PhotoAlertDialog(alert: PhotoAlert, onDismiss: () -> Unit) {
-    val message = when (alert) {
-        PhotoAlert.Updated -> stringResource(R.string.profile_photo_updated)
-        is PhotoAlert.Message -> alert.text
-        is PhotoAlert.CouldNotUpload -> alert.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.profile_photo_upload_failed, it) }
-            ?: stringResource(R.string.profile_photo_upload_failed_plain)
-        PhotoAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.profile_photo)) },
-        text = { Text(message, modifier = Modifier.testTag("settingsProfileSheetsModifier.message")) },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("settingsProfileSheetsModifier.ok")) {
-                Text(stringResource(R.string.profile_photo_ok))
-            }
-        },
-    )
+    ProfilePhotoDialogs(photo, actions.onTakePhoto, actions.onPhotoLibrary, actions.onClosePhotoChoice, actions.onDismissPhotoAlert, "settingsProfileSheetsModifier")
 }
 
 @Composable

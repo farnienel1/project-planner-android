@@ -178,6 +178,8 @@ sealed interface EditUserState {
         val pay: EditPay? = null,
         /** The open company's name, for the note under the person's name (§11). */
         val organizationName: String = "",
+        /** The camera on the person's photo: [canEdit] (iOS `canUploadProfilePhoto`), and [mayReplaceProfilePhoto]. */
+        val canChangePhoto: Boolean = false,
     ) : EditUserState
 }
 
@@ -219,7 +221,7 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
  * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
- * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`; the pay rows are [editPay]'s. Kotlin decides nothing of its own.
+ * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo; the pay rows are [editPay]'s. Kotlin decides nothing of its own.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -367,6 +369,8 @@ class EditUserData(
             editPay(engine, session, stored, person, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
         }
 
+        val canChangePhoto = access.canEdit && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
+
         return EditUserState.Ready(
             summary = summary,
             stored = stored,
@@ -409,6 +413,7 @@ class EditUserData(
             entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
             pay = pay,
             organizationName = session.organizationName,
+            canChangePhoto = canChangePhoto,
         )
     }
 

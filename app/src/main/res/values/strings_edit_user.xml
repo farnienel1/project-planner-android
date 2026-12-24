@@ -105,6 +105,9 @@
     <string name="edit_user_start_date_clear">Clear</string>
     <string name="edit_user_start_date_note">The day this person started. Their allowance for that leave year is pro rata from it. Leave blank for a full allowance.</string>
 
+    <!-- What a screen reader says for the camera on the person's photo (the iPhone shows the picture only). -->
+    <string name="edit_user_photo_change">Change profile photo</string>
+
     <!-- Name, employment type and day rate (parity A56), iOS EditUserView, ManageUserDayRateEditRow and EditUserDialogModifier. -->
     <string name="edit_user_first_name">First name</string>
     <string name="edit_user_surname">Surname</string>

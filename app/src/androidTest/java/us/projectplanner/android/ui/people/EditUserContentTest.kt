@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -42,6 +45,8 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.profile.PhotoAlert
+import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -112,7 +117,6 @@ class EditUserContentTest {
         override fun setTradeCustom(text: String) { calls += "tradeCustom $text" }
     }
 
-    /** RULEBOOK §11: saved, but their own roster row not. The page says so and Save stays on to copy it again. */
     /** Parity A59: "Qualifications" under the trade opens the person's qualifications, for whoever may edit them. */
     @Test fun qualificationsOpenFromTheSetupCard() {
         var opened = 0
@@ -122,6 +126,42 @@ class EditUserContentTest {
         assertEquals(1, opened)
     }
 
+    /** iOS `userInfoHeader`: the camera on the photo, for whoever may change it, and its "Profile photo" choice and alert. */
+    @Test fun theCameraChangesThePersonsPhoto() {
+        val taps = mutableListOf<String>()
+        var state by mutableStateOf(ProfilePhotoUi())
+        val photo = { EditUserPhoto(state, { taps += "change" }, null, { taps += "library" }, { taps += "close" }, { taps += "ok" }) }
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(loaded().copy(canChangePhoto = true))), Recorder(), onCancel = {}, photo = photo()) }) { _ ->
+            rule.onNodeWithTag("editUser.camera").assertUsable()
+            rule.onNodeWithTag("editUser.name").assertUsable()
+        }
+        rule.onNodeWithTag("editUser.camera").performClick()
+        assertEquals(listOf("change"), taps)
+
+        rule.runOnIdle { state = ProfilePhotoUi(choosing = true) }
+        // No camera on this phone: "Take Photo" is not offered.
+        rule.onNodeWithTag("editUserDialogModifier.takePhoto").assertDoesNotExist()
+        rule.onNodeWithText("Photo Library").performClick()
+        rule.onNodeWithTag("editUserDialogModifier.cancel").performClick()
+        assertEquals(listOf("change", "library", "close"), taps)
+
+        rule.runOnIdle { state = ProfilePhotoUi(uploading = true) }
+        rule.onNodeWithTag("editUser.photoUploading").assertIsDisplayed()
+        rule.onNodeWithTag("editUser.camera").assertIsNotEnabled()
+
+        rule.runOnIdle { state = ProfilePhotoUi(alert = PhotoAlert.Updated) }
+        rule.onNodeWithText("Profile photo updated.").assertIsDisplayed()
+        rule.onNodeWithTag("editUserDialogModifier.ok").performClick()
+        assertEquals("ok", taps.last())
+    }
+
+    @Test fun theCameraIsNotShownToWhoeverMayNotChangeThePhoto() {
+        rule.setContent { EditUserContent(PageState.Ready(ui()), Recorder(), onCancel = {}) }
+        rule.onNodeWithTag("editUser.avatar").assertIsDisplayed()
+        rule.onNodeWithTag("editUser.camera").assertDoesNotExist()
+    }
+
+    /** RULEBOOK §11: saved, but their own roster row not. The page says so and Save stays on to copy it again. */
     @Test fun aRowLeftBehindIsSaidAndSaveStaysOn() {
         val actions = Recorder()
         val notice = "Sam Lee's profile was saved, but updating their Operatives record failed: Missing or insufficient permissions. Open their profile and check it."

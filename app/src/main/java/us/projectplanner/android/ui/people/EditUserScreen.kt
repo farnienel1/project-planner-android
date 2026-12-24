@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -47,6 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -70,6 +73,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,14 +96,19 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
+import us.projectplanner.android.ui.profile.ProfilePhotoCropping
+import us.projectplanner.android.ui.profile.ProfilePhotoDialogs
+import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.profile.SensitiveEditor
+import us.projectplanner.android.ui.profile.rememberProfilePhotoSource
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.RemotePhoto
 
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
-// the rulebook's. The name, employment type and day rate are in EditUserPayRows.kt. Left off for now, as known issue #150
-// lists: photo, email / mobile edits, Change Super Admin.
+// the rulebook's. The name, employment type and day rate are in EditUserPayRows.kt, the photo's change in
+// ProfilePhotoChange.kt (one with My Profile's). Left off for now, as known issue #150 lists: email / mobile edits,
+// Change Super Admin.
 
 @Composable
 fun EditUserScreen(
@@ -118,11 +128,26 @@ fun EditUserScreen(
     val account by viewModel.account.collectAsStateWithLifecycle()
     val remaining by viewModel.remaining.collectAsStateWithLifecycle()
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    val photo by viewModel.photoChange.ui.collectAsStateWithLifecycle()
+    val source = rememberProfilePhotoSource(viewModel.photoChange)
     EditUserContent(
         ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, remaining, account, viewModel.accountActions, onLeaveReport,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
+        photo = EditUserPhoto(photo, viewModel.photoChange::start, source.takePhoto, source.library, viewModel.photoChange::closeChoice, viewModel.photoChange::dismissAlert),
     )
+    ProfilePhotoCropping(photo, viewModel.photoChange)
 }
+
+/** The camera on the person's photo (iOS `canUploadProfilePhoto`): what it is doing and what its buttons do. */
+internal class EditUserPhoto(
+    val state: ProfilePhotoUi = ProfilePhotoUi(),
+    val onChange: () -> Unit = {},
+    /** "Take Photo"; null on a phone with no camera. */
+    val onTakePhoto: (() -> Unit)? = null,
+    val onPhotoLibrary: () -> Unit = {},
+    val onCloseChoice: () -> Unit = {},
+    val onDismissAlert: () -> Unit = {},
+)
 
 /** One state of Edit user, with no live data (tests). [ui] null: the person is no longer in the roster. */
 @Composable
@@ -137,6 +162,7 @@ internal fun EditUserContent(
     onLeaveReport: () -> Unit = {},
     /** Asks again for what could not be read: Retry where the person's pay did not load. */
     refresh: PageRefresh? = null,
+    photo: EditUserPhoto = EditUserPhoto(),
 ) {
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
@@ -163,10 +189,11 @@ internal fun EditUserContent(
             }
             return@PPPage
         }
-        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport, refresh) }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo) }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
     if (ready != null) AppAccessDialog(account, accountActions, tag)
+    ProfilePhotoDialogs(photo.state, photo.onTakePhoto, photo.onPhotoLibrary, photo.onCloseChoice, photo.onDismissAlert, "editUserDialogModifier")
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
@@ -179,6 +206,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     accountActions: AccountActions,
     onLeaveReport: () -> Unit,
     refresh: PageRefresh?,
+    photo: EditUserPhoto,
 ) {
     val loaded = ui.loaded
     if (!ui.online) item {
@@ -202,7 +230,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
             Text(outOfSync, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText)
         }
     }
-    item { HeaderCard(ui, tag) }
+    item { HeaderCard(ui, photo, tag) }
     item { SectionTitle(stringResource(R.string.edit_user_details)) }
     item { DetailsCard(ui, actions, tag, refresh) }
     if (loaded.canEdit) {
@@ -302,19 +330,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeaderCard(ui: EditUserUi, tag: String) {
+private fun HeaderCard(ui: EditUserUi, photo: EditUserPhoto, tag: String) {
     val loaded = ui.loaded
     val person = loaded.summary.person
     Card {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // iOS `userInfoHeader`: `ProfilePhotoAvatar` when there is a photo, over the initials placeholder.
-            RemotePhoto(loaded.summary.photoUrl, 84.dp, Modifier.alpha(if (loaded.active) 1f else 0.45f).testTag("$tag.avatar")) {
-                Box(
-                    Modifier.size(84.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFF7F77DD), Color(0xFF534AB7)))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(initialsOf(person), fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            // iOS `userInfoHeader`: `ProfilePhotoAvatar` when there is a photo, over the initials placeholder, with the
+            // camera on its corner.
+            Box(contentAlignment = Alignment.Center) {
+                RemotePhoto(loaded.summary.photoUrl, 84.dp, Modifier.alpha(if (loaded.active) 1f else 0.45f).testTag("$tag.avatar")) {
+                    Box(
+                        Modifier.size(84.dp).clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(Color(0xFF7F77DD), Color(0xFF534AB7)))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(initialsOf(person), fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    }
+                }
+                if (loaded.canChangePhoto) CameraButton(photo, tag, Modifier.align(Alignment.BottomEnd))
+                if (photo.state.uploading) {
+                    val uploading = stringResource(R.string.profile_photo_uploading)
+                    CircularProgressIndicator(
+                        Modifier.clip(CircleShape).background(PPInk.Card.copy(alpha = 0.75f)).padding(8.dp).size(24.dp)
+                            .semantics { contentDescription = uploading }.testTag("$tag.photoUploading"),
+                        strokeWidth = 2.dp,
+                    )
                 }
             }
             Text(nameOf(person), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.name"))
@@ -324,6 +364,23 @@ private fun HeaderCard(ui: EditUserUi, tag: String) {
                 Chip(stringResource(if (verified) R.string.edit_user_verified else R.string.edit_user_pending), if (verified) PPInk.GreenText else PPInk.AmberText, if (verified) PPInk.GreenTint else PPInk.AmberTint)
                 Chip(stringResource(if (loaded.active) R.string.edit_user_active else R.string.edit_user_inactive), PPInk.BlueText, PPInk.BlueTint)
             }
+        }
+    }
+}
+
+/** iOS `editUser.cameraFill`: a white camera on a blue disc, 2 points outside the photo's corner; off while a photo is sent. */
+@Composable
+private fun CameraButton(photo: EditUserPhoto, tag: String, modifier: Modifier) {
+    val label = stringResource(R.string.edit_user_photo_change)
+    // The finger's room (48) is wider than the disc (28): moved out by the difference, so the disc sits where the iPhone's does.
+    Box(
+        modifier.offset(12.dp, 12.dp).size(48.dp).clip(CircleShape)
+            .clickable(enabled = !photo.state.uploading, onClickLabel = label, role = Role.Button, onClick = photo.onChange)
+            .testTag("$tag.camera"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White).padding(2.5.dp).clip(CircleShape).background(PPInk.Blue), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.PhotoCamera, contentDescription = label, tint = Color.White, modifier = Modifier.size(13.dp))
         }
     }
 }

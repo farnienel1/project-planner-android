@@ -173,6 +173,21 @@ class PeopleDataTest {
     }
 
     /**
+     * Parity A56: the camera on the person's photo. An admin, and nobody else: Mia edits Ollie, but the server refuses her
+     * his photo (§24: the person or an admin; proposal P779), so she is not offered it.
+     */
+    @Test fun anAdminChangesAPersonsPhoto() = runTest(timeout = 120.seconds) {
+        suspend fun ready(viewer: String, id: String) = pages(viewer, stored()).second.state(id).first { it is EditUserState.Ready } as EditUserState.Ready
+        assertTrue(ready("ada", "ollie").canChangePhoto)
+        assertTrue(ready("ada", "mia").canChangePhoto)
+        val mia = ready("mia", "ollie")
+        assertEquals(true to false, mia.canEdit to mia.canChangePhoto)
+        // View only: the person's own page in Manage users (they change it on My Profile), and somebody not theirs to edit.
+        assertEquals(false, ready("mia", "mia").canChangePhoto)
+        assertEquals(false, ready("mia", "ada").canChangePhoto)
+    }
+
+    /**
      * Parity A56: Edit user's pay rows. Their type and rate as stored, what a change starts from, and the previous rates
      * newest first, kept to this person's rows; a history the server refused is never taken for an empty one.
      */

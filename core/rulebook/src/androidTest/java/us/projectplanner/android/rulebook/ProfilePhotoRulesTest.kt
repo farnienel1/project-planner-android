@@ -48,6 +48,18 @@ class ProfilePhotoRulesTest {
         assertEquals(listOf("profilePhotoUpdatedAt", "updatedAt"), write.serverTimeFields)
     }
 
+    /** §24, "the person or an admin": who Edit user offers another person's photo to (parity A56, `mayReplaceProfilePhoto`). */
+    @Test fun aPersonsPhotoIsTheirsOrAnAdmins() = runTest {
+        suspend fun may(viewer: String, vararg fields: Pair<String, Boolean>): Boolean? {
+            val role = engine.taskViewerRole(JsonObject(fields.associate { (k, v) -> k to JsonPrimitive(v) } + ("id" to JsonPrimitive(viewer))))!!
+            return engine.fileDeletePermission(engine.profilePhotoStoragePath("org", "u1")!!, "org", viewer, role, nowMs = 1, uploadedAtMs = null)
+        }
+        assertEquals(true, may("a1", "adminAccess" to true))
+        assertEquals(true, may("s1", "isSuperAdmin" to true))
+        assertEquals(true, may("u1", "operativeMode" to true))
+        assertEquals("a manager with the Operatives permission", false, may("m1", "manager" to true, "operatives" to true))
+    }
+
     @Test fun theMessagesAndTheCapAreTheRulebooks() = runTest {
         assertEquals("Profile photo is too large. It must be 2 MB or smaller.", engine.profilePhotoTooLargeMessage())
         assertEquals("Failed to process image", engine.profilePhotoProcessFailedMessage())
