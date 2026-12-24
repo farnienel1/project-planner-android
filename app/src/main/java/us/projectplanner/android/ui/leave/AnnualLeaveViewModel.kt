@@ -222,8 +222,7 @@ data class TeamDayCell(
 
 /**
  * The balance hero (iOS `AnnualLeaveBalanceHero`), every figure `annualLeaveBalance`'s, only formatted here.
- * [allowance] is null when this leave year has adjustments: iOS adds them to the allowance in Swift (proposal), so
- * Android leaves that tile out rather than add them itself.
+ * [allowance] has this leave year's adjustments in it (`allowance`, P676; iOS `entitlementDays`); null without one.
  */
 data class BalanceHero(
     val yearLabel: String,
@@ -283,7 +282,7 @@ data class TeamRowBalance(
     /** Days left with an allowance (may be below zero), else the days taken this leave year. */
     val figure: String,
     val hasAllowance: Boolean,
-    /** What [figure] is out of ("of 25 left"); null while this leave year has adjustments (known issue #661): "days left". */
+    /** What [figure] is out of ("of 25 left"), this leave year's adjustments in it; null without an allowance. */
     val allowance: String?,
     /** Below zero: red, as on iOS. */
     val over: Boolean,
@@ -803,9 +802,8 @@ class AnnualLeaveViewModel @Inject constructor(
             val headline = (if (hasAllowance) b.number("remaining") else b.number("usedThisYear")) ?: return null
             val taken = b.number("shownTaken") ?: return null
             val pending = b.number("shownPending") ?: return null
-            val adjustment = b.number("adjustmentDays") ?: return null
             val carried = b.number("carriedForward") ?: return null
-            val allowance = if (hasAllowance && kotlin.math.abs(adjustment) <= 0.001) days(b.number("allowanceBeforeAdjustments") ?: return null) else null
+            val allowance = if (hasAllowance) b.number("allowance") ?: return null else null
             val start = b.text("startDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
             val end = b.text("endDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
             val card = balance.adjustments?.takeIf { it.rows.isNotEmpty() }?.let { answer ->
@@ -822,19 +820,17 @@ class AnnualLeaveViewModel @Inject constructor(
                 over = hasAllowance && headline < -0.001,
                 taken = days(taken),
                 pending = days(pending),
-                allowance = allowance,
+                allowance = allowance?.let(::days),
                 carried = if (hasAllowance && carried > 0.001) days(carried) else null,
                 adjusted = if (hasAllowance) balance.adjustmentLabel else null,
                 notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
-                ring = if (hasAllowance) ringShare(used = taken + pending, left = headline) else 0f,
+                ring = ringFraction(taken + pending, allowance),
             ), card)
         }
 
-        /** Drawing only: [used] as a share of [used] and [left] (the whole pot, adjustments with it), full once nothing is left. */
-        private fun ringShare(used: Double, left: Double): Float = when {
-            used + left > 0 -> (used / (used + left)).coerceIn(0.0, 1.0).toFloat()
-            else -> 0f
-        }
+        /** Drawing only, as iOS `ringFraction`: [used] as a share of the rulebook's [allowance]; empty without one. */
+        private fun ringFraction(used: Double, allowance: Double?): Float =
+            if (allowance != null && allowance > 0) (used / allowance).coerceIn(0.0, 1.0).toFloat() else 0f
 
         internal fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
 

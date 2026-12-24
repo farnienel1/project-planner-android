@@ -80,7 +80,7 @@ class PersonLeaveContentTest {
 
     private val hero = BalanceHero(
         yearLabel = "Jan 2026 – Dec 2026", hasAllowance = true, headline = "23.5", over = false, taken = "3", pending = "0.5",
-        allowance = null, carried = null, adjusted = "+2 days", notes = listOf("Pro rata: the allowance counts only from part of this leave year."),
+        allowance = "27", carried = null, adjusted = "+2 days", notes = listOf("Pro rata: the allowance counts only from part of this leave year."),
     )
 
     @Test fun thePersonsBalanceHero() {
@@ -93,8 +93,8 @@ class PersonLeaveContentTest {
         // (the leave row further down says "Awaiting approval" too, so only the balance card is asked).
         rule.onNode(hasText("Awaiting approval") and hasAnyAncestor(hasTestTag("personLeave.balance")), useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Yours awaiting").assertDoesNotExist()
-        // With adjustments there is no Allowance tile (iOS adds them in Swift: proposal), but the adjusted line shows.
-        rule.onNodeWithTag("personLeave.balance.allowance").assertDoesNotExist()
+        // The Allowance tile has this year's adjustments in it, as iOS `entitlementDays` (P676), and the line says so.
+        rule.onNode(hasText("27") and hasAnyAncestor(hasTestTag("personLeave.balance.allowance")), useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
         rule.onNodeWithText("Pro rata: the allowance counts only from part of this leave year.").assertIsDisplayed()
         // The hero sits above the calendar, as iOS, with the booked and pending lists between them.
@@ -340,9 +340,8 @@ class PersonLeaveContentTest {
      * record and the report row, each drawn whole and reachable, the buttons pressable.
      */
     @Test fun aPersonsLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        val withAllowance = hero.copy(allowance = "25", adjusted = null)
         rule.showUnderEachCondition(content = {
-            PersonLeaveContent(withBalance(BalanceUi.Shown(withAllowance)), onBack = {}, onMonth = { months += it }, onReport = { reports += it })
+            PersonLeaveContent(withBalance(BalanceUi.Shown(hero)), onBack = {}, onMonth = { months += it }, onReport = { reports += it })
         }) { condition ->
             rule.onNodeWithTag("personLeave.back").assertUsable()
             rule.onNodeWithTag("personLeave.title").assertUsable().assertTextNotCut()
