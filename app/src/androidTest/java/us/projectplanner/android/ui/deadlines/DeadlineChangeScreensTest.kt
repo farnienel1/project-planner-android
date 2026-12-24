@@ -315,6 +315,16 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineMove.waiting").assertDoesNotExist()
     }
 
+    /** Told once its form had closed, over whatever is open by then: it says which deadline. */
+    @Test fun aLateAlertNamesItsDeadline() {
+        rule.setContent { DeadlineAlertDialog(DeadlineAlert.Late("1st fix", DeadlineAlert.RulesUnavailable(retry = null)), { events += "ok" }, { events += "retry" }) }
+        rule.onNodeWithText("Deadlines: 1st fix").assertIsDisplayed()
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("deadline.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.alert.ok").performClick()
+        assertEquals(listOf("ok"), events)
+    }
+
     @Test fun theAlertSaysWhyAndTriesAgain() {
         var alert by mutableStateOf<DeadlineAlert>(DeadlineAlert.Words("Not saved — changed or deleted on another device: 1st fix. Check it and try again."))
         rule.setContent { DeadlineAlertDialog(alert, { events += "ok" }, { events += "retry" }) }

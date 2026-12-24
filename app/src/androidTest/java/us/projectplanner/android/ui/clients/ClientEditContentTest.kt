@@ -205,6 +205,16 @@ class ClientEditContentTest {
         rule.onNodeWithTag("jobTypes.more.Heritage").assertIsNotEnabled()
     }
 
+    /** Not added once its form had closed: the alert names the job type. */
+    @Test fun aJobTypeNotAddedLateIsNamed() {
+        var closed = 0
+        rule.setContent { JobTypeNotAddedDialog(JobTypeNotAdded("Roofing", JobTypeProblem.AlreadyThere)) { closed++ } }
+        rule.onNodeWithText("Could not add job type: Roofing").assertIsDisplayed()
+        rule.onNodeWithTag("jobTypes.alert.message").assertTextEquals("This job type already exists")
+        rule.onNodeWithTag("jobTypes.alert.ok").performClick()
+        assertEquals(1, closed)
+    }
+
     @Test fun aJobTypeIsTypedAndAdded() {
         var ui by mutableStateOf(JobTypesEditUi(adding = ""))
         var created = 0

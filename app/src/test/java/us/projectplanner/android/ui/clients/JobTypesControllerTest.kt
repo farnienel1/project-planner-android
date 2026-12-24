@@ -116,7 +116,7 @@ class JobTypesControllerTest {
         c.openAdd()
         assertNull("no second form while the first name is being added", c.ui.value.adding)
         slow.complete(JobTypeSave.Failed("You don't have permission"))
-        assertEquals(JobTypeProblem.Message("You don't have permission"), c.ui.value.lateAddProblem)
+        assertEquals(JobTypeNotAdded("Roofing", JobTypeProblem.Message("You don't have permission")), c.ui.value.lateAddProblem)
         assertNull(c.ui.value.adding)
         assertNull(c.ui.value.addProblem)
         assertTrue(c.ui.value.canChange)

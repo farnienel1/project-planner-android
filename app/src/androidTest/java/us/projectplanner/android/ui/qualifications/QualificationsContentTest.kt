@@ -547,6 +547,16 @@ class QualificationsContentTest {
         }
     }
 
+    /** Not saved once its form had closed: the alert names the entry. */
+    @Test fun anEntryNotSavedLateIsNamed() {
+        var closed = 0
+        rule.setContent { LibraryEntryNotSaved(LibraryEntryProblem("IPAF", "A qualification with this name already exists.")) { closed++ } }
+        rule.onNodeWithText("Change not saved: IPAF").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationEntry.notSaved").assertTextEquals("A qualification with this name already exists.")
+        rule.onNodeWithTag("qualificationEntry.notSaved.ok").performClick()
+        assertEquals(1, closed)
+    }
+
     @Test fun theFilterSheetFitsEveryPhone() = rule.showUnderEachCondition(content = { QualificationsFilterContent("gold", "filter", {}, {}) }) { _ ->
         for (tag in listOf("filter.done", "filter.search")) rule.onNodeWithTag(tag).assertUsable()
     }
