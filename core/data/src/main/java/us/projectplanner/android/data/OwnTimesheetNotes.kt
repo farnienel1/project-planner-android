@@ -54,7 +54,7 @@ data class NoteUi(
  * Keeps the "Note to manager" while it is typed (parity A65). iOS saves at each letter; here one save follows each pause in
  * typing ([pauseMs]), through [OwnTimesheetEntriesSaver.saveNote]. Each letter goes to [drafts] first, and the timer and the save
  * run in [scope] (the app's), so leaving the page loses nothing. What could not be saved stays on this phone and is sent
- * when the connection is back, or when the sheet is opened again.
+ * when the connection is back while the app runs, with "Try again", or when the sheet is opened again.
  */
 class OwnTimesheetNotes(
     private val saver: NoteSaver,

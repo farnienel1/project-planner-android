@@ -132,6 +132,16 @@ class TimesheetSignRulesTest {
         assertEquals(JsonPrimitive(false), sheet["exportedAtStored"])
     }
 
+    /** Exported as the security rules read it: an export time within a minute of the invoice was left by an older web build. */
+    @Test fun anExportTimeLeftByAnInvoiceDoesNotFreezeTheSheet() = runTest {
+        suspend fun loaded(data: String) = engine.timesheetLoadedSheet(json(data), "timesheet_u1_1796083200", zone, listOf("u1"), 1796120130125)!!
+        val exported = loaded("""{"exportedAt":1796200000000}""")
+        assertEquals(true, engine.timesheetSignaturesFrozen(exported))
+        val left = loaded("""{"exportedAt":1796200000000,"invoiceGeneratedAt":1796199980000}""")
+        assertEquals(JsonPrimitive(true) to false, left["exportedAtStored"] to engine.timesheetSignaturesFrozen(left))
+        assertEquals(false, engine.timesheetSignaturesFrozen(loaded("{}")))
+    }
+
     /** RULEBOOK §8: a revision (REV N) is priced decided for everyone. */
     @Test fun aRevisionIsKnownByItsNumberOrItsOriginal() = runTest {
         assertEquals(true, engine.timesheetSheetIsRevision(json("""{"revision":1}""")))
