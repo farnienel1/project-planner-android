@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -38,6 +39,7 @@ import us.projectplanner.android.rulebook.textConstant
 import java.util.UUID
 
 /** One checklist row as the form holds it (iOS `ProjectTaskItem`; ids are the row's own, kept on edit). */
+@Serializable
 data class TaskDraftItem(val id: String, val title: String, val description: String = "")
 
 /**
@@ -50,6 +52,7 @@ data class TaskDraftItem(val id: String, val title: String, val description: Str
  *   (`organizationDayStartMs`, as web `dateFromDayKeyInZone`).
  * @param status Edit only: the status chosen from `TASK_EDIT_STATUS_OPTIONS` (`taskEditStatus` decides what is stored).
  */
+@Serializable
 data class TaskDraft(
     val title: String = "",
     val details: String = "",

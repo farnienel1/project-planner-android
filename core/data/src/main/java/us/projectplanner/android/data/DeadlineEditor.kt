@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -48,6 +49,7 @@ data class DeadlineJob(val id: String, val smallWorks: Boolean, val name: String
 data class DeadlinePerson(val id: String, val name: String, val line: String = "")
 
 /** The site audit a deadline is linked to: its id and the title stored with it. */
+@Serializable
 data class DeadlineAudit(val id: String, val title: String)
 
 /** A deadline's file once it is up: the name it was picked with and its download link. */

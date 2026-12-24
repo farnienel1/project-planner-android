@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -284,6 +285,21 @@ class OperativeSheetReadsTest {
         }
     }
 
+    /**
+     * [reads], where the document [sheet] is not stored and loses the signal with the list of people ([fromPhone]). As
+     * Firestore's: a listener attached after that has no answer from the server, so [PlannedRows.signalLost] is false.
+     */
+    private class LosesSignal(private val reads: PlannedListener, private val fromPhone: Flow<Set<String>>, private val sheet: String) : PlannedListener by reads {
+        override fun listenDocument(path: String): Flow<PlannedRows> = if (!path.endsWith("/$sheet")) reads.listenDocument(path) else flow {
+            var answered = false
+            fromPhone.collect { kept ->
+                val lost = "users" in kept
+                if (!lost) answered = true
+                emit(PlannedRows(emptyList(), fromCache = lost, failedSources = 0, signalLost = lost && answered))
+            }
+        }
+    }
+
     private class Pages(val pay: PayData, val work: OvertimeWork)
 
     private fun TestScope.pages(
@@ -463,6 +479,29 @@ class OperativeSheetReadsTest {
         assertEquals(listOf(true, true), settled(sam).let { listOf(it.value.unread, it.offline) })
         retries.askAndWait()
         assertEquals("the server has none: a new sheet", listOf(false, false), settled(sam).value.let { listOf(it.unread, it.exists) })
+    }
+
+    /**
+     * A pay run's sheet is not stored until something is saved. The signal going changes the list of people too, so the
+     * page reads its sheet again: it stays the new sheet the server said it was. Opened with no signal, nobody has said.
+     */
+    @Test fun aNewSheetStaysWhenTheSignalGoes() = runTest(UnconfinedTestDispatcher()) {
+        fun samsSheet(reads: Rules) =
+            pages("sam", LosesSignal(reads, reads.fromPhone, "timesheet_sam_1"), true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+        fun shown(load: PayLoad<SheetDetail>) = (load as? PayLoad.Ready ?: error("$load")).let { listOf(it.value.unread, it.value.exists, it.offline) }
+
+        val online = Rules("sam", true)
+        val seen = mutableListOf<PayLoad<SheetDetail>>()
+        val sheet = samsSheet(online)
+        backgroundScope.launch { sheet.collect { seen += it } }
+        advanceTimeBy(60_000)
+        assertEquals("the server has none: a new sheet", listOf(false, false, false), shown(seen.last()))
+        online.fromPhone.value = setOf("users")
+        advanceTimeBy(60_000)
+        assertEquals("the signal went", listOf(false, false, true), shown(seen.last()))
+
+        val offline = Rules("sam", true).apply { fromPhone.value = setOf("users") }
+        assertEquals("opened with no signal", listOf(true, false, true), shown(settled(samsSheet(offline))))
     }
 
     // MARK: - Reviewing somebody's timesheet (A67)

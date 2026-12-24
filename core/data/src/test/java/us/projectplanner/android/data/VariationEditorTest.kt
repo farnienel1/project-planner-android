@@ -516,6 +516,35 @@ class VariationEditorTest {
         for (document in created.values) assertEquals(listOf("Newer socket", "submitted"), listOf("heading", "status").map { document!![it] })
     }
 
+    /** Nothing leaves the list of removed files (§24), whichever copy is the newer one, and `variationFields` has no such field. */
+    @Test fun theRecordOfRemovedFilesGoesIntoEveryWholeDocument() = runTest {
+        val old = mapOf("path" to "p/old.jpg", "name" to "old.jpg", "removedBy" to "u9", "removedAt" to "TIMESTAMP(1796000000005)")
+        val gone = mapOf("path" to "organizations/org1/variations/v1/wall.jpg", "name" to "wall.jpg", "removedBy" to "u1", "removedAt" to "TIMESTAMP($now)")
+
+        // Its own copy is the newer one: that takes the change, and the new document the whole record.
+        val engine = Canned()
+        val (sink, reader) = copiesOnly(item = "itemRemoved", log = "log")
+        assertEquals(VariationSave.Saved("v1"), editor(engine, sink, reader).removeEvidence(session, "v1", "E1", "j1"))
+        assertEquals(emptyList<String>(), engine.missed)
+        val (path, whole) = sink.committed.single().single()
+        assertEquals("$base/variations/v1", path)
+        for (document in listOf(whole!!, sink.committedUpdates.toMap().getValue("$base/settings/variationItem_v1"))) {
+            assertEquals(listOf(emptyList<Any>(), 0L, listOf(old, gone)), listOf("evidence", "evidenceCount", "removedEvidence").map { document[it] })
+        }
+
+        // The job's log is the newer one and does not have the record: the copy written over keeps its own.
+        for (removes in listOf(true, false)) {
+            val asked = Canned()
+            val (over, copies) = copiesOnly(item = "itemRemoved", log = "newerLog")
+            val editor = editor(asked, over, copies)
+            assertEquals(VariationSave.Saved("v1"), if (removes) editor.removeEvidence(session, "v1", "E1", "j1") else editor.setStatus(session, "v1", "submitted", "j1"))
+            assertEquals(emptyList<String>(), asked.missed)
+            val created = over.committed.single().toMap()
+            assertEquals(setOf("$base/variations/v1", "$base/settings/variationItem_v1"), created.keys)
+            for (document in created.values) assertEquals(if (removes) listOf(old, gone) else listOf(old), document!!["removedEvidence"])
+        }
+    }
+
     @Test fun withoutACopyOrWithARemovedOneNothingIsWritten() = runTest {
         val removed = JsonObject(ref("stored").jsonObject + ("isDeleted" to JsonPrimitive(true)))
         for (item in listOf(null, removed)) {

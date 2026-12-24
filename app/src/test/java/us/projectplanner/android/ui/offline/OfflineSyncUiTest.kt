@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.offline
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -128,5 +131,30 @@ class OfflineSyncUiTest {
         assertNull(engine.pendingChange(QueuedBookingChange(QueuedBookingChange.Kind.EDIT, null)))
         assertNull(StampEngine(answers = false).pendingChange(QueuedBookingChange(QueuedBookingChange.Kind.EDIT, booking)))
         assertNull(engine.pendingChange(null))
+    }
+
+    /** "Not synced" was open when they signed out: the next person's app must not start on it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun whatTheFormerPersonHadOpenGoesWithThem() = runTest {
+        val opener = NotSyncedOpener()
+        val person = MutableStateFlow<String?>(null)
+        backgroundScope.launch { person.whenPersonGoes(opener::opened) }
+        // Tapped on the notification before anybody is signed in: it waits for them.
+        opener.request()
+        runCurrent()
+        assertTrue(opener.requested.value)
+        person.value = "u1"
+        runCurrent()
+        assertTrue(opener.requested.value)
+        person.value = null
+        runCurrent()
+        assertFalse(opener.requested.value)
+        // Straight from one person to another, too.
+        person.value = "u2"
+        runCurrent()
+        opener.request()
+        person.value = "u3"
+        runCurrent()
+        assertFalse(opener.requested.value)
     }
 }

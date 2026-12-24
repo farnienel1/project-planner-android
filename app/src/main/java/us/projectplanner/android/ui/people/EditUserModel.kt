@@ -22,8 +22,10 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.SentInvitations
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
+import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
@@ -42,6 +44,7 @@ class EditUserViewModel @Inject constructor(
     private val adder: UserAdder,
     private val auth: AuthRepository,
     private val connectivity: Connectivity,
+    private val serverReads: UserDeleteReads,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -77,7 +80,10 @@ class EditUserViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (controller.value != null) return
         val people = peopleData(session, shared, config, this)
-        val data = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
+        val data = EditUserData(
+            shared.engine, shared.listener, session, people, shared.organization(session),
+            invitations = SentInvitations(shared.engine, serverReads),
+        )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
         controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices)
         accountController.value = AccountActionsController(
