@@ -45,8 +45,7 @@ PDF, changing deadlines, and My Schedule in the phone's calendar. **The owner ha
    the web chat, check that Crashlytics is on the website's processors list.
 3. **Play Console and Firebase:** the steps are on their own page, `docs/release/RELEASE_GUIDE.md` (O1 to O8), with the Data safety answers in
    `docs/release/PLAY_DATA_SAFETY.md`. Still to come from him: the upload key, made and kept on his Mac (O2; never in GitHub's
-   secrets), the real app icon, and his yes for a
-   tester build. Nothing is uploaded before that yes.
+   secrets), a look at the new app icon (the iPhone's, redrawn; not seen on a phone yet), and his yes for a tester build. Nothing is uploaded before that yes.
 
 ### Numbers in use, and the lesson of the day
 
@@ -105,7 +104,7 @@ Nothing here stops other work. Ask again only when he brings it up or when it be
      rows file. It doesn't hold up launch.
 6. **For his information:** two iPhone differences were passed to the web chat on 23 Dec (Edit booking's PAYE note, and an Operatives manager's menu rows,
    #530). The rulebook already answers both and Android follows it.
-7. **For a release, later:** the upload key, made and kept on his Mac (never in GitHub's secrets), the real app icon, one logo upload tried on the test
+7. **For a release, later:** the upload key, made and kept on his Mac (never in GitHub's secrets), a look at the new app icon, one logo upload tried on the test
    organisation, and his yes for a tester build.
 8. **Already answered, don't ask again:** warnings about erased people (yes, P598 is with web), Clients choices, merging, Crashlytics.
 
