@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onStart
@@ -33,6 +34,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.jobQueryPlan
 import us.projectplanner.android.rulebook.leaveQueryPlan
+import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
@@ -49,6 +51,7 @@ import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.withMemberNames
 
 /** A live list read through a rulebook reader. */
 sealed interface Live {
@@ -221,8 +224,23 @@ class OrganizationData(
         .distinctUntilChanged()
 
     /**
+     * This company's own names for its people (`organizations/{orgId}/memberNames`, RULEBOOK §11 "Names per organisation"),
+     * as stored; null while there are none. The roster never waits for them: until they are read, or while the read is
+     * refused, people have the name on their users document, as iOS `UserStore.listenToMemberNames`.
+     */
+    private val memberNames: Flow<List<StoredDocument>?> = flow {
+        emit(null)
+        val collection = engine.memberNamesCollection() ?: return@flow
+        emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.ifEmpty { null } })
+    }.distinctUntilChanged()
+
+    /** One reading of the roster: the users documents, the leave defaults and the company's own names. */
+    private data class RosterInput(val rows: PlannedRows, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
+
+    /**
      * Top-level `users` where `organizationId == org` (iOS `UserStore` roster), each read by `parseUserDocument` with the
-     * organisation's leave defaults ([leaveDefaults]). When the defaults change the roster is read again, as iOS reads
+     * organisation's leave defaults ([leaveDefaults]) and named as this company names them ([memberNames],
+     * `applyMemberNames`), so every page, list and notice shows that name. When the defaults change the roster is read again, as iOS reads
      * its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People documents that arrived
      * but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount` is every roster
      * document (no placeholder rule for people).
@@ -230,12 +248,16 @@ class OrganizationData(
     val users: Flow<Live> = combine(
         parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }.distinctUntilChanged(),
         leaveDefaults,
-    ) { rows, defaults -> rows to defaults.map }
+        memberNames,
+    ) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
         .readLiveOf(
-            rowsOf = { it.first },
+            rowsOf = { it.rows },
             refuseUnread = true,
             rowCount = { it.size },
-            parse = { (rows, defaults) -> engine.parseUsers(rows.documents, defaults, zone) },
+            parse = { input ->
+                val people = engine.parseUsers(input.rows.documents, input.leaveDefaults, zone)
+                if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+            },
         ) { rows, items ->
             Live.Rows(items, rows.fromCache, rows.failedSources)
         }

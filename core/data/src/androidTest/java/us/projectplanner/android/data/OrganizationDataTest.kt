@@ -105,6 +105,15 @@ class OrganizationDataTest {
 
     private fun raw(id: String) = stored.getValue("users").single { it.id == id }.data
 
+    /** RULEBOOK §11 "Names per organisation": the roster shows this company's own name, else the users document's. */
+    @Test fun theRosterShowsThisCompanysOwnNames() = runTest(timeout = 120.seconds) {
+        val listener = FakeListener(stored + ("memberNames" to listOf(doc("OP-UID", "firstName" to "Oliver", "surname" to "Oakes"), doc("admin-uid", "firstName" to " "))))
+        val org = data(sessionFor("admin-uid", raw("admin-uid")), listener)
+        val named = org.users.first { live -> (live as? Live.Rows)?.items?.any { it.text("firstName") == "Oliver" } == true } as Live.Rows
+        assertEquals("Oakes", named.items.single { it.text("id") == "op-uid" }.text("surname"))
+        assertEquals("a blank entry names nobody", "Boss", named.items.single { it.text("id") == "admin-uid" }.text("firstName"))
+    }
+
     @Test fun anAdminReadsEveryCollectionWholeFromTheOrganisationsMonday() = runTest(timeout = 120.seconds) {
         val listener = FakeListener(stored)
         val org = data(sessionFor("admin-uid", raw("admin-uid")), listener)
