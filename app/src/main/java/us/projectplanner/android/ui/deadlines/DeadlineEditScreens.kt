@@ -91,12 +91,12 @@ private fun DeadlineSave.words(): String = when (this) {
 
 /** The page with its button held at the foot (iOS `HSBottomBar`), above the keyboard. */
 @Composable
-private fun DeadlinePage(title: String, subtitle: String, tag: String, busy: Boolean, onClose: () -> Unit, bar: @Composable ColumnScope.() -> Unit, body: LazyListScope.() -> Unit) {
+private fun DeadlinePage(title: String, subtitle: String, tag: String, onClose: () -> Unit, bar: @Composable ColumnScope.() -> Unit, body: LazyListScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
             PPPage(
                 title = title, tag = tag, onBack = null, subtitle = subtitle.takeIf { it.isNotBlank() }, startTitle = StartTitleStyle.Bar,
-                leading = { OnNavyCircleButton(36.dp, "$tag.close", { if (!busy) onClose() }, stringResource(R.string.deadline_form_close), Icons.Rounded.Close) },
+                leading = { OnNavyCircleButton(36.dp, "$tag.close", onClose, stringResource(R.string.deadline_form_close), Icons.Rounded.Close) },
                 body = body,
             )
         }
@@ -140,7 +140,7 @@ internal fun DeadlineFormContent(
     var search by rememberSaveable { mutableStateOf("") }
     DeadlinePage(
         title = stringResource(if (ui.opened == null) R.string.deadline_form_new else R.string.deadline_form_edit),
-        subtitle = ui.job.name, tag = "deadlineForm", busy = ui.busy && !ui.uploading, onClose = onClose,
+        subtitle = ui.job.name, tag = "deadlineForm", onClose = onClose,
         bar = {
             // Deleted by somebody else: the rulebook's words, and nothing to ask again.
             val overtaken = ui.overtaken?.let { if (ui.said == null) it else DeadlineSave.Refused(ui.said, deleted = true) }
@@ -336,7 +336,7 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
     var picking by rememberSaveable { mutableStateOf(false) }
     val moving = if (ui.movedNote.isEmpty()) PPInk.Ink else if (ui.later) PPInk.RedText else PPInk.GreenText
     DeadlinePage(
-        title = stringResource(R.string.deadline_reschedule), subtitle = ui.title, tag = "deadlineMove", busy = ui.busy, onClose = onClose,
+        title = stringResource(R.string.deadline_reschedule), subtitle = ui.title, tag = "deadlineMove", onClose = onClose,
         bar = { SaveButton(stringResource(R.string.deadline_move_confirm), ui.hold, ui.overtaken, ui.busy, "deadlineMove.confirm", onRefresh, onConfirm) },
     ) {
         item {

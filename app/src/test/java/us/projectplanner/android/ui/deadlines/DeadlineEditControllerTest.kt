@@ -65,7 +65,9 @@ class DeadlineEditControllerTest {
         val opened = mutableListOf<DeadlineCopy>()
         var settled = 0
         override fun settleUnconfirmed() { settled++ }
-        private fun next(what: String): DeadlineSave { asked += what; return answers.removeFirst() }
+        /** A slow connection: when set, a save answers once it is completed. */
+        var slow: CompletableDeferred<Unit>? = null
+        private suspend fun next(what: String): DeadlineSave { asked += what; slow?.await(); return answers.removeFirst() }
         override suspend fun blocked(session: Session) = if (connection.value) stop else DeadlineSave.OnlineOnly("Online only")
         override suspend fun formRefusal(session: Session, job: DeadlineJob, opened: DeadlineCopy?, id: String, draft: DeadlineDraft) = hold(draft)
         override suspend fun rescheduleRefusal(session: Session, opened: DeadlineCopy, dueDayKey: String?, reason: String?, note: String) = holdMove(dueDayKey, reason, note)
@@ -572,6 +574,71 @@ class DeadlineEditControllerTest {
         assertEquals(0, editing.settled)
         c.closeForm()
         assertEquals(1, editing.settled)
+    }
+
+    /**
+     * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's cross, never greyed out: a slow save does not hold
+     * the person in the form. It carries on, a form opened since is left alone, and a late refusal still says so.
+     */
+    @Test fun closingDuringASaveLetsItCarryOnAndALateFailureStillSaysSo() = runTest {
+        val c = attaching()
+        for ((answer, said) in listOf(
+            DeadlineSave.NotAllowed to DeadlineAlert.NotAllowed, DeadlineSave.Unconfirmed() to DeadlineAlert.Overtaken, DeadlineSave.Saved("D-1") to null,
+        )) {
+            val slow = CompletableDeferred<Unit>()
+            editing.slow = slow
+            val settled = editing.settled
+            c.openEdit("D-1")
+            runCurrent()
+            c.pickFile(picked("plan.pdf"))
+            runCurrent()
+            uploads.outcomes += AttachmentOutcome.Stored(up(answer.toString()))
+            editing.answers += answer
+            c.saveForm()
+            runCurrent()
+            assertEquals(true to false, c.form.value!!.let { it.busy to it.uploading })
+            c.closeForm()
+            assertNull(c.form.value)
+            c.openNew()
+            runCurrent()
+            slow.complete(Unit)
+            runCurrent()
+            assertEquals(said, c.alert.value)
+            assertEquals("the form opened since stays, and is free", "NEW-1" to false, c.form.value!!.let { it.id to it.busy })
+            assertEquals("a save never confirmed is looked up", if (answer is DeadlineSave.Unconfirmed) 1 else 0, editing.settled - settled)
+            c.dismissAlert()
+            c.closeForm()
+        }
+        assertEquals(3, editing.asked.size)
+        assertEquals("only the refused save's file is taken back", listOf(up(DeadlineSave.NotAllowed.toString())), uploads.back)
+    }
+
+    /** The same on Reschedule. */
+    @Test fun closingRescheduleDuringItsSaveLetsItCarryOnAndALateFailureStillSaysSo() = runTest {
+        val c = controller()
+        for ((answer, said) in listOf(DeadlineSave.Failed("unavailable") to DeadlineAlert.NotSaved, DeadlineSave.Unconfirmed() to DeadlineAlert.Overtaken, DeadlineSave.Saved("D-1") to null)) {
+            val slow = CompletableDeferred<Unit>()
+            editing.slow = slow
+            c.openReschedule("D-1")
+            runCurrent()
+            c.pickDay("2027-01-15")
+            runCurrent()
+            editing.answers += answer
+            c.confirmReschedule()
+            runCurrent()
+            assertTrue(c.reschedule.value!!.busy)
+            c.closeReschedule()
+            assertNull(c.reschedule.value)
+            c.openReschedule("D-1")
+            runCurrent()
+            slow.complete(Unit)
+            runCurrent()
+            assertEquals(said, c.alert.value)
+            assertFalse("the page opened since stays, and is free", c.reschedule.value!!.busy)
+            c.dismissAlert()
+            c.closeReschedule()
+        }
+        assertEquals(3, editing.asked.size)
     }
 
     /** A new deadline keeps the id its form opened with: pressing again after a lost answer is the same deadline. */

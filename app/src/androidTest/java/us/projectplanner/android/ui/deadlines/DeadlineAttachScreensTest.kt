@@ -65,7 +65,7 @@ class DeadlineAttachScreensTest {
         assertEquals(listOf("file", "audit", "close"), events)
         ui = ui.copy(uploading = false, stored = StoredUpload("p", "u"))
         rule.onNodeWithTag("deadlineForm.close").performClick()
-        assertEquals("not while the deadline itself is saved", 3, events.size)
+        assertEquals("and while the deadline itself is saved, as on iOS", 4, events.size)
     }
 
     @Test fun oneSiteAuditIsChosen() {
