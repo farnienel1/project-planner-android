@@ -25,6 +25,15 @@ private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitiv
 suspend fun RulebookEngine.parseSiteAudits(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
     readEach("parseSiteAuditDocument", documents, listOf(zone(timeZone)))
 
+/**
+ * `siteAuditsVisibleToViewer(audits, { operativeMode, viewerIds })` (RULEBOOK §29) over the reader's rows: an operative sees
+ * the audits marked visible to operatives and the ones they wrote, under any id they go by; everyone else sees them all.
+ */
+suspend fun RulebookEngine.siteAuditsVisibleToViewer(audits: List<JsonObject>, operativeMode: Boolean, viewerIds: List<String>): List<JsonObject>? {
+    val viewer = JsonObject(mapOf("operativeMode" to JsonPrimitive(operativeMode), "viewerIds" to JsonArray(viewerIds.map(::JsonPrimitive))))
+    return call("siteAuditsVisibleToViewer", args(JsonArray(audits), viewer)).valueOrNull().objects()
+}
+
 /** `PERSONAL_SITE_AUDITS_COLLECTION`. iOS: `payeClaimText("PERSONAL_SITE_AUDITS_COLLECTION")`. */
 suspend fun RulebookEngine.personalSiteAuditsCollection(): String? =
     constant("PERSONAL_SITE_AUDITS_COLLECTION").valueOrNull().textOrNull()
