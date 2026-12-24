@@ -237,8 +237,8 @@ sealed interface DeadlineAlert {
     /** The same, and somebody else has changed or deleted the deadline since: "Not confirmed — reload and check." */
     data object Overtaken : DeadlineAlert
 
-    /** "Couldn't load the rules — try again". */
-    data class RulesUnavailable(val retry: () -> Unit) : DeadlineAlert
+    /** "Couldn't load the rules — try again"; [retry] null once the form that asked has closed, with nothing to repeat: OK only. */
+    data class RulesUnavailable(val retry: (() -> Unit)?) : DeadlineAlert
 }
 
 /** Whether changes can be made now: [blocked] null when they can. */
@@ -681,7 +681,7 @@ class DeadlineEditController(
 
     // MARK: - What went wrong
 
-    private fun tell(result: DeadlineSave, retry: () -> Unit) {
+    private fun tell(result: DeadlineSave, retry: (() -> Unit)?) {
         _alert.value = when (result) {
             is DeadlineSave.Saved, DeadlineSave.NothingToSave -> return
             is DeadlineSave.OnlineOnly -> DeadlineAlert.Words(result.message)
@@ -700,7 +700,7 @@ class DeadlineEditController(
      */
     private fun tellClosed(result: DeadlineSave) {
         editing.settleUnconfirmed()
-        if (result is DeadlineSave.Unconfirmed) _alert.value = DeadlineAlert.Overtaken else tell(result, ::dismissAlert)
+        if (result is DeadlineSave.Unconfirmed) _alert.value = DeadlineAlert.Overtaken else tell(result, retry = null)
     }
 
     fun dismissAlert() {

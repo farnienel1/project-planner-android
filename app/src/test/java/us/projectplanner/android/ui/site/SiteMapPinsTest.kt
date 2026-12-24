@@ -39,7 +39,7 @@ class SiteMapPinsTest {
         assertEquals(SiteMapPinState(), pins.state.value)
         pins.ask(high)
         slow.complete(JobSaveOutcome.Refused("This was deleted on another device."))
-        assertEquals(SiteMapPinState(SiteMapPinDraft(high), SiteMapPinError.Message("This was deleted on another device.")), pins.state.value)
+        assertEquals(SiteMapPinState(SiteMapPinDraft(high), SiteMapPinNotSaved(low, SiteMapPinError.Message("This was deleted on another device."))), pins.state.value)
         assertEquals(listOf("j2"), sent)
         pins.dismissNotSaved()
         assertEquals(SiteMapPinState(SiteMapPinDraft(high)), pins.state.value)

@@ -313,6 +313,11 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("deadline.alert.retry").performClick()
         assertEquals(listOf("ok", "retry"), events)
+        // The form that asked has closed, nothing to repeat: OK only.
+        alert = DeadlineAlert.RulesUnavailable(retry = null)
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("deadline.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.alert.ok").assertExists()
         // Not known is never worded as not saved.
         alert = DeadlineAlert.NotConfirmed
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("The connection dropped before this change was confirmed, so it may already be saved. Check the connection and try again: it won't be saved twice.")

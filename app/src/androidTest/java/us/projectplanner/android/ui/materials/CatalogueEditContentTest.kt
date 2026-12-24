@@ -241,9 +241,21 @@ class CatalogueEditContentTest {
 
     @Test fun withoutTheRulesASaveTriesAgain() {
         var retries = 0
-        rule.setContent { CatalogueAlertDialog(CatalogueAlert.RulesUnavailable {}, onDismiss = {}, onRetry = { retries++ }) }
+        rule.setContent { CatalogueAlertDialog(CatalogueAlert.RulesUnavailable({}), onDismiss = {}, onRetry = { retries++ }) }
         rule.onNodeWithTag("catalogue.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("catalogue.alert.retry").performClick()
         assertEquals(1, retries)
+    }
+
+    /** Its sheet has closed: the alert names the material and there is nothing to try again. */
+    @Test fun aLateAlertNamesTheMaterialAndHasOkOnly() {
+        var alert by mutableStateOf<CatalogueAlert>(CatalogueAlert.SaveFailed(offline, "Cable"))
+        rule.setContent { CatalogueAlertDialog(alert, onDismiss = {}, onRetry = {}) }
+        rule.onNodeWithTag("catalogue.alert.title").assertTextEquals("Could not save material: Cable")
+        rule.runOnIdle { alert = CatalogueAlert.RulesUnavailable(retry = null, "Cable") }
+        rule.onNodeWithTag("catalogue.alert.title").assertTextEquals("Cable")
+        rule.onNodeWithTag("catalogue.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("catalogue.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("catalogue.alert.ok").assertIsDisplayed()
     }
 }

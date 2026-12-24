@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
 
@@ -161,9 +162,9 @@ internal fun ClientDeleteConfirm(name: String, onDelete: () -> Unit, onCancel: (
 internal fun ClientAlertDialog(alert: ClientAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
     val (title, message) = when (alert) {
         is ClientAlert.Created -> stringResource(R.string.client_created_title) to stringResource(R.string.client_created_message, alert.name)
-        is ClientAlert.NotSaved -> stringResource(R.string.client_not_saved) to alert.message
-        is ClientAlert.NotDeleted -> stringResource(R.string.client_not_deleted) to alert.message
-        is ClientAlert.RulesUnavailable -> null to stringResource(R.string.engine_failed)
+        is ClientAlert.NotSaved -> namedAlertTitle(stringResource(R.string.client_not_saved), alert.client) to alert.message
+        is ClientAlert.NotDeleted -> namedAlertTitle(stringResource(R.string.client_not_deleted), alert.client) to alert.message
+        is ClientAlert.RulesUnavailable -> alert.client to stringResource(R.string.engine_failed)
     }
     val retry = (alert as? ClientAlert.RulesUnavailable)?.retry != null
     AlertDialog(

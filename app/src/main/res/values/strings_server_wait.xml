@@ -9,4 +9,6 @@
     -->
     <string name="server_wait_saved_on_phone">Saved on this phone, waiting for the server to confirm. Check your connection; it is sent when you are back online.</string>
     <string name="server_wait_not_confirmed">Not confirmed — reload and check.</string>
+    <!-- A failure that comes once its sheet has closed: the alert's title, then whose it was. -->
+    <string name="late_alert_title">%1$s: %2$s</string>
 </resources>

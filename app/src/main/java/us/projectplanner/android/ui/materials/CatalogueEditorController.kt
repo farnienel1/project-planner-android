@@ -71,8 +71,8 @@ data class CatalogueEditorUi(
 
 /** What the catalogue tells the person after a write (iOS alerts). */
 sealed interface CatalogueAlert {
-    /** iOS "Could not save material" with the reason. */
-    data class SaveFailed(val message: String) : CatalogueAlert
+    /** iOS "Could not save material" with the reason; [item] names it once its sheet has closed. */
+    data class SaveFailed(val message: String, val item: String? = null) : CatalogueAlert
 
     /** iOS "Could not delete material" with the reason. */
     data class DeleteFailed(val message: String) : CatalogueAlert
@@ -80,8 +80,11 @@ sealed interface CatalogueAlert {
     /** iOS "Duplicate material" (Cancel / Add anyway): [message] is `materialCatalogueDuplicateMessage`. */
     data class Duplicate(val message: String) : CatalogueAlert
 
-    /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
-    data class RulesUnavailable(val retry: () -> Unit) : CatalogueAlert
+    /**
+     * No rulebook answer: "Couldn't load the rules — try again". Try again repeats the action; [retry] null (the sheet that
+     * asked has closed, nothing to repeat) shows the words and the [item] with OK only.
+     */
+    data class RulesUnavailable(val retry: (() -> Unit)?, val item: String? = null) : CatalogueAlert
 }
 
 /**
@@ -223,14 +226,14 @@ class CatalogueEditorController(
                 if (ui.editingId == null) editing.create(session, ui.input, catalogue.fromServer(), addAnyway)
                 else editing.update(session, ui.editingId, ui.input, ui.opened ?: ui.input)
             }
-            if (sheet != mine) return@launch showClosedLate(result)
+            if (sheet != mine) return@launch showClosedLate(result, item = ui.input.name.trim())
             _editor.update { it?.copy(busy = false) }
-            showSave(result, mine)
+            showSave(result, mine, item = ui.input.name.trim())
         }
     }
 
-    /** [mine] is the sheet that saved: a late answer changes only that sheet, never one opened since. */
-    private suspend fun showSave(result: CatalogueSave, mine: Int) {
+    /** [mine] is the sheet that saved [item]: a late answer changes only that sheet, never one opened since. */
+    private suspend fun showSave(result: CatalogueSave, mine: Int, item: String) {
         // iOS `EditMaterialView` / `MaterialsCatalogueFlow`: `Feedback.saved(true)` / `saved(false)`.
         Feedback.saved(FeedbackOutcomes.catalogue(result))
         when (result) {
@@ -243,7 +246,7 @@ class CatalogueEditorController(
                 // The waiting sheet is still open: not cancelled, and no other sheet opened since.
                 val stillOpen = sheet == mine && _editor.value != null
                 if (stillOpen) _editor.update { it?.copy(serverWait = null) }
-                if (stillOpen) showSave(late, mine) else showClosedLate(late)
+                if (stillOpen) showSave(late, mine, item) else showClosedLate(late, item)
             }
             CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _editor.value = null
             is CatalogueSave.Invalid -> _editor.update { it?.copy(contentError = result.message) }
@@ -259,19 +262,19 @@ class CatalogueEditorController(
      * A late answer for a sheet closed meanwhile (known issue #128): anything that is not saved still says so in an
      * alert (with its refusal feedback), as Organisation settings show a late refusal. A late save needs nothing, no
      * feedback either: the person has left the sheet, and iOS, whose sheet closes on Save, plays nothing later. There is
-     * no sheet to retry from.
+     * no sheet to retry from, so the alert names the [item] and has OK only.
      */
-    private suspend fun showClosedLate(answer: CatalogueSave) {
+    private suspend fun showClosedLate(answer: CatalogueSave, item: String) {
         val late = if (answer is CatalogueSave.WaitingForServer) followServerAnswer(answer.confirmation) {} else answer
         // What to show after the refusal feedback; a late save returns before any.
         val show: suspend () -> Unit = when (late) {
             CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> return
-            is CatalogueSave.Invalid -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
-            is CatalogueSave.Duplicate -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
-            is CatalogueSave.OnlineOnly -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
-            is CatalogueSave.Failed -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
-            CatalogueSave.RulesUnavailable -> { { _alert.value = CatalogueAlert.RulesUnavailable(::dismissAlert) } }
-            CatalogueSave.NotAllowed -> { { notAllowed(::dismissAlert) { CatalogueAlert.SaveFailed(it) } } }
+            is CatalogueSave.Invalid -> { { _alert.value = CatalogueAlert.SaveFailed(late.message, item) } }
+            is CatalogueSave.Duplicate -> { { _alert.value = CatalogueAlert.SaveFailed(late.message, item) } }
+            is CatalogueSave.OnlineOnly -> { { _alert.value = CatalogueAlert.SaveFailed(late.message, item) } }
+            is CatalogueSave.Failed -> { { _alert.value = CatalogueAlert.SaveFailed(late.message, item) } }
+            CatalogueSave.RulesUnavailable -> { { _alert.value = CatalogueAlert.RulesUnavailable(retry = null, item) } }
+            CatalogueSave.NotAllowed -> { { notAllowed(retry = null, item) { CatalogueAlert.SaveFailed(it, item) } } }
             // Never a second wait: listed so every answer has one.
             is CatalogueSave.WaitingForServer -> { {} }
         }
@@ -299,7 +302,7 @@ class CatalogueEditorController(
             Feedback.saved(FeedbackOutcomes.catalogue(result))
             when (result) {
                 CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _removed.value = true
-                CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable { remove(id) }
+                CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable({ remove(id) })
                 is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
                 is CatalogueSave.Invalid -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
                 is CatalogueSave.Duplicate -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
@@ -319,7 +322,7 @@ class CatalogueEditorController(
     fun retryAlert() {
         val alert = _alert.value as? CatalogueAlert.RulesUnavailable ?: return
         _alert.value = null
-        alert.retry()
+        alert.retry?.invoke()
     }
 
     /**
@@ -327,9 +330,9 @@ class CatalogueEditorController(
      * (`OFFLINE_SYNC_RESULT_DETAIL_PERMISSION`, "you no longer have permission"); without an answer, "Couldn't load the
      * rules — try again" with Try again ([retry]).
      */
-    private suspend fun notAllowed(retry: () -> Unit, alert: (String) -> CatalogueAlert) {
+    private suspend fun notAllowed(retry: (() -> Unit)?, item: String? = null, alert: (String) -> CatalogueAlert) {
         val words = engine.constantText(PERMISSION_MESSAGE)
-        _alert.value = if (words != null) alert(words) else CatalogueAlert.RulesUnavailable(retry)
+        _alert.value = if (words != null) alert(words) else CatalogueAlert.RulesUnavailable(retry, item)
     }
 
     private suspend fun units(): List<UnitOption>? = materialUnitOptions(engine)
