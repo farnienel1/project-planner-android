@@ -166,9 +166,11 @@ class OwnTimesheetLabourTest {
         managerSigned: Boolean = false,
         operativeSigned: Boolean = false,
         decisions: TimesheetDecisionsApply = applied,
+        inputs: OwnLabourInputs = us.projectplanner.android.data.inputs,
+        lastKnown: Boolean = false,
     ) = OwnTimesheetLabour(engine, "Europe/London").build(
         inputs, sheet, "2026-11-01", "2026-11-15", "GBP",
-        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false, decisions = decisions, documentId = SHEET,
+        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false, decisions = decisions, documentId = SHEET, lastKnown = lastKnown,
     )
 
     @Test fun whileThePayInputsLoadTheCardSaysSoAndNothingIsPriced() = runTest {
@@ -180,6 +182,33 @@ class OwnTimesheetLabourTest {
     @Test fun aFailedReadSaysItFailed() = runTest {
         val engine = LabourCanned(answers(ready = """{"ready":false,"failed":true,"message":"Bookings could not be loaded."}"""))
         assertEquals(SheetLabour.Waiting("Bookings could not be loaded.", failed = true), build(engine))
+    }
+
+    /** Known issue #401. Fails without the fix: with no signal the card stayed on "Loading bookings…", its lines on the phone all along. */
+    @Test fun withNoSignalTheLastBookingsThePhoneHasAreShownAndHeld() = runTest {
+        val waiting = SheetLabour.Waiting("Loading bookings…", failed = false)
+        val notReady = answers(ready = """{"ready":false,"failed":false,"message":"Loading bookings…"}""")
+        val kept = inputs.copy(bookingsLoaded = false, bookingsFromServer = false)
+        val engine = LabourCanned(notReady)
+        val signed = json("""{"operativeSignedAt":1}""").jsonObject
+        val shown = build(engine, signed, operativeSigned = true, inputs = kept, lastKnown = true) as SheetLabour.Ready
+        assertEquals("the lines and totals of a sheet whose bookings arrived", (build(LabourCanned(answers()), signed, operativeSigned = true) as SheetLabour.Ready).copy(held = waiting), shown)
+        val change = engine.argsOf("signedTimesheetChangeForPeriod").single()[0].jsonObject
+        assertEquals("the change check is told neither came", listOf(false, false), listOf("liveLoaded", "payLoaded").map { change[it] == JsonPrimitive(true) })
+
+        assertEquals("while they may still come", waiting, build(LabourCanned(notReady), inputs = kept))
+        assertEquals("their pay is not on the phone", waiting, build(LabourCanned(notReady), inputs = kept.copy(payProfileLoaded = false), lastKnown = true))
+        val noLines = answers(ready = """{"ready":false,"failed":false,"message":"Loading bookings…"}""", lines = """{"lines":[],"calculationFailed":false}""")
+        assertEquals("never 'no bookings' from a phone that cannot know", waiting, build(LabourCanned(noLines), inputs = kept, lastKnown = true))
+    }
+
+    /** The signed copy without its labour is the server's to compare with: never saved again from the phone's bookings. */
+    @Test fun aSignedCopyIsNeverBuiltAgainFromThePhonesBookings() = runTest {
+        val rules = answers(ready = """{"ready":false,"failed":false,"message":"Loading bookings…"}""") +
+            ("timesheetSnapshotMoneyRowsCurrent" to { a: JsonArray -> a[1] }) + ("timesheetSnapshotNeedsRebuild" to { _: JsonArray -> JsonPrimitive(true) })
+        val sheet = json("""{"managerSignedAt":{"seconds":1795251600},"weeklyReportOverride":{"approvedAt":{"seconds":1795251600},"lines":[],"priceWork":[],"expenses":[]}}""").jsonObject
+        val shown = build(LabourCanned(rules), sheet, managerSigned = true, operativeSigned = true, inputs = inputs.copy(bookingsLoaded = false), lastKnown = true) as SheetLabour.Ready
+        assertFalse(shown.copyBeingRebuilt)
     }
 
     @Test fun linesTheRulesCannotWorkOutAreNeverShownAsZero() = runTest {

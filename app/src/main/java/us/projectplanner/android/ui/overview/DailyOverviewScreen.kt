@@ -69,6 +69,7 @@ import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.ppNavyHeader
 import us.projectplanner.android.ui.dates.DateOverviewCalendar
@@ -224,10 +225,7 @@ internal fun DailyOverviewContent(
                     Spacer(Modifier.width(10.dp))
                     Text(stringResource(R.string.overview_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                OverviewUi.RulesUnavailable -> Text(
-                    stringResource(R.string.engine_failed),
-                    modifier = Modifier.padding(top = 24.dp).testTag("dailyOverview.rulesUnavailable"),
-                )
+                OverviewUi.RulesUnavailable -> RulesUnavailableRow("dailyOverview", modifier = Modifier.padding(top = 24.dp))
                 is OverviewUi.Ready -> OverviewBody(state.view, onEditRow, onOpenJob, onBookLabour = { onBookLabour(state.view.dayKey) })
             }
         }
@@ -524,10 +522,7 @@ internal fun DateOverviewContent(
                             Spacer(Modifier.width(10.dp))
                             Text(stringResource(R.string.overview_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        OverviewUi.RulesUnavailable -> Text(
-                            stringResource(R.string.engine_failed),
-                            modifier = Modifier.padding(top = 24.dp).testTag("dateOverview.rulesUnavailable"),
-                        )
+                        OverviewUi.RulesUnavailable -> RulesUnavailableRow("dateOverview", modifier = Modifier.padding(top = 24.dp))
                         is OverviewUi.Ready -> OverviewBody(ui.view, onEditRow, onOpenJob)
                     }
                 }

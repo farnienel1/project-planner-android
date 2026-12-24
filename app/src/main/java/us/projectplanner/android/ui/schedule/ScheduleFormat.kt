@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.schedule
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -44,14 +47,15 @@ object ScheduleFormat {
 
 /**
  * Asks a gate until the engine answers (1 s, 2 s … 30 s), reporting each miss so the screen can say "Couldn't load the
- * rules — try again" meanwhile. Never guesses an answer.
+ * rules — try again" meanwhile. Never guesses an answer. [asked]: a Try again or a pull (`PlannedListener.retryAsks`)
+ * asks at once instead of after the wait.
  */
-internal suspend fun askUntilAnswered(onMiss: () -> Unit, ask: suspend () -> Boolean?): Boolean {
+internal suspend fun askUntilAnswered(onMiss: () -> Unit, asked: Flow<Unit>? = null, ask: suspend () -> Boolean?): Boolean {
     var wait = 1_000L
     while (true) {
         ask()?.let { return it }
         onMiss()
-        delay(wait)
+        if (asked == null) delay(wait) else withTimeoutOrNull(wait) { asked.first() }
         wait = (wait * 2).coerceAtMost(30_000)
     }
 }

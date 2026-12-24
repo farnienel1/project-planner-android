@@ -55,6 +55,7 @@ class WeeklyReportData(
     fun ranges(): Flow<WeeklyReportState> =
         combine(sources.organizationDocument, sources.midnight) { doc, now -> doc to now }
             .mapLatest { (doc, now) -> build(doc, now) }
+            .startedAgain(sources.org.asked) { it == WeeklyReportState.RulesUnavailable }
             .distinctUntilChanged()
 
     /** The text for any range the person picks (`weeklyReportDatesText`). */

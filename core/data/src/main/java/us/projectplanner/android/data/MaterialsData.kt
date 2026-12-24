@@ -86,7 +86,7 @@ internal fun PlannedListener.readRows(
         val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
         Live.Rows(items, rows.fromCache, rows.failedSources)
     }
-}.distinctUntilChanged()
+}.startedAgain(retryAsks) { it is Live.RulesUnavailable }.distinctUntilChanged()
 
 private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, failedSources)
 
@@ -215,6 +215,7 @@ class JobMaterialsData(
     fun state(weekOffset: Int, dayIndex: Int?): Flow<ReadState<JobMaterials>> =
         combine(org.viewer, lines, midnight, cutOff, retries) { viewer, lines, now, cutOff, _ -> Sources(viewer, lines, now, cutOff) }
             .mapLatest { build(it, weekOffset, dayIndex) }
+            .startedAgain(org.asked) { it == ReadState.RulesUnavailable }
             .distinctUntilChanged()
 
     /**
@@ -240,7 +241,7 @@ class JobMaterialsData(
                 live.ready(live.items.zip(texts) { row, t -> MaterialLine(row, t) })
             }
         }
-    }.distinctUntilChanged()
+    }.startedAgain(org.asked) { it == ReadState.RulesUnavailable }.distinctUntilChanged()
 
     /**
      * Where the page goes from [selectedDayKey] (null: the organisation's today): the nearest day that has a line
@@ -385,7 +386,7 @@ class JobMaterialHistoryData(
             ReadState.RulesUnavailable -> flowOf(ReadState.RulesUnavailable)
             is ReadState.Ready -> if (allowed.value) sends else flowOf(ReadState.Ready(MaterialHistory.NotAllowed))
         }
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }.distinctUntilChanged()
 }
 
 // MARK: - Material catalogue (iOS `MaterialCatalogueRootView`, `MaterialCatalogStore`)
@@ -440,6 +441,7 @@ class MaterialCatalogueData(
                 is Live.Rows -> load(live.items)?.let { live.ready(it) } ?: ReadState.RulesUnavailable
             }
         }
+        .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     /** [loaded] with the header's figures where the page has them: counted once per change of the catalogue or of the day, not per letter searched. */
@@ -541,6 +543,7 @@ class WholesalersData(
                 is Live.Rows -> engine.wholesalerList(live.items, "")?.let { live.ready(it) } ?: ReadState.RulesUnavailable
             }
         }
+        .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

@@ -355,6 +355,7 @@ class EditUserData(
             Inputs(summary, docs, users, orgDoc, sensitive, here, rows)
         }
             .mapLatest { build(id, it) }
+            .startedAgain(org.asked) { it == EditUserState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

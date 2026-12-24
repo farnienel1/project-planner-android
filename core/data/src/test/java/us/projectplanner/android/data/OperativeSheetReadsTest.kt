@@ -555,6 +555,51 @@ class OperativeSheetReadsTest {
         assertTrue(ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
     }
 
+    /** Known issue #793. Fails without the fix: with no signal nothing told the page that "Loading…" would never end. */
+    @Test fun withNoSignalThePageKnowsWhatItWaitsForUntilTheSignalIsBack() = runTest(UnconfinedTestDispatcher()) {
+        for ((kept, waitsFor) in listOf("bookings" to SheetNoSignal.BOOKINGS, "operativeDayRateHistory" to SheetNoSignal.PAY)) {
+            var workedOut = 0
+            val counted = rules + ("timesheetPayrollLines" to { a: JsonArray -> workedOut++; rules.getValue("timesheetPayrollLines")(a) })
+            val reads = Rules("sam", true).apply { fromPhone.value = setOf(kept) }
+            val sam = pages("sam", reads, true, counted)
+            val sheets = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+            val loading = sheets.first { (it as? PayLoad.Ready)?.value?.labour != null } as PayLoad.Ready
+            assertEquals("$kept may still come", listOf<Any?>(null, false, 0), listOf(loading.value.noSignal, loading.offline, workedOut))
+            val stopped = sheets.first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
+            assertEquals(listOf<Any?>(waitsFor, true), listOf(stopped.value.noSignal, stopped.offline))
+            assertEquals("the phone has no line to show", SheetLabour.Waiting(LOADING, failed = false), stopped.value.labour)
+            assertTrue("it looked for the last ones it had: $kept", workedOut > 0)
+            assertEquals(SignOffer.Held(LOADING, failed = false), stopped.value.signing!!.offer)
+            reads.fromPhone.value = emptySet()
+            val back = ownSheet(sam, "sam").value
+            assertNull(back.noSignal)
+            assertTrue(back.signing!!.offer is SignOffer.Open)
+        }
+    }
+
+    /** The jobs of the bookings are waited for as well: without them the page stayed on "Loading…", and was not said to be offline. */
+    @Test fun withNoSignalForAJobThePageSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val reads = Rules("sam", true).apply { jobsToCome.value = setOf("job-sam") }
+        val stopped = pages("sam", reads, true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+            .first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
+        assertEquals(listOf<Any?>(SheetNoSignal.BOOKINGS, true), listOf(stopped.value.noSignal, stopped.offline))
+    }
+
+    /** Private pay the server refused is an answer: the page says that read failed, and never that there is no signal. */
+    @Test fun refusedPrivatePayIsNotNoSignal() = runTest(UnconfinedTestDispatcher()) {
+        val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "payProfileReadPlan" to { json("""{"kind":"all"}""") },
+            "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
+        )
+        val sam = pages("sam", FailsUntilAsked(Rules("sam", true), "payProfiles", ReadRetries()), true, withProfiles, privatePay = true)
+        var last: PayLoad<SheetDetail>? = null
+        backgroundScope.launch { sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").collect { last = it } }
+        advanceTimeBy(60_000)
+        val sheet = (last as PayLoad.Ready).value
+        assertEquals(PayInputFailed.PROFILE, (sheet.labour as SheetLabour.Waiting).payFailed)
+        assertNull(sheet.noSignal)
+    }
+
     /** The same for the person's private pay (iOS `PrivatePayOverlayReadiness.ownFailedMessage`). */
     @Test fun privatePayThatFailedIsSaid() = runTest(UnconfinedTestDispatcher()) {
         val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(

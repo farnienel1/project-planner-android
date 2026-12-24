@@ -89,6 +89,7 @@ class ScheduleSubcontractorData(
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(values) }
+            .startedAgain(org.asked) { it == ScheduleSubcontractorState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

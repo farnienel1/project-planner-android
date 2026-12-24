@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
@@ -970,7 +971,9 @@ internal fun SheetContent(
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item {
                     SheetLabourCard(
-                        labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true,
+                        labour, sheet.cards?.leave.orEmpty(),
+                        // Without the server's bookings no leave was worked out either: it is said, never left out silently.
+                        leaveNotLoaded = sheet.cards?.leaveNotLoaded == true || (labour as? SheetLabour.Ready)?.held != null,
                         failure = sheetFailure(sheet)?.words(sheet), refresh = refresh,
                     )
                 }
@@ -1085,6 +1088,8 @@ internal fun SheetLabourCard(
             else Text(labour.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"))
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
+                // The last bookings the phone has, without a subtotal or Total: the iPhone's banner over them, with Retry.
+                if (labour.held != null) SheetFailureBanner(failure ?: labour.held?.message.orEmpty(), "pay.sheet.labour.waiting", refresh)
                 if (labour.lines.isEmpty() && leave.isEmpty()) {
                     Text(
                         stringResource(R.string.pay_no_bookings_period),
@@ -1099,7 +1104,8 @@ internal fun SheetLabourCard(
                 }
                 SheetLeaveRows(leave, divider = labour.lines.isNotEmpty())
                 if (leaveNotLoaded) SheetLeaveNotLoaded(divider = labour.lines.isNotEmpty() || leave.isNotEmpty())
-                SheetLabourTotalsRows(labour.totals)
+                // Nothing says whether the phone holds every booking of the pay run, and a total short of some reads as the pay.
+                if (labour.held == null) SheetLabourTotalsRows(labour.totals)
             }
         }
     }
@@ -1575,7 +1581,7 @@ internal fun LazyListScope.overtimeReportItems(
 ) {
     when (state) {
         PageState.Loading -> Unit
-        PageState.RulesUnavailable -> item { Note(stringResource(R.string.engine_failed), "pay.past.reports.rulesUnavailable") }
+        PageState.RulesUnavailable -> item { RulesUnavailableRow("pay.past.reports") }
         is PageState.Ready -> {
             val saved = state.value
             if (saved.failed) item { Note(words.savedReportsFailed, "pay.past.reports.failed") }

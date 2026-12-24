@@ -93,6 +93,7 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.map.PinPickerDialog
@@ -229,9 +230,7 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
             ) {
                 when (ui) {
                     JobFormUi.Loading -> item { LoadingRow("jobForm.loading") }
-                    JobFormUi.RulesUnavailable -> item {
-                        Text(stringResource(R.string.engine_failed), color = PPInk.Ink, modifier = Modifier.padding(24.dp).testTag("jobForm.rulesUnavailable"))
-                    }
+                    JobFormUi.RulesUnavailable -> item { RulesUnavailableRow("jobForm", modifier = Modifier.padding(24.dp)) }
                     JobFormUi.NotFound, JobFormUi.NotAllowed -> item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "jobForm.unavailable") }
                     is JobFormUi.Ready -> if (ui.creating) {
                         createBody(

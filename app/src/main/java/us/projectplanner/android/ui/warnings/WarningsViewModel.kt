@@ -257,7 +257,7 @@ class WarningsViewModel @Inject constructor(
         this.session = session
         val scope = visits.scope
         scope.launch {
-            val may = askUntilAnswered({ gate.value = Gate.Unanswered }) {
+            val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) {
                 engine.taskViewerRole(session.userDocument)?.let { engine.canViewStaffWarnings(it) }
             }
             if (!may) {

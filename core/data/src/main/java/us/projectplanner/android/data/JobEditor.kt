@@ -217,6 +217,7 @@ class JobFormData(
     ) { it.toList() }
         .mapLatest { build(it) }
         .onStart { emit(JobFormState.Loading) }
+        .startedAgain(org.asked) { it == JobFormState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

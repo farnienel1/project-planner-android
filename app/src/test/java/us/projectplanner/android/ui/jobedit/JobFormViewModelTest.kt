@@ -32,6 +32,7 @@ import us.projectplanner.android.data.JobFormContext
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.JobFormState
 import us.projectplanner.android.data.JobSaveOutcome
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -227,10 +228,37 @@ class JobFormViewModelTest {
         }
     }
 
+    /** Known issue #792. Fails without the fix: the form's first day had no answer, and Try again never asked for it. */
+    @Test fun aFormThatCouldNotStartStartsOnTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val engine = NoAnswers()
+        val editor = JobEditor(
+            engine, FirestoreWriter(engine, NoWrites, PendingWrites()), OfflineGate(engine), MutableStateFlow(true),
+            JobCreatedNotices { error("nothing is saved here") }, backgroundScope,
+        )
+        val model = JobFormViewModel(editor, NoClients)
+        val retries = ReadRetries()
+        try {
+            model.readWhile(MutableStateFlow(true), MutableStateFlow<JobFormState>(JobFormState.Ready(context())), engine, retries.asked)
+            backgroundScope.launch { model.ui.collect {} }
+            assertEquals(JobFormUi.RulesUnavailable, model.ui.value)
+            engine.texts["jobFormDefaultEndDay"] = "2027-01-15"
+            retries.askAndWait()
+            runCurrent()
+            assertFalse("${model.ui.value}", model.ui.value == JobFormUi.RulesUnavailable)
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** No answers but [texts]. */
     private class NoAnswers : RulebookEngine {
+        val texts = mutableMapOf<String, String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.NoAnswer("not canned: $function")
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            texts[function]?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: RuleAnswer.NoAnswer("not canned: $function")
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 

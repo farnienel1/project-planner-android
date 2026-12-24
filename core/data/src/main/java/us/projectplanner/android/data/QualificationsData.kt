@@ -58,7 +58,7 @@ data class QualificationLibrary(
 @OptIn(ExperimentalCoroutinesApi::class)
 class QualificationLibraryData(
     private val engine: RulebookEngine,
-    listener: PlannedListener,
+    private val listener: PlannedListener,
     session: Session,
     scope: CoroutineScope,
 ) {
@@ -78,6 +78,7 @@ class QualificationLibraryData(
             val all = engine.qualificationFilterAll() ?: return@mapLatest ReadState.RulesUnavailable
             ReadState.Ready(Loaded(rows, chips, all), live.fromCache, live.failedSources)
         }
+        .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     private suspend fun chips(rows: List<QualificationRecord>): List<QualificationChip>? = engine.qualificationLibraryFilterChips(rows.map { it.record })?.map { chip ->
@@ -112,7 +113,7 @@ class QualificationLibraryData(
                 )
             }
         }
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }.distinctUntilChanged()
 }
 
 // MARK: - My qualifications (iOS `QualificationsManagementView` mine mode, `OperativeQualificationsEditorView`)
@@ -155,6 +156,7 @@ class MyQualificationsData(
                 ?.let { ReadState.Ready(it, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources) }
                 ?: ReadState.RulesUnavailable
         }
+        .startedAgain(org.asked) { it == ReadState.RulesUnavailable }
         .distinctUntilChanged()
 }
 

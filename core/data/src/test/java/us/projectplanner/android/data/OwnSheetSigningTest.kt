@@ -82,6 +82,11 @@ class OwnSheetSigningTest {
         assertEquals(SignOffer.Held("Loading bookings…", failed = false), build(labour = SheetLabour.Waiting("Loading bookings…", failed = false))!!.offer)
         assertEquals(SignOffer.Held("Not loaded.", failed = true), build(labour = SheetLabour.Waiting("Not loaded.", failed = true))!!.offer)
         assertEquals(SignOffer.Held("Failed.", failed = true), build(labour = SheetLabour.Failed("Failed."))!!.offer)
+        // The last bookings the phone has are shown and never signed (`timesheetSnapshotReady`).
+        val lastKnown = ready.copy(held = SheetLabour.Waiting("Loading bookings…", failed = false))
+        assertEquals(SignOffer.Held("Loading bookings…", failed = false), build(labour = lastKnown)!!.offer)
+        assertEquals("nor signed again", SignOffer.Held("Loading bookings…", failed = false), build(labour = lastKnown.copy(mustSignAgain = true), signed = true)!!.offer)
+        assertEquals(SignOffer.Signed, build(labour = lastKnown, signed = true)!!.offer)
     }
 
     @Test fun aDraftRevisionIsNeverOffered() = runTest {

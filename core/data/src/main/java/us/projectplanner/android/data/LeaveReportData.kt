@@ -228,6 +228,7 @@ class LeaveReportData(
         )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(userId, selectedYearStart, values) }
+            .startedAgain(org.asked) { it == LeaveReportState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

@@ -72,15 +72,17 @@ class JobActiveUsersData internal constructor(
     private val settings: suspend (JsonObject, List<String>, Long) -> Map<String, JsonObject>?,
     private val needWholeHistory: () -> Unit,
     inputs: Flow<JobActiveUsersInputs>,
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]). */
+    asked: Flow<Unit>? = null,
 ) {
     constructor(engine: RulebookEngine, sources: ScheduleSources, jobId: String, kind: String) : this(
-        engine, sources.session, sources.zone, jobId, kind, sources::settings, sources.org::needWholeBookingHistory, inputs(sources),
+        engine, sources.session, sources.zone, jobId, kind, sources::settings, sources.org::needWholeBookingHistory, inputs(sources), sources.org.asked,
     )
 
     /** The full archive is asked for once per opened page, and only for someone who may see it. */
     private var historyAsked = false
 
-    val page: Flow<SiteState<JobActiveUsersPage>> = inputs.mapLatest(::build).distinctUntilChanged()
+    val page: Flow<SiteState<JobActiveUsersPage>> = inputs.mapLatest(::build).startedAgain(asked) { it == SiteState.RulesUnavailable }.distinctUntilChanged()
 
     private suspend fun build(input: JobActiveUsersInputs): SiteState<JobActiveUsersPage> {
         val no = SiteState.RulesUnavailable

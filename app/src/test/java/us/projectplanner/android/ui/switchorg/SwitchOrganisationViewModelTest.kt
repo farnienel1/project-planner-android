@@ -1,0 +1,118 @@
+package us.projectplanner.android.ui.switchorg
+
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import us.projectplanner.android.data.DocumentRead
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.MembershipQueries
+import us.projectplanner.android.data.OrganizationMemberships
+import us.projectplanner.android.data.QueryRead
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/** Switch organisation while the rulebook has no answer, and after Try again (known issue #792). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SwitchOrganisationViewModelTest {
+    private val gateRule = "offlineAvailability"
+    private val listRule = "organizationSwitcherRows"
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        gateRule to { _ -> JsonPrimitive(OfflineAvailability.ONLINE_ONLY) },
+        "sessionMembershipIds" to { _ -> JsonArray(listOf(JsonPrimitive("orgA"))) },
+        "organizationIdFromValue" to { _ -> JsonPrimitive("") },
+        "organizationIdsMatch" to { a -> JsonPrimitive(a[0] == a[1]) },
+        listRule to { _ ->
+            JsonArray(listOf(JsonObject(mapOf(
+                "organizationId" to JsonPrimitive("orgA"), "name" to JsonPrimitive("Acme"), "role" to JsonPrimitive("Admin"), "current" to JsonPrimitive(true),
+                "isTrial" to JsonPrimitive(false), "trialAccessBlocked" to JsonPrimitive(false), "subscriptionHasAccess" to JsonPrimitive(true),
+                "canEnter" to JsonPrimitive(true), "note" to JsonNull,
+            ))))
+        },
+        "ORGANIZATION_SWITCHER_TEXT" to { _ ->
+            JsonObject(listOf(
+                "title", "intro", "sectionHeader", "empty", "emptyHelp", "newOrganizationsNote", "loading", "trialPill", "lockedPill", "current", "subscriptionInactive",
+            ).associateWith { JsonPrimitive(it) })
+        },
+    )
+
+    /** The rules in [silent] have no answer. */
+    private inner class Engine(val silent: MutableSet<String>) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            rules[function]?.takeIf { function !in silent }?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+    }
+
+    private object NoDocuments : DocumentReader, MembershipQueries {
+        override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
+        override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Missing
+        override suspend fun listedIn(uid: String): QueryRead = QueryRead.Found(emptyList())
+        override suspend fun createdBy(uid: String): QueryRead = QueryRead.Found(emptyList())
+        override suspend fun memberships(uid: String): QueryRead = QueryRead.Found(emptyList())
+    }
+
+    private fun page(vararg silent: String, check: TestScope.(SwitchOrganisationViewModel, Engine) -> Unit) = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val engine = Engine(mutableSetOf(*silent))
+        val model = SwitchOrganisationViewModel(
+            OrganizationMemberships(engine, NoDocuments, NoDocuments, { null }) { 0L }, { _, _ -> error("nobody switches here") }, OfflineGate(engine),
+            object : Connectivity { override val isOnline = MutableStateFlow(true) },
+        )
+        try {
+            model.open("u1", "orgA", "Acme")
+            check(model, engine)
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun SwitchOrganisationViewModel.shown() = ui.value.let { it.rulesUnavailable to it.rows?.map { row -> row.name } }
+
+    /** Fails without the fix: the page kept the words after Try again had its answer, whichever question it was. */
+    @Test fun tryAgainShowsTheListOnceTheRulebookAnswers() {
+        for (question in listOf(gateRule, listRule)) page(question) { model, engine ->
+            assertEquals(question, true, model.ui.value.rulesUnavailable)
+            engine.silent.clear()
+            model.refresh()
+            runCurrent()
+            assertEquals(question, false to listOf("Acme"), model.shown())
+            assertEquals(question, false, model.ui.value.refreshing)
+        }
+    }
+
+    /** One answer of the two is not enough: nobody knows yet whether a company may be opened. */
+    @Test fun theWordsStayWhileOneOfTheTwoHasNoAnswer() = page(gateRule, listRule) { model, engine ->
+        engine.silent -= listRule
+        model.refresh()
+        runCurrent()
+        assertEquals(true, model.ui.value.rulesUnavailable)
+        engine.silent -= gateRule
+        model.refresh()
+        runCurrent()
+        assertEquals(false to listOf("Acme"), model.shown())
+    }
+}

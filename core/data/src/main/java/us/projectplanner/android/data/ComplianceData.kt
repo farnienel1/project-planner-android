@@ -144,6 +144,7 @@ class ComplianceData(
     val page: Flow<SiteState<CompliancePage>> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
         .flatMapLatest { org -> pageFor(org) }
+        .startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

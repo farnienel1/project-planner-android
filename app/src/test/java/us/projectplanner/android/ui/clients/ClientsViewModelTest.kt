@@ -39,6 +39,7 @@ import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.rulebook.EngineState
@@ -95,6 +96,8 @@ class ClientsViewModelTest {
             PlannedRows(listOf(StoredDocument("org1", JsonObject(mapOf("creatorUserId" to JsonPrimitive(uid))))), fromCache = false, failedSources = 0)
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = organization
         override fun listenDocument(path: String): Flow<PlannedRows> { read += path; return emptyFlow() }
+        val retries = ReadRetries()
+        override val retryAsks: Flow<Unit> get() = retries.asked
     }
 
     private class Clients : ClientEditing {
@@ -176,6 +179,19 @@ class ClientsViewModelTest {
         runCurrent()
         assertEquals(listOf("Acme Homes" to "tidied 1 High St"), page.names)
         assertEquals(PageGate.Open, page.model.deleteGate.value)
+        assertEquals(listOf("jobTypes"), page.locked)
+    }
+
+    /** Known issue #792. Fails without the fix: Try again on Edit Client asked nothing, and the page went on waiting. */
+    @Test fun tryAgainAsksAtOnceInsteadOfAfterTheWait() = pageTest {
+        val engine = answers()
+        val page = Page(this, engine)
+        engine.may += mapOf("canOpenClients" to true, "canDeleteClient" to true, "canOpenJobTypes" to false)
+        assertEquals("not a second has gone by", PageGate.Unanswered, page.model.deleteGate.value)
+        page.listener.retries.askAndWait()
+        runCurrent()
+        assertEquals(PageGate.Open, page.model.deleteGate.value)
+        assertEquals(listOf("Acme Homes" to "tidied 1 High St"), page.names)
         assertEquals(listOf("jobTypes"), page.locked)
     }
 

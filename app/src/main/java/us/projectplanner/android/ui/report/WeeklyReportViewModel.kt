@@ -126,7 +126,7 @@ class WeeklyReportViewModel @Inject constructor(
         if (!started) return
         val scope = visits.scope
         scope.launch {
-            val may = askUntilAnswered({ gate.value = Gate.Unanswered }) { engine.canOpenWeeklyReport(session.userDocument) }
+            val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) { engine.canOpenWeeklyReport(session.userDocument) }
             if (!may) {
                 gate.value = Gate.Locked
                 return@launch

@@ -132,6 +132,7 @@ class DailyOverviewData(
         dayKey.take(4).toIntOrNull()?.let { year -> holidayYears.update { it + year } }
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
+            .startedAgain(org.asked) { it == DailyOverviewState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

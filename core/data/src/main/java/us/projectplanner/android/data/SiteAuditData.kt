@@ -168,6 +168,7 @@ class SiteAuditData(
 ) {
     val page: Flow<SiteState<SiteAuditsPage>> = combine(org.viewer, org.jobs, jobSiteAudits(engine, listener, session, jobId)) { viewer, jobs, rows -> Triple(viewer, jobs, rows) }
         .mapLatest { (viewer, jobs, rows) -> build(viewer, jobs, rows) }
+        .startedAgain(org.asked) { it == SiteState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
@@ -318,7 +319,7 @@ class SiteAuditJobsData(
                 )
             }
         }
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }.distinctUntilChanged()
 
     val browse: Flow<SiteState<SiteAuditBrowse>> = org.viewer.flatMapLatest { viewer ->
         when (viewer) {
@@ -339,7 +340,7 @@ class SiteAuditJobsData(
                 true -> withTheirOwn(viewer.personIds())
             }
         }
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }.distinctUntilChanged()
 
     private fun withTheirOwn(ids: List<String>): Flow<SiteState<SiteAuditBrowse>> {
         val written = listener.listen(session.organizationId, ids.chunked(IDS_IN_ONE_QUERY).map { PlannedQuery.Where("siteAudits", "createdByUserId", "in", it) })
@@ -465,6 +466,7 @@ class PersonalSiteAuditData(
             emit(build(rows, label, note, create))
         }
     }
+        .startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

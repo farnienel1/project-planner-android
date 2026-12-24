@@ -277,6 +277,7 @@ class ScheduleBookingData(
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, jobCollection, values) }
+            .startedAgain(org.asked) { it == ScheduleBookingState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

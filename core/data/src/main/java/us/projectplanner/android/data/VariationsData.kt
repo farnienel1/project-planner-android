@@ -183,6 +183,7 @@ class VariationsData(
                 }
             }
         }
+        .startedAgain(listener.retryAsks) { it == Access.RulesUnavailable }
         .distinctUntilChanged()
 
     val page: Flow<SiteState<VariationsPage>> = access
@@ -219,6 +220,7 @@ class VariationsData(
                 }
             }
         }
+        .startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

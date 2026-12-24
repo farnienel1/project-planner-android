@@ -50,12 +50,16 @@ data class SwitchOrganisationUi(
  * draws them.
  */
 @HiltViewModel
-class SwitchOrganisationViewModel @Inject constructor(
+class SwitchOrganisationViewModel internal constructor(
     private val memberships: OrganizationMemberships,
-    private val switcher: OrganizationSwitcher,
+    /** [OrganizationSwitcher.request]. */
+    private val request: suspend (uid: String, organizationId: String) -> SwitchCheck,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
 ) : ViewModel() {
+    @Inject constructor(memberships: OrganizationMemberships, switcher: OrganizationSwitcher, offlineGate: OfflineGate, connectivity: Connectivity) :
+        this(memberships, switcher::request, offlineGate, connectivity)
+
     private val state = MutableStateFlow(SwitchOrganisationUi())
     val ui: StateFlow<SwitchOrganisationUi> = state.asStateFlow()
 
@@ -82,18 +86,26 @@ class SwitchOrganisationViewModel @Inject constructor(
         viewModelScope.launch {
             connectivity.isOnline.collectLatest { isOnline ->
                 online = isOnline
-                val gate = offlineGate.gate(SWITCH_ACTION, isOnline)
-                state.value = when (gate) {
-                    ActionGate.Enabled -> state.value.copy(offlineMessage = null)
-                    is ActionGate.Disabled -> state.value.copy(offlineMessage = gate.message)
-                    ActionGate.RulesUnavailable -> state.value.copy(rulesUnavailable = true)
-                }
+                askGate(isOnline)
             }
         }
         reload(paintKnown = true)
     }
 
-    /** iOS pull to refresh (`.refreshable { await reloadMemberships() }`): the list is read again, the indicator shows meanwhile. */
+    /** Which of the page's two rulebook questions had no answer: either one leaves the page without its rows. */
+    private var gateUnanswered = false
+    private var listUnanswered = false
+
+    private suspend fun askGate(isOnline: Boolean) {
+        val gate = offlineGate.gate(SWITCH_ACTION, isOnline)
+        gateUnanswered = gate == ActionGate.RulesUnavailable
+        state.value = state.value.copy(offlineMessage = (gate as? ActionGate.Disabled)?.message, rulesUnavailable = gateUnanswered || listUnanswered)
+    }
+
+    /**
+     * iOS pull to refresh (`.refreshable { await reloadMemberships() }`), and Try again: the list is read again, the indicator
+     * shows meanwhile. A question the rulebook had no answer for is put to it again.
+     */
     fun refresh() = reload(paintKnown = false, pulled = true)
 
     private fun reload(paintKnown: Boolean, pulled: Boolean = false) {
@@ -104,14 +116,17 @@ class SwitchOrganisationViewModel @Inject constructor(
         if (pulled) state.value = state.value.copy(refreshing = true)
         loading = viewModelScope.launch {
             state.value = state.value.copy(error = null, refusal = null)
+            if (gateUnanswered) askGate(online)
             if (paintKnown) {
                 (memberships.known(uid, active, openName) as? MembershipList.Ready)?.let { known ->
                     excluding(known.rows).takeIf { it.isNotEmpty() }
                         ?.let { state.value = state.value.copy(rows = it, text = known.text) }
                 }
             }
-            state.value = when (val list = memberships.load(uid, active, openName)) {
-                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows), text = list.text, refreshing = false)
+            val list = memberships.load(uid, active, openName)
+            listUnanswered = list is MembershipList.RulesUnavailable
+            state.value = when (list) {
+                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows), text = list.text, rulesUnavailable = gateUnanswered, refreshing = false)
                 MembershipList.RulesUnavailable -> state.value.copy(rulesUnavailable = true, refreshing = false)
             }
         }
@@ -130,7 +145,7 @@ class SwitchOrganisationViewModel @Inject constructor(
         if (s.switchingId != null || s.offlineMessage != null || !online || !row.canBeChosen()) return
         state.value = s.copy(switchingId = row.id, error = null, refusal = null)
         viewModelScope.launch {
-            val check = switcher.request(uid, row.id)
+            val check = request(uid, row.id)
             state.value = state.value.copy(
                 // Allowed: the app root reopens the session and this page leaves the screen; the spinner stays.
                 switchingId = if (check is SwitchCheck.Allowed) row.id else null,

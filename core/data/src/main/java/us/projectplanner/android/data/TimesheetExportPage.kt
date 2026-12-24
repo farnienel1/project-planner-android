@@ -60,7 +60,7 @@ class TimesheetExportPage(
             else pay.sheet(current.first, session.uid, current.second.startDayKey, current.second.endDayKey).map { load ->
                 val sheet = (load as? PayLoad.Ready)?.value?.takeIf { it.exists } ?: return@map null
                 // Until the labour is worked out nobody knows whether it waits to be signed again.
-                val again = (sheet.labour as? SheetLabour.Ready)?.mustSignAgain
+                val again = (sheet.labour as? SheetLabour.Ready)?.takeIf { it.held == null }?.mustSignAgain
                 val signed = when {
                     !sheet.operativeSigned -> false
                     again == null && sheet.bucket != "exported" -> return@map null

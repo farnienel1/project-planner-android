@@ -103,7 +103,8 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
         return when (labour) {
             is SheetLabour.Waiting -> signing(SignOffer.Held(labour.message, labour.failed))
             is SheetLabour.Failed -> signing(SignOffer.Held(labour.message, failed = true))
-            is SheetLabour.Ready -> signing(SignOffer.Open(again, page(request, sheet, labour, roster) ?: return null))
+            is SheetLabour.Ready -> if (labour.held != null) signing(SignOffer.Held(labour.held.message, labour.held.failed))
+            else signing(SignOffer.Open(again, page(request, sheet, labour, roster) ?: return null))
         }
     }
 
