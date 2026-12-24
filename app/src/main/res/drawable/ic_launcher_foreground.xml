@@ -1,11 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Placeholder launcher icon (a calendar on navy) until the owner supplies the real one. -->
+<!--
+  The launcher icon: the iPhone's (`AppIcon.appiconset/ios-icon-A-skyline-1024px.png`), redrawn as shapes. The picture's
+  1024 px are the 72 dp every phone shows, so a shape's place is the iPhone's plus 256, and all of it lies inside the 66 dp
+  no mask cuts. Its ground is ic_launcher_background, its one-colour shape ic_launcher_monochrome.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M34,36h40a4,4 0,0 1,4 4v32a4,4 0,0 1,-4 4h-40a4,4 0,0 1,-4 -4v-32a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#4B87FF" android:pathData="M30,40a4,4 0,0 1,4 -4h40a4,4 0,0 1,4 4v8h-48z" />
-    <path android:fillColor="#0E1A2E" android:pathData="M38,54h8v6h-8zM50,54h8v6h-8zM62,54h8v6h-8zM38,64h8v6h-8zM50,64h8v6h-8z" />
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <path android:pathData="M508,796h116a12,12 0,0 1 12,12v256a12,12 0,0 1 -12,12h-116a12,12 0,0 1 -12,-12v-256a12,12 0,0 1 12,-12z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="796" android:endX="0" android:endY="1076" android:startColor="#FF67E8F9" android:endColor="#FF22D3EE" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M710,636h116a12,12 0,0 1 12,12v416a12,12 0,0 1 -12,12h-116a12,12 0,0 1 -12,-12v-416a12,12 0,0 1 12,-12z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="636" android:endX="0" android:endY="1076" android:startColor="#FF3B82F6" android:endColor="#FF2563EB" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M912,476h116a12,12 0,0 1 12,12v576a12,12 0,0 1 -12,12h-116a12,12 0,0 1 -12,-12v-576a12,12 0,0 1 12,-12z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="476" android:endX="0" android:endY="1076" android:startColor="#FF22D3EE" android:endColor="#FF3B82F6" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#E667E8F9" android:pathData="M463,1076h610a7,7 0,0 1 7,7a7,7 0,0 1 -7,7h-610a7,7 0,0 1 -7,-7a7,7 0,0 1 7,-7z" />
+    <path android:pathData="M926,736L956,766L1016,696" android:strokeColor="#FF0A1628" android:strokeWidth="22" android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>

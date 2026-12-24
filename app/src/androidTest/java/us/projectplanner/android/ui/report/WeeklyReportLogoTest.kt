@@ -82,4 +82,16 @@ class WeeklyReportLogoTest {
         assertNull("no answer from the rulebook", logo(Engine(answers = false)).brand("Raccord"))
         assertFalse(file.exists())
     }
+
+    /** The page's heading shows the logo itself; with none it says WEEKLY REPORT there. */
+    @Test fun thePageHeadingHasTheLogoOnItsOwn() = runBlocking {
+        val engine = Engine()
+        assertNotNull(logo(engine).heading())
+        assertTrue("the heading needs no place from the rulebook", engine.names.isEmpty())
+        assertFalse("the downloaded copy is removed", file.exists())
+        assertNull("none stored", logo(engine, url = Answered(null)).heading())
+        assertNull("not loaded", logo(engine, load = PictureLoad.Missing).heading())
+        assertNull("a file the phone cannot read", logo(engine, drawable = false).heading())
+        assertFalse(file.exists())
+    }
 }

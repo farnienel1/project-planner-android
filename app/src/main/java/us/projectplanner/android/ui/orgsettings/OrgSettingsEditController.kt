@@ -483,15 +483,32 @@ class OrgSettingsEditController(
 
     fun newItem(text: String) = mutable.update { it.copy(newItem = text) }
 
-    /** Add: the typed item, switched on, then the list as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated). */
+    /**
+     * Add: the typed item, switched on, then the list as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated;
+     * one already there keeps its own switch). What is changed while the rulebook answers stays: it is asked again with
+     * the page as it then is. No answer: the page says so, since the pop-up has closed.
+     */
     fun addItem() {
-        val now = currentSchedule() ?: return
+        currentSchedule() ?: return
         val text = mutable.value.newItem
         if (text.isBlank()) return
-        val added = now.copy(customItems = now.customItems + text, customItemEnabled = now.customItemEnabled + (text to true))
+        mutable.update { it.copy(newItem = "") }
+        val generation = discards
         scope.launch {
-            val cleaned = saves.cleanedScheduleOptions(added) ?: return@launch
-            mutable.update { it.copy(schedule = cleaned, newItem = "", notes = it.notes - OrgSettingsSave.Schedule) }
+            while (true) {
+                val now = currentSchedule() ?: return@launch
+                val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
+                val cleaned = saves.cleanedScheduleOptions(added)
+                // Discarded, or a save began, while the rulebook answered: the item is dropped.
+                if (generation != discards || mutable.value.saving != null) return@launch
+                if (cleaned == null) {
+                    mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.Schedule to OrgNote.RulesUnavailable)) }
+                    return@launch
+                }
+                if (currentSchedule() != now) continue
+                schedule(cleaned)
+                return@launch
+            }
         }
     }
 

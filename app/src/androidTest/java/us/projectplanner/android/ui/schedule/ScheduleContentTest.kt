@@ -233,6 +233,39 @@ class ScheduleContentTest {
         }
     }
 
+    /** Known issue #797: a booking this person may not make has no card, where iOS fades it with no word of why. */
+    @Test fun theJobGridOffersOnlyTheBookingsThisPersonMayMake() {
+        val pressed = mutableListOf<String>()
+        var ui by mutableStateOf(grid())
+        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}, onBookPeople = { pressed += "people" }, onBookSub = { pressed += "sub" }) }
+        rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        ui = grid().copy(mayBookPeople = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("projectDetail.person2Fill").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        ui = grid().copy(mayBookSub = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertIsDisplayed().performClick()
+        assertEquals(listOf("people", "sub"), pressed)
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertDoesNotExist()
+    }
+
+    /** With no rulebook answer about who may book, the page says so where the cards would be (they used to vanish without a word). */
+    @Test fun theJobGridSaysWhenItCouldNotAskWhoMayBook() {
+        var ui by mutableStateOf(grid().copy(bookingUnanswered = true))
+        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}) }
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        // One answered, the other not: its card and the sentence.
+        ui = grid().copy(mayBookPeople = true, bookingUnanswered = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("projectDetail.person2Fill").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertIsDisplayed()
+    }
+
     @Test fun theJobGridIsForSchedulers() {
         rule.setContent { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }
         rule.onNodeWithText("You can't open scheduling").assertIsDisplayed()

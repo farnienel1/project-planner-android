@@ -322,6 +322,30 @@ class MaterialSendListControllerTest {
         assertEquals(false, c.email.value.offlineAllowed)
     }
 
+    /** Why Quote and Order are off, in the rulebook's words (`Constants` below). */
+    @Test fun theReasonsQuoteAndOrderAreOffAreTheRulebooks() = runTest {
+        val refused = emailController(FakeEmail(may = false), Constants())
+        advanceUntilIdle()
+        assertEquals("Only admins and managers can send quotes and orders.", refused.email.value.refused)
+        assertEquals("Connect to the internet to change this", refused.email.value.onlineOnly)
+        val allowed = emailController(FakeEmail(may = true), Constants())
+        advanceUntilIdle()
+        assertNull(allowed.email.value.refused)
+        assertEquals("Connect to the internet to change this", allowed.email.value.onlineOnly)
+        assertEquals("Choose a wholesaler contact or add an email address.", allowed.email.value.noRecipient)
+    }
+
+    /** The three sentences as the packed rulebook exports them; everything else as [engine]. */
+    private inner class Constants(private val rest: RulebookEngine = engine()) : RulebookEngine by rest {
+        private val words = mapOf(
+            "MATERIAL_ORDER_SEND_REFUSED_MESSAGE" to "Only admins and managers can send quotes and orders.",
+            "OFFLINE_ONLINE_ONLY_MESSAGE" to "Connect to the internet to change this",
+            "MATERIAL_ORDER_NO_RECIPIENT_MESSAGE" to "Choose a wholesaler contact or add an email address.",
+        )
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+            calls.map { call -> words[call.function]?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: rest.batch(listOf(call)).single() }
+    }
+
     private val tooMany = "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
 
     private fun TestScope.type(c: MaterialSendListController, name: String, email: String) {

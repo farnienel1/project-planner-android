@@ -47,7 +47,11 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatMoney
-import us.projectplanner.android.rulebook.formatPayePayrunDay
+import us.projectplanner.android.rulebook.PayePagesCopy
+import us.projectplanner.android.rulebook.overtimeReportsNewestFirst
+import us.projectplanner.android.rulebook.payePagesCopy
+import us.projectplanner.android.rulebook.payePayrunPaidText
+import us.projectplanner.android.rulebook.payeRangeText
 import us.projectplanner.android.rulebook.formerPersonForId
 import us.projectplanner.android.rulebook.formerPersonLabel
 import us.projectplanner.android.rulebook.isPayeAccount
@@ -80,6 +84,7 @@ import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.rulebook.TimesheetLineAmount
+import us.projectplanner.android.rulebook.timesheetEntriesDeclinedWaiting
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryListTitles
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
@@ -113,6 +118,7 @@ import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.timesheetDocumentSubjectId
 import us.projectplanner.android.rulebook.timesheetListBucket
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
+import us.projectplanner.android.rulebook.timesheetRevisionDocId
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetRevisionsDue
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
@@ -273,7 +279,23 @@ data class SheetEntry(
      */
     val shownAmount: String? = null,
     val shownAmountWas: String? = null,
+    /**
+     * `TIMESHEET_ENTRY_DECLINED_WAITING_LABEL` on an entry the person changed after their line manager declined it
+     * (`timesheetEntryDeclinedWaiting`, 1.167.0): it pays nothing until it is reviewed again. Null on every other entry.
+     */
+    val declinedWaiting: String? = null,
+    /** A reviewer's page: each file of the entry (`name`, `path`, `kind`), to open before deciding. */
+    val evidence: List<JsonObject> = emptyList(),
+    /** `CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE` on an older expense that kept only a receipt's name. */
+    val legacyReceipt: String? = null,
 )
+
+/** The files of a timesheet entry's row and, on an older expense with only a receipt's name, the words for it. Null: no rulebook answer. */
+internal suspend fun entryEvidence(engine: RulebookEngine, row: JsonObject): Pair<List<JsonObject>, String?>? {
+    val files = (row["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    if (files.isNotEmpty() || row.text("receiptName").isNullOrEmpty()) return files to null
+    return files to (engine.textConstant("CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE") ?: return null)
+}
 
 /**
  * The reviewer's part of Review Timesheet (parity A67): present only when the viewer reviews this sheet
@@ -287,7 +309,20 @@ data class SheetReview(
      * yet (P232, known issue #152): the decisions are held back and the page says why.
      */
     val heldForBookingCheck: Boolean = false,
+    /** ✓ ✕ ⚙ on an entry its person changed after it was declined ([SheetEntry.declinedWaiting]), on a self-signed sheet. */
+    val declinedOpen: Boolean = false,
 )
+
+/** What a reviewer may press on one price work or expense entry. */
+enum class EntryButtons {
+    NONE,
+
+    /** ✕ and ⚙ on a signed-off entry, while making changes. */
+    CHANGE,
+
+    /** ✓ ✕ ⚙. */
+    DECIDE,
+}
 
 /** One timesheet, read only (iOS own sheet and Review Timesheet, without the actions). */
 data class SheetDetail(
@@ -358,7 +393,14 @@ data class SheetDetail(
      * iOS `statusPillCore` does; null otherwise, and while the bookings are not in.
      */
     val signAgain: String? = null,
-)
+) {
+    /** What the reviewer may press on [entry]: every part of the answer is the rulebook's ([ReviewStanding]). */
+    fun buttons(entry: SheetEntry): EntryButtons = when {
+        review?.canDecide == true || review?.declinedOpen == true && entry.declinedWaiting != null -> EntryButtons.DECIDE
+        review != null && manager?.making == true -> EntryButtons.CHANGE
+        else -> EntryButtons.NONE
+    }
+}
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
 data class OvertimeHub(
@@ -373,10 +415,10 @@ data class OvertimeHub(
 data class PersonRow(val id: String, val name: String)
 
 /**
- * A PAYE payrun. [title] is "25 Nov – 24 Dec" (`formatPayePayrunDay` of each end, iOS `OvertimeScreenSupport.rangeTitle`);
- * [label] is `payePayrunLabel` for the current payrun; [paidDay] is `formatPayePayrunDay(payDate)` for a past one.
+ * A PAYE payrun. [title] is "25 Nov – 24 Dec" (`payeRangeText`, iOS `OvertimeScreenSupport.rangeTitle`); [label] is
+ * `payePayrunLabel` for the current payrun; [paidText] is `payePayrunPaidText(payDate)`, "Paid 24 Dec", for a past one.
  */
-data class PayRange(val start: String, val end: String, val title: String, val label: String = "", val paidDay: String = "")
+data class PayRange(val start: String, val end: String, val title: String, val label: String = "", val paidText: String = "")
 
 /** Overtime / Expenses / Price work ranges of one person (iOS `OvertimeRangesView`, `PayeClaimsSectionView`). */
 data class PayRanges(
@@ -387,13 +429,19 @@ data class PayRanges(
     val paye: Boolean,
     /** `payePayrunPeriod` of today with its `payePayrunLabel`; null when no PAYE payday is set. */
     val current: PayRange?,
-    /** `payePastPayruns`, labelled "Paid {date}" by the screen. */
+    /** `payePastPayruns`. */
     val past: List<PayRange>,
     val notSetMessage: String,
+    /** `PAYE_PAGES_COPY`: the words of these pages. */
+    val words: PayePagesCopy,
     /** Today in the organisation's zone (`dayKeyInOrganizationZone`): where Custom date range's two days start (iOS `Date()`). */
     val todayKey: String = "",
     /** The person's pay type could not be read: nothing else is filled, and [paye] says nothing. */
     val payFailed: PayFailed? = null,
+    /** The signed-in person's own pages. */
+    val mine: Boolean = false,
+    /** What "Add" says for each kind of claim (`PRICE_WORK_ADD_LABEL`, `EXPENSE_ADD_LABEL`), by [PayeClaimKinds]. */
+    val addLabels: Map<String, String> = emptyMap(),
 )
 
 data class OvertimeLineRow(val id: String, val title: String, val dayLabel: String, val clock: String, val state: String, val stateLabel: String, val figures: String)
@@ -403,7 +451,7 @@ data class OvertimeLines(
     val personName: String,
     /** iOS `OvertimeRangesView.visible`: false shows "not one you can see"; nothing is read then. */
     val visible: Boolean,
-    /** `formatPayePayrunDay(start) – formatPayePayrunDay(end)`. */
+    /** `payeRangeText`. */
     val rangeTitle: String,
     val lines: List<OvertimeLineRow>, val total: Double, val totalLabel: String, val emptyMessage: String)
 
@@ -427,7 +475,7 @@ data class PayeClaims(
     val paye: Boolean,
     val rows: List<ClaimRow>,
     val total: String?,
-    /** `formatPayePayrunDay(start) – formatPayePayrunDay(end)`. */
+    /** `payeRangeText`. */
     val rangeTitle: String = "",
     /** The parsed items of [rows], in the same order: what the form, the review plan and the report are given. */
     val items: List<JsonObject> = emptyList(),
@@ -454,16 +502,21 @@ data class PayeClaims(
     val defaultDay: String = "",
     /** The person's pay type could not be read: nothing else is filled, and [paye] says nothing. */
     val payFailed: PayFailed? = null,
+    /** A self-employed person's entries on their timesheets, read only; null for a PAYE person. */
+    val timesheets: TimesheetClaims? = null,
 )
 
-/** One saved claim report (iOS `PayeClaimsPastPayrunsView` "SAVED REPORTS"): words from `payeClaimReportRows`. */
-data class ClaimReportRow(val id: String, val title: String, val subtitle: String, val report: JsonObject, val generatedByName: String?)
+/**
+ * One saved claim report (iOS `PayeClaimsPastPayrunsView` "SAVED REPORTS"): words from `payeClaimReportRows`. [generated] is
+ * `PAYE_PAGES_COPY.savedReportSaving` until the server's time is back.
+ */
+data class ClaimReportRow(val id: String, val title: String, val itemCount: Int, val generated: String, val report: JsonObject, val generatedByName: String?)
 
 /**
  * One saved overtime report on Past PAYE payruns (iOS `OvertimePastPayrunsView` "SAVED OVERTIME REPORTS"): its range
- * ("26 Oct – 25 Nov", `formatPayePayrunDay` of each end) and `overtimeReportRows` (the tile's words and its PDF).
+ * ("26 Oct – 25 Nov", `payeRangeText`), `overtimeReportRows` (the tile's hours and its PDF) and when it was [generated].
  */
-data class OvertimeReportItem(val id: String, val rangeTitle: String, val rows: JsonObject)
+data class OvertimeReportItem(val id: String, val rangeTitle: String, val rows: JsonObject, val generated: String = "")
 
 /**
  * A person's saved reports on Past PAYE payruns. [failed]: they could not be read from the server (a failed listener,
@@ -694,25 +747,36 @@ class PayData(
     /**
      * Builds a page from live [rows]. While a snapshot is cache-only and empty (see [cacheOnlyEmpty]) the page waits;
      * after [offlineWaitMs] it is built from it and shown offline. A server snapshot cancels the wait. As `ComplianceData`.
+     * [kept]: the page as last built stands while its rows are read again, instead of "Loading" (known issue #632).
      */
-    internal fun <S, T> Flow<S>.settled(rows: (S) -> List<PlannedRows>, build: suspend (S, offline: Boolean) -> PayLoad<T>): Flow<PayLoad<T>> =
-        transformLatest { value ->
+    internal fun <S, T> Flow<S>.settled(rows: (S) -> List<PlannedRows>, kept: KeptPage<T>? = null, build: suspend (S, offline: Boolean) -> PayLoad<T>): Flow<PayLoad<T>> {
+        fun shown(load: PayLoad<T>): PayLoad<T> {
+            if (load is PayLoad.Ready) kept?.last = load
+            return if (load is PayLoad.Loading) kept?.last ?: load else load
+        }
+        return transformLatest { value ->
             val all = rows(value)
             if (all.any(::cacheOnlyEmpty)) {
-                emit(PayLoad.Loading)
+                emit(shown(PayLoad.Loading))
                 delay(offlineWaitMs)
-                emit(build(value, true))
+                emit(shown(build(value, true)))
             } else {
-                emit(build(value, all.any { it.failedSources > 0 }))
+                emit(shown(build(value, all.any { it.failedSources > 0 })))
             }
         }
-
-    /** `formatPayePayrunDay(start) – formatPayePayrunDay(end)` (iOS `OvertimeScreenSupport.rangeTitle`). */
-    internal suspend fun rangeTitle(start: String, end: String): String? {
-        val from = engine.formatPayePayrunDay(start) ?: return null
-        val to = engine.formatPayePayrunDay(end) ?: return null
-        return "$from – $to"
     }
+
+    /**
+     * One page's last answer, for one person and one range. Whenever the list of people or the organisation document changes
+     * a page asks for its own rows again; the iPhone's page keeps its rows meanwhile, and so does this one. A timesheet's own page
+     * does not use it: what is signed or exported is read again first.
+     */
+    internal class KeptPage<T> {
+        @Volatile var last: PayLoad.Ready<T>? = null
+    }
+
+    /** `payeRangeText({ start, end })` (iOS `OvertimeScreenSupport.rangeTitle`). */
+    internal suspend fun rangeTitle(start: String, end: String): String? = engine.payeRangeText(start, end)
 
     /**
      * The private pay profiles the viewer may read ([RosterPayOverlay]), as the pages take them: a `privatePay` switch
@@ -1156,7 +1220,8 @@ class PayData(
         val selfSigned = selfSigned(listOf(person), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
         val revision = engine.parseTimesheetRevisionDocId(documentId)?.get("revision")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
         val revisionLabel = engine.timesheetRevisionLabel(revision) ?: return@then flowOf(PayLoad.RulesUnavailable)
-        val reviewer = reviewerOf(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val reviewerInput = reviewerInput(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val reviewer = engine.timesheetWriterIsReviewer(reviewerInput) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val who = SheetReviewer(reviewer, selfSigned)
         // The person's own sheet shows its labour lines (iOS `MyTimesheetView`), and so does its reviewer's page (A67).
         // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
@@ -1168,19 +1233,43 @@ class PayData(
             reviewer && b.user(personId) != null -> ownLabourReads(b, person, startDayKey, endDayKey, reviewing = true)
             else -> flowOf(null)
         }
-        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
+        val reviewing = reviewer && !own
+        val seesEvery = if (reviewing) engine.seesEveryUserTimesheet(b.role) ?: return@then flowOf(PayLoad.RulesUnavailable) else false
+        val versions: Flow<List<StoredDocument>?> = if (reviewing) otherVersions(documentId, revision) else flowOf(null)
+        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour, versions) { rows, read, others -> Triple(rows, read, others) }
             .distinctUntilChanged()
-            .settled({ listOf(it.first) }) { (rows, read), offline ->
+            .settled({ listOf(it.first) }) { (rows, read, others), offline ->
                 buildSheet(
                     rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read.takeIf { own }, revision,
                     // My Timesheets opens every sheet of theirs as their own users id, an older login's too (known issue #575).
                     signerIds = myIds.takeIf { own && personId == session.uid },
                     signElsewhere = own && personId != session.uid,
                     reviewRead = read.takeIf { !own }, person = person,
+                    context = if (!reviewing) null else SheetReviewContext(
+                        versions = others?.let { it + rows.documents.map { row -> StoredDocument(documentId, row.data) } },
+                        reviewer = reviewerInput, roster = b.users, viewerIsAdmin = seesEvery, revisionLabel = revisionLabel,
+                        nowMs = Instant.parse(b.nowIso).toEpochMilli(),
+                    ),
                 )
             }
         if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
             .with(page, myIds, b.organization, b.users, b.operatives)
+    }.distinctUntilChanged()
+
+    /**
+     * The other stored versions of the pay run of [documentId] (its number is [revision]), for its reviewer: the ones before it
+     * and the one after it, each by its own id (`timesheetRevisionDocId`), as the security rules let a reviewer read them. A
+     * version that is not stored is left out. Null until the server has answered for all of them, and when a read failed.
+     */
+    private fun otherVersions(documentId: String, revision: Int): Flow<List<StoredDocument>?> = flow {
+        emit(null)
+        val base = engine.parseTimesheetRevisionDocId(documentId)?.text("baseDocumentId") ?: return@flow
+        // No id past the last revision there may be.
+        val ids = (0..revision + 1).mapNotNull { engine.timesheetRevisionDocId(base, it)?.takeIf(String::isNotBlank) }.filter { it != documentId }
+        emitAll(combine(ids.map { listener.listenDocument("organizations/$orgId/settings/$it") }) { parts ->
+            if (parts.any { it.failedSources > 0 || cacheOnlyEmpty(it) }) null
+            else parts.toList().zip(ids).flatMap { (rows, id) -> rows.documents.map { StoredDocument(id, it.data) } }
+        })
     }.distinctUntilChanged()
 
     /** The reads behind the person's own labour lines, or what stops them. */
@@ -1327,16 +1416,16 @@ class PayData(
     }
 
     /**
-     * `timesheetWriterIsReviewer` for the viewer and [person], with the inputs iOS `TimesheetApprovalPolicy.writerIsReviewer`
+     * `timesheetWriterIsReviewer`'s input for the viewer and [person], as iOS `TimesheetApprovalPolicy.writerIsReviewer`
      * passes (`InvoicingView.swift` :779): every id the viewer goes by (`personIdSet` over the roster), their former ids,
      * whether they are an admin (`taskViewerRole(...).isAdmin`, the level the rules read) and the subject's line
      * managers (`lineManagerIds`, as web `lineManagerUserIds`). Null: no rulebook answer.
      */
-    private suspend fun reviewerOf(b: Base, person: JsonObject, personId: String): Boolean? {
+    private suspend fun reviewerInput(b: Base, person: JsonObject, personId: String): JsonObject? {
         val roster = JsonArray(b.users)
         val aliases = engine.personIdSet(session.user, roster) ?: return null
         val managers = engine.lineManagerIds(person, b.users) ?: return null
-        return engine.timesheetWriterIsReviewer(JsonObject(mapOf(
+        return JsonObject(mapOf(
             "writerUserId" to JsonPrimitive(session.uid),
             "subjectUserId" to JsonPrimitive(personId),
             "writerIsAdmin" to JsonPrimitive(b.role.flag("isAdmin") == true),
@@ -1344,13 +1433,14 @@ class PayData(
             "writerAliasIds" to JsonArray(aliases.map(::JsonPrimitive)),
             "subjectLineManagerIds" to JsonArray(managers.map(::JsonPrimitive)),
             "roster" to roster,
-        )))
+        ))
     }
 
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
         payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
         signerIds: List<String>? = null, signElsewhere: Boolean = false, reviewRead: OwnLabourRead? = null, person: JsonObject? = null,
+        context: SheetReviewContext? = null,
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
@@ -1377,6 +1467,8 @@ class PayData(
             val revised = (row["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull
             val decided = if (payVisible && amount != null) engine.timesheetEntryEffectiveAmount(decision, revised, amount) ?: return null else null
             val evidence = (row["evidence"] as? JsonArray)?.size ?: 0
+            val (files, receipt) = if (ownPage) emptyList<JsonObject>() to null else entryEvidence(engine, row) ?: return null
+            val waiting = engine.timesheetEntriesDeclinedWaiting(listOf(row))?.single() ?: return null
             val shown = if (ownPage && amount != null && decided != null) {
                 engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = managerSigned)?.single() ?: return null
             } else null
@@ -1393,10 +1485,14 @@ class PayData(
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
                 decidedAmount = money(decided),
-                editAmount = if (payVisible) revised ?: amount else null,
-                editAmountText = if (payVisible) money(revised ?: amount) else null,
+                // One changed since it was declined opens on its own new amount, never the £0 of the old decision.
+                editAmount = if (!payVisible) null else if (waiting) amount else revised ?: amount,
+                editAmountText = if (!payVisible) null else money(if (waiting) amount else revised ?: amount),
                 shownAmount = money(shown?.amount),
                 shownAmountWas = money(shown?.was),
+                declinedWaiting = if (waiting) engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL") ?: return null else null,
+                evidence = files,
+                legacyReceipt = receipt,
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -1491,6 +1587,7 @@ class PayData(
                 isRevision = engine.timesheetSheetIsRevision(
                     JsonObject(mapOf("revision" to JsonPrimitive(revision), "revisionOf" to (data["revisionOf"] ?: JsonNull))),
                 ) ?: return unavailable,
+                context = context,
             ) ?: return unavailable
         }
         val waitsForPerson = (labour as? SheetLabour.Ready)?.mustSignAgain == true || manager?.waitingForPerson == true
@@ -1519,7 +1616,7 @@ class PayData(
                 total = total,
                 managerNote = data.text("managerNote")?.takeIf(String::isNotBlank),
                 // The bookings are checked here, so nothing is held back for them any more (P232).
-                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false) else review,
+                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false, declinedOpen = manager.declinedOpen) else review,
                 operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
                 labour = labour,
@@ -1582,16 +1679,17 @@ class PayData(
     /** The PAYE payruns of one person's overtime, price work or expenses (`payePayrunPeriod`, `payePastPayruns`). */
     fun ranges(personId: String): Flow<PayLoad<PayRanges>> = base.then { b ->
         val person = personOf(b, personId)
-        val hidden = PayRanges(name(person, personId), false, false, null, emptyList(), "")
+        val words = engine.payePagesCopy() ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val hidden = PayRanges(name(person, personId), false, false, null, emptyList(), "", words)
         val failed = hidden.copy(visible = true, payFailed = payFailed(personId))
         overtimeOf(b, personId, hidden, failed) {
             // The payruns come from the organisation's PAYE payday: never from the defaults of an unread document.
             if (!b.organizationLoaded) flowOf(PayLoad.RulesUnavailable)
-            else withPayProfile(b, person, failed) { profile -> flowOf(ranges(b, person, personId, profile)) }
+            else withPayProfile(b, person, failed) { profile -> flowOf(ranges(b, person, personId, profile, words)) }
         }
     }.distinctUntilChanged()
 
-    private suspend fun ranges(b: Base, person: JsonObject, personId: String, profile: JsonObject?): PayLoad<PayRanges> {
+    private suspend fun ranges(b: Base, person: JsonObject, personId: String, profile: JsonObject?, words: PayePagesCopy): PayLoad<PayRanges> {
         val paye = withPay(person, profile)?.let { engine.isPayeAccount(it) }
         val period = engine.payePayrunPeriod(b.organization, b.today)
         val answered = period != null
@@ -1599,16 +1697,23 @@ class PayData(
         val past = engine.payePastPayruns(b.organization, b.today)
         val notSet = engine.textConstant("PAYE_PAYDAY_NOT_SET_MESSAGE")
         if (paye == null || !answered || past == null || notSet == null) return PayLoad.RulesUnavailable
+        val addLabels = mapOf(
+            PayeClaimKinds.PRICE_WORK to (engine.textConstant("PRICE_WORK_ADD_LABEL") ?: return PayLoad.RulesUnavailable),
+            PayeClaimKinds.EXPENSE to (engine.textConstant("EXPENSE_ADD_LABEL") ?: return PayLoad.RulesUnavailable),
+        )
         suspend fun range(run: JsonObject, current: Boolean): PayRange? {
             val start = run.text("start") ?: return null
             val end = run.text("end") ?: return null
             val title = rangeTitle(start, end) ?: return null
             return if (current) PayRange(start, end, title, label = engine.payePayrunLabel(run) ?: return null)
-            else PayRange(start, end, title, paidDay = engine.formatPayePayrunDay(run.text("payDate") ?: return null) ?: return null)
+            else PayRange(start, end, title, paidText = engine.payePayrunPaidText(run.text("payDate") ?: return null) ?: return null)
         }
         val currentRange = current?.let { range(it, current = true) ?: return PayLoad.RulesUnavailable }
         val pastRanges = past.map { run -> range(run, current = false) ?: return PayLoad.RulesUnavailable }
-        return PayLoad.Ready(PayRanges(name(person, personId), true, paye, currentRange, pastRanges, notSet, b.today), b.offline)
+        return PayLoad.Ready(
+            PayRanges(name(person, personId), true, paye, currentRange, pastRanges, notSet, words, b.today, mine = personId == session.uid, addLabels = addLabels),
+            b.offline,
+        )
     }
 
     /**
@@ -1617,14 +1722,19 @@ class PayData(
      * (`userId ==` their users id, the only one the rules let them read), as iOS `FirebaseBackend+Overtime`. Each booking goes in as `OvertimeBookingInput` (iOS `OvertimeBookingInputs`: the reader's
      * fields, its organisation day, and the job's number and site name).
      */
-    fun overtimeLines(personId: String, start: String, end: String): Flow<PayLoad<OvertimeLines>> = base.then { b ->
-        val person = personOf(b, personId)
-        val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
-        val hidden = OvertimeLines(name(person, personId), false, title, emptyList(), 0.0, "", "")
-        overtimeOf(b, personId, hidden, hidden) { overtimeLines(b, person, personId, title, start, end) }
-    }.distinctUntilChanged()
+    fun overtimeLines(personId: String, start: String, end: String): Flow<PayLoad<OvertimeLines>> {
+        val kept = KeptPage<OvertimeLines>()
+        return base.then { b ->
+            val person = personOf(b, personId)
+            val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
+            val hidden = OvertimeLines(name(person, personId), false, title, emptyList(), 0.0, "", "")
+            overtimeOf(b, personId, hidden, hidden) { overtimeLines(b, person, personId, title, start, end, kept) }
+        }.distinctUntilChanged()
+    }
 
-    private suspend fun overtimeLines(b: Base, person: JsonObject, personId: String, title: String, start: String, end: String): Flow<PayLoad<OvertimeLines>> {
+    private suspend fun overtimeLines(
+        b: Base, person: JsonObject, personId: String, title: String, start: String, end: String, kept: KeptPage<OvertimeLines>,
+    ): Flow<PayLoad<OvertimeLines>> {
         // `payeOvertimeLines` reads the organisation's overtime settings: never the defaults of an unread document.
         if (!b.organizationLoaded) return flowOf(PayLoad.RulesUnavailable)
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
@@ -1641,7 +1751,7 @@ class PayData(
             org.jobs,
         ) { bookings, managerBookings, requests, reviews, jobs -> listOf(bookings, managerBookings, requests, reviews) to jobs }
             .distinctUntilChanged()
-            .settled({ (rows, _) -> rows }) { (rows, jobs), offline ->
+            .settled({ (rows, _) -> rows }, kept) { (rows, jobs), offline ->
                 when (jobs) {
                     null -> PayLoad.Loading
                     Live.RulesUnavailable -> PayLoad.RulesUnavailable
@@ -1703,29 +1813,44 @@ class PayData(
      * One person's price work ([kind] `priceWork`) or expenses (`expense`) in a range: read under every
      * `overtimePersonIds` id (`userId ==`), plus `personUserId ==` their users id when the viewer is someone else, as iOS
      * `listenPersonPayeClaims`; reviews likewise ([underEveryId]). As web and iOS, without the Operatives rows' ids: a
-     * claim is filed under the login. Shown only when `canViewPayeClaims`.
+     * claim is filed under the login. Shown only when `canViewPayeClaims`. A self-employed person's page lists the entries
+     * on their timesheets instead ([timesheetClaims]), as iOS `PayeClaimsRangeView.timesheetList`.
      */
-    fun claims(personId: String, kind: String, start: String, end: String): Flow<PayLoad<PayeClaims>> = base.then { b ->
-        val person = personOf(b, personId)
-        val visible = engine.canViewPayeClaims(session.user, person, b.users)
-        val title = rangeTitle(start, end)
-        if (visible == null || title == null) return@then flowOf(PayLoad.RulesUnavailable)
-        val none = PayeClaims(name(person, personId), visible, false, emptyList(), null, title)
-        if (!visible) flowOf(PayLoad.Ready(none, b.offline))
-        else withPayProfile(b, person, none.copy(payFailed = payFailed(personId))) { profile -> claims(b, person, profile, none, kind, start, end) }
-    }.distinctUntilChanged()
+    fun claims(personId: String, kind: String, start: String, end: String): Flow<PayLoad<PayeClaims>> {
+        // By [PayeClaims.paye]: one page is never shown for the other when somebody's pay type changes.
+        val kept = mapOf(true to KeptPage<PayeClaims>(), false to KeptPage())
+        return base.then { b ->
+            val person = personOf(b, personId)
+            val visible = engine.canViewPayeClaims(session.user, person, b.users)
+            val title = rangeTitle(start, end)
+            if (visible == null || title == null) return@then flowOf(PayLoad.RulesUnavailable)
+            val none = PayeClaims(name(person, personId), visible, false, emptyList(), null, title)
+            if (!visible) flowOf(PayLoad.Ready(none, b.offline))
+            else withPayProfile(b, person, none.copy(payFailed = payFailed(personId))) { profile -> claims(b, person, profile, none, kind, start, end, kept) }
+        }.distinctUntilChanged()
+    }
 
     /** [none]: the page without its claims, for someone the viewer may see. */
-    private suspend fun claims(b: Base, person: JsonObject, profile: JsonObject?, none: PayeClaims, kind: String, start: String, end: String): Flow<PayLoad<PayeClaims>> {
+    private suspend fun claims(
+        b: Base, person: JsonObject, profile: JsonObject?, none: PayeClaims, kind: String, start: String, end: String, kept: Map<Boolean, KeptPage<PayeClaims>>,
+    ): Flow<PayLoad<PayeClaims>> {
         val personId = person.text("id").orEmpty()
         val paye = withPay(person, profile)?.let { engine.isPayeAccount(it) }
         val ids = engine.overtimePersonIds(person, b.users, emptyList())
         val collection = engine.textConstant(if (kind == "expense") "EXPENSE_ITEMS_COLLECTION" else "PRICE_WORK_ITEMS_COLLECTION")
         val reviewsCollection = engine.textConstant("PAYE_CLAIM_REVIEWS_COLLECTION")
         if (paye == null || ids == null || collection == null || reviewsCollection == null) return flowOf(PayLoad.RulesUnavailable)
-        if (!paye || ids.isEmpty()) return flowOf(PayLoad.Ready(none.copy(paye = paye), b.offline))
+        if (paye && ids.isEmpty()) return flowOf(PayLoad.Ready(none.copy(paye = true), b.offline))
         // Amounts need the organisation's currency: none (organisation document not read) is "Couldn't load the rules".
         val currency = b.currency ?: return flowOf(PayLoad.RulesUnavailable)
+        if (!paye) {
+            val owners = ids.ifEmpty { listOf(personId) }
+            return underEveryId("settings", owners).distinctUntilChanged().settled({ listOf(it) }, kept[false]) { rows, offline ->
+                val entries = if (offline && rows.documents.isEmpty()) TimesheetClaims(emptyList(), null, failed = true)
+                else engine.timesheetClaims(rows.documents, owners, kind, start, end, currency, zone, orgId) ?: return@settled PayLoad.RulesUnavailable
+                PayLoad.Ready(none.copy(timesheets = entries), offline = b.offline || offline)
+            }
+        }
         // iOS `PayeClaimPeople.approverRow`: the rows carry their home organisation (every row here was read with
         // `organizationId ==` this organisation, so that is what is stored).
         fun approverRow(row: JsonObject) = JsonObject(row + ("organizationId" to JsonPrimitive(orgId)))
@@ -1739,7 +1864,7 @@ class PayData(
         fun read(target: String) = underEveryId(target, ids, others = if (other) live(target, "personUserId", listOf(ids.first())) else emptyList())
         return combine(read(collection), read(reviewsCollection)) { items, reviews -> items to reviews }
             .distinctUntilChanged()
-            .settled({ (items, reviews) -> listOf(items, reviews) }) { (items, reviews), offline ->
+            .settled({ (items, reviews) -> listOf(items, reviews) }, kept[true]) { (items, reviews), offline ->
                 val unavailable = PayLoad.RulesUnavailable
                 val parsed = engine.parsePayeClaims(kind, items.documents, zone, orgId) ?: return@settled unavailable
                 val parsedReviews = engine.parsePayeClaimReviews(reviews.documents) ?: return@settled unavailable
@@ -1793,23 +1918,29 @@ class PayData(
      * payruns, for PAYE people the viewer may see (iOS `PayeClaimsPastPayrunsView`, which reads them on open; Android
      * listens, so a report just made shows at once).
      */
-    fun claimReports(personId: String, kind: String): Flow<PayLoad<SavedReports<ClaimReportRow>>> = base.then { b ->
-        val person = personOf(b, personId)
-        when (engine.canViewPayeClaims(session.user, person, b.users)) {
-            null -> flowOf(PayLoad.RulesUnavailable)
-            false -> flowOf(PayLoad.Ready(SavedReports(emptyList()), b.offline))
-            true -> withPayProfile(b, person, SavedReports<ClaimReportRow>(emptyList(), failed = true)) { profile -> claimReports(b, person, profile, personId, kind) }
-        }
-    }.distinctUntilChanged()
+    fun claimReports(personId: String, kind: String): Flow<PayLoad<SavedReports<ClaimReportRow>>> {
+        val kept = KeptPage<SavedReports<ClaimReportRow>>()
+        return base.then { b ->
+            val person = personOf(b, personId)
+            when (engine.canViewPayeClaims(session.user, person, b.users)) {
+                null -> flowOf(PayLoad.RulesUnavailable)
+                false -> flowOf(PayLoad.Ready(SavedReports(emptyList()), b.offline))
+                true -> withPayProfile(b, person, SavedReports<ClaimReportRow>(emptyList(), failed = true)) { profile -> claimReports(b, person, profile, personId, kind, kept) }
+            }
+        }.distinctUntilChanged()
+    }
 
-    private suspend fun claimReports(b: Base, person: JsonObject, profile: JsonObject?, personId: String, kind: String): Flow<PayLoad<SavedReports<ClaimReportRow>>> {
+    private suspend fun claimReports(
+        b: Base, person: JsonObject, profile: JsonObject?, personId: String, kind: String, kept: KeptPage<SavedReports<ClaimReportRow>>,
+    ): Flow<PayLoad<SavedReports<ClaimReportRow>>> {
         val paye = withPay(person, profile)?.let { engine.isPayeAccount(it) }
         val collection = engine.textConstant("PAYE_CLAIM_REPORTS_COLLECTION")
-        if (paye == null || collection == null) return flowOf(PayLoad.RulesUnavailable)
+        val copy = engine.payePagesCopy()
+        if (paye == null || collection == null || copy == null) return flowOf(PayLoad.RulesUnavailable)
         if (!paye) return flowOf(PayLoad.Ready(SavedReports(emptyList()), b.offline))
         return listener.listen(orgId, live(collection, "userId", listOf(personId)))
             .distinctUntilChanged()
-            .settled({ listOf(it) }) { rows, offline ->
+            .settled({ listOf(it) }, kept) { rows, offline ->
                 val unavailable = PayLoad.RulesUnavailable
                 val parsed = engine.parsePayeClaimReports(rows.documents) ?: return@settled unavailable
                 val ofKind = engine.payeClaimReportsOfKind(parsed, kind) ?: return@settled unavailable
@@ -1821,7 +1952,8 @@ class PayData(
                         ClaimReportRow(
                             id = report.text("id").orEmpty(),
                             title = listOf(words.text("period"), words.text("totalAmount")).filterNot { it.isNullOrBlank() }.joinToString(" · "),
-                            subtitle = words.text("generated").orEmpty(),
+                            itemCount = (words["itemCount"] as? JsonPrimitive)?.intOrNull ?: return@settled unavailable,
+                            generated = generatedText(report, words, copy),
                             report = report,
                             generatedByName = generatorName,
                         )
@@ -1835,19 +1967,30 @@ class PayData(
      * The saved overtime reports of one person (`overtimeReports` where `userId ==`, `parseOvertimeReportDocument`), each
      * with its range title and `overtimeReportRows`, for Past PAYE payruns (iOS `OvertimePastPayrunsView`, which reads
      * them on open with `loadOvertimeReports`; Android listens, so a report just made shows at once). Only for a person
-     * whose overtime the viewer may see ([canSeeOvertimeOf]). In the order read: iOS sorts them newest first in Swift and
-     * the rulebook has no export for it yet (proposal P276, known issue #186).
+     * whose overtime the viewer may see ([canSeeOvertimeOf]), newest first ([savedOvertimeReports]).
      */
-    fun overtimeReports(personId: String): Flow<PayLoad<SavedReports<OvertimeReportItem>>> = base.then { b ->
-        overtimeOf(b, personId, SavedReports(emptyList()), SavedReports(emptyList(), failed = true)) { overtimeReports(b, personId) }
-    }.distinctUntilChanged()
+    fun overtimeReports(personId: String): Flow<PayLoad<SavedReports<OvertimeReportItem>>> {
+        val kept = KeptPage<SavedReports<OvertimeReportItem>>()
+        return base.then { b ->
+            overtimeOf(b, personId, SavedReports(emptyList()), SavedReports(emptyList(), failed = true)) { overtimeReports(b, personId, kept) }
+        }.distinctUntilChanged()
+    }
 
-    private fun overtimeReports(b: Base, personId: String): Flow<PayLoad<SavedReports<OvertimeReportItem>>> =
+    /** `parseOvertimeReportDocument` of each, in `overtimeReportsNewestFirst`'s order (iOS `loadOvertimeReports`). */
+    internal suspend fun savedOvertimeReports(documents: List<StoredDocument>): List<JsonObject>? =
+        engine.parseOvertimeReports(documents)?.let { engine.overtimeReportsNewestFirst(it) }
+
+    /** When and by whom a saved report was made, "saving…" until the server's time is back (iOS `generatedText` of `OvertimeScreenSupport` and `PayeClaimPeople`). */
+    internal fun generatedText(report: JsonObject, rows: JsonObject, words: PayePagesCopy): String =
+        if ((report["generatedAtMs"] as? JsonPrimitive)?.doubleOrNull == null) words.savedReportSaving else rows.text("generated").orEmpty()
+
+    private fun overtimeReports(b: Base, personId: String, kept: KeptPage<SavedReports<OvertimeReportItem>>): Flow<PayLoad<SavedReports<OvertimeReportItem>>> =
         listener.listen(orgId, live("overtimeReports", "userId", listOf(personId)))
             .distinctUntilChanged()
-            .settled({ listOf(it) }) { rows, offline ->
+            .settled({ listOf(it) }, kept) { rows, offline ->
                 val unavailable = PayLoad.RulesUnavailable
-                val reports = engine.parseOvertimeReports(rows.documents) ?: return@settled unavailable
+                val reports = savedOvertimeReports(rows.documents) ?: return@settled unavailable
+                val copy = engine.payePagesCopy() ?: return@settled unavailable
                 PayLoad.Ready(
                     SavedReports(reports.map { report ->
                         val byName = report.text("generatedBy")?.let { id ->
@@ -1855,7 +1998,7 @@ class PayData(
                         }
                         val title = rangeTitle(report.text("rangeStart").orEmpty(), report.text("rangeEnd").orEmpty()) ?: return@settled unavailable
                         val words = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return@settled unavailable
-                        OvertimeReportItem(report.text("id").orEmpty(), title, words)
+                        OvertimeReportItem(report.text("id").orEmpty(), title, words, generatedText(report, words, copy))
                     }, failed = offline),
                     offline = b.offline || offline,
                 )

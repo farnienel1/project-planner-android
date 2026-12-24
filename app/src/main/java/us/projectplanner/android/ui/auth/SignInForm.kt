@@ -31,7 +31,7 @@ data class SignInUi(
 
 data class ResetUi(val busy: Boolean = false, val error: String? = null, val sentTo: String? = null)
 
-/** What the pages ask Firebase Authentication for ([us.projectplanner.android.data.AuthRepository]). */
+/** What the pages ask for: signing in ([us.projectplanner.android.data.AuthRepository]) and the reset email ([us.projectplanner.android.data.PasswordResetSender]). */
 interface SignInAuth {
     suspend fun signIn(email: String, password: String): AuthResult
     suspend fun sendPasswordReset(email: String): AuthResult

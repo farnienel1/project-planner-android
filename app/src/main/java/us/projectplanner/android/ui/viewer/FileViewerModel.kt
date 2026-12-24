@@ -20,7 +20,7 @@ enum class ViewerStyle {
     /** `InAppRemoteDocumentViewer`: "Done", Share, "Loading {noun}…", "Couldn’t open {noun}" with the reason. */
     Document,
 
-    /** `TaskAttachmentViewerSheet`: "Close", "Opening…", "This file can't be opened…" with Try again. */
+    /** `TaskAttachmentViewerSheet` (Quick Look): "Close", "Opening…", any kind of file, "This file can't be opened…" with Try again. */
     Attachment,
 }
 
@@ -65,25 +65,44 @@ sealed interface ViewerPhase {
     /** An image the phone can decode. [mimeType] is what Share hands over. */
     data class Image(val file: File, val mimeType: String) : ViewerPhase
 
-    data class Failed(val problem: ViewerProblem) : ViewerPhase
+    /**
+     * An attachment the app can't show itself (Word, Excel, text, a locked PDF): iOS Quick Look shows it; Android hands
+     * [file] to the phone's own app for [mimeType].
+     */
+    data class OtherApp(val file: File, val mimeType: String) : ViewerPhase
+
+    /**
+     * [file] and [mimeType]: what Share can still hand over, when the file came but can't be shown (iOS
+     * `InAppRemoteDocumentViewer` keeps its Share button then).
+     */
+    data class Failed(val problem: ViewerProblem, val file: File? = null, val mimeType: String? = null) : ViewerPhase
 
     /** The rulebook had no answer: "Couldn't load the rules — try again", with Try again. */
     data object RulesUnavailable : ViewerPhase
 }
 
-/** What the phone can read in a downloaded file (Android's `PdfRenderer` and `BitmapFactory`; fakes in tests). */
+/** What the phone can read in a downloaded file, and the types it knows (Android's `PdfRenderer`, `BitmapFactory`, `MimeTypeMap`; fakes in tests). */
 interface FileInspector {
     /** The page count when the phone's PDF renderer opens [file], else null. */
     fun pdfPages(file: File): Int?
 
     /** True when [file] decodes as an image. */
     fun isImage(file: File): Boolean
+
+    /** The content type the phone knows for a file ending in [extension], else null. */
+    fun typeOf(extension: String): String? = null
+
+    /** The file ending the phone knows for [mimeType], else null. */
+    fun extensionOf(mimeType: String): String? = null
 }
 
 /** File plumbing shared by both viewers, as the iPhone's viewers read a downloaded file. Display only. */
 object ViewerFiles {
     private val PDF_MAGIC = byteArrayOf(0x25, 0x50, 0x44, 0x46) // "%PDF"
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "heic", "heif", "gif", "webp")
+
+    /** "Some file", which says nothing about its kind: Storage's own answer for a file saved without one. */
+    private const val ANY_TYPE = "application/octet-stream"
 
     /** The extension of [name], lower case ("" when none). */
     fun extension(name: String): String = name.substringAfterLast('.', "").lowercase().takeIf { it.length in 1..5 }.orEmpty()
@@ -101,6 +120,15 @@ object ViewerFiles {
         detected != null && detected.startsWith("image/") -> detected
         else -> "image/*"
     }
+
+    /**
+     * The type another app is asked to open or take a file as, whatever kind it is: what its name's ending says
+     * ([ofExtension]), else what the file server said, else the rulebook's reading of its first bytes ([detected]). That
+     * reading is last because it names only the container: `application/zip` for every .docx and .xlsx,
+     * `application/x-ole-storage` for .doc and .xls, which no Word or Excel app answers to.
+     */
+    fun otherType(ofExtension: String?, fromServer: String?, detected: String?): String =
+        listOf(ofExtension, fromServer, detected).firstOrNull { !it.isNullOrBlank() && it != ANY_TYPE } ?: ANY_TYPE
 
     /** The extension the temporary file gets once its kind is known, so a shared copy opens in other apps. */
     fun imageExtension(name: String): String = extension(name).takeIf { it in IMAGE_EXTENSIONS } ?: "jpg"
@@ -169,7 +197,7 @@ class FileViewerController(
         }
     }
 
-    /** Share handed the file to another app: it is kept on close and removed later by the fetcher's one-hour sweep. */
+    /** Share, or opening it there, gave the file to another app: it is kept on close and removed later by the fetcher's one-hour sweep. */
     fun shared() {
         shared = true
     }
@@ -213,19 +241,27 @@ class FileViewerController(
         if (ViewerFiles.looksLikePdf(fetched.name, head)) {
             val named = rename(downloaded, "pdf")
             val pages = inspector.pdfPages(named)
-            val phase = if (pages != null && pages > 0) ViewerPhase.Pdf(named, pages) else failed(ViewerProblem.UnreadablePdf)
+            val phase = if (pages != null && pages > 0) ViewerPhase.Pdf(named, pages) else notShown(ViewerProblem.UnreadablePdf, named, "application/pdf")
             return Shown(phase, named, downloaded)
         }
-        val named = rename(downloaded, ViewerFiles.imageExtension(fetched.name))
-        val phase = if (inspector.isImage(named)) {
-            ViewerPhase.Image(named, ViewerFiles.shareType(fetched.contentType, pdf = false))
-        } else {
-            failed(ViewerProblem.Unsupported)
+        if (inspector.isImage(downloaded)) {
+            val named = rename(downloaded, ViewerFiles.imageExtension(fetched.name))
+            return Shown(ViewerPhase.Image(named, ViewerFiles.shareType(fetched.contentType, pdf = false)), named, downloaded)
         }
-        return Shown(phase, named, downloaded)
+        val extension = ViewerFiles.extension(fetched.name)
+        val type = ViewerFiles.otherType(ofExtension = inspector.typeOf(extension), fromServer = fetched.serverType, detected = fetched.contentType)
+        val named = rename(downloaded, extension.ifEmpty { inspector.extensionOf(type).orEmpty() })
+        return Shown(notShown(ViewerProblem.Unsupported, named, type), named, downloaded)
+    }
+
+    /** A file that came but can't be shown here: an attachment goes to the phone's own app, a document says why (each as on iOS). */
+    private fun notShown(problem: ViewerProblem, file: File, mimeType: String): ViewerPhase = when (request.style) {
+        ViewerStyle.Attachment -> ViewerPhase.OtherApp(file, mimeType)
+        ViewerStyle.Document -> ViewerPhase.Failed(problem, file, mimeType)
     }
 
     private fun rename(source: File, extension: String): File {
+        if (extension.isEmpty()) return source
         val target = File(source.parentFile, "${source.name}.$extension")
         return if (source.renameTo(target)) target else source
     }

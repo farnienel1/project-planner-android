@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.AuthResult
+import us.projectplanner.android.data.PasswordResetSender
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import javax.inject.Inject
@@ -26,13 +26,13 @@ sealed interface ResetPasswordOutcome {
 
 /**
  * The bar's saved order for the signed-in account ([TabOrderPreference], iOS `LocalLayoutPreferences`) and the More
- * sheet's Reset password (iOS `HomeView` `.mainMenuResetPassword`). Display ordering and Firebase Auth only: which tabs
+ * sheet's Reset password (iOS `HomeView` `.mainMenuResetPassword`). Display ordering and the reset email only: which tabs
  * a person gets is the rulebook's `navigationPages` answer, passed in as `pages`.
  */
 @HiltViewModel
 class TabBarViewModel @Inject constructor(
     private val preference: TabOrderPreference,
-    private val auth: AuthRepository,
+    private val passwordReset: PasswordResetSender,
     private val engine: RulebookEngine,
 ) : ViewModel() {
     private val _order = MutableStateFlow<List<String>>(emptyList())
@@ -60,13 +60,13 @@ class TabBarViewModel @Inject constructor(
     }
 
     /**
-     * Sends Firebase Auth's password reset email to [email], the signed-in address (nothing happens without one, as
-     * iOS), and shows the outcome; the result is never swallowed. No Firestore write.
+     * Sends the app's own password reset email to [email], the signed-in address (nothing happens without one, as iOS),
+     * and shows the outcome; the result is never swallowed ([PasswordResetSender]). No Firestore write.
      */
     fun resetPassword(email: String?) {
         if (email.isNullOrEmpty() || resetting?.isActive == true) return
         resetting = viewModelScope.launch {
-            val result = auth.sendPasswordReset(email)
+            val result = passwordReset.send(email)
             // iOS `HomeView` (More › Reset password): `Feedback.saved(true)` / `saved(false)`.
             Feedback.saved(result == AuthResult.Done)
             _reset.value = when (result) {

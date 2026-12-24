@@ -92,6 +92,13 @@ suspend fun RulebookEngine.materialOrderSendRefusedMessage(): String? =
     constant("MATERIAL_ORDER_SEND_REFUSED_MESSAGE").valueOrNull().asText()
 
 /**
+ * `MATERIAL_ORDER_NO_RECIPIENT_MESSAGE` ("Choose a wholesaler contact or add an email address."), which
+ * `materialOrderRecipientCheck` also answers for no recipient. iOS has no wrapper: its Quote and Order only go grey.
+ */
+suspend fun RulebookEngine.materialOrderNoRecipientMessage(): String? =
+    constant("MATERIAL_ORDER_NO_RECIPIENT_MESSAGE").valueOrNull().asText()
+
+/**
  * `materialSendStatusWriteFields(currentStatus, requestType)` → `{ status, lastSentRequestType }`: an order makes the
  * line `ordered`, a quote `sentForQuote` (an ordered line stays ordered). [requestType] is `quote` / `order` (the
  * rulebook reads either case). Null without an answer. iOS: `CanonicalBusinessEngine.materialSendStatusWriteFields`.

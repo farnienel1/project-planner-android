@@ -300,20 +300,30 @@ class PeopleData(
 
     /**
      * What the two async notices wait for; [organization] the organisation document, null when none or not read;
-     * [roster] the organisation's users (`rosterPeople`'s input for the same-email ids of the user type notice).
+     * [roster] the organisation's users (`rosterPeople`'s input for the same-email ids of the user type notice), null until
+     * everybody on it has been asked for ([wholeUsers]).
      */
     private data class Notices(
         val members: MembersRead,
         val pay: RosterPayProfiles,
         val stored: List<StoredDocument>,
         val organization: JsonObject?,
-        val roster: List<JsonObject>,
+        val roster: List<JsonObject>?,
     )
 
+    /**
+     * The organisation's users once everybody `members` names has been asked for ([OrganizationData.wholeRoster]), null
+     * until then: from a list that may still lack somebody, a person whose entry is under a second document on their
+     * email would be named on the user type notice for a moment (known issue #392). Admins only, as the notice is.
+     */
+    private val wholeUsers: Flow<List<JsonObject>?> =
+        if (session.permissionLevel != ADMIN_LEVEL) flowOf(null)
+        else org.wholeRoster.map { (it as? Live.Rows)?.items }.onStart { emit(null) }.distinctUntilChanged()
+
     // Starts with both notices loading, so the lists never wait for the organisation document or the pay profiles.
-    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument, org.users) { m, p, docs, live, users ->
-        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull(), (users as? Live.Rows)?.items.orEmpty())
-    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, emptyList())) }
+    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument, wholeUsers) { m, p, docs, live, users ->
+        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull(), users)
+    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, null)) }
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
         .mapLatest { (state, n) ->

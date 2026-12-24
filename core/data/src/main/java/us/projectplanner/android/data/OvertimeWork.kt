@@ -23,7 +23,6 @@ import us.projectplanner.android.rulebook.overtimeReportRows
 import us.projectplanner.android.rulebook.overtimeReportsOutOfDate
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
-import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
 import us.projectplanner.android.rulebook.payeOvertimeLines
@@ -150,15 +149,16 @@ class OvertimeWork(
      * [PayData.overtimeLines]) and saved reports (iOS `loadOvertimeReports`), `userId ==` the person.
      */
     fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
+        val kept = PayData.KeptPage<OvertimePage>()
         base.then { b ->
             val person = personOf(b, personId)
             val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
             val hidden = OvertimePage(personId, name(person, personId), false, isMe(personId), start, end, title)
-            overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) { lines(b, hidden, person) }
+            overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) { lines(b, hidden, person, kept) }
         }.distinctUntilChanged()
     }
 
-    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject): Flow<PayLoad<OvertimePage>> = with(pay) {
+    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject, kept: PayData.KeptPage<OvertimePage>): Flow<PayLoad<OvertimePage>> = with(pay) {
         if (!b.organizationLoaded) return flowOf(PayLoad.RulesUnavailable)
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
         val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
@@ -176,7 +176,7 @@ class OvertimeWork(
         val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }
         return combine(rows, context) { r, c -> r to c }
             .distinctUntilChanged()
-            .settled({ (r, _) -> r }) { (r, c), offline ->
+            .settled({ (r, _) -> r }, kept) { (r, c), offline ->
                 val (jobs, managers, viewer) = c
                 when {
                     jobs == null || viewer is ViewerState.Loading -> PayLoad.Loading
@@ -198,7 +198,7 @@ class OvertimeWork(
         val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
         val requests = engine.parseOvertimeRequests(rows[2].documents) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
-        val reports = engine.parseOvertimeReports(rows[4].documents) ?: return unavailable
+        val reports = pay.savedOvertimeReports(rows[4].documents) ?: return unavailable
         val bookings = overtimeBookingInputs(engine, labour, site, jobs, zone) ?: return unavailable
         val names = JsonObject(b.users.mapNotNull { u -> u.text("id")?.let { it to JsonPrimitive(pay.name(u, it)) } }.toMap())
         val lines = engine.payeOvertimeLines(JsonObject(mapOf(

@@ -180,6 +180,8 @@ sealed interface JobSchedulingUi {
          * viewer yet: false.
          */
         val mayBookSub: Boolean = false,
+        /** `canWriteBooking` had no answer for one of the two ([GridEditRouting.bookingUnanswered]): the page says so there. */
+        val bookingUnanswered: Boolean = false,
         /** The client and the place ("Acme · Leeds LS1 4AB", iOS `schedulingClientSubtitle`). */
         val clientLine: String = "",
         /** `jobTypeDisplay`'s label ("CAT A"); empty shows no pill. */
@@ -322,7 +324,8 @@ class JobSchedulingViewModel @Inject constructor(
         JobScheduleState.NotFound -> JobSchedulingUi.NotFound
         is JobScheduleState.Ready -> {
             val editable = editableKeys(state)
-            val mayBookSub = mayBook(state, BookingCollection.SUBCONTRACTOR)
+            val subAnswer = bookingAnswer(state, BookingCollection.SUBCONTRACTOR)
+            val mayBookSub = GridEditRouting.mayBookPeople(subAnswer)
             val organizationId = session?.organizationId
             // iOS `PendingSyncIndicator(booking:)` / `(managerBooking:)` on the day list's rows: the queue or a write
             // Firestore still holds. No organisation yet: no mark.
@@ -330,10 +333,11 @@ class JobSchedulingViewModel @Inject constructor(
                 organizationId != null && marks.isPending(organizationId, collection, id)
             }.map { day -> day.copy(rows = day.rows.map { row -> if (row.pending) row.copy(change = engine.pendingChange(marks.change(row.key.substringAfterLast('/')))) else row }) }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
-            val mayBookLabour = mayBook(state, BookingCollection.LABOUR)
+            val labourAnswer = bookingAnswer(state, BookingCollection.LABOUR)
+            val mayBookLabour = GridEditRouting.mayBookPeople(labourAnswer)
             // The rows whose empty tiles open Quick Add: `scheduleQuickAddTarget`'s collection, written only where
             // `canWriteBooking` allows it on this job; no answer, or Quick Add's data still loading: none.
-            val mayWrite = QuickAddTiles.COLLECTIONS.associateWith { if (it == BookingCollection.LABOUR) mayBookLabour else mayBook(state, it) }
+            val mayWrite = QuickAddTiles.COLLECTIONS.associateWith { if (it == BookingCollection.LABOUR) mayBookLabour else GridEditRouting.mayBookPeople(bookingAnswer(state, it)) }
             val quickAddPeople = quick?.let { QuickAddTiles.people(data.value?.quick ?: return@let null, it, state.people, mayWrite) }.orEmpty()
             shown = Shown(state, editable, quickAddPeople, mayBookSub, quick, mayBookPeople = mayBookLabour)
             val labels = QuickAddTiles.labels(engine, state.people, quickAddPeople)
@@ -355,6 +359,7 @@ class JobSchedulingViewModel @Inject constructor(
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 mayBookPeople = mayBookLabour,
                 mayBookSub = mayBookSub,
+                bookingUnanswered = GridEditRouting.bookingUnanswered(state.viewer == null && !state.viewerUnanswered, labourAnswer, subAnswer),
                 clientLine = clientLine(state.job),
                 typeLabel = engine.jobTypeDisplay(state.job)?.text("label").orEmpty(),
                 weekendDays = state.weekendDayKeys,
@@ -369,11 +374,12 @@ class JobSchedulingViewModel @Inject constructor(
     }
 
     /**
-     * `canWriteBooking` for a new booking of [collection] on this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or
-     * no viewer yet: false for everyone, admins included ([GridEditRouting.mayBookPeople], RULEBOOK §37, 1.125.0 P198).
+     * `canWriteBooking` for a new booking of [collection] on this job (iOS `ScheduleGridTapGate.scheduleDay`). Null
+     * without an answer or a viewer, which allows nobody, admins included ([GridEditRouting.mayBookPeople], RULEBOOK §37,
+     * 1.125.0 P198).
      */
-    private suspend fun mayBook(state: JobScheduleState.Ready, collection: String): Boolean =
-        GridEditRouting.mayBookPeople(state.viewer?.let { viewer ->
+    private suspend fun bookingAnswer(state: JobScheduleState.Ready, collection: String): Boolean? =
+        state.viewer?.let { viewer ->
             // A manager booking names its job by `locationType` and `locationId` (`bookingJobId`).
             val place = if (collection == BookingCollection.MANAGER_SCHEDULE) {
                 mapOf("locationType" to JsonPrimitive(if (smallWorks) "small_work" else "project"), "locationId" to JsonPrimitive(jobId))
@@ -382,7 +388,7 @@ class JobSchedulingViewModel @Inject constructor(
             }
             val booking = JsonObject(mapOf("collection" to JsonPrimitive(collection)) + place)
             engine.canWriteBooking(viewer, booking, state.job, state.managers)
-        })
+        }
 
     // MARK: - Edit booking (wave 3 slice 3 part C2; iOS ProjectDetailView handleSchedulingCellTap / bookingEditTarget)
 

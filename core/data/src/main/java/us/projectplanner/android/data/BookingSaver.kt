@@ -851,7 +851,7 @@ class BookingSaver(
             session.organizationId, built.request.collection, built.document!!, session.timeZone, built.request.summary,
         ) ?: return BookingRequestResult.NotSaved(null)
         // The fingerprint of the copy the booker saw (RULEBOOK §2).
-        val replaced = targets.map { ReplacedBookingPayload(it.row.collection, it.row.id, it.fingerprint) }
+        val replaced = targets.map { ReplacedBookingPayload(it.row.collection, it.row.id, it.fingerprint, stored = it.row.stored) }
         val payload = BookingReplacePayload(booking, replaced)
         val entry = entry(session, REPLACE_ACTION, OutboxOperation.BOOKING_REPLACE, booking.documentId, json.encodeToJsonElement(payload) as JsonObject)
         return enqueued(outbox.enqueueBookingReplace(entry))

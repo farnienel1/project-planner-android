@@ -19,15 +19,15 @@ class LeaveTeamBalanceRulesTest {
 
     /** A year's allowance, one with no allowance (off), and one starting in April. */
     private val inputs = listOf(
-        """{"annualLeaveEnabled":true,"daysPerYear":25,"startMonth":1,"endMonth":12,"onDayKey":"2026-12-08","timeZone":"Europe/London","employment":{"employmentType":"employee"}}""",
-        """{"annualLeaveEnabled":false,"onDayKey":"2026-12-08","timeZone":"Europe/London","employment":{"employmentType":"employee"}}""",
-        """{"annualLeaveEnabled":true,"daysPerYear":20.5,"startMonth":4,"endMonth":3,"onDayKey":"2026-12-08","timeZone":"Europe/London","employment":{"employmentType":"employee"}}""",
+        """{"annualLeaveEnabled":true,"daysPerYear":25,"startMonth":1,"endMonth":12,"onDayKey":"2026-12-08","timeZone":"Europe/London","employment":{"employmentType":"paye"}}""",
+        """{"annualLeaveEnabled":false,"onDayKey":"2026-12-08","timeZone":"Europe/London","employment":{"employmentType":"paye"}}""",
+        """{"annualLeaveEnabled":true,"daysPerYear":20.5,"startMonth":4,"endMonth":3,"onDayKey":"2026-12-08","timeZone":"Europe/London","employment":{"employmentType":"paye"}}""",
     ).map(::objOf)
 
     private val leave = objsOf("""[{"id":"h1","userId":"a","startDayKey":"2026-12-10","endDayKey":"2026-12-10","status":"approved","timeSlot":"FULL DAY"}]""")
 
     @Test fun theBalancesAreTheSinglePersonsInOrder() = runTest {
-        val asked = inputs.map { JsonObject(it + mapOf("records" to JsonArray(leave), "nonWorkingDayKeys" to JsonArray(emptyList()))) }
+        val asked = inputs.map { JsonObject(it + mapOf("bookings" to JsonArray(leave), "nonWorkingDayKeys" to JsonArray(emptyList()))) }
         val each = asked.map { answered(engine.annualLeaveBalance(it)) }
         assertEquals(each, engine.annualLeaveBalances(asked))
         assertEquals(3, each.distinct().size)
@@ -40,7 +40,7 @@ class LeaveTeamBalanceRulesTest {
 
     @Test fun theEmploymentsAreTheSinglePersons() = runTest {
         val asked = listOf(
-            """{"person":{"employmentType":"employee"},"payProfile":null,"privatePay":true,"payProfileRead":true}""",
+            """{"person":{"employmentType":"paye"},"payProfile":null,"privatePay":true,"payProfileRead":true}""",
             """{"person":{},"payProfile":null,"privatePay":true,"payProfileRead":false}""",
         ).map(::objOf)
         assertEquals(asked.map { answered(engine.annualLeaveEmploymentInput(it)).value ?: JsonNull }, engine.annualLeaveEmploymentInputs(asked))

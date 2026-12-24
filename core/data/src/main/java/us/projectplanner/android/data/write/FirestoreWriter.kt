@@ -1040,6 +1040,23 @@ class TransactionWriter internal constructor(
     }
 
     /**
+     * A new document at [path] made of what another one has [stored] (a deleted booking made again, a timesheet's next
+     * revision): each Timestamp is written as the Timestamp it was ([StoredRows]), so it needs no create builder to name them. [serverTimeFields],
+     * `writeMetadataFields(uid, 'android')` and the server `updatedAt` are added. The [CreateGuard]'s collections as
+     * [createDocument].
+     */
+    internal fun createAgain(path: String, stored: JsonObject, serverTimeFields: List<String>) {
+        if (!guard.allowsCreateDocument(path) || (stored.keys + serverTimeFields).any { '.' in it }) stop(Stop.NOT_ALLOWED)
+        val (fields, tokens) = StoredRows.tokenized(stored) { seconds, nanos -> timestamp(seconds, nanos) }
+        val out = LinkedHashMap<String, Any?>()
+        (fields as JsonObject).forEach { (key, value) -> out[key] = FirestoreValues.convert(value, tokens) }
+        serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+        metadata.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+        out["updatedAt"] = sink.serverTimestamp
+        scope.set(path, out)
+    }
+
+    /**
      * A whole-document `set` at [path] that may replace a stored document (iOS `transaction.setData`): an overtime review
      * `overtimeReviews/{userId}_{bookingId}` written again by a later Return. The same fields, metadata and guard as
      * [create].

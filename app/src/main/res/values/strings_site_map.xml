@@ -2,7 +2,7 @@
 <!-- Site map (A44): the iPhone's wording (OrgSitesMapView info card). -->
 <resources>
     <string name="site_map_title">Site Map</string>
-    <string name="site_map_list_note">The map view comes in a later update. These are the jobs the map holds for this day.</string>
+    <string name="site_map_list_note">These are the jobs the map holds for this day.</string>
     <string name="site_map_project">Project</string>
     <string name="site_map_small_works">Small works</string>
     <string name="site_map_previous">Previous</string>

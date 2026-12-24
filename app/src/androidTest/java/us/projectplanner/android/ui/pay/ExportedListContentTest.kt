@@ -4,10 +4,15 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -118,6 +123,26 @@ class ExportedListContentTest {
         assertEquals(listOf("timesheet_jane"), downloaded)
         to("pay.users.row.timesheet_ann").assertHasClickAction()
         none("pay.users.row.timesheet_ann.former")
+    }
+
+    /** Every row's PDF is off for one reason, so the reason stands over the list (launch check 7.7). */
+    @Test fun aPdfThatCannotBePressedSaysWhy() {
+        var gate by mutableStateOf<ActionGate>(ActionGate.Disabled("Connect to the internet to change this"))
+        rule.setContent {
+            UserTimesheetsContent(
+                PageState.Ready(users), UserTimesheetsTab.Exported, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
+                export = TimesheetExportActions(options = options.copy(gate = gate)),
+            )
+        }
+        to("pay.users.export.held").assertTextEquals("Connect to the internet to change this")
+        to("pay.users.row.timesheet_ann.pdf").assertIsNotEnabled()
+        gate = ActionGate.RulesUnavailable
+        rule.waitForIdle()
+        to("pay.users.export.held").assertTextEquals("Couldn't load the rules — try again")
+        gate = ActionGate.Enabled
+        rule.waitForIdle()
+        none("pay.users.export.held")
+        to("pay.users.row.timesheet_ann.pdf").assertIsEnabled()
     }
 
     @Test fun nothingExportedSaysSoUnderTheFilters() {

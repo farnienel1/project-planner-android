@@ -238,6 +238,37 @@ class OwnAccountWriterTest {
         assertTrue(store.entries.value.isEmpty())
     }
 
+    /**
+     * Known issue #735: billing details queued without a signal, then newer ones saved online before the queue was sent.
+     * The newer ones went straight to the server and the older ones were sent after them, so the older numbers won.
+     */
+    @Test fun newerBillingDetailsWaitBehindTheQueuedOnesSoTheOlderNeverWin() = runTest {
+        online.value = false
+        writer().saveBillingDetails(session, vatNumber = "GB-OLD", utrNumber = "111")
+        online.value = true
+        assertEquals(OwnSave.Queued, writer().saveBillingDetails(session, vatNumber = "GB-NEW", utrNumber = "222"))
+        assertTrue(sink.sets.isEmpty())
+        replayer().replay("u1")
+        assertEquals("GB-NEW", sink.sets.last().second["vatNumber"])
+        assertEquals("222", sink.sets.last().second["utrNumber"])
+        assertTrue(store.entries.value.isEmpty())
+        // Nothing waits any more: the next save goes straight to the server.
+        assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB-3", utrNumber = "333"))
+        assertEquals("GB-3", sink.sets.last().second["vatNumber"])
+    }
+
+    /** The same for a notification switch turned on without a signal and off again with one. */
+    @Test fun aNewerSwitchWaitsBehindTheQueuedOne() = runTest {
+        online.value = false
+        writer().saveNotificationToggles(session, mapOf("bookedOntoJob" to true))
+        online.value = true
+        assertEquals(OwnSave.Queued, writer().saveNotificationToggles(session, mapOf("bookedOntoJob" to false)))
+        assertTrue(sink.written.isEmpty())
+        replayer().replay("u1")
+        assertEquals(false, sink.written.last().second["notificationPreferences.bookedOntoJob"])
+        assertTrue(store.entries.value.isEmpty())
+    }
+
     @Test fun aQueuedSaveThatIsRefusedRemovesNothing() = runTest {
         online.value = false
         writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999")
