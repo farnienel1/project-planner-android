@@ -133,6 +133,8 @@ data class BookLabourSnapshot(
     val dayKeys: List<String> = listOf(dayKey),
     /** `dailyOverviewSettings` of each of [dayKeys] (each day priced under its own working hours). */
     val daySettings: Map<String, JsonObject> = mapOf(dayKey to settings),
+    /** The small works whose id one of the [jobs] has too ([Live.Rows.twinSmallWorks]), for a booking on one of them ([jobOfBooking]). */
+    val twinSmallWorks: List<JsonObject> = emptyList(),
 )
 
 sealed interface BookLabourState {
@@ -368,6 +370,7 @@ class BookLabourData(
             managedJobs = managedJobs,
             dayKeys = days,
             daySettings = days.associateWith { daySettings.getValue(it) },
+            twinSmallWorks = day.twinSmallWorks,
         ))
     }
 
@@ -564,7 +567,7 @@ class BookLabourData(
         val ids = requests.flatMap { it.personIds + it.personId }.distinct()
         val context = bookingPlanContext(
             engine, sources, saver, session, snapshot.dayKeys, ids, snapshot.labour, snapshot.schedule, snapshot.viewer, snapshot.jobs,
-            snapshot.managers, snapshot.users, snapshot.operatives, snapshot.storedUsers, snapshot.storedOperatives,
+            snapshot.twinSmallWorks, snapshot.managers, snapshot.users, snapshot.operatives, snapshot.storedUsers, snapshot.storedOperatives,
         ) ?: return null
         return BookingSaveInput(
             requests = requests,

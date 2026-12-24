@@ -61,8 +61,8 @@ sealed interface DailyOverviewState {
         val subcontractors: List<JsonObject> = emptyList(),
         /** The jobs as their reader gives them (a row's job for `canWriteBooking`). */
         val jobs: List<JsonObject> = emptyList(),
-        /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): Book labour's two lists of jobs. */
-        val everyJob: List<JsonObject> = jobs,
+        /** The small works whose id one of the [jobs] has too ([Live.Rows.twinSmallWorks]), for a booking on one of them ([jobOfBooking]). */
+        val twinSmallWorks: List<JsonObject> = emptyList(),
         /** The managers list rows (`canWriteBooking`). */
         val managers: List<JsonObject> = emptyList(),
         /** The viewer as the read plans take them (`JobAccessViewer`); null only in tests. */
@@ -74,7 +74,10 @@ sealed interface DailyOverviewState {
          * and whether the server has answered ([bookingsArrived]; the site map's card).
          */
         val bookingReads: List<Live.Rows> = emptyList(),
-    ) : DailyOverviewState
+    ) : DailyOverviewState {
+        /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): Book labour's two lists of jobs. */
+        val everyJob: List<JsonObject> get() = jobs + twinSmallWorks
+    }
 }
 
 /**
@@ -200,7 +203,7 @@ class DailyOverviewData(
             subcontractorDocuments = subcontractorBookings.stored.associate { it.id to it.data },
             subcontractors = subcontractors.items,
             jobs = jobs.items,
-            everyJob = jobs.everyJob,
+            twinSmallWorks = jobs.twinSmallWorks,
             managers = managers,
             viewer = viewer.viewer.viewer,
             organization = orgData,
