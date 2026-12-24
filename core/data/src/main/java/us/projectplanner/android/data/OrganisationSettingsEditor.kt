@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -32,6 +33,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetSubmissionAfterPaymentDayChange
 import us.projectplanner.android.rulebook.timesheetSubmissionAfterPaymentWeekdayChange
 import us.projectplanner.android.rulebook.weekdayPaidDayPreview
+import us.projectplanner.android.rulebook.weekendCountsAsHours
 import us.projectplanner.android.rulebook.weekendDayPreview
 import us.projectplanner.android.rulebook.companyDetailsValidationError
 import us.projectplanner.android.rulebook.companyDetailsWriteFields
@@ -376,6 +378,17 @@ data class HoursPreview(
     /** `weekendDayPreview(draft, day).summary`. */
     val saturday: String?,
     val sunday: String?,
+    /** "Week at a glance"'s hours (A72). */
+    val glance: HoursGlance = HoursGlance(),
+)
+
+/** The hours in iOS `weekAtAGlanceCard`; null when the rulebook gave none. */
+data class HoursGlance(
+    /** `weekdayPaidDayPreview(draft).paidHours`. */
+    val weekdayPaid: Double? = null,
+    /** `weekendCountsAsHours(day, draft)`. */
+    val saturdayCountsAs: Double? = null,
+    val sundayCountsAs: Double? = null,
 )
 
 /** The Payment runs page's choices: the weekdays (`capitalizeTimesheetWeekday`) and `LINE_MANAGER_REMINDER_DAYS_OPTIONS`. */
@@ -538,11 +551,18 @@ class OrganisationSettingsEditor(
 
     override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String): HoursPreview? {
         val check = hoursError(policy, loaded) ?: return null
+        val weekday = engine.weekdayPaidDayPreview(policy)
+        suspend fun countsAs(day: String) = (policy[day] as? JsonObject)?.let { engine.weekendCountsAsHours(it, policy) }
         return HoursPreview(
             error = check.message,
-            paidDayLine = engine.weekdayPaidDayPreview(policy)?.text("line"),
+            paidDayLine = weekday?.text("line"),
             saturday = engine.weekendDayPreview(policy, "saturday", timeZone)?.text("summary"),
             sunday = engine.weekendDayPreview(policy, "sunday", timeZone)?.text("summary"),
+            glance = HoursGlance(
+                weekdayPaid = (weekday?.get("paidHours") as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull,
+                saturdayCountsAs = countsAs("saturday"),
+                sundayCountsAs = countsAs("sunday"),
+            ),
         )
     }
 

@@ -186,6 +186,22 @@ class OrganisationSettingsEditorTest {
         postcode = " ls1 1aa ", countryCode = "GB", regionId = "GB-ENG",
     )
 
+    // MARK: the hours preview (A72, "Week at a glance")
+
+    @Test fun theGlanceTakesTheRulebooksHoursAndGuessesNone() = runTest {
+        val policy = json("""{"standardDayStart":"08:00","saturday":{"countsAsStandardHours":6.5},"sunday":{"countsAsFollowsWeekday":true}}""")
+        val rules = cannedOfflineRules + builders + mapOf<String, (JsonArray) -> JsonElement>(
+            "withDerivedWeekdayPaidHours" to { a -> a[0] },
+            "validatePayrollTimePolicy" to { _ -> JsonNull },
+            "weekdayPaidDayPreview" to { _ -> json("""{"paidHours":7.25,"line":"LINE"}""") },
+            "weekendCountsAsHours" to { a -> assertEquals("the whole draft is passed", policy, a[1]); if (a[0] == policy["saturday"]) JsonPrimitive(6.5) else JsonPrimitive(7.25) },
+        )
+        val preview = editor(CannedEngine(rules)).hoursPreview(policy, policy, "Europe/London")!!
+        assertEquals(HoursGlance(weekdayPaid = 7.25, saturdayCountsAs = 6.5, sundayCountsAs = 7.25), preview.glance)
+        val silent = editor(CannedEngine(rules - "weekendCountsAsHours" - "weekdayPaidDayPreview")).hoursPreview(policy, policy, "Europe/London")!!
+        assertEquals(HoursGlance(), silent.glance)
+    }
+
     // MARK: who, and the connection
 
     @Test fun aManagerSavesNothing() = runTest {

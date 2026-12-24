@@ -416,6 +416,8 @@ private fun LazyListScope.hoursPage(
     }
     // A72: the admins' Working hours history, under the scheduled change as iOS (`showsHistory`).
     workingHoursHistory(historyCard(edit.mayEdit, settings.hours.history), tag)
+    // A72: the day drawn and "Week at a glance", following the draft.
+    workingHoursPictures(p, edit.hoursPreview?.glance, tag)
     item { GroupTitle(stringResource(R.string.org_hours_weekday)) }
     item {
         SettingsCard {

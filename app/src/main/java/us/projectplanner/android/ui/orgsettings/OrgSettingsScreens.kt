@@ -55,7 +55,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import us.projectplanner.android.data.CompanyLogoChange
+import us.projectplanner.android.data.OrganisationHubData
+import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.people.peopleData
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import java.io.File
@@ -152,6 +155,13 @@ class OrgSettingsViewModel @Inject constructor(
     val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder))
     val edit: StateFlow<OrgEditState> = editor.state
 
+    private val hubData = MutableStateFlow<OrganisationHubData?>(null)
+
+    /** The hub's owner line, role counts and "Since" pill ([OrganisationHubData]); read only while the hub shows. */
+    val hubPeople: StateFlow<OrganisationHubPeople> = hubData
+        .flatMapLatest { it?.people ?: flowOf(OrganisationHubPeople()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrganisationHubPeople())
+
     private val users = MutableStateFlow<Flow<Live>?>(null)
 
     /** The Warnings page's exclusion list ([OrgSettingsSaves.excludablePeople] over the organisation's users). */
@@ -171,6 +181,9 @@ class OrgSettingsViewModel @Inject constructor(
         val account = accountData(session, shared, config, viewModelScope)
         data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
         users.value = shared.organization(session).users
+        hubData.value = OrganisationHubData(
+            shared.engine, account.organizationDocument, shared.organization(session).users, peopleData(session, shared, config, this).rosterLists, session,
+        )
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
         // Logo picks left by a page closed mid-way, or a crash (as Insurance & accreditations): anything older than a
@@ -230,14 +243,14 @@ fun OrgSettingsHubScreen(session: Session, shared: SessionDataViewModel, viewMod
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val compliance by viewModel.compliance.collectAsStateWithLifecycle()
-    OrgSettingsHubContent(settings, onBack, onOpen, compliance)
+    val people by viewModel.hubPeople.collectAsStateWithLifecycle()
+    OrgSettingsHubContent(settings, onBack, onOpen, compliance, people)
 }
 
 /**
- * iOS `OrganisationSettingsHubView` for one state (tests). Left out (Swift-only, proposal P23): the owner line, the
- * "Since" pill, the role counts under Roles & permissions, the schedule-options count. [compliance] is the Compliance
- * row's page (null hides the group: still loading, no rules, or not an admin), as iOS shows it only to whoever
- * `canManageOrganizationCompliance` allows.
+ * iOS `OrganisationSettingsHubView` for one state (tests). [compliance] is the Compliance row's page (null hides the
+ * group: still loading, no rules, or not an admin), as iOS shows it only to whoever `canManageOrganizationCompliance`
+ * allows. [people]: the owner line, the "Since" pill and the role counts ([OrganisationHubData]).
  */
 @Composable
 internal fun OrgSettingsHubContent(
@@ -245,6 +258,7 @@ internal fun OrgSettingsHubContent(
     onBack: () -> Unit,
     onOpen: (String, Map<String, String>) -> Unit,
     compliance: CompliancePage? = null,
+    people: OrganisationHubPeople = OrganisationHubPeople(),
 ) {
     var deleteInfo by rememberSaveable { mutableStateOf(false) }
     val ready = (settings as? AccountLoad.Ready)?.value
@@ -252,7 +266,7 @@ internal fun OrgSettingsHubContent(
         title = stringResource(R.string.org_title),
         tag = "organisationSettingsHub",
         onBack = onBack,
-        header = { ready?.let { OrgHero(it) } },
+        header = { ready?.let { Column { OrgHero(it); OrgOwnerLine(people) } } },
     ) {
         stateItems(settings.asPageState(), "organisationSettingsHub") { s ->
             fun page(section: OrgSection) = onOpen(PAGE_ROUTE, mapOf("section" to section.id))
@@ -308,7 +322,7 @@ internal fun OrgSettingsHubContent(
             item { GroupTitle(stringResource(R.string.org_section_booking)) }
             item {
                 SettingsCard {
-                    FamilyMenuRow(stringResource(R.string.org_schedule_options), Icons.Rounded.EventNote, PPFamily.Plan, "organisationSettingsHub.calendarBadgeClock", { page(OrgSection.Schedule) })
+                    FamilyMenuRow(stringResource(R.string.org_schedule_options), Icons.Rounded.EventNote, PPFamily.Plan, "organisationSettingsHub.calendarBadgeClock", { page(OrgSection.Schedule) }, scheduleOptionsSubtitle(s.scheduleLocations))
                     CardDivider(60.dp)
                     FamilyMenuRow(stringResource(R.string.org_warnings), Icons.Rounded.Warning, PPFamily.Alert, "organisationSettingsHub.exclamationmarkTriangleFill", { page(OrgSection.Warnings) }, stringResource(R.string.org_warnings_subtitle))
                     CardDivider(60.dp)
@@ -332,7 +346,7 @@ internal fun OrgSettingsHubContent(
             item { GroupTitle(stringResource(R.string.org_section_team)) }
             item {
                 SettingsCard {
-                    FamilyMenuRow(stringResource(R.string.org_roles), Icons.Rounded.Groups, PPFamily.People, "organisationSettingsHub.person3Fill", { onOpen(MANAGE_USERS_ROUTE, emptyMap()) })
+                    FamilyMenuRow(stringResource(R.string.org_roles), Icons.Rounded.Groups, PPFamily.People, "organisationSettingsHub.person3Fill", { onOpen(MANAGE_USERS_ROUTE, emptyMap()) }, roleCountsSubtitle(people.roles))
                 }
             }
             item { GroupTitle(stringResource(R.string.org_section_danger)) }
