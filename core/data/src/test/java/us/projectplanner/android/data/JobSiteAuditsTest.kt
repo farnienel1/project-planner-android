@@ -79,5 +79,8 @@ class JobSiteAuditsTest {
         assertEquals(jobs[1], engine().jobWithId(jobs, capitals)!!.value)
         assertEquals(jobs[1], engine().jobWithId(jobs, lower)!!.value)
         assertNull(engine().jobWithId(jobs, "gone")!!.value)
+        val choice = SiteAuditJobChoice(true, jobs.map { SiteAuditJob(it.text("id")!!, "projects", "J-1", "Site") })
+        assertEquals(lower, engine().siteAuditJob(choice, capitals)!!.id)
+        assertNull(engine().siteAuditJob(choice, "gone"))
     }
 }

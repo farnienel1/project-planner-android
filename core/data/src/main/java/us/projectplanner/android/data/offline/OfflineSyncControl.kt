@@ -27,6 +27,8 @@ class OfflineSyncControl(
     private val scope: CoroutineScope,
     private val finishSyncMillis: Long = FINISH_SYNC_TIMEOUT_MILLIS,
     private val results: OfflineSyncResultStore? = null,
+    /** What else a chosen sign-out removes from this phone: the person's site audit drafts (RULEBOOK §29). */
+    private val alsoClear: suspend () -> Unit = {},
 ) {
     init {
         // The saved queue is read at once (iOS `OfflineOutboxStore.init`), so the banner, the sync list and the
@@ -138,6 +140,7 @@ class OfflineSyncControl(
 
     /** At sign-out: nothing queued or refused here is kept for the next account (iOS `clearDeviceQueuesOnSignOut`). */
     suspend fun clearOnSignOut() {
+        safely { alsoClear() }
         safely { replayer.forgetAccount() }
     }
 
