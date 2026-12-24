@@ -1,15 +1,12 @@
 package us.projectplanner.android.ui.profile
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -29,6 +26,7 @@ import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.rulebook.MyProfileSummary
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsText
@@ -115,9 +113,7 @@ private fun FigureRow(title: String, value: String, detail: String?, tag: String
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(title, style = SettingsText.Subheadline, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp).weight(1f))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TwoSides(Modifier.weight(1f), title = { Text(title, style = SettingsText.Subheadline, fontWeight = FontWeight.Medium, color = PPInk.Ink) }) {
             Text(value, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.End, modifier = Modifier.testTag("$tag.value"))
             detail?.let { Text(it, style = SettingsText.Caption, color = PPInk.Ink2, textAlign = TextAlign.End, modifier = Modifier.testTag("$tag.detail")) }
         }
@@ -138,9 +134,7 @@ private fun LineManagerRow(s: MyProfileSummary) {
         verticalAlignment = Alignment.Top,
     ) {
         val title = if (s.lineManagers.size > 1) R.string.figures_line_managers else R.string.figures_line_manager
-        Text(stringResource(title), style = SettingsText.Subheadline, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp).weight(1f))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TwoSides(Modifier.weight(1f), title = { Text(stringResource(title), style = SettingsText.Subheadline, fontWeight = FontWeight.Medium, color = PPInk.Ink) }) {
             val names = s.lineManagers.map { it.name }.ifEmpty { listOf(s.lineManagerLabel) }
             names.forEach { Text(it, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.End) }
         }
