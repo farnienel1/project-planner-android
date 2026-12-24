@@ -142,6 +142,20 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
     /** The photo [name] of a draft on this phone. */
     fun photo(owner: SiteAuditDraftOwner, id: String, name: String): File = File(folder(owner, id), name)
 
+    /**
+     * Copies each item's photo of the draft [id] to a new file of [newFile]'s, by item id: its PDF is made from them while
+     * the draft itself may be sent, saved and removed. All or nothing: null when the draft is gone, a photo of it is not
+     * there or could not be copied.
+     */
+    suspend fun copyPhotos(owner: SiteAuditDraftOwner, id: String, newFile: () -> File): Map<String, File>? {
+        val copied = mutableListOf<File>()
+        val all = on {
+            read(folder(owner, id))?.items?.associate { item -> item.id to newFile().also { copied += it; photo(owner, id, item.photo).copyTo(it, overwrite = true) } }
+        }
+        if (all == null) withContext(io) { copied.forEach { it.delete() } }
+        return all
+    }
+
     suspend fun removePhoto(owner: SiteAuditDraftOwner, id: String, name: String) {
         on { photo(owner, id, name).delete() }
     }
