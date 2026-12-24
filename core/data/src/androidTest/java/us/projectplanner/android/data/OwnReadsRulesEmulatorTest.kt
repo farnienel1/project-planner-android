@@ -122,7 +122,7 @@ class OwnReadsRulesEmulatorTest {
             withTimeout(60_000) {
                 // The people lists first: an unlinked users document is only known, and was only asked for, once they are in.
                 val known = listOfNotNull(who.uid, other.takeIf { login != Login.NONE }, row.takeIf { operativesRow })
-                org.viewer.first { it is ViewerState.Ready && it.viewer.ownBookingIds.containsAll(known) }
+                org.viewer.first { it is ViewerState.Ready && it.viewer.allOwnBookingIds.containsAll(known) }
 
                 val bookings = org.bookings.first { it is Live.Rows && it.serverAnswered } as Live.Rows
                 assertEquals("bookings refused", 0, bookings.failedSources)
@@ -143,11 +143,31 @@ class OwnReadsRulesEmulatorTest {
     @Test fun anOldLoginInFormerUserIdsWithAnOperativesRow() = check("fay", Login.FORMER, operativesRow = true)
     @Test fun aLinkedSecondUsersDocument() = check("lin", Login.LINKED, operativesRow = false)
 
-    /** Fails without [ReadViewer.ownReadIds]: the whole of both queries was refused. */
+    /** Fails while [ReadViewer.ownBookingIds] holds every id they go by: the whole of both queries was refused. */
     @Test fun anUnlinkedUsersDocumentOnTheSameEmail() = check("tom", Login.UNLINKED, operativesRow = false)
 
-    /** Fails without [ReadViewer.ownReadIds], as above. */
+    /** Fails while [ReadViewer.ownBookingIds] holds every id they go by, as above. */
     @Test fun anUnlinkedUsersDocumentOnTheSameEmailWithAnOperativesRow() = check("tia", Login.UNLINKED, operativesRow = true)
+
+    /**
+     * Known issue #730 (P727): in a company that is not the person's home company the rules refuse a login they had before,
+     * and every id beside it. The claims still say operative here; only the users document's home company differs.
+     */
+    @Test fun inASecondCompanyAnOldLoginIsRefused() = runBlocking {
+        val r = rig()
+        val old = "gus-old-${r.run}"
+        val who = r.person("gus", "operative", extra = rigObj("formerUserIds" to listOf(old)))
+        val org = who.db.collection("organizations").document(r.org)
+        suspend fun code(collection: String, field: String, ids: List<String>) =
+            (runCatching { org.collection(collection).whereIn(field, ids).get().await() }.exceptionOrNull() as? FirebaseFirestoreException)?.code
+        for ((home, expected) in listOf(r.org to null, "home-${r.org}" to FirebaseFirestoreException.Code.PERMISSION_DENIED)) {
+            r.seed("users", who.uid, JsonObject(who.document + ("organizationId" to JsonPrimitive(home))))
+            for ((collection, field) in listOf("bookings" to "operativeId", "holidayBookings" to "userId")) {
+                assertEquals("$collection, their own id, home $home", null, code(collection, field, listOf(who.uid)))
+                assertEquals("$collection, an old login too, home $home", expected, code(collection, field, listOf(who.uid, old)))
+            }
+        }
+    }
 
     /** The switches really are on here: a colleague's booking and leave are refused, and so is a query naming both. */
     @Test fun aColleaguesRecordsAreRefused() = runBlocking {

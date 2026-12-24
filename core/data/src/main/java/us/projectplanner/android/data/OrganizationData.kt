@@ -88,8 +88,9 @@ data class ReadViewer(
     /** `{ role, toggles, uid, ids, email }`. */
     val viewer: JsonObject,
     /**
-     * `bookingIdsForAccount` over every id the person goes by (`personIdSet` over the roster, a second users document on
-     * the same email included). For matching rows already read, never for a query: see [ownReadIds].
+     * `bookingIdsForAccount` over the ids stored on the person's own users document: what `bookingQueryPlan` and
+     * `leaveQueryPlan` are given. The security rules accept exactly these (`callerOwnsBookingId`, for a booking's
+     * `operativeId` and for a leave record's `userId` and `operativeId`), and one id they refuse refuses the whole query.
      */
     val ownBookingIds: List<String>,
     /** The users-document email, for `leaveQueryPlan`. */
@@ -99,11 +100,10 @@ data class ReadViewer(
     /** `operativeOwnLeaveEnabled(config, org)`. */
     val operativeOwnLeave: Boolean,
     /**
-     * `bookingIdsForAccount` over the ids stored on the person's own users document: what `bookingQueryPlan` and
-     * `leaveQueryPlan` are given. The security rules accept exactly these (`callerOwnsBookingId`, for a booking's
-     * `operativeId` and for a leave record's `userId` and `operativeId`), and one id they refuse refuses the whole query.
+     * `bookingIdsForAccount` over every id the person goes by (`personIdSet` over the roster, a second users document on
+     * their email included): for matching rows already read, never for a query.
      */
-    val ownReadIds: List<String> = ownBookingIds,
+    val allOwnBookingIds: List<String> = ownBookingIds,
 )
 
 /** Where the viewer is. */
@@ -287,10 +287,10 @@ class OrganizationData(
             "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
             "aliasIds" to JsonArray(aliasIds.map(::JsonPrimitive)),
         )), rows)
-        val own = bookingIds(ids) ?: return null
-        // The reads: the stored ids and the Operatives rows on their email, as the iPhone (`updateOwnAccount`) and web
-        // (`ownBookingIdsFor`) plan them. A second users document that is not linked is left out: the rules refuse it.
-        val readable = bookingIds(storedIds) ?: return null
+        // The reads: the stored ids and the Operatives rows on their email. A second users document that is not linked is
+        // left out, as web leaves it out (`ownBookingIdsFor`): the rules refuse it (known issue #722, P721).
+        val own = bookingIds(storedIds) ?: return null
+        val all = bookingIds(ids) ?: return null
         val viewer = JsonObject(mapOf(
             "role" to role,
             "toggles" to JsonObject(mapOf(
@@ -308,7 +308,7 @@ class OrganizationData(
             email = email,
             enforcedReads = engine.securitySwitchOn(config, org, "enforcedReads") ?: return null,
             operativeOwnLeave = engine.operativeOwnLeaveEnabled(config, org) ?: return null,
-            ownReadIds = readable,
+            allOwnBookingIds = all,
         )
     }
 
@@ -400,7 +400,7 @@ class OrganizationData(
         when {
             viewer is ViewerState.RulesUnavailable || start is DownloadStart.RulesUnavailable -> Planned.RulesUnavailable
             viewer !is ViewerState.Ready || start !is DownloadStart.From -> Planned.Loading
-            else -> engine.bookingQueryPlan(viewer.viewer.viewer, viewer.viewer.ownReadIds, viewer.viewer.enforcedReads)
+            else -> engine.bookingQueryPlan(viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.enforcedReads)
                 ?.let { Planned.Ready(it, start.fromMs) } ?: Planned.RulesUnavailable
         }
     }.distinctUntilChanged()
@@ -484,7 +484,7 @@ class OrganizationData(
             ViewerState.Loading -> Planned.Loading
             ViewerState.RulesUnavailable -> Planned.RulesUnavailable
             is ViewerState.Ready -> engine.leaveQueryPlan(
-                viewer.viewer.viewer, viewer.viewer.ownReadIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
+                viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
             )?.let { Planned.Ready(it, null) } ?: Planned.RulesUnavailable
         }
     }.distinctUntilChanged()

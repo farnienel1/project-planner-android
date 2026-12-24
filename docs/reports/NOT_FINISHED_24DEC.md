@@ -41,8 +41,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The list of a timesheet's earlier versions: use the iPhone or web app (623).
 - Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
-- With the "enforced reads" switch on, an operative who has two people records on one email may see no bookings and can't sign their
-  timesheet, on the iPhone too: use the web app, and check the timesheet for missing days (722).
+- An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
+  apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
 - The company logo on the Weekly report PDF: use the iPhone if you need it (592).
 

@@ -23,7 +23,7 @@ import us.projectplanner.android.rulebook.text
 import java.time.Instant
 
 /**
- * Which ids an operative's bookings and leave are asked for by ([OrganizationData], [ReadViewer.ownReadIds]): only those
+ * Which ids an operative's bookings and leave are asked for by ([OrganizationData], [ReadViewer.ownBookingIds]): only those
  * the security rules accept (`callerOwnsBookingId`: their own id, the ids their own users document stores, and the
  * Operatives rows on their email). One other id refuses the whole query, and My Schedule is empty.
  *
@@ -95,7 +95,7 @@ class OwnReadIdsTest {
         org.leave.filterNotNull().first()
         val bookings = listener.asked.single { it.collection == "bookings" } as PlannedQuery.Where
         val leave = listener.asked.single { it.collection == "holidayBookings" } as PlannedQuery.AnyOf
-        return Asked(bookings.values.sorted(), leave.parts.flatMap { it.second }.distinct().sorted(), viewer.ownBookingIds.sorted())
+        return Asked(bookings.values.sorted(), leave.parts.flatMap { it.second }.distinct().sorted(), viewer.allOwnBookingIds.sorted())
     }
 
     private fun own(vararg more: Pair<String, Any?>) = figuresObj("email" to "ann@test.example", "role" to "operative", *more)

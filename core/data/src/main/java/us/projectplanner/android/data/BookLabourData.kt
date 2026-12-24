@@ -369,7 +369,7 @@ class BookLabourData(
     /**
      * Book yourself in: the viewer as the one person (iOS `runBookingFlow`'s `uid`). They are filed under their account
      * (`userId`) as a manager schedule booking, and their bookings are found under every id `bookingIdsForAccount` gives
-     * (RULEBOOK §10, [ReadViewer.ownBookingIds]). The name is their `schedulablePeople` row's, else
+     * (RULEBOOK §10, [ReadViewer.allOwnBookingIds]). The name is their `schedulablePeople` row's, else
      * `bookingBookedByText` (the name a booking stores for its booker). Null: no answer.
      */
     private suspend fun self(read: ReadViewer, storedUsers: List<StoredDocument>, storedOperatives: List<StoredDocument>): List<BookLabourCandidate>? {
@@ -390,7 +390,7 @@ class BookLabourData(
                 trade = null,
                 labour = false,
                 labourPersonId = null,
-                personIds = (read.ownBookingIds + uid).distinct(),
+                personIds = (read.allOwnBookingIds + uid).distinct(),
             ),
         )
     }

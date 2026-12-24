@@ -206,7 +206,7 @@ class OrganizationDataTest {
     @Test fun anUnlinkedSecondUsersDocumentIsMatchedButNeverAskedFor() = runTest(timeout = 120.seconds) {
         val twin = doc("op-old-uid", "organizationId" to "orgA", "email" to "OP@example.test", "role" to "operative")
         val (viewer, bookingIds, leaveIds) = ownReads(raw("op-uid"), twin)
-        assertTrue("same email, other case: personIdSet counts it as them", "op-old-uid" in viewer.ownBookingIds)
+        assertTrue("same email, other case: personIdSet counts it as them", "op-old-uid" in viewer.allOwnBookingIds)
         assertEquals(setOf("op-uid", "row-1"), bookingIds)
         assertEquals(setOf("op-uid", "row-1", "op@example.test"), leaveIds)
     }
@@ -218,7 +218,7 @@ class OrganizationDataTest {
         val expected = setOf("op-uid", "invite-1", "op-old-uid", "row-1")
         assertEquals(expected, bookingIds)
         assertEquals(expected + "op@example.test", leaveIds)
-        assertTrue("and rows filed under them are matched", viewer.ownBookingIds.containsAll(expected))
+        assertTrue("and rows filed under them are matched", viewer.allOwnBookingIds.containsAll(expected))
     }
 
     /** The viewer, the ids the booking query asks for and the `userId`s the leave query asks for, both switches on. */
