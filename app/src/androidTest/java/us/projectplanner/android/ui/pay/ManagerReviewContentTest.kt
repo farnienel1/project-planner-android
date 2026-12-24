@@ -345,7 +345,7 @@ class ManagerReviewContentTest {
 
     private val cards = ManagerCards(
         OwnSheetStatus("Your turn: check the changes", "action"),
-        SheetChanges("What changed", "1 booking changed", listOf(SheetChangeRow("Mon 30 Nov", "J-1 · Station Road refurbishment", "8h", "6h", "Changed", "amber", "Monday, changed")), 0, null),
+        SheetChanges("What changed", "1 booking changed", listOf(SheetChangeRow("Mon 30 Nov", "J-1 · Station Road refurbishment", "8h", "6h", "Changed", "amber", "Monday, changed")), 1, null),
         "Earlier versions", listOf(EarlierVersion("timesheet_ollie_0", "Original", 1796300000000.0)),
     )
 
