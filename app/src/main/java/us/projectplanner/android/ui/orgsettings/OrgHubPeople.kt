@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.OrganisationHubPeople
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.settings.InitialsAvatar
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -72,8 +73,11 @@ internal fun OrgOwnerLine(people: OrganisationHubPeople) {
                 }
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(stringResource(R.string.org_owner_label), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, color = PPColor.OnNavySecondary)
+                    // Full size over as many lines as it needs, and smaller only when a surname is wider than the line, so no
+                    // name is split mid-word (known issue #471 (6)).
                     Text(
                         if (line?.isYou == true) stringResource(R.string.org_owner_you, name) else name,
+                        autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 1),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.ownerName"),
                     )
                 }
