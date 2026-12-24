@@ -87,12 +87,11 @@ object MaterialRequestEmailPayload {
     const val TIMEOUT_MS = 20_000
 
     /** The keys of one line as iOS `materialLines` sends them (the function's `parseMaterialLines`). */
-    private val LINE_KEYS = listOf("material", "quantity", "unit", "brand", "productCode", "notes", "orderUnit", "contentAmount", "contentMeasure")
+    private val LINE_KEYS = listOf("material", "quantity", "unit", "brand", "productCode", "notes", "orderUnit", "contentAmount", "contentMeasure", "lengthDisplay")
 
     /**
-     * One line from a line reader row: the reader's own fields, a missing or null value left out (iOS sends no key for
-     * a nil brand, code or notes). `lengthDisplay` is not sent: iOS shapes it in Swift (`formattedLengthSpecification`),
-     * the function renders the line from `orderUnit` / `contentAmount` / `contentMeasure` (known issue #300, P79 (c)).
+     * One line from a line reader row whose quantity fields are `materialSendLineQuantityFields`' ([MaterialRequestSender]),
+     * a missing or null value left out (iOS sends no key for a nil brand, code, notes or `lengthDisplay`).
      */
     fun line(row: JsonObject): JsonObject = JsonObject(LINE_KEYS.mapNotNull { key -> row[key]?.takeUnless { it is JsonNull }?.let { key to it } }.toMap())
 

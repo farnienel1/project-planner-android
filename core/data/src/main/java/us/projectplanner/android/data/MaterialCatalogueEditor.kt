@@ -1,19 +1,22 @@
 package us.projectplanner.android.data
 
+import java.util.UUID
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.LateServerAnswer
-import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canManageMaterialCatalogue
+import us.projectplanner.android.rulebook.materialCatalogueDuplicate
+import us.projectplanner.android.rulebook.materialCatalogueDuplicateMessage
 import us.projectplanner.android.rulebook.materialCatalogueItemFields
 import us.projectplanner.android.rulebook.materialCatalogueItemWriteFields
 import us.projectplanner.android.rulebook.materialContentError
@@ -22,7 +25,6 @@ import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.textConstant
-import java.util.UUID
 
 /**
  * A catalogue item as the editor sheet holds it (iOS `MaterialCatalogueEditorSheet`'s fields), as typed. Nothing here is
@@ -85,6 +87,12 @@ sealed interface CatalogueSave {
     /** The rulebook refused what was typed ([message]: `materialContentError`'s sentence). Nothing was written. */
     data class Invalid(val message: String) : CatalogueSave
 
+    /**
+     * The catalogue already has this material (`materialCatalogueDuplicate`). [message] is
+     * `materialCatalogueDuplicateMessage`, the question to ask before saving a second one. Nothing was written.
+     */
+    data class Duplicate(val message: String) : CatalogueSave
+
     /** `canManageMaterialCatalogue` says no for this person. Nothing was written. */
     data object NotAllowed : CatalogueSave
 
@@ -107,7 +115,12 @@ interface CatalogueEditing {
     val connection: StateFlow<Boolean>
     suspend fun mayManage(session: Session): Boolean?
     suspend fun blocked(): CatalogueSave?
-    suspend fun create(session: Session, input: CatalogueItemInput): CatalogueSave
+
+    /**
+     * [catalogue] is the catalogue as the server holds it ([fromServer]), or null when it did not load: nothing is added
+     * then. [addAnyway]: the person has answered [CatalogueSave.Duplicate]'s question with "Add anyway".
+     */
+    suspend fun create(session: Session, input: CatalogueItemInput, catalogue: List<JsonObject>?, addAnyway: Boolean = false): CatalogueSave
     suspend fun update(session: Session, id: String, input: CatalogueItemInput, opened: CatalogueItemInput): CatalogueSave
     suspend fun delete(session: Session, id: String): CatalogueSave
 }
@@ -135,7 +148,10 @@ interface CatalogueEditing {
  *   `attemptSave`). A catalogue item has no quantity, so `materialQuantityError` is not asked (iOS neither).
  * - **Remove**: one delete. The writer has no plain delete, so it is a transaction holding only that delete (iOS
  *   `DocumentReference.delete()`): it commits or fails, never half done.
- * - No duplicate warning on create (iOS `MaterialCatalogDuplicateDetection`, Swift only: web proposal P68, owner Q13).
+ * - **Duplicates**: a new item is saved only against the catalogue as the server holds it. One that did not load (still
+ *   loading, this phone's copy, a failed read) refuses with `MATERIAL_CATALOGUE_IMPORT_NOT_LOADED_MESSAGE`; one that has
+ *   this name and product code asks first (`materialCatalogueDuplicate`, RULEBOOK §28; iOS
+ *   `MaterialCatalogDuplicateDetection`, in Swift).
  *
  * @param online the phone's connection ([us.projectplanner.android.data.offline.Connectivity.isOnline]).
  */
@@ -165,9 +181,18 @@ class MaterialCatalogueEditor(
     }
 
     /** New item (iOS `MaterialCatalogStore.save(item, mode: .create)`). */
-    override suspend fun create(session: Session, input: CatalogueItemInput): CatalogueSave {
+    override suspend fun create(session: Session, input: CatalogueItemInput, catalogue: List<JsonObject>?, addAnyway: Boolean): CatalogueSave {
         gate(session)?.let { return it }
+        if (catalogue == null) return CatalogueSave.Failed(engine.textConstant(NOT_LOADED_MESSAGE) ?: return CatalogueSave.RulesUnavailable)
         invalid(input, opened = null)?.let { return it }
+        if (!addAnyway) {
+            val name = input.name.trim()
+            val code = input.productCode.trim()
+            val duplicate = engine.materialCatalogueDuplicate(name, code, catalogue) ?: return CatalogueSave.RulesUnavailable
+            if (duplicate.value != null) {
+                return CatalogueSave.Duplicate(engine.materialCatalogueDuplicateMessage(name, code) ?: return CatalogueSave.RulesUnavailable)
+            }
+        }
         val id = newId()
         val creator = session.uid to (creatorName(session) ?: return CatalogueSave.RulesUnavailable)
         val fields = engine.materialCatalogueItemFields(input.json(id, creator)) ?: return CatalogueSave.RulesUnavailable
@@ -277,6 +302,8 @@ class MaterialCatalogueEditor(
         const val OFFLINE_ACTION = "catalogue.save"
         private const val CREATED_AT = "createdAt"
         private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
+        /** The rulebook's words for a catalogue that could not be read, as the CSV upload shows them. */
+        private const val NOT_LOADED_MESSAGE = "MATERIAL_CATALOGUE_IMPORT_NOT_LOADED_MESSAGE"
         /** The writer's own fallback words when Firestore gives none ([FirestoreWriter]). */
         private const val RETRY_MESSAGE = "Please try again."
 

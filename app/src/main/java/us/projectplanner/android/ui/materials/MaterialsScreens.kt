@@ -140,16 +140,15 @@ fun JobMaterialsScreen(
             onAdd = c::openNew, onEdit = c::openEdit, onDelete = c::delete,
         )
     }
-    alert?.let { MaterialLineAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
+    alert?.let { MaterialLineAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert, onAddAnyway = c::addAnyway) }
 }
 
 /**
  * The page for one state, with no live data (tests). [onSend] opens the selected day's Send list (iOS
  * `AdminManagerMaterialsView` paper plane: staff outside operative mode, greyed out on a day with no lines); today it
  * offers "Send via WhatsApp" only. [onAdd] is iOS's "Add" on the day's header (both panels) and "Add material" on an
- * empty day (staff outside operative mode); [onEdit] a line's card and [onDelete] its long-press Delete, outside
- * operative mode only (iOS `AdminManagerMaterialsView` passes `canManage: true`; in operative mode iOS lets a person
- * change their own lines, decided in Swift: P340, known issue #240). Null leaves each out (tests).
+ * empty day (staff outside operative mode); [onEdit] a line's card and [onDelete] its long-press Delete, on the lines
+ * this person may change ([MaterialLineUi.mayManage]: in operative mode only their own). Null leaves each out (tests).
  */
 @Composable
 internal fun JobMaterialsContent(
@@ -263,8 +262,8 @@ internal fun JobMaterialsContent(
                     val opened = line.opened
                     MaterialLineCard(
                         line,
-                        onEdit = if (!m.operativeMode && onEdit != null && opened != null) { { onEdit(opened) } } else null,
-                        onDelete = if (!m.operativeMode && onDelete != null) { { onDelete(line.id) } } else null,
+                        onEdit = if (line.mayManage && onEdit != null && opened != null) { { onEdit(opened) } } else null,
+                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id) } } else null,
                     )
                 }
             }
@@ -512,6 +511,9 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
                 val count = if (send.itemCount == 1) stringResource(R.string.materials_history_one_item) else stringResource(R.string.materials_history_items, send.itemCount)
                 Text(stringResource(R.string.materials_history_sent_by, count, send.sentBy), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                 Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (open) Int.MAX_VALUE else 2, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
+                if (send.delivery.isNotEmpty()) {
+                    Text(stringResource(R.string.wholesaler_required_delivery, send.delivery), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("materialsHistory.send.${send.id}.required"))
+                }
                 if (!open && send.lines.isNotEmpty()) {
                     Text(send.lines.joinToString(" · ") { it.name }, fontSize = 12.sp, color = PPInk.Ink, maxLines = 2)
                 }
@@ -569,6 +571,7 @@ fun MaterialCatalogueScreen(
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val manage by viewModel.manage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
@@ -581,10 +584,10 @@ fun MaterialCatalogueScreen(
     } else {
         MaterialCatalogueContent(
             ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem,
-            manage = manage, onUploadDownload = onUploadDownload, onAdd = c::openNew, onRetryManage = viewModel::retryManage,
+            manage = manage, loaded = loaded, onUploadDownload = onUploadDownload, onAdd = c::openNew, onRetryManage = viewModel::retryManage,
         )
     }
-    alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
+    alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert, onAddAnyway = c::addAnyway) }
 }
 
 /**
@@ -599,6 +602,8 @@ internal fun MaterialCatalogueContent(
     onSearch: (String) -> Unit,
     onItem: (String) -> Unit,
     manage: CatalogueManage = CatalogueManage.ReadOnly,
+    /** The catalogue as the server holds it is here; "Add item" is off without it. */
+    loaded: Boolean = false,
     onUploadDownload: () -> Unit = {},
     onAdd: () -> Unit = {},
     onRetryManage: () -> Unit = {},
@@ -621,7 +626,7 @@ internal fun MaterialCatalogueContent(
             }
         },
     ) {
-        item { CatalogueActions(manage, onUploadDownload, onAdd, onRetryManage) }
+        item { CatalogueActions(manage, loaded, onUploadDownload, onAdd, onRetryManage) }
         item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onSearch) }
         stateItems(ui, "catalogue") { c ->
             val matches = c.matches

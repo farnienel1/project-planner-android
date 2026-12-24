@@ -12,7 +12,10 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,6 +33,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertBeside
@@ -98,6 +103,25 @@ class MaterialsContentTest {
         rule.onNodeWithTag("materials.day.2026-12-10").performClick()
         assertEquals(listOf(1, -1), weeks)
         assertEquals(listOf(3), picked)
+    }
+
+    /** #240: in operative mode a person edits and deletes their own lines, and nobody else's. */
+    @Test fun anOperativeChangesOnlyTheirOwnLines() {
+        val edited = mutableListOf<String>()
+        val deleted = mutableListOf<String>()
+        fun opened(id: String) = MaterialLineOpened(id, MaterialLineInput(name = "Glue", dayKey = "2026-12-08", quantity = "1"), null, null)
+        val ui = ready(lines = listOf(draft.copy(mayManage = true, opened = opened("m1")), ordered.copy(mayManage = false, opened = opened("m2"))), operative = true)
+        rule.setContent {
+            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onEdit = { edited += it.id }, onDelete = { deleted += it })
+        }
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1"))
+        rule.onNodeWithTag("materials.line.m1").performClick()
+        rule.onNodeWithTag("materials.line.m1").performTouchInput { longClick() }
+        rule.onNodeWithTag("materials.line.m1.delete").performClick()
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m2"))
+        rule.onNodeWithTag("materials.line.m2").assertHasNoClickAction()
+        assertEquals(listOf("m1"), edited)
+        assertEquals(listOf("m1"), deleted)
     }
 
     @Test fun theHistoryButtonOnlyWhenTheRulebookAllows() {
@@ -177,9 +201,10 @@ class MaterialsContentTest {
         val send = MaterialSendUi(
             id = "s1", isQuote = false, sentAt = "5 Dec 2026 at 09:00", itemCount = 1, sentBy = "Ada Admin",
             recipients = listOf(RecipientUi("Sam", "sam@cef.test", "CEF"), RecipientUi("Tia", "tia@x.test", null), RecipientUi("Uma", "uma@x.test", null)),
-            lines = listOf(SendLineUi("Twin & Earth", "2no 50m drums")),
+            lines = listOf(SendLineUi("Twin & Earth", "2no 50m drums")), delivery = "Monday 14 December at 08:00",
         )
         rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(true, listOf(send))), onBack = {}) }
+        rule.onNodeWithTag("materialsHistory.send.s1.required", useUnmergedTree = true).assertTextEquals("Required Monday 14 December at 08:00")
         rule.onNodeWithTag("materialsHistory.title").assertTextEquals("Quote & order history")
         rule.onNodeWithTag("materialsHistory.send.s1.kind", useUnmergedTree = true).assertTextEquals("ORDER")
         rule.onNodeWithText("1 item · sent by Ada Admin", useUnmergedTree = true).assertExists()
@@ -284,8 +309,9 @@ class MaterialsContentTest {
         rule.onNodeWithTag("wholesaler.name").assertTextEquals("acme electrical")
         // GroupTitle upper-cases its text.
         rule.onNodeWithText("CONTACTS · 3").assertIsDisplayed()
-        rule.onNodeWithTag("wholesaler.contact.c1.email", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("wholesaler.contact.c2.email", useUnmergedTree = true).assertDoesNotExist()
+        // Shown greyed out for a contact with no email, as iOS.
+        rule.onNodeWithTag("wholesaler.contact.c1.email", useUnmergedTree = true).assertIsEnabled()
+        rule.onNodeWithTag("wholesaler.contact.c2.email", useUnmergedTree = true).assertIsNotEnabled()
         rule.onNodeWithTag("wholesaler.page").performScrollToNode(hasTestTag("wholesaler.account"))
         rule.onNodeWithText("AC-1", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("1 High St, Leeds", useUnmergedTree = true).assertExists()
