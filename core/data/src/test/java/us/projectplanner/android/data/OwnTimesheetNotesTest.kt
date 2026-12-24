@@ -19,7 +19,7 @@ import org.junit.Test
 class OwnTimesheetNotesTest {
     private val none = JsonObject(emptyMap())
     private val session = Session("u1", "sam@example.test", "org1", "Acme", "Europe/London", "operative", none, none)
-    private val request = OwnEntriesRequest("sheet1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", selfSigned = false)
+    private val request = OwnEntriesRequest("sheet1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", selfSigned = false, shown = null)
     private val key = OwnTimesheetNotes.key(session, request)
     private fun note(stored: String, open: Boolean = true) = OwnNote(request, stored, open)
 

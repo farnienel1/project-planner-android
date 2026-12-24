@@ -185,12 +185,20 @@ sealed interface ReviewerUndoAction {
     data class Refuse(override val key: String, override val booking: ReviewedBooking, val message: String) : ReviewerUndoAction
 }
 
+/**
+ * A price work or expense entry whose own decision goes back too (1.173.0): the one at [index] of the stored [list], with only the
+ * values of [set] (`managerDecision`, `managerRevisedAmount`) replaced.
+ */
+data class ReviewerUndoEntry(val list: String, val index: Int, val set: JsonObject)
+
 /** `timesheetReviewerUndoPlan`'s answer. */
 data class ReviewerUndoPlan(
     val actions: List<ReviewerUndoAction>,
-    /** The price work and expense decisions to put back, as dotted fields of the sheet, and the ones to remove. */
+    /** The price work and expense decisions to put back, as dotted fields of the sheet, and the ones to remove, or the whole `extraEntryReviews`. */
     val reviewSet: JsonObject,
     val reviewRemove: List<String>,
+    /** The same decisions as the entries themselves keep them: written with the ones above, or a decline that was undone still pays £0. */
+    val entries: List<ReviewerUndoEntry>,
     /** The `reviewerBookingEdits` records of those decisions and of the restored bookings. */
     val removeRecordKeys: List<String>,
     val refusedCount: Int,
@@ -229,6 +237,14 @@ suspend fun RulebookEngine.timesheetReviewerUndoPlan(sheet: JsonObject, bookings
         },
         reviewSet = reviews["set"] as? JsonObject ?: return null,
         reviewRemove = reviews["remove"].names() ?: return null,
+        entries = (answer["entries"] as? JsonArray ?: return null).map { raw ->
+            val row = raw as? JsonObject ?: return null
+            ReviewerUndoEntry(
+                row["list"].words() ?: return null,
+                (row["index"] as? JsonPrimitive)?.takeUnless { it.isString }?.let { it.intOrNull ?: it.doubleOrNull?.toInt() } ?: return null,
+                row["set"] as? JsonObject ?: return null,
+            )
+        },
         removeRecordKeys = answer["removeRecordKeys"].names() ?: return null,
         refusedCount = (answer["refusedCount"] as? JsonPrimitive)?.takeUnless { it.isString }?.let { it.intOrNull ?: it.doubleOrNull?.toInt() } ?: return null,
     )

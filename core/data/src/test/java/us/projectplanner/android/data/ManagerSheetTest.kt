@@ -116,7 +116,7 @@ class ManagerSheetTest {
         documentId: String = "timesheet_u1_1", context: SheetReviewContext? = null,
     ): ManagerSheet? {
         val loaded = JsonObject(stored + mapOf("exportedAtStored" to (stored["exported"] ?: flag(false))) + listOfNotNull(late?.let { "lateExtras" to Json.parseToJsonElement(it) }))
-        val request = ManagerSheetRequest(documentId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, who, "2026-12-01T09:00:00.000Z")
+        val request = ManagerSheetRequest(documentId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, who, shown = json("""{"operativeSignedAt":"2026-12-01T09:00:00.000Z"}"""))
         return ManagerSheetBuilder(CannedEngine(rules), "Europe/London", "GBP").build(request, stored, stored, loaded, pat, isRevision, context)
     }
 

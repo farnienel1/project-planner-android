@@ -345,6 +345,17 @@ data class SheetReview(
     val heldForBookingCheck: Boolean = false,
     /** ✓ ✕ ⚙ on an entry its person changed after it was declined ([SheetEntry.declinedWaiting]), on a self-signed sheet. */
     val declinedOpen: Boolean = false,
+    /** What ✓ ✕ ⚙ save on a page without the labour ([SheetDetail.manager] null); null: nothing can be decided there. */
+    val request: EntryReviewRequest? = null,
+)
+
+/** The sheet as this page shows it to its reviewer, which their saves are made on ([ManagerSheetRequest.shown]); null: they save nothing here. */
+val SheetDetail.shownToReviewer: JsonObject? get() = manager?.request?.shown ?: review?.request?.shown
+
+/** This page with the reviewer's saves made on [shown], the sheet as it was when they opened what they press Save in. */
+fun SheetDetail.savingOn(shown: JsonObject?): SheetDetail = if (shown == null) this else copy(
+    manager = manager?.let { it.copy(request = it.request.copy(shown = shown)) },
+    review = review?.let { it.copy(request = it.request?.copy(shown = shown)) },
 )
 
 /** What a reviewer may press on one price work or expense entry. */
@@ -1836,17 +1847,19 @@ class PayData(
                 inputs = labourRead.inputs,
             )
             val loaded = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
+            // What a save is compared with (`timesheetSavePlan`): null says nothing was stored when this page read it.
+            val shown = loaded.takeIf { rows.documents.isNotEmpty() }
             // iOS `requiresLineManagerCounterSign`: a note to the person who counter-signs.
             if (sheetStart != null && sheetEnd != null && !who.subjectSelfSigned) {
                 val frozen = engine.timesheetSignaturesFrozen(loaded) ?: return unavailable
                 val open = !frozen && engine.timesheetPersonMaySign(loaded) ?: return unavailable
-                note = OwnNote(OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, selfSigned = false), loaded.text("managerNote").orEmpty(), open)
+                note = OwnNote(OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, selfSigned = false, shown = shown), loaded.text("managerNote").orEmpty(), open)
             }
             // Without the pay run or the currency nothing may be changed yet: the card above says it is still loading.
             if (sheetStart != null && sheetEnd != null && b.currency != null) {
                 fun approverRow(row: JsonObject) = JsonObject(row + ("organizationId" to JsonPrimitive(orgId)))
                 ownEntries = OwnSheetEntriesBuilder(engine, zone).build(
-                    OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, who.subjectSelfSigned),
+                    OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, who.subjectSelfSigned, shown),
                     loaded,
                     OwnEntryFormData(
                         person = approverRow(labourRead.inputs.person),
@@ -1864,7 +1877,7 @@ class PayData(
             val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return unavailable
             val loaded = engine.timesheetLoadedSheet(data, documentId, zone, owners, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
             ManagerSheetBuilder(engine, zone, managerCurrency).build(
-                ManagerSheetRequest(documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, inputs, who, loaded.text("operativeSignedAt")),
+                ManagerSheetRequest(documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, inputs, who, shown = loaded),
                 stored = data,
                 sheet = JsonObject(data + listOf("priceWorkEntries", "expenseEntries").mapNotNull { name -> entries[name]?.let { name to it } }),
                 loaded = loaded,
@@ -1874,6 +1887,13 @@ class PayData(
                 ) ?: return unavailable,
                 context = context,
             ) ?: return unavailable
+        }
+        val entryReview = if (manager != null || review?.canDecide != true || person == null || sheetStart == null || sheetEnd == null) null else {
+            val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return unavailable
+            EntryReviewRequest(
+                documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, who,
+                shown = engine.timesheetLoadedSheet(data, documentId, zone, owners, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable,
+            )
         }
         val waitsForPerson = (labour as? SheetLabour.Ready)?.mustSignAgain == true || manager?.waitingForPerson == true
         val signAgain = if (waitsForPerson) engine.textConstant("SIGNED_TIMESHEET_CHANGED_STATUS") ?: return unavailable else null
@@ -1902,7 +1922,7 @@ class PayData(
                 total = total,
                 managerNote = data.text("managerNote")?.takeIf(String::isNotBlank),
                 // The bookings are checked here, so nothing is held back for them any more (P232).
-                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false, declinedOpen = manager.declinedOpen) else review,
+                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false, declinedOpen = manager.declinedOpen) else review?.copy(request = entryReview),
                 operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
                 labour = labour,

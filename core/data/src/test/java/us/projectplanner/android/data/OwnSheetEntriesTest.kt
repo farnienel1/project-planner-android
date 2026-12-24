@@ -17,7 +17,7 @@ import us.projectplanner.android.data.write.CannedEngine
 /** What the person may change on their own sheet ([OwnSheetEntriesBuilder]) from canned rulebook answers. */
 class OwnSheetEntriesTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
-    private val request = OwnEntriesRequest("timesheet_u1_1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", selfSigned = false)
+    private val request = OwnEntriesRequest("timesheet_u1_1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", selfSigned = false, shown = null)
     private val form = OwnEntryFormData(json("""{"id":"u1"}"""), emptyList(), emptyList(), "2026-11-20")
 
     private val sheet = json(

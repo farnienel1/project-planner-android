@@ -53060,6 +53060,10 @@
               "reviewedByUserId": "m1",
               "reviewedAtMs": 1796061600000
             },
+            "beforeEntry": {
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            },
             "editedBy": "m1",
             "forSignedAtMs": 1796058000250,
             "forManagerSignedAtMs": 1796061600000
@@ -53068,6 +53072,10 @@
             "kind": "extraReview",
             "entryId": "EXP-1",
             "before": null,
+            "beforeEntry": {
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            },
             "editedBy": "m1",
             "forSignedAtMs": 1796058000250,
             "forManagerSignedAtMs": 1796061600000
@@ -57868,6 +57876,10 @@
             "kind": "extraReview",
             "entryId": "EXP-1",
             "before": null,
+            "beforeEntry": {
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            },
             "editedBy": "m1",
             "forSignedAtMs": 0,
             "forManagerSignedAtMs": 0,
@@ -139288,6 +139300,756 @@
           "waits": false
         }
       ]
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "approved, declined while making changes: both go back",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E0",
+              "title": "Fuel E0",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 7,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E0.jpg",
+                  "name": "E0.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": {
+                "decision": "approved",
+                "revisedAmount": null,
+                "reviewedAmount": 12.5,
+                "reviewedByUserId": "BOSS",
+                "reviewedAtMs": 1797076800000
+              },
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000,
+              "beforeEntry": {
+                "managerDecision": "approved",
+                "managerRevisedAmount": null
+              }
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {
+            "extraEntryReviews.E1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "remove": []
+        },
+        "entries": [
+          {
+            "list": "expenseEntries",
+            "index": 1,
+            "id": "E1",
+            "set": {
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "recorded before 1.173.0: the entry gets the decision of the review it replaced",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E0",
+              "title": "Fuel E0",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 7,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E0.jpg",
+                  "name": "E0.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": {
+                "decision": "edited",
+                "revisedAmount": 9,
+                "reviewedAmount": 12.5,
+                "reviewedByUserId": "BOSS",
+                "reviewedAtMs": 1797076800000
+              },
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {
+            "extraEntryReviews.E1": {
+              "decision": "edited",
+              "revisedAmount": 9,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "remove": []
+        },
+        "entries": [
+          {
+            "list": "expenseEntries",
+            "index": 1,
+            "id": "E1",
+            "set": {
+              "managerDecision": "edited",
+              "managerRevisedAmount": 9
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "price work cut to 5, no review before: the entry alone",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 100,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 5
+            }
+          ],
+          "extraEntryReviews": {
+            "P1": {
+              "decision": "edited",
+              "revisedAmount": 5,
+              "reviewedAmount": 100,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__p1": {
+              "kind": "extraReview",
+              "entryId": "P1",
+              "before": null,
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000,
+              "beforeEntry": {
+                "managerDecision": "approved",
+                "managerRevisedAmount": null
+              }
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {},
+          "remove": [
+            "extraEntryReviews.P1"
+          ]
+        },
+        "entries": [
+          {
+            "list": "priceWorkEntries",
+            "index": 0,
+            "id": "P1",
+            "set": {
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__p1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "no review and no entry decision known: the entry stays",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E0",
+              "title": "Fuel E0",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 7,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E0.jpg",
+                  "name": "E0.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": null,
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {},
+          "remove": [
+            "extraEntryReviews.E1"
+          ]
+        },
+        "entries": [],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "the sheet had no reviews before: it has none after",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": null,
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000,
+              "beforeReviews": false,
+              "beforeEntry": {
+                "managerDecision": "edited",
+                "managerRevisedAmount": 20
+              }
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {},
+          "remove": [
+            "extraEntryReviews"
+          ]
+        },
+        "entries": [
+          {
+            "list": "expenseEntries",
+            "index": 0,
+            "id": "E1",
+            "set": {
+              "managerDecision": "edited",
+              "managerRevisedAmount": 20
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "the entry is no longer on the sheet: only its review",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": {
+                "decision": "approved",
+                "revisedAmount": null,
+                "reviewedAmount": 12.5,
+                "reviewedByUserId": "BOSS",
+                "reviewedAtMs": 1797076800000
+              },
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {
+            "extraEntryReviews.E1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "remove": []
+        },
+        "entries": [],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerReviewRecord",
+      "name": "a decision changed while making changes: the review and the entry’s own decision are kept",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 9
+            }
+          ]
+        },
+        "entryId": "E1",
+        "before": {
+          "decision": "edited",
+          "revisedAmount": 9,
+          "reviewedAmount": 12.5,
+          "reviewedByUserId": "BOSS",
+          "reviewedAtMs": 1797076800000
+        },
+        "editedBy": "BOSS",
+        "makingChanges": true,
+        "after": {
+          "decision": "declined",
+          "revisedAmount": null,
+          "reviewedAmount": 12.5,
+          "reviewedByUserId": "BOSS",
+          "reviewedAtMs": 1797076800000
+        }
+      },
+      "expected": {
+        "key": "review__extra__e1",
+        "value": {
+          "kind": "extraReview",
+          "entryId": "E1",
+          "before": {
+            "decision": "edited",
+            "revisedAmount": 9,
+            "reviewedAmount": 12.5,
+            "reviewedByUserId": "BOSS",
+            "reviewedAtMs": 1797076800000
+          },
+          "beforeEntry": {
+            "managerDecision": "edited",
+            "managerRevisedAmount": 9
+          },
+          "beforeReviews": false,
+          "editedBy": "BOSS",
+          "forSignedAtMs": 1796990400000,
+          "forManagerSignedAtMs": 1797076800000
+        }
+      }
+    },
+    {
+      "function": "timesheetReviewerReviewRecord",
+      "name": "an entry stored without an id, on a sheet without reviews",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "title": "Fuel ",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/.jpg",
+                  "name": ".jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ]
+        },
+        "sheetDocId": "timesheet_SAM_1796083200",
+        "entryId": "9EF45D01-570A-8343-9600-CAFB9454FCF1",
+        "before": null,
+        "editedBy": "BOSS",
+        "makingChanges": true,
+        "after": {
+          "decision": "declined",
+          "revisedAmount": null,
+          "reviewedAmount": 12.5,
+          "reviewedByUserId": "BOSS",
+          "reviewedAtMs": 1797076800000
+        }
+      },
+      "expected": {
+        "key": "review__extra__9ef45d01-570a-8343-9600-cafb9454fcf1",
+        "value": {
+          "kind": "extraReview",
+          "entryId": "9EF45D01-570A-8343-9600-CAFB9454FCF1",
+          "before": null,
+          "beforeEntry": {
+            "managerDecision": "approved",
+            "managerRevisedAmount": null
+          },
+          "beforeReviews": false,
+          "editedBy": "BOSS",
+          "forSignedAtMs": 1796990400000,
+          "forManagerSignedAtMs": 1797076800000
+        }
+      }
     },
     {
       "function": "timesheetEmptyFields",

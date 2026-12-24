@@ -30,7 +30,7 @@ import us.projectplanner.android.ui.showUnderEachCondition
 class OwnNoteContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val request = OwnEntriesRequest("sheet1", "sam", listOf("sam"), "2026-12-01", "2026-12-15", selfSigned = false)
+    private val request = OwnEntriesRequest("sheet1", "sam", listOf("sam"), "2026-12-01", "2026-12-15", selfSigned = false, shown = null)
     private fun box() = rule.onNodeWithTag("pay.sheet.note.text")
     private fun none(tag: String) = assertEquals(tag, 0, rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size)
 

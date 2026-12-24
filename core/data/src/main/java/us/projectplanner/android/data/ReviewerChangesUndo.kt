@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
@@ -19,6 +20,7 @@ import us.projectplanner.android.rulebook.ReviewedBooking
 import us.projectplanner.android.rulebook.ReviewerSessionRecord
 import us.projectplanner.android.rulebook.ReviewerUndoAction
 import us.projectplanner.android.rulebook.ReviewerUndoBooking
+import us.projectplanner.android.rulebook.ReviewerUndoEntry
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingTombstonePath
@@ -46,7 +48,8 @@ sealed interface ReviewerUndoOutcome {
  * - a changed booking gets its old hours back, and its record leaves the sheet, in one commit;
  * - a removed booking is made again under a new id (the old one stays deleted, RULEBOOK §2), with the two records that keep the
  *   sheet from reading as changed (`timesheetReviewerRestoredRecords`). Somebody who may not book the job is refused it;
- * - the decisions on price work and expenses go back in one last commit.
+ * - the decisions on price work and expenses go back in one last commit, in the reviews and on the entries themselves (1.173.0,
+ *   P785): an entry's own lower decision wins, so one that kept its decline would still pay £0.
  *
  * Online only.
  */
@@ -157,15 +160,23 @@ class ReviewerChangesUndo(
         }
     }
 
-    /** The decisions on price work and expenses, and the records of them, from the sheet read again. */
+    /** The decisions on price work and expenses, where the reviews and where the entries keep them, and the records of them, from the sheet read again. */
     private suspend fun TransactionWriter.undoDecisions(session: Session, sheetPath: String) {
         val sheet = read(sheetPath) ?: return
         val plan = engine.timesheetReviewerUndoPlan(sheet, emptyList(), session.timeZone) ?: noAnswer()
         // A booking's record stays while its booking could not be put back.
         val records = plan.removeRecordKeys.filter { key -> plan.actions.none { it.key == key } }.map { "$REVIEWER_BOOKING_EDITS.$it" }
-        if (plan.reviewSet.isEmpty() && plan.reviewRemove.isEmpty() && records.isEmpty()) return
-        val (set, tokens) = StoredRows.tokenized(plan.reviewSet) { seconds, nanos -> timestamp(seconds, nanos) }
+        val fields = JsonObject(plan.reviewSet + (putBack(sheet, plan.entries) ?: noAnswer()))
+        if (fields.isEmpty() && plan.reviewRemove.isEmpty() && records.isEmpty()) return
+        val (set, tokens) = StoredRows.tokenized(fields) { seconds, nanos -> timestamp(seconds, nanos) }
         update(sheetPath, RulebookWrite(set as JsonObject, plan.reviewRemove + records), withMetadata = true, tokens = tokens)
+    }
+
+    /** The lists [entries] name, as the [sheet] stores them, with only those entries' own decisions replaced; null when one names no stored entry. */
+    private fun putBack(sheet: JsonObject, entries: List<ReviewerUndoEntry>): Map<String, JsonArray>? = entries.groupBy { it.list }.mapValues { (list, back) ->
+        val rows = (sheet[list] as? JsonArray ?: return null).toMutableList()
+        for (entry in back) rows[entry.index] = JsonObject((rows.getOrNull(entry.index) as? JsonObject ?: return null) + entry.set)
+        JsonArray(rows)
     }
 
     private suspend fun failed(failure: TransactionResult.Failed): ReviewerUndoOutcome = ReviewerUndoOutcome.Stopped(

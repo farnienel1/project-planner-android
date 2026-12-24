@@ -199,7 +199,7 @@ class OwnSheetCardsTest {
 
     private val request = ManagerSheetRequest(
         "sheet1", "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30",
-        inputs.copy(person = json("""{"id":"u1","email":"sam@example.test","formerUserIds":["u1-invite"]}""")), SheetReviewer(reviewer = true, subjectSelfSigned = false), null,
+        inputs.copy(person = json("""{"id":"u1","email":"sam@example.test","formerUserIds":["u1-invite"]}""")), SheetReviewer(reviewer = true, subjectSelfSigned = false), shown = JsonObject(emptyMap()),
     )
     private val reviewed = page.copy(labour = null, cardsInput = null, manager = ManagerSheet(
         wait = null, lines = emptyList(), totals = null, notices = emptyList(), canReview = true, lateExtras = emptyList(), lateExtrasNote = null,

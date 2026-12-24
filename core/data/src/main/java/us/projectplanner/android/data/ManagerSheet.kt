@@ -62,7 +62,7 @@ import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotals
 import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 
-/** The sheet a reviewer decides on or signs off, and the inputs its figures came from. The sheet itself is read fresh by the saver. */
+/** The sheet a reviewer decides on or signs off, and the inputs its figures came from. The stored sheet is read fresh by the saver. */
 data class ManagerSheetRequest(
     val documentId: String,
     /** The person whose sheet it is (their users id). */
@@ -73,8 +73,11 @@ data class ManagerSheetRequest(
     val endDayKey: String,
     val inputs: OwnLabourInputs,
     val who: SheetReviewer,
-    /** The person's signature on the page (`timesheetLoadedSheet`'s `operativeSignedAt`): a sign-off stands only beside this one. */
-    val shownPersonSignedAt: String?,
+    /**
+     * The sheet as the page showed it (`timesheetLoadedSheet`): a save is made on this one, and the rulebook compares it with
+     * what is stored, so nothing another device stored since is lost or paid unseen (`timesheetSavePlan`, RULEBOOK §8 1.171.0).
+     */
+    val shown: JsonObject,
     /** The sign-off ([ManagerCorrection.signedOff]) the reviewer pressed Make changes on ([ReviewStanding.reopenable]); null: not pressed. */
     val makingChangesOn: String? = null,
 )

@@ -42,7 +42,7 @@ class TimesheetRevisionsTest {
         operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = JsonObject(emptyMap()),
         bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
     )
-    private val exported = ManagerSheetRequest(exportedId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), null)
+    private val exported = ManagerSheetRequest(exportedId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), shown = JsonObject(emptyMap()))
     private val draft = exported.copy(documentId = draftId)
 
     private val monday = """{"seconds":1794787200,"nanoseconds":123456789}"""
@@ -79,7 +79,7 @@ class TimesheetRevisionsTest {
             "TIMESHEET_REVIEWER_UNDO_NOT_ALLOWED_MESSAGE" to { _ -> JsonPrimitive("You can't book this job.") },
             "TIMESHEET_REVIEW_BOOKING_REFUSED_MESSAGE" to { _ -> JsonPrimitive("You can't change this booking.") },
             "timesheetReviewerSessionRecords" to { _ -> JsonArray(emptyList()) },
-            "timesheetReviewerUndoPlan" to { _ -> json("""{"actions":[],"reviews":{"set":{},"remove":[]},"removeRecordKeys":[],"changeCount":0,"refusedCount":0}""") },
+            "timesheetReviewerUndoPlan" to { _ -> json("""{"actions":[],"reviews":{"set":{},"remove":[]},"entries":[],"removeRecordKeys":[],"changeCount":0,"refusedCount":0}""") },
         ) + mapOf(*changes).mapValues { (_, answer) -> { _: JsonArray -> answer } }
     ).mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
 
@@ -170,7 +170,7 @@ class TimesheetRevisionsTest {
         val record = json("""{"key":"bookings__b1","kind":"booking","value":{"bookingId":"b1","collection":"bookings","deleted":false}}""")
         val plan = json(
             """{"actions":[{"kind":"refuse","key":"bookings__b1","collection":"bookings","bookingId":"b1","message":"It was changed again."}],
-                "reviews":{"set":{},"remove":[]},"removeRecordKeys":[],"changeCount":1,"refusedCount":1}""",
+                "reviews":{"set":{},"remove":[]},"entries":[],"removeRecordKeys":[],"changeCount":1,"refusedCount":1}""",
         )
         val (revisions, sink) = rig(rules(
             "timesheetReviewerSessionRecords" to JsonArray(listOf(record)), "timesheetReviewerUndoPlan" to plan, "bookingTombstonePath" to JsonPrimitive("$org/deletedBookings/b1"),

@@ -220,7 +220,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val asking by refresher.refreshing.collectAsStateWithLifecycle()
             // The days too: after a change of schedule, two pay runs with the same first day share a sheet's id.
             val (start, end) = page.arg("start") to page.arg("end")
-            val read by vm.state("sheet|$doc|$person|$start|$end") { it.sheet(doc, person, start, end) }.collectAsStateWithLifecycle()
+            val read by vm.sheet(doc, person, start, end).collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
@@ -269,15 +269,15 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     ui = review.forSheet(doc),
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
                     editing = editing,
-                    onEditing = { editing = it },
-                    onEditAmount = { entry, text, onSaved -> (state as? PageState.Ready)?.value?.let { vm.editAmount(it, person, entry, text, onSaved) } },
+                    onEditing = { if (it != null) vm.reviewOpened(doc); editing = it },
+                    onEditAmount = vm::editAmount,
                 ),
                 manager = ManagerReviewActions(
                     signOpen = managerSignOpen,
-                    onSignOpen = { managerSignOpen = it },
+                    onSignOpen = { if (it) vm.reviewOpened(doc); managerSignOpen = it },
                     editing = editing,
-                    onEditing = { editing = it },
-                    onSave = { request, key, action, onSaved -> vm.managerSave(request, key, action, onSaved) },
+                    onEditing = { if (it != null) vm.reviewOpened(doc); editing = it },
+                    onSave = vm::managerSave,
                     removal = removal.forSheet(doc),
                     onAskRemoval = vm::askRemoval,
                     onRemove = vm::removeBooking,

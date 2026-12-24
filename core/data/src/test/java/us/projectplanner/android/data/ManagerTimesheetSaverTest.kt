@@ -156,10 +156,12 @@ class ManagerTimesheetSaverTest {
         return Rig(ManagerTimesheetSaver(engine, writer, OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined), told, nowMs = { now }), sink, told)
     }
 
-    private fun request(inputs: OwnLabourInputs = this.inputs, who: SheetReviewer = SheetReviewer(reviewer = true, subjectSelfSigned = false)) =
-        ManagerSheetRequest(docId, "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30", inputs, who, personSignedAt)
+    private fun request(
+        inputs: OwnLabourInputs = this.inputs, who: SheetReviewer = SheetReviewer(reviewer = true, subjectSelfSigned = false), shown: JsonObject = loaded(sheet),
+    ) = ManagerSheetRequest(docId, "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30", inputs, who, shown)
 
-    private suspend fun Rig.save(action: ManagerAction, request: ManagerSheetRequest = request()) = saver.save(session, request, action)
+    /** From a page that shows what is stored, unless [request] says another. */
+    private suspend fun Rig.save(action: ManagerAction, request: ManagerSheetRequest = request(shown = loaded(sink.docs[path] ?: sheet))) = saver.save(session, request, action)
 
     private fun input(name: String) = asked.getValue(name).last()[0].jsonObject
     private val sign = ManagerAction.SignOff("bmV3")
@@ -205,6 +207,65 @@ class ManagerTimesheetSaverTest {
         assertEquals(listOf(told), r.told.sheets)
     }
 
+    private val everyAction = listOf(
+        sign, ManagerAction.ApproveLine("op-b9-normal"), approve, ManagerAction.Decide(TimesheetAmountEditLists.PRICE_WORK, "p1", TimesheetEntryDecisions.DECLINED), ManagerAction.Amount(expenses, "e1", "10"),
+    )
+
+    /** What another device stored since the page was drawn: Sam's new expense, another amount on the first one, a note. */
+    private val changedSince = JsonObject(sheet + mapOf(
+        "managerNote" to JsonPrimitive("Late on Monday"),
+        "expenseEntries" to list("""[{"id":"e1","amount":99,"managerDecision":"pending","managerRevisedAmount":null},{"id":"e2","amount":40,"managerDecision":"pending","managerRevisedAmount":null}]"""),
+    ))
+
+    /**
+     * RULEBOOK §8 1.171.0 (known issues #641 (5), #152 (9)): the change is made on the sheet as the page showed it, and the plan
+     * is given that one beside the stored one. Failed before: every action but the signature was made on, and compared with,
+     * the sheet as just read, so the rule could not tell what the reviewer had not seen.
+     */
+    @Test fun theSheetOnThePageIsWhatTheSaveIsComparedWith() = runTest {
+        val page = loaded(sheet)
+        for (action in everyAction) {
+            val r = rig(stored = changedSince)
+            assertEquals("$action", ManagerSaveOutcome.Saved, r.save(action, request(shown = page)))
+            val asPlan = input("timesheetSavePlan")
+            assertEquals("$action", changedSince, asPlan["stored"])
+            assertEquals("$action", page, asPlan["loaded"])
+            val next = asPlan["next"]!!.jsonObject
+            if (action is ManagerAction.Amount) assertEquals("$action", page, input("timesheetReviewAmountEdit")["sheet"])
+            else {
+                assertFalse("$action: the plan puts back what the page never had", "managerNote" in next)
+                assertEquals("$action", listOf(JsonPrimitive(12.5)), next["expenseEntries"]!!.jsonArray.map { it.jsonObject["amount"] })
+            }
+            assertEquals("$action: what may be done is asked of the sheet as it is now", loaded(changedSince), input("signedTimesheetChangeForPeriod")["sheet"])
+        }
+    }
+
+    /** `timesheetSavePlan` refuses what would pay for something unseen: its words, nothing written, nobody told. */
+    @Test fun aRefusalFromTheRulesIsShownAndNothingIsWritten() = runTest {
+        val words = "This timesheet changed after you opened it, so nothing was saved."
+        for (action in everyAction) {
+            val r = rig(answers("timesheetSavePlan" to plan("{}", action = "refused", refusal = "\"$words\"")), stored = changedSince)
+            assertEquals("$action", ManagerSaveOutcome.Changed(words), r.save(action, request()))
+            r.nothingHappened()
+        }
+        // A refusal without its words is no answer.
+        val silent = rig(answers("timesheetSavePlan" to plan("{}", action = "refused")))
+        assertEquals(ManagerSaveOutcome.RulesUnavailable, silent.save(approve))
+        silent.nothingHappened()
+    }
+
+    /** The decision was saved but its answer was lost, and Firestore ran the transaction again: the plan finds it there, and it is this press's own. */
+    @Test fun aDecisionWhoseReplyWasLostIsSaved() = runTest {
+        var runs = 0
+        val r = rig(answers() + ("timesheetSavePlan" to { _: JsonArray -> if (++runs == 1) reviewPlan else plan("{}", action = "none") }), through = { s ->
+            object : WriteSink by s {
+                override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = s.runTransaction(body) { s.runTransaction(body, onComplete) }
+            }
+        })
+        assertEquals("the page has this to show", ManagerSaveOutcome.Saved, r.save(approve))
+        assertEquals("written once", 2 to 1, r.sink.transactionRuns to r.sink.committedUpdates.size)
+    }
+
     @Test fun nothingIsSignedOffWhileSomethingWaitsForADecision() = runTest {
         for (waiting in listOf("timesheetTotals" to json("""{"pendingEntries":1}"""), "timesheetLateExtrasSummary" to json("""{"pending":2}"""))) {
             val r = rig(answers(waiting))
@@ -218,7 +279,7 @@ class ManagerTimesheetSaverTest {
     @Test fun aSignOffBesideANewerSignatureIsRefused() = runTest {
         val newer = JsonObject(sheet + ("operativeSignedAt" to JsonPrimitive("2026-12-02T09:00:00.000Z")))
         val r = rig(answers("timesheetSavePlan" to plan("{}", action = "refused", refusal = "\"Sam signed again.\"")), stored = newer)
-        assertEquals(ManagerSaveOutcome.Refused("Sam signed again."), r.save(sign))
+        assertEquals(ManagerSaveOutcome.Changed("Sam signed again."), r.save(sign, request()))
         val asPlan = input("timesheetSavePlan")
         assertEquals(newer, asPlan["stored"])
         assertEquals("both signatures are given to the rule", JsonPrimitive(personSignedAt), asPlan["loaded"]!!.jsonObject["operativeSignedAt"])
@@ -319,9 +380,9 @@ class ManagerTimesheetSaverTest {
         assertEquals(JsonPrimitive("declined"), input("timesheetSavePlan")["next"]!!.jsonObject["priceWorkEntries"]!!.jsonArray[0].jsonObject["managerDecision"])
         // Deleted meanwhile.
         assertEquals(ManagerSaveOutcome.Gone("This was deleted on another device."), rig().save(ManagerAction.Decide(expenses, "e2", TimesheetEntryDecisions.APPROVED)))
-        // Already decided that way: nothing to write.
+        // Already decided that way: nothing to write, and the page has nothing new to wait for.
         val same = rig(answers("timesheetSavePlan" to plan("{}", action = "none")))
-        assertEquals(ManagerSaveOutcome.Saved, same.save(approve))
+        assertEquals(ManagerSaveOutcome.AlreadySaved, same.save(approve))
         same.nothingHappened()
     }
 
@@ -341,7 +402,7 @@ class ManagerTimesheetSaverTest {
         val signOff = "2026-11-30T00:53:20.000Z"
         val read = "timesheetLoadedSheet" to { a: JsonArray -> JsonObject(loaded(a[0].jsonObject) + ("managerSignedAt" to JsonPrimitive(signOff))) }
         val rules = answers("timesheetMakeChangesAction" to JsonPrimitive("reopenReview")) + read
-        val making = request().copy(makingChangesOn = signOff)
+        val making = request(shown = loaded(signedOff)).copy(makingChangesOn = signOff)
         for (action in listOf(ManagerAction.Decide(expenses, "e1", TimesheetEntryDecisions.DECLINED), ManagerAction.Amount(expenses, "e1", "10"))) {
             val r = rig(rules, stored = signedOff)
             assertEquals(ManagerSaveOutcome.Saved, r.save(action, making))
@@ -354,7 +415,7 @@ class ManagerTimesheetSaverTest {
             r.nothingHappened()
         }
         // Not pressed, pressed on an earlier sign-off, or the sheet no longer offers it (exported meanwhile).
-        val earlier = request().copy(makingChangesOn = "2026-11-29T00:53:20.000Z")
+        val earlier = request(shown = loaded(signedOff)).copy(makingChangesOn = "2026-11-29T00:53:20.000Z")
         for ((r, request) in listOf(rig(rules, stored = signedOff) to request(), rig(rules, stored = signedOff) to earlier, rig(answers() + read, stored = signedOff) to making)) {
             assertEquals(ManagerSaveOutcome.NotNow, r.save(ManagerAction.Decide(expenses, "e1", TimesheetEntryDecisions.DECLINED), request))
             r.nothingHappened()
@@ -363,8 +424,8 @@ class ManagerTimesheetSaverTest {
 
     /** RULEBOOK §8 1.167.0: nobody counter-signs a self-signed sheet, so what its person changed after a decline is decided here. */
     @Test fun aDeclinedEntryItsOwnerChangedIsDecidedOnASelfSignedSheet() = runTest {
-        val own = request(who = SheetReviewer(reviewer = true, subjectSelfSigned = true))
         val waiting = JsonObject(sheet + ("expenseEntries" to list("""[{"id":"e1","amount":12.5,"managerDecision":"pending","managerRevisedAmount":0}]""")))
+        val own = request(who = SheetReviewer(reviewer = true, subjectSelfSigned = true), shown = loaded(waiting))
         assertEquals(ManagerSaveOutcome.Saved, rig(stored = waiting).save(approve, own))
         for (stored in listOf(sheet, JsonObject(waiting + ("exportedAt" to JsonPrimitive(1))))) {
             val r = rig(stored = stored)
