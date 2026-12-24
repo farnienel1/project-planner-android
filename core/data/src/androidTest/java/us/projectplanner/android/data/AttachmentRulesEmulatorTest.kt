@@ -194,7 +194,7 @@ class AttachmentRulesEmulatorTest {
     @Test fun aTaskIsSavedWithItsFilesAndItsProof() = runBlocking {
         rig()
         val id = UUID.randomUUID().toString().uppercase()
-        fun editor(who: WriterRulesRig.Person) = TaskEditor(engine, rig().writer(who.db), MutableStateFlow(true))
+        fun editor(who: WriterRulesRig.Person) = TaskEditor(engine, rig().writer(who.db), MutableStateFlow(true), CoroutineScope(Dispatchers.Default + SupervisorJob()))
         val draft = TaskDraft(
             title = "Fix gate", locationId = "JOB-1", operativeIds = listOf(operative.uid), dueDayKey = "2027-01-08", items = listOf(TaskDraftItem("I1", "Isolate")), id = id,
             attachments = TaskAttachments(siteAudit = DeadlineAudit("SA-1", "Riser cupboard"), newImages = listOf("https://files.test/1.jpg"), newDocument = TaskDocument("https://files.test/spec.pdf", "spec.pdf")),

@@ -1598,6 +1598,70 @@
     "attachedSiteAuditId": null,
     "attachedSiteAuditTitle": null
    }
+  },
+  {
+   "function": "taskCompleteStep",
+   "args": [
+    {
+     "items": [
+      {
+       "id": "i1",
+       "idStored": true,
+       "title": "Isolate supply",
+       "description": null
+      },
+      {
+       "id": "i2",
+       "idStored": true,
+       "title": "Fit new gate",
+       "description": null
+      },
+      {
+       "id": "i3",
+       "idStored": true,
+       "title": "Lock the gate",
+       "description": null
+      }
+     ],
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ]
+    }
+   ],
+   "answer": {
+    "total": 3,
+    "done": 2,
+    "remaining": 1,
+    "completeEnabled": false,
+    "saveProgressEnabled": true,
+    "hint": "Tick 1 more to complete",
+    "showChecklist": true
+   }
+  },
+  {
+   "function": "taskAttachmentFields",
+   "args": [
+    {
+     "imageURLs": [],
+     "file": null,
+     "siteAudit": null,
+     "uploaded": {
+      "images": [],
+      "document": {
+       "url": "https://files.test/mine.pdf",
+       "name": "mine.pdf"
+      }
+     }
+    }
+   ],
+   "answer": {
+    "attachedImageURLs": [],
+    "attachedFileURL": "https://files.test/mine.pdf",
+    "attachedFileName": "mine.pdf",
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null
+   }
   }
  ]
 }

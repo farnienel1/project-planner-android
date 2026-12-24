@@ -980,7 +980,7 @@ object DataModule {
         auth: AuthRepository,
         notices: BookingLeaveNotices,
     ): TaskEditor = TaskEditor(
-        engine, writer, connectivity.isOnline,
+        engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         TaskNotifier(
             engine = engine,
             context = replayContext,

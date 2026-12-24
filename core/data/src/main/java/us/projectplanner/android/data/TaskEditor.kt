@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -81,6 +83,9 @@ data class TaskDraft(
 
 /** What one task write came to. The screen words each one; none of them is a guess. */
 sealed interface TaskSave {
+    /** It was sent and nobody can say whether it is stored, so its files must stay where they are. */
+    val maybeSaved: Boolean get() = false
+
     data object Saved : TaskSave
 
     /** Saved, and the rulebook has something to say in place of "Changes saved" ([message]: `taskEditFields`, a PDF replaced). */
@@ -98,8 +103,12 @@ sealed interface TaskSave {
     /** `taskFormErrors` refused the form: each message under its field key. Nothing was written. */
     data class Invalid(val errors: Map<String, String>) : TaskSave
 
-    /** The complete step is not ready (`taskCompleteStep.completeEnabled` false): [hint] is its words. Nothing was written. */
-    data class NotReady(val hint: String?) : TaskSave
+    /**
+     * The complete step is not ready (`taskCompleteStep.completeEnabled` false): [hint] is its words. Nothing was written.
+     * [task]: the task as it would have been stored (a `parseTaskDocument` row), when a colleague added a line since the
+     * step opened; null: the lines the screen has.
+     */
+    data class NotReady(val hint: String?, val task: JsonObject? = null, override val maybeSaved: Boolean = false) : TaskSave
 
     /** `taskAccess` says no for this person and action. Nothing was written. */
     data object NotAllowed : TaskSave
@@ -107,11 +116,13 @@ sealed interface TaskSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : TaskSave
 
-    /**
-     * The server refused it, or it could not be sent ([message]: `TASK_COPY.errors`, or the rulebook's "deleted elsewhere").
-     * [maybeSaved]: it was sent and nobody can say whether it is stored, so its files must stay where they are.
-     */
-    data class Failed(val message: String, val maybeSaved: Boolean = false) : TaskSave
+    /** [RulesUnavailable] on a second try, after a first one was sent whose answer was lost: that one may be stored. */
+    data object RulesUnavailableMaybeSaved : TaskSave {
+        override val maybeSaved: Boolean get() = true
+    }
+
+    /** The server refused it, or it could not be sent ([message]: `TASK_COPY.errors`, or the rulebook's "deleted elsewhere"). */
+    data class Failed(val message: String, override val maybeSaved: Boolean = false) : TaskSave
 }
 
 /**
@@ -154,7 +165,10 @@ interface TaskEditing {
  *   next })` and writes `taskWriteFields(stored, fields)`, a partial update with the write metadata. `opened` is the task
  *   as the person's screen opened it, `next` the same task with their change on it, both through `taskFields`: what a
  *   colleague saved meanwhile stays, and a task they completed stays completed by them. A missing document is refused
- *   with `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never re-created. No rulebook answer: nothing is written.
+ *   with `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never re-created. No rulebook answer: nothing is written. A task is completed
+ *   only when `taskCompleteStep` says so of the checklist as it will be stored, a line a colleague just added included.
+ * - **Leaving**: a write runs in [scope], not in the page's own: the person may leave while it is sent, and it still ends
+ *   with its notice (iOS saves in a `Task` of its own, and Cancel stays on).
  * - **Dates** are Firestore Timestamps, as iOS (`Timestamp(date:)`) and web store them: the due day as the start of that
  *   organisation day (`organizationDayStartMs`, web `dateFromDayKeyInZone`), `createdAt` and `completedAt` the phone's
  *   clock (iOS and web pass their own `now`). The rulebook's builders take them through as given (proposal P62 asks
@@ -173,6 +187,7 @@ class TaskEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val online: StateFlow<Boolean>,
+    private val scope: CoroutineScope,
     private val notices: TaskNotices = TaskNotices.None,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -188,7 +203,23 @@ class TaskEditor(
     override suspend fun formRefusal(session: Session, draft: TaskDraft, creating: Boolean): TaskSave? =
         gate(session, if (creating) ACCESS_CREATE else ACCESS_EDIT, isAssignee = false) ?: invalid(draft)
 
-    override suspend fun create(session: Session, draft: TaskDraft): TaskSave {
+    override suspend fun create(session: Session, draft: TaskDraft): TaskSave = carriedOn { created(session, draft) }
+
+    override suspend fun update(session: Session, opened: JsonObject, draft: TaskDraft): TaskSave = carriedOn { updated(session, opened, draft) }
+
+    override suspend fun act(session: Session, opened: JsonObject, action: String, isAssignee: Boolean): TaskSave =
+        carriedOn { acted(session, opened, action, isAssignee) }
+
+    override suspend fun complete(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave =
+        carriedOn { completed(session, opened, ticks, notes, isAssignee, proof) }
+
+    override suspend fun saveProgress(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave =
+        carriedOn { progressed(session, opened, ticks, notes, isAssignee, proof) }
+
+    /** [write] to its end, whoever still waits for it: the page that asked may be gone. */
+    private suspend fun carriedOn(write: suspend () -> TaskSave): TaskSave = scope.async { write() }.await()
+
+    private suspend fun created(session: Session, draft: TaskDraft): TaskSave {
         gate(session, ACCESS_CREATE, isAssignee = false)?.let { return it }
         invalid(draft)?.let { return it }
         val path = path(session, draft.id ?: newId()) ?: return TaskSave.RulesUnavailable
@@ -224,7 +255,7 @@ class TaskEditor(
         return outcome(result, deleting = false)
     }
 
-    override suspend fun update(session: Session, opened: JsonObject, draft: TaskDraft): TaskSave {
+    private suspend fun updated(session: Session, opened: JsonObject, draft: TaskDraft): TaskSave {
         gate(session, ACCESS_EDIT, isAssignee = false)?.let { return it }
         invalid(draft)?.let { return it }
         val status = engine.taskEditStatus(opened.text("status").orEmpty(), draft.status) ?: return TaskSave.RulesUnavailable
@@ -244,23 +275,22 @@ class TaskEditor(
         ))
     }
 
-    override suspend fun act(session: Session, opened: JsonObject, action: String, isAssignee: Boolean): TaskSave {
+    private suspend fun acted(session: Session, opened: JsonObject, action: String, isAssignee: Boolean): TaskSave {
         gate(session, ACCESS_ACT, isAssignee)?.let { return it }
         val status = engine.taskActionStatus(action) ?: return TaskSave.RulesUnavailable
         if (status == STATUS_COMPLETED) return TaskSave.NotAllowed // Complete goes through the complete step (§34).
         return save(session, opened, statusFields(session, opened, status) ?: return TaskSave.RulesUnavailable)
     }
 
-    override suspend fun complete(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+    private suspend fun completed(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
         gate(session, ACCESS_ACT, isAssignee)?.let { return it }
-        val items = (opened["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
-        val step = engine.taskCompleteStep(items, ticks) ?: return TaskSave.RulesUnavailable
+        val step = engine.taskCompleteStep(opened.items(), ticks) ?: return TaskSave.RulesUnavailable
         if (!step.completeEnabled) return TaskSave.NotReady(step.hint)
         val done = statusFields(session, opened, STATUS_COMPLETED) ?: return TaskSave.RulesUnavailable
         return save(session, opened, done + (engine.proofFields(opened, ticks, notes, proof) ?: return TaskSave.RulesUnavailable))
     }
 
-    override suspend fun saveProgress(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+    private suspend fun progressed(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
         gate(session, ACCESS_ACT, isAssignee)?.let { return it }
         // §34: Save progress keeps ticks, proof and notes and never changes the status.
         return save(session, opened, engine.proofFields(opened, ticks, notes, proof) ?: return TaskSave.RulesUnavailable)
@@ -284,14 +314,22 @@ class TaskEditor(
         return engine.taskStatusChangeFields(completion, status, name, instant(nowMs()))
     }
 
-    /** What one run of [save]'s transaction wrote. */
+    /** What one run of [save]'s transaction came to. */
+    private sealed interface Run
+
+    /** The task is not there any more. */
+    private data object Gone : Run
+
+    /** Not completed: `taskCompleteStep` of [task], the task as it would have been stored, says [hint]. */
+    private class NotReadyYet(val hint: String?, val task: JsonObject) : Run
+
     private class Written(
         val fields: JsonObject,
         val write: RulebookWrite,
         val message: String?,
         /** The task as it is stored after the write, when the write completed one that was not; else null. */
         val completed: JsonObject?,
-    )
+    ) : Run
 
     /**
      * The one save of a stored task (web `taskStore.saveTask`): [change] is this person's change on the task as their
@@ -308,44 +346,53 @@ class TaskEditor(
         val nextFields = engine.taskFields(JsonObject(before + change)) ?: return TaskSave.RulesUnavailable
         var sent: Written? = null
         var tries = 0
-        val result = writer.transaction<Written?>(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path) ?: return@transaction null
+        val result = writer.transaction<Run>(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path) ?: return@transaction Gone
             sent?.let { first ->
                 val left = RulebookWrite.fromAnswer(engine.taskWriteFields(stored, first.fields)) ?: noAnswer()
                 if (left.isEmpty) return@transaction first
             }
             val edit = engine.taskEditFields(stored, openedFields, nextFields) ?: noAnswer()
             val write = RulebookWrite.fromAnswer(engine.taskWriteFields(stored, edit.fields)) ?: noAnswer()
-            val completes = write.set.text("status") == STATUS_COMPLETED && storedStatus(session, taskId, stored) != STATUS_COMPLETED
+            val completes = write.set.text("status") == STATUS_COMPLETED && asRead(session, taskId, stored).text("status") != STATUS_COMPLETED
             val after = if (completes) JsonObject(stored - write.remove.toSet() + write.set + ("id" to JsonPrimitive(taskId))) else null
+            if (after != null) {
+                // §34: every line ticked, of the checklist as it will be stored: a colleague may have added one meanwhile.
+                val task = asRead(session, taskId, after)
+                val step = engine.taskCompleteStep(task.items(), task.strings("completedItemIds")) ?: noAnswer()
+                if (!step.completeEnabled) return@transaction NotReadyYet(step.hint, task)
+            }
             val (set, times) = StoredRows.tokenized(write.set) { seconds, nanos -> Timestamp(seconds, nanos) }
             update(path, RulebookWrite(set as JsonObject, write.remove), withMetadata = true, tokens = times)
             if (!write.isEmpty) tries++
             Written(edit.fields, write, edit.message, after).also { sent = it }
         }
         return when (result) {
-            is TransactionResult.Committed -> {
-                val written = result.value ?: return TaskSave.Failed(engine.textConstant(MISSING_MESSAGE) ?: return TaskSave.RulesUnavailable)
-                written.completed?.let { notices.completed(session, it) }
-                when {
-                    written.write.isEmpty -> TaskSave.NothingToSave
-                    written.message != null -> TaskSave.SavedWith(written.message)
-                    else -> TaskSave.Saved
+            is TransactionResult.Committed -> when (val run = result.value) {
+                Gone -> TaskSave.Failed(engine.textConstant(MISSING_MESSAGE) ?: return TaskSave.RulesUnavailable, maybeSaved = tries > 0)
+                is NotReadyYet -> TaskSave.NotReady(run.hint, run.task, maybeSaved = tries > 0)
+                is Written -> {
+                    run.completed?.let { notices.completed(session, it) }
+                    when {
+                        run.write.isEmpty -> TaskSave.NothingToSave
+                        run.message != null -> TaskSave.SavedWith(run.message)
+                        else -> TaskSave.Saved
+                    }
                 }
             }
-            TransactionResult.RulesUnavailable -> TaskSave.RulesUnavailable
+            TransactionResult.RulesUnavailable -> if (tries > 0) TaskSave.RulesUnavailableMaybeSaved else TaskSave.RulesUnavailable
             TransactionResult.NotAllowed -> TaskSave.NotAllowed
             is TransactionResult.Failed -> {
                 val said = failed(result.code, deleting = false)
                 val open = tries > 1 || tries == 1 && result.code !in ManagerTimesheetSaver.REFUSED
-                if (open && said is TaskSave.Failed) said.copy(maybeSaved = true) else said
+                if (!open) said else if (said is TaskSave.Failed) said.copy(maybeSaved = true) else TaskSave.RulesUnavailableMaybeSaved
             }
         }
     }
 
-    /** The status the rulebook's reader gives the [stored] task; no answer ends the transaction. */
-    private suspend fun TransactionWriter.storedStatus(session: Session, taskId: String, stored: JsonObject): String =
-        engine.parseTasks(listOf(StoredDocument(taskId, stored)), session.timeZone)?.singleOrNull()?.text("status") ?: noAnswer()
+    /** The task [stored] as the rulebook's reader gives it; no answer ends the transaction. */
+    private suspend fun TransactionWriter.asRead(session: Session, taskId: String, stored: JsonObject): JsonObject =
+        engine.parseTasks(listOf(StoredDocument(taskId, stored)), session.timeZone)?.singleOrNull() ?: noAnswer()
 
     /**
      * The `taskFields` input for the task as the screen opened it, as iOS `projectTaskFields` builds it from the read task:
@@ -447,6 +494,9 @@ class TaskEditor(
         }
         return TaskSave.Failed(engine.taskCopy("errors", key) ?: return TaskSave.RulesUnavailable)
     }
+
+    /** The checklist of a read task. */
+    private fun JsonObject.items(): List<JsonObject> = (this["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
 
     private fun JsonObject.strings(name: String): List<String> =
         (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()

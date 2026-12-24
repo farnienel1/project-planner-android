@@ -26,6 +26,7 @@ import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.parseTasks
+import us.projectplanner.android.rulebook.taskCompleteStep
 import us.projectplanner.android.rulebook.taskCopy
 import us.projectplanner.android.rulebook.text
 
@@ -115,7 +116,7 @@ class TaskMaterialNoticeRulesEmulatorTest {
     private suspend fun tasks(who: WriterRulesRig.Person, id: String, work: suspend (TaskEditor) -> TaskSave): TaskSave =
         withNotices(who) { rosters, rows, context, scope ->
             work(TaskEditor(
-                engine, rig().writer(who.db), MutableStateFlow(true),
+                engine, rig().writer(who.db), MutableStateFlow(true), scope,
                 TaskNotifier(engine, context, rosters, rows, scope) { log += it }, newId = { id },
             ))
         }
@@ -151,7 +152,7 @@ class TaskMaterialNoticeRulesEmulatorTest {
         // Reopened and completed again: the creator has that notice already, so there is still one.
         assertEquals(TaskSave.Saved, tasks(operative, id) { it.act(ollie, onScreen(operative, id), "reopen", isAssignee = true) })
         assertEquals(TaskSave.Saved, withNotices(operative) { rosters, rows, context, scope ->
-            TaskEditor(engine, r.writer(operative.db), MutableStateFlow(true), TaskNotifier(engine, context, rosters, rows, scope))
+            TaskEditor(engine, r.writer(operative.db), MutableStateFlow(true), scope, TaskNotifier(engine, context, rosters, rows, scope))
                 .complete(ollie, onScreen(operative, id), listOf("i1"), "Done", isAssignee = true)
         })
         assertEquals(1, inbox(manager, id).size)
@@ -194,6 +195,31 @@ class TaskMaterialNoticeRulesEmulatorTest {
         // His phone still shows Start: the task stays completed, by him.
         assertEquals(TaskSave.NothingToSave, tasks(operative, id) { it.act(ollie, onHisPhone, "start", isAssignee = true) })
         assertEquals("Completed", onScreen(manager, id).text("status"))
+    }
+
+    /** A line added while the complete step is open: the task waits for it, and ticking it on the older screen completes it. */
+    @Test fun aLineAddedMeanwhileIsTickedBeforeTheTaskIsCompleted() = runBlocking<Unit> {
+        val r = rig()
+        val id = "LINE-${r.run.uppercase()}"
+        val first = TaskDraft(title = "Fit sockets", locationId = "JOB-1", operativeIds = listOf("row-ollie"), dueDayKey = "2027-01-08", items = listOf(TaskDraftItem("i1", "First fix")))
+        val mia = r.session(manager)
+        val ollie = r.session(operative)
+        assertEquals(TaskSave.Saved, tasks(manager, id) { it.create(mia, first) })
+        val onHisPhone = onScreen(operative, id)
+        val longer = first.copy(status = "To Do", items = first.items + TaskDraftItem("i2", "Second fix"))
+        assertEquals(TaskSave.Saved, tasks(manager, id) { it.update(mia, onScreen(manager, id), longer) })
+
+        val refused = tasks(operative, id) { it.complete(ollie, onHisPhone, listOf("i1"), "Done", isAssignee = true) }
+        assertTrue("got $refused", refused is TaskSave.NotReady)
+        assertEquals(engine.taskCompleteStep(listOf("i1", "i2").map { JsonObject(mapOf("id" to JsonPrimitive(it))) }, listOf("i1"))!!.hint, (refused as TaskSave.NotReady).hint)
+        assertEquals(listOf("First fix", "Second fix"), (refused.task!!["items"] as JsonArray).map { (it as JsonObject).text("title") })
+        assertEquals("nothing was written", "To Do", onScreen(manager, id).text("status"))
+
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.complete(ollie, onHisPhone, listOf("i1", "i2"), "Done", isAssignee = true) })
+        val now = onScreen(manager, id)
+        assertEquals("Completed", now.text("status"))
+        assertEquals(2, (now["completedItemIds"] as JsonArray).size)
+        assertEquals(2, (now["items"] as JsonArray).size)
     }
 
     @Test fun theJobsManagerIsToldOfAMaterialSomebodyElseAdds() = runBlocking<Unit> {

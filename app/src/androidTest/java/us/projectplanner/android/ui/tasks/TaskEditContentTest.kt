@@ -156,11 +156,14 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.error.dueDate").assertTextEquals("Pick a due date.")
     }
 
-    @Test fun editShowsTheStatusAndASaveOnItsWayGreysOutTheBar() {
-        rule.setContent { TaskFormContent(form(editing = true, busy = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+    /** Save is off while it saves; Cancel is not, as on the iPhone. */
+    @Test fun editShowsTheStatusAndASaveOnItsWayCanBeLeft() {
+        var cancels = 0
+        rule.setContent { TaskFormContent(form(editing = true, busy = true), { cancels++ }, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
         rule.onNodeWithText("Edit task").assertExists()
         rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
-        rule.onNodeWithTag("taskForm.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("taskForm.cancel").assertIsEnabled().performClick()
+        assertEquals(1, cancels)
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.status.In Progress"))
         rule.onNodeWithTag("taskForm.status.In Progress").assertExists()
     }
