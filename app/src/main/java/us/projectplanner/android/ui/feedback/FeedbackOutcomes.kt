@@ -15,6 +15,7 @@ import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.WholesalerSave
@@ -125,6 +126,13 @@ object FeedbackOutcomes {
         is ToolboxSignOutcome.PendingSync -> offline
         is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed,
         is ToolboxSignOutcome.LateFailed -> refused
+    }
+
+    /** Issuing a toolbox talk or sending it to more people (parity A54): iOS `Feedback.saved(issued)` after `issueTalk`. */
+    fun toolboxIssue(result: ToolboxIssueOutcome): SaveFeedback? = when (result) {
+        is ToolboxIssueOutcome.Saved, is ToolboxIssueOutcome.AlreadySent -> saved
+        ToolboxIssueOutcome.NobodyNew -> null
+        is ToolboxIssueOutcome.Refused, is ToolboxIssueOutcome.Offline, ToolboxIssueOutcome.RulesUnavailable, is ToolboxIssueOutcome.Failed -> refused
     }
 
     /** Removing an issued toolbox talk or RAMS (parity A54): iOS `Feedback.saved(removed)` after `removeIssue`. */

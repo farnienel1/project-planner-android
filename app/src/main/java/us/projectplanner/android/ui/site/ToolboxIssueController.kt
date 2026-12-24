@@ -1,0 +1,312 @@
+package us.projectplanner.android.ui.site
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.ToolboxAddPeopleRequest
+import us.projectplanner.android.data.ToolboxIssueOutcome
+import us.projectplanner.android.data.ToolboxIssueRequest
+import us.projectplanner.android.data.ToolboxJob
+import us.projectplanner.android.data.ToolboxPeople
+import us.projectplanner.android.data.ToolboxPlatformTalks
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ToolboxIssueCopy
+import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxRecipientChoices
+import us.projectplanner.android.rulebook.ToolboxScheduleChoice
+import us.projectplanner.android.rulebook.ToolboxScheduleTime
+import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.toolboxIssueCopy
+import us.projectplanner.android.rulebook.toolboxRecipientsSelectedText
+import us.projectplanner.android.rulebook.toolboxScheduleDefaults
+import us.projectplanner.android.rulebook.toolboxScheduleTime
+import us.projectplanner.android.rulebook.toolboxTalkById
+import us.projectplanner.android.rulebook.toolboxTalkPicker
+import us.projectplanner.android.rulebook.toolboxTalkRecipientChoices
+import us.projectplanner.android.ui.components.PageState
+import java.util.Locale
+import java.util.UUID
+
+/** What the open "Issue toolbox talk" or "Send to further operatives" page holds: only what the person typed and picked. */
+data class ToolboxIssueForm(
+    /** A new talk's id, made once when the form opens; or the issue more people are sent. */
+    val issueId: String,
+    /** The talk already sent, when more people are being added to it; null on a new one. */
+    val adding: HsIssueView? = null,
+    val talk: ToolboxPickerTalk? = null,
+    val talkSearch: String = "",
+    val talkTrade: String? = null,
+    val scheduled: Boolean = false,
+    /** The day and time picked; null until one is, when the rulebook's own (`toolboxScheduleDefaults`) shows. */
+    val time: ToolboxScheduleChoice? = null,
+    val peopleSearch: String = "",
+    /** The chip chosen, as the rulebook gave it; null: the first ("All"). */
+    val peopleTrade: String? = null,
+    val chosen: List<String> = emptyList(),
+    /** "Sign as issuer". Off until asked for: the iPhone never adds the sender. */
+    val includeIssuer: Boolean = false,
+)
+
+/** A person chosen for the talk, for "Names selected recipients". */
+data class ToolboxChosenPerson(val userId: String, val name: String)
+
+/** When the talk goes live, as the page shows it. */
+data class ToolboxSchedulePart(val choice: ToolboxScheduleChoice, val dayText: String, val time: ToolboxScheduleTime)
+
+/** The page's rulebook answers for [ToolboxIssueForm]. */
+data class ToolboxIssuePage(
+    val copy: ToolboxIssueCopy,
+    /** Null on "Send to further operatives": the talk is chosen already. */
+    val library: ToolboxTalkPicker?,
+    /** A platform library document could not be read, so some of its talks may be missing. */
+    val libraryIncomplete: Boolean,
+    val people: ToolboxRecipientChoices,
+    val chosen: List<ToolboxChosenPerson>,
+    /** `toolboxRecipientsSelectedText`: "Select at least one recipient." or "3 selected". */
+    val selectedText: String,
+    val schedule: ToolboxSchedulePart,
+)
+
+/**
+ * The state behind both pages (parity A54; iOS `HSIssueTalkSheet` and `HSAddRecipientsSheet`). Every list, chip, word and
+ * time is the rulebook's; this only holds what was typed and picked and hands it over. One per Health & Safety page.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ToolboxIssueController(
+    private val engine: RulebookEngine,
+    private val timeZone: String,
+    private val scope: CoroutineScope,
+    /** The job as the page shows it, and its `talks` as stored. */
+    job: Flow<JobTalks>,
+    platformTalks: Flow<ToolboxPlatformTalks>,
+    people: Flow<ToolboxPeople>,
+    private val issue: suspend (ToolboxIssueRequest) -> ToolboxIssueOutcome,
+    private val addPeople: suspend (ToolboxAddPeopleRequest) -> ToolboxIssueOutcome,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val newId: () -> String = { UUID.randomUUID().toString().uppercase(Locale.ROOT) },
+) {
+    data class JobTalks(val job: ToolboxJob, val storedTalks: JsonArray)
+
+    private val _form = MutableStateFlow<ToolboxIssueForm?>(null)
+
+    /** The open page; null while none is. */
+    val form: StateFlow<ToolboxIssueForm?> = _form
+
+    private val _sending = MutableStateFlow(false)
+    val sending: StateFlow<Boolean> = _sending
+
+    private val _outcome = MutableStateFlow<ToolboxIssueOutcome?>(null)
+
+    /** The last press the page still has to word (an alert); null when there is nothing to say. */
+    val outcome: StateFlow<ToolboxIssueOutcome?> = _outcome
+
+    private val open: Flow<ToolboxIssueForm> = form.filterNotNull()
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
+
+    /** The built-in talks show at once; the platform's join them when read. */
+    private val platform: Flow<ToolboxPlatformTalks> = platformTalks
+        .onStart { emit(ToolboxPlatformTalks.Ready(JsonArray(emptyList()), failed = false)) }
+        .shareIn(scope, sharing, 1)
+
+    private sealed interface Part<out T> {
+        data object Loading : Part<Nothing>
+        data object NoAnswer : Part<Nothing>
+        data class Value<T>(val value: T) : Part<T>
+    }
+
+    private fun <T : Any> part(value: T?): Part<T> = value?.let { Part.Value(it) } ?: Part.NoAnswer
+
+    private data class Talks(val job: ToolboxJob, val stored: JsonArray, val platform: JsonArray, val failed: Boolean)
+
+    private val talks: Flow<Part<Talks>> = combine(job, platform) { job, platform ->
+        when (platform) {
+            ToolboxPlatformTalks.RulesUnavailable -> Part.NoAnswer
+            is ToolboxPlatformTalks.Ready -> Part.Value(Talks(job.job, job.storedTalks, platform.talks, platform.failed))
+        }
+    }.distinctUntilChanged()
+
+    private data class Library(val picker: ToolboxTalkPicker?, val talks: Talks)
+
+    private data class LibraryAsk(val adding: Boolean, val search: String, val trade: String?)
+
+    private val library: Flow<Part<Library>> = combine(
+        open.map { LibraryAsk(it.adding != null, it.talkSearch, it.talkTrade) }.distinctUntilChanged(), talks,
+    ) { ask, talks -> ask to talks }.mapLatest { (ask, talks) ->
+        when (talks) {
+            Part.Loading -> Part.Loading
+            Part.NoAnswer -> Part.NoAnswer
+            is Part.Value ->
+                if (ask.adding) Part.Value(Library(null, talks.value))
+                else part(engine.toolboxTalkPicker(talks.value.platform, talks.value.stored, ask.search, ask.trade)?.let { Library(it, talks.value) })
+        }
+    }
+
+    private data class People(val sent: List<String>, val shown: ToolboxRecipientChoices, val names: Map<String, String>, val roster: List<JsonObject>, val offline: Boolean)
+
+    private data class PeopleAsk(val sent: List<String>, val search: String, val trade: String?)
+
+    private val peopleShown: Flow<Part<People>> = combine(
+        open.map { PeopleAsk(it.adding?.recipientUserIds.orEmpty(), it.peopleSearch, it.peopleTrade) }.distinctUntilChanged(), people, talks,
+    ) { ask, people, talks -> Triple(ask, people, talks) }.mapLatest { (ask, people, talks) ->
+        when {
+            people is ToolboxPeople.RulesUnavailable || talks is Part.NoAnswer -> Part.NoAnswer
+            people !is ToolboxPeople.Ready || talks !is Part.Value -> Part.Loading
+            else -> {
+                val jobId = talks.value.job.jobId
+                // Everybody first: a person chosen under another chip or search keeps their name in the chosen list.
+                val all = engine.toolboxTalkRecipientChoices(people.sources, jobId, ask.sent, "", null)
+                val shown = if (ask.search.isBlank() && ask.trade == null) all
+                else engine.toolboxTalkRecipientChoices(people.sources, jobId, ask.sent, ask.search, ask.trade)
+                if (all == null || shown == null) Part.NoAnswer
+                else Part.Value(People(ask.sent, shown, all.groups.flatMap { it.people }.associate { it.userId to it.name }, people.roster, people.offline))
+            }
+        }
+    }
+
+    private val schedule: Flow<Part<ToolboxSchedulePart>> = open.map { it.time }.distinctUntilChanged().mapLatest { time ->
+        val choice = time ?: engine.toolboxScheduleDefaults(nowMs(), timeZone) ?: return@mapLatest Part.NoAnswer
+        val answer = engine.toolboxScheduleTime(choice, nowMs(), timeZone) ?: return@mapLatest Part.NoAnswer
+        part(engine.dayKeyTextEach(listOf(choice.dayKey))?.singleOrNull()?.let { ToolboxSchedulePart(choice, it, answer) })
+    }
+
+    private val copy: Flow<Part<ToolboxIssueCopy>> = flow { emit(part(engine.toolboxIssueCopy())) }
+
+    /** The answers a press needs beside what the page shows, for the form with this [issueId]. */
+    private data class Built(val issueId: String, val page: ToolboxIssuePage, val talks: Talks, val eligible: Set<String>, val roster: List<JsonObject>)
+
+    private val built: StateFlow<PageState<Built>> = combine(open, copy, library, peopleShown, schedule) { form, copy, library, people, schedule ->
+        listOf(form, copy, library, people, schedule)
+    }.mapLatest { (form, copy, library, people, schedule) ->
+        form as ToolboxIssueForm
+        val parts = listOf(copy, library, people, schedule)
+        if (parts.any { it is Part.NoAnswer }) return@mapLatest PageState.RulesUnavailable
+        if (parts.any { it is Part.Loading }) return@mapLatest PageState.Loading
+        val lib = (library as Part.Value<*>).value as Library
+        val folk = (people as Part.Value<*>).value as People
+        // The lists still answer for the form opened before this one: wait for this one's.
+        if (folk.sent != form.adding?.recipientUserIds.orEmpty() || (lib.picker == null) != (form.adding != null)) return@mapLatest PageState.Loading
+        val chosen = form.chosen.mapNotNull { id -> folk.names[id]?.let { ToolboxChosenPerson(id, it) } }
+        val selected = engine.toolboxRecipientsSelectedText(chosen.size) ?: return@mapLatest PageState.RulesUnavailable
+        PageState.Ready(
+            Built(
+                form.issueId,
+                ToolboxIssuePage(
+                    copy = (copy as Part.Value<*>).value as ToolboxIssueCopy,
+                    library = lib.picker, libraryIncomplete = lib.talks.failed,
+                    people = folk.shown, chosen = chosen, selectedText = selected,
+                    schedule = (schedule as Part.Value<*>).value as ToolboxSchedulePart,
+                ),
+                lib.talks, folk.names.keys, folk.roster,
+            ),
+            offline = folk.offline,
+        )
+    }.stateIn(scope, sharing, PageState.Loading)
+
+    val page: StateFlow<PageState<ToolboxIssuePage>> = combine(built, form) { state, form ->
+        when (state) {
+            PageState.Loading -> PageState.Loading
+            PageState.RulesUnavailable -> PageState.RulesUnavailable
+            is PageState.Ready -> if (state.value.issueId == form?.issueId) PageState.Ready(state.value.page, state.offline) else PageState.Loading
+        }
+    }.stateIn(scope, sharing, PageState.Loading)
+
+    // MARK: What the person does
+
+    /** iOS "Issue a talk" / "Issue a toolbox talk": a new form with its own issue id. */
+    fun openIssue() {
+        if (_form.value == null) _form.value = ToolboxIssueForm(issueId = newId())
+    }
+
+    /** iOS `HSTrackIssueView`'s "Send to further operatives": the same people list, on the talk already sent. */
+    fun openAdd(sent: HsIssueView) {
+        if (_form.value == null) _form.value = ToolboxIssueForm(issueId = sent.id, adding = sent)
+    }
+
+    /** Closes the page. Not while a press is being sent: its answer still has to be shown. */
+    fun close() {
+        if (!_sending.value) _form.value = null
+    }
+
+    fun dismissOutcome() {
+        _outcome.value = null
+    }
+
+    /** Changes the open form ([change] gets the newest copy). Nothing changes while a press is being sent. */
+    fun edit(change: (ToolboxIssueForm) -> ToolboxIssueForm) {
+        if (!_sending.value) _form.update { it?.let(change) }
+    }
+
+    /** A tap on a person: chosen, or no longer. */
+    fun togglePerson(userId: String) = edit { it.copy(chosen = if (userId in it.chosen) it.chosen - userId else it.chosen + userId) }
+
+    /** "Select all" / "Clear" on one trade's people as they are shown. */
+    fun setPeople(userIds: List<String>, on: Boolean) =
+        edit { it.copy(chosen = if (on) (it.chosen + userIds).distinct() else it.chosen - userIds.toSet()) }
+
+    /**
+     * "Issue now" / "Schedule talk" / "Add recipients". A press while one is being sent does nothing. Saved, or already
+     * sent: the page closes and [onSent] gets the issue whose people should be shown (null: nothing to open). Anything
+     * else keeps the page open with everything picked, and the same issue id for the next press.
+     */
+    fun send(onOutcome: (ToolboxIssueOutcome) -> Unit = {}, onSent: (alreadySentIssueId: String?) -> Unit) {
+        val form = _form.value ?: return
+        val ready = (built.value as? PageState.Ready)?.value?.takeIf { it.issueId == form.issueId } ?: return
+        if (!_sending.compareAndSet(expect = false, update = true)) return
+        scope.launch {
+            val outcome = try {
+                submit(form, ready)
+            } finally {
+                _sending.value = false
+            }
+            onOutcome(outcome)
+            when (outcome) {
+                is ToolboxIssueOutcome.Saved -> {
+                    _form.value = null
+                    if (outcome.notTold > 0) _outcome.value = outcome
+                    onSent(null)
+                }
+                is ToolboxIssueOutcome.AlreadySent -> {
+                    _form.value = null
+                    _outcome.value = outcome
+                    onSent(outcome.issueId)
+                }
+                else -> _outcome.value = outcome
+            }
+        }
+    }
+
+    private suspend fun submit(form: ToolboxIssueForm, ready: Built): ToolboxIssueOutcome {
+        val people = form.chosen.filter { it in ready.eligible }
+        form.adding?.let { return addPeople(ToolboxAddPeopleRequest(ready.talks.job, form.issueId, it.title, people, ready.roster)) }
+        val talk = form.talk?.let { picked ->
+            (engine.toolboxTalkById(ready.talks.platform, ready.talks.stored, picked.id) ?: return ToolboxIssueOutcome.RulesUnavailable).value
+        }
+        // Asked again at the press: a time that has just passed is issued now, as the rulebook says.
+        val time = if (!form.scheduled) null
+        else engine.toolboxScheduleTime(form.time ?: ready.page.schedule.choice, nowMs(), timeZone) ?: return ToolboxIssueOutcome.RulesUnavailable
+        return issue(
+            ToolboxIssueRequest(
+                job = ready.talks.job, issueId = form.issueId, talk = talk, recipientUserIds = people, includeIssuer = form.includeIssuer,
+                scheduled = form.scheduled, publishAtMs = time?.publishAtMs, roster = ready.roster,
+            ),
+        )
+    }
+}
