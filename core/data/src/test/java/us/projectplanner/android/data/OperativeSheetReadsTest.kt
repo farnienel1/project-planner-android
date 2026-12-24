@@ -108,6 +108,8 @@ class OperativeSheetReadsTest {
         // My Timesheets and one sheet.
         "timesheetDocumentId" to { a -> JsonPrimitive("timesheet_${a[0].jsonPrimitive.content}_1") },
         "timesheetVersionsForPeriod" to { empty },
+        // The organisation's own runs are left to the tests of the list: here only the stored sheets'.
+        "selectableTimesheetPaymentRunPeriods" to { a -> a[0].jsonObject.getValue("observedPeriods") },
         "canViewPersonPay" to { JsonPrimitive(true) },
         "timesheetRevisionLabel" to { JsonPrimitive("") },
         "lineManagerIds" to { list(listOf("mia")) },
@@ -641,6 +643,91 @@ class OperativeSheetReadsTest {
         assertTrue("their own refused is said", settled(pages("sam", Rules("sam", on, refused = setOf("settings")), on).pay.myTimesheets).offline)
     }
 
+    /** [rules] with stored sheets to list, each the only version of its run. A sheet's `state` stands for its list bucket. */
+    private val listed = rules + mapOf<String, (JsonArray) -> JsonElement>(
+        "TIMESHEET_DOCUMENT_PREFIX" to { JsonPrimitive("timesheet_") },
+        "timesheetDocumentId" to { a -> JsonPrimitive("timesheet_${a[0].jsonPrimitive.content}_${a[1].jsonPrimitive.content}") },
+        "timesheetDocumentSubjectId" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.removePrefix("timesheet_").substringBeforeLast('_')) },
+        "timesheetVersionsForPeriod" to { a -> JsonArray(a[0].jsonArray.map { JsonObject(it.jsonObject + ("baseDocumentId" to it.jsonObject.getValue("documentId"))) }) },
+        "timesheetLatestVersion" to { a -> a[0] },
+        "timesheetStoredStartDayKey" to { JsonPrimitive("") },
+        "resolveTimesheetPeriod" to { a -> a[0].jsonObject.let { o -> obj("startDayKey" to o.getValue("storedStartDayKey"), "endDayKey" to (o["storedEndDayKey"]?.takeIf { it != JsonNull } ?: o.getValue("storedStartDayKey"))) } },
+        "parseTimesheetStatusFields" to { a -> a[0] },
+        "timesheetListBucket" to { a -> a[0].jsonObject["state"] ?: JsonPrimitive("unsigned") },
+    )
+    private fun sheet(person: String, start: String, end: String, state: String = "unsigned") =
+        StoredDocument("timesheet_${person}_$start", json("""{"userId":"$person","weekStartKey":"$start","weekEndKey":"$end","state":"$state"}"""))
+    private fun runs(vararg runs: Pair<String, String>): (JsonArray) -> JsonElement =
+        { JsonArray(runs.map { (start, end) -> obj("startDayKey" to JsonPrimitive(start), "endDayKey" to JsonPrimitive(end)) }) }
+    private fun SheetRow.line() = "$startDayKey–$endDayKey $documentId $bucket"
+
+    /** [reads], and how often the company's settings documents, where the sheets are, were asked for. */
+    private class CountsSheetReads(private val reads: PlannedListener) : PlannedListener by reads {
+        var count = 0
+
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            if (queries.any { it.collection == "settings" }) count++
+            return reads.listen(organizationId, queries, dateFromMs)
+        }
+
+        override fun listenDocument(path: String): Flow<PlannedRows> {
+            if ("/settings/" in path) count++
+            return reads.listenDocument(path)
+        }
+    }
+
+    /**
+     * iOS `MyTimesheetsHubView.loadPastWeeks`: every run the rulebook gives but the one now, newest first, opened yet or
+     * not; one waiting for the manager is in both parts. A run that starts on a stored sheet's first day opens that sheet.
+     * Fails without the fix: only stored sheets were listed.
+     */
+    @Test fun aPayRunNobodyOpenedIsListedAndOpensAsTheirOwnSheet() = switchOffAndOn { on ->
+        var asked: JsonObject? = null
+        val sheets = listOf(sheet("sam", "2026-11-23", "2026-11-29", "awaiting"), sheet("sam", "2026-12-07", "2026-12-13"))
+        val given = runs("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06", "2026-11-23" to "2026-12-07", "2026-11-23" to "2026-11-29", "2026-11-16" to "2026-11-22")
+        val answers = listed + ("selectableTimesheetPaymentRunPeriods" to { a: JsonArray -> asked = a[0].jsonObject; given(a) })
+        val reads = CountsSheetReads(Rules("sam", on, data = stored + ("settings" to sheets)))
+        val sam = pages("sam", reads, on, answers)
+        val mine = settled(sam.pay.myTimesheets).value
+        assertEquals("timesheet_sam_2026-12-07", mine.currentDocumentId)
+        assertEquals(listOf("2026-11-23–2026-11-29 timesheet_sam_2026-11-23 awaiting"), mine.pending.map { it.line() })
+        assertEquals(
+            listOf(
+                "2026-11-30–2026-12-06 timesheet_sam_2026-11-30 unsigned",
+                "2026-11-23–2026-12-07 timesheet_sam_2026-11-23 awaiting",
+                "2026-11-23–2026-11-29 timesheet_sam_2026-11-23 awaiting",
+                "2026-11-16–2026-11-22 timesheet_sam_2026-11-16 unsigned",
+            ),
+            mine.past.map { it.line() },
+        )
+        assertEquals("one read for each of their two logins, none for a run", 2, reads.count)
+        assertEquals("the days of the stored sheets", 2, asked!!.getValue("observedPeriods").jsonArray.size)
+        assertEquals("the organisation's today, not the phone's", JsonPrimitive("2026-12-08"), asked!!["referenceDayKey"])
+
+        val untouched = mine.past.first()
+        val opened = sam.pay.sheet(untouched.documentId, untouched.personId, untouched.startDayKey, untouched.endDayKey)
+            .first { (it as? PayLoad.Ready)?.value?.labour is SheetLabour.Ready }.let { (it as PayLoad.Ready).value }
+        assertEquals(listOf("2026-11-30", "2026-12-06", false), listOf(opened.startDayKey, opened.endDayKey, opened.operativeSigned))
+        assertEquals("extras go on that run's sheet", untouched.documentId, opened.ownEntries?.request?.documentId)
+    }
+
+    /** Never a list with the runs left out, and never the phone's guess of them. */
+    @Test fun withoutTheRulebooksPayRunsTheListSaysTheRulesCouldNotBeLoaded() = runTest(UnconfinedTestDispatcher()) {
+        val sam = pages("sam", Rules("sam", true), true, listed - "selectableTimesheetPaymentRunPeriods")
+        assertEquals(PayLoad.RulesUnavailable, sam.pay.myTimesheets.first { it !is PayLoad.Loading })
+    }
+
+    /** The run now is the card at the top, which opens its one sheet, an older login's too (iOS `aliasSheetIds`). Of two, neither is hidden. */
+    @Test fun thisPayRunsSheetUnderAnOlderLoginOpensFromTheTopCard() = runTest(UnconfinedTestDispatcher()) {
+        val old = sheet("mia-old", "2026-12-07", "2026-12-13")
+        val own = sheet("mia", "2026-12-07", "2026-12-13")
+        for ((sheets, top, below) in listOf(Triple(listOf(old), old.id, emptyList()), Triple(listOf(old, own), own.id, listOf(old.id)))) {
+            val mine = settled(pages("mia", Rules("mia", true, data = stored + ("settings" to sheets)), true, listed, level = "manager").pay.myTimesheets).value
+            assertEquals(top, mine.currentDocumentId)
+            assertEquals(below, mine.past.map { it.documentId })
+        }
+    }
+
     /**
      * An old build's sheet has no `userId`: only its document id says whose it is, and the rules answer that question to an
      * admin only (web `listPersonTimesheetStates`, iOS the same). Nobody else's is ever listed. Fails without the fix.
@@ -653,14 +740,6 @@ class OperativeSheetReadsTest {
             // The id starts as hers does, but it names somebody else; and one filed under somebody else.
             StoredDocument("timesheet_mia_b_4", json("""{"weekStartKey":"2026-11-16"}""")),
             StoredDocument("timesheet_mia_5", json("""{"userId":"sam","weekStartKey":"2026-11-09"}""")),
-        )
-        val listed = rules + mapOf<String, (JsonArray) -> JsonElement>(
-            "TIMESHEET_DOCUMENT_PREFIX" to { JsonPrimitive("timesheet_") },
-            "timesheetDocumentSubjectId" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.removePrefix("timesheet_").substringBeforeLast('_')) },
-            "timesheetVersionsForPeriod" to { a -> JsonArray(a[0].jsonArray.map { JsonObject(it.jsonObject + ("baseDocumentId" to it.jsonObject.getValue("documentId"))) }) },
-            "timesheetLatestVersion" to { a -> a[0] },
-            "timesheetStoredStartDayKey" to { JsonPrimitive("") },
-            "resolveTimesheetPeriod" to { a -> a[0].jsonObject.getValue("storedStartDayKey").let { obj("startDayKey" to it, "endDayKey" to it) } },
         )
         for ((level, theirs) in listOf("admin" to listOf("timesheet_mia_1", "timesheet_mia_2", "timesheet_mia-old_3"), "manager" to listOf("timesheet_mia_1"))) {
             val reads = Rules("mia", enforced = true, data = stored + ("settings" to sheets))

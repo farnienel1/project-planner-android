@@ -89,6 +89,8 @@ import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
+import us.projectplanner.android.rulebook.timesheetDocumentIds
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
 import us.projectplanner.android.rulebook.timesheetSignaturesFrozen
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
@@ -248,12 +250,14 @@ private const val RATE_HISTORY = "operativeDayRateHistory"
 private const val LABOUR_BOOKINGS = "bookings"
 private const val SITE_BOOKINGS = "managerSiteBookings"
 
-/** My Timesheets (iOS `MyTimesheetsHubView`): the current run's sheet id and the person's stored sheets. */
+/** My Timesheets (iOS `MyTimesheetsHubView`): the current run's sheet id, and the person's pay runs. */
 data class MyTimesheets(
     val run: PayRun,
-    /** The current period's sheet: the latest stored version of `timesheetDocumentId(uid, run start)`, else that id. */
+    /** The current period's sheet: the latest stored version of `timesheetDocumentId(uid, run start)`, else the only one under an older login, else that id. */
     val currentDocumentId: String,
+    /** The sheets that wait for the line manager (`awaiting`), this run's too. */
     val pending: List<SheetRow>,
+    /** Every pay run before this one, newest first, with a sheet or without; a [pending] one is here too, as on iOS. */
     val past: List<SheetRow>,
 )
 
@@ -1196,9 +1200,9 @@ class PayData(
 
     /**
      * My Timesheets: the person's stored sheets under every id they go by (`userId ==` each `personIdSet` id, as iOS
-     * `listPersonTimesheetStates`, a refused other id left out: [underEveryId]), the latest version of each run, bucketed by `timesheetListBucket`. "Pending" is
-     * a sheet waiting for the line manager (`awaiting`); every other stored sheet is "Past". An admin's list also has their
-     * sheets an old build stored without `userId` ([sheetsByDocumentId]), as web and iOS.
+     * `listPersonTimesheetStates`, a refused other id left out: [underEveryId]), the latest version of each run, bucketed by
+     * `timesheetListBucket`, and every earlier pay run with no sheet yet ([buildMine]). An admin's list also has their sheets
+     * an old build stored without `userId` ([sheetsByDocumentId]), as web and iOS.
      */
     val myTimesheets: Flow<PayLoad<MyTimesheets>> = base.then { b ->
         val ids = (b.timesheetViewer["aliasIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
@@ -1235,28 +1239,45 @@ class PayData(
         ids.any { it.equals(owner, ignoreCase = true) }
     }
 
+    /**
+     * The runs are the rulebook's (`selectableTimesheetPaymentRunPeriods`, iOS `TimesheetPayrollPolicy.selectablePayPeriods`):
+     * the organisation's runs, the ones of a schedule it had before, and those of the person's stored sheets, so a run
+     * nobody opened yet can be opened, checked and signed. One without a sheet is listed as an empty one and opens under
+     * the id the sheet will have.
+     */
     private suspend fun buildMine(rows: PlannedRows, b: Base, current: String, selfSigned: Boolean, offline: Boolean): PayLoad<MyTimesheets> {
-        val sheets = sheets(rows.documents, b) ?: return PayLoad.RulesUnavailable
-        val list = sheets.map { sheet ->
-            val fields = engine.parseTimesheetStatusFields(sheet.data) ?: return PayLoad.RulesUnavailable
-            SheetRow(
-                key = sheet.documentId,
-                documentId = sheet.documentId,
-                personId = session.uid,
-                name = name(session.user),
-                startDayKey = sheet.start,
-                endDayKey = sheet.end,
-                bucket = engine.timesheetListBucket(fields, !selfSigned) ?: return PayLoad.RulesUnavailable,
-                revisionLabel = engine.timesheetRevisionLabel(sheet.revision) ?: return PayLoad.RulesUnavailable,
-            )
-        }.sortedByDescending { it.startDayKey } // Display order only: newest first, as iOS.
-        // This pay run's sheet as web and iOS open it: its latest version (a revision once the original was exported), or
-        // the original's id while nothing is stored.
-        val latest = sheets.firstOrNull { it.baseDocumentId == current }?.documentId
-        return PayLoad.Ready(
-            MyTimesheets(b.run, latest ?: current, list.filter { it.bucket == "awaiting" }, list.filter { it.bucket != "awaiting" }),
-            b.offline || offline,
-        )
+        val unavailable = PayLoad.RulesUnavailable
+        suspend fun bucket(sheet: JsonObject): String? = engine.parseTimesheetStatusFields(sheet)?.let { engine.timesheetListBucket(it, !selfSigned) }
+        fun row(documentId: String, start: String, end: String, bucket: String, revisionLabel: String) =
+            SheetRow("$start|$end|$documentId", documentId, session.uid, name(session.user), start, end, bucket, revisionLabel)
+
+        val sheets = sheets(rows.documents, b) ?: return unavailable
+        val stored = sheets.map {
+            row(it.documentId, it.start, it.end, bucket(it.data) ?: return unavailable, engine.timesheetRevisionLabel(it.revision) ?: return unavailable)
+        }
+        val now = b.run.startDayKey to b.run.endDayKey
+        val held = stored.map { it.startDayKey to it.endDayKey }.distinct()
+        val runs = engine.selectableTimesheetPaymentRunPeriods(b.invoicing, held, b.today, zone) ?: return unavailable
+        val others = runs.map { (it.text("startDayKey") ?: return unavailable) to (it.text("endDayKey") ?: return unavailable) } - (held + now).toSet()
+        val starts = others.map { it.first }.distinct()
+        val ids = starts.zip(engine.timesheetDocumentIds(session.uid, starts, zone) ?: return unavailable).toMap()
+        val empty = if (others.isEmpty()) "" else bucket(JsonObject(emptyMap())) ?: return unavailable
+        val original = if (others.isEmpty()) "" else engine.timesheetRevisionLabel(0) ?: return unavailable
+        val untouched = others.map { (start, end) ->
+            // A sheet is filed under the day its run starts: after a change of schedule, a run with the same first day
+            // as a stored one opens that sheet (iOS `TimesheetDraftStore.load(userId:weekStart:)`).
+            val same = sheets.indexOfFirst { it.baseDocumentId == ids[start] }.takeIf { it >= 0 }?.let(stored::get)
+            row(same?.documentId ?: ids.getValue(start), start, end, same?.bucket ?: empty, same?.revisionLabel ?: original)
+        }
+        // This pay run's sheet as web and iOS open it: its latest version (a revision once the original was exported), the
+        // one kept under an older login when that is the only one, or the original's id while nothing is stored.
+        val thisRun = stored.filter { (it.startDayKey to it.endDayKey) == now }
+        val opened = sheets.firstOrNull { it.baseDocumentId == current }?.documentId ?: thisRun.singleOrNull()?.documentId ?: current
+        // Display order only: newest first, as iOS. The run now is the card above; a second sheet of it stays listed (known issue #819).
+        val past = (stored + untouched).filterNot { it in thisRun && it.documentId == opened }
+            .sortedWith(compareByDescending<SheetRow> { it.startDayKey }.thenByDescending { it.endDayKey })
+        val pending = stored.filter { it.bucket == "awaiting" }.sortedByDescending { it.startDayKey }
+        return PayLoad.Ready(MyTimesheets(b.run, opened, pending, past), b.offline || offline)
     }
 
     /**

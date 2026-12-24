@@ -49,6 +49,9 @@ class PayRulesTest {
     @Test fun timesheetDocumentIdsAndRevisionsAreTheRulebooks() = runTest {
         assertEquals("timesheet_u1_1780268400", engine.timesheetDocumentId("u1", "2026-06-01", "Europe/London"))
         assertNull(engine.timesheetDocumentId("", "2026-06-01", "Europe/London"))
+        val days = listOf("2026-06-01", "2026-05-25", "2026-01-05")
+        assertEquals("many at once, as one by one", days.map { engine.timesheetDocumentId("u1", it, "Europe/London") }, engine.timesheetDocumentIds("u1", days, "Europe/London"))
+        assertNull("one without an id is no answer", engine.timesheetDocumentIds("u1", days + "", "Europe/London"))
         assertEquals("u1", engine.timesheetDocumentSubjectId("timesheet_u1_1780268400_rev2"))
         assertEquals(
             objOf("""{"documentId":"timesheet_u1_1780268400_rev2","baseDocumentId":"timesheet_u1_1780268400","revision":2}"""),

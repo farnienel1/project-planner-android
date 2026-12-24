@@ -234,10 +234,10 @@ class OperativeSheetReadsEmulatorTest {
     @Test fun anAdminsOldSheetStoredWithoutTheirIdIsListed() = runBlocking<Unit> {
         rig()
         val old = engine.timesheetDocumentId(ada.uid, "2026-11-16", WriterRulesRig.ZONE)!!
-        rig().seed("organizations/${rig().org}/settings", old, rigObj("weekStartKey" to "2026-11-16", "weekEndKey" to "2026-11-22"))
+        rig().seed("organizations/${rig().org}/settings", old, rigObj("weekStartKey" to "2026-11-16", "weekEndKey" to "2026-11-22", "exportedAt" to mapOf("__seconds" to 1_795_424_400)))
         pages(ada, enforced = true) { p ->
-            val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && (it.value.pending + it.value.past).isNotEmpty() }
-            assertEquals(listOf(old), (mine.pending + mine.past).map { it.documentId })
+            val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && it.value.past.any { row -> row.bucket == "exported" } }
+            assertEquals("the runs beside it have no sheet", listOf(old), mine.past.filter { it.bucket != "unsigned" }.map { it.documentId })
         }
     }
 

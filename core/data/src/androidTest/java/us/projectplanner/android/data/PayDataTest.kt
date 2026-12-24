@@ -160,7 +160,15 @@ class PayDataTest {
         val mine = ready(pay.myTimesheets)
         assertEquals(engine.timesheetDocumentId("ollie", "2026-12-07", zone), mine.currentDocumentId)
         assertEquals(listOf("awaiting"), mine.pending.map { it.bucket })
-        assertTrue(mine.past.isEmpty())
+        // Every run before this one, a run nobody opened too (iOS `selectablePayPeriods`): the waiting one, then the rest.
+        assertEquals(listOf("2026-11-30" to "2026-12-06", "2026-11-23" to "2026-11-29"), mine.past.take(2).map { it.startDayKey to it.endDayKey })
+        assertEquals(listOf("awaiting", "unsigned"), mine.past.take(2).map { it.bucket })
+        assertEquals(120, mine.past.size)
+        val untouched = mine.past[1]
+        assertEquals(engine.timesheetDocumentId("ollie", "2026-11-23", zone), untouched.documentId)
+        val opened = ready(pay.sheet(untouched.documentId, untouched.personId, untouched.startDayKey, untouched.endDayKey))
+        assertEquals(listOf("2026-11-23", "2026-11-29", false), listOf(opened.startDayKey, opened.endDayKey, opened.exists))
+        assertNotNull("theirs to sign, as this run's", opened.signing)
     }
 
     /** Web and iOS open the pay run's latest version: after an export, the revision, not the exported original. */
@@ -274,7 +282,7 @@ class PayDataTest {
         )
         suspend fun buckets(vararg creator: Pair<String, Any?>) = ready(data("ada", change = mapOf(
             "settings" to listOf(sheet), "organization" to listOf(organization.copy(data = JsonObject(organization.data + doc("orgA", *creator).data))),
-        )).myTimesheets).let { mine -> (mine.pending + mine.past).map { it.bucket } }
+        )).myTimesheets).let { mine -> (mine.pending + mine.past).filter { it.documentId == sheet.id }.map { it.bucket }.distinct() }
         assertEquals("an admin with a line manager's signature to come", listOf("awaiting"), buckets("creatorUserId" to "mia"))
         assertEquals(listOf("signed"), buckets("creatorUserId" to "ada"))
     }
@@ -325,7 +333,8 @@ class PayDataTest {
         val people = users.map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("old-ollie")))))) else it }
         val pay = data("ollie", change = mapOf("users" to people, "settings" to listOf(sheet)))
         val mine = ready(pay.myTimesheets)
-        val row = (mine.pending + mine.past).single()
+        val row = (mine.pending + mine.past).single { it.documentId == id }
+        assertTrue("that run once, not an empty one beside it", mine.past.count { it.startDayKey == row.startDayKey } == 1)
         assertEquals(listOf(id, "ollie"), listOf(row.documentId, row.personId))
         val opened = ready(pay.sheet(row.documentId, row.personId, row.startDayKey, row.endDayKey))
         assertNotNull(opened.signing)

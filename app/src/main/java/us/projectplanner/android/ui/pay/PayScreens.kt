@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Outbox
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WatchLater
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -203,7 +205,9 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val doc = page.arg("doc").orEmpty()
             val refresher: ConnectionRefreshViewModel = hiltViewModel(key = "pay.sheet.refresh")
             val asking by refresher.refreshing.collectAsStateWithLifecycle()
-            val read by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
+            // The days too: after a change of schedule, two pay runs with the same first day share a sheet's id.
+            val (start, end) = page.arg("start") to page.arg("end")
+            val read by vm.state("sheet|$doc|$person|$start|$end") { it.sheet(doc, person, start, end) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
@@ -633,11 +637,10 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                 item { GroupTitle(stringResource(R.string.pay_pending_timesheets)) }
                 items(mine.pending.size) { i ->
                     val row = mine.pending[i]
-                    OwnSheetCard(row, stringResource(R.string.pay_timesheet_pending_manager_signature), stringResource(R.string.pay_you_signed_waiting), PPFamily.Trade, onOpen)
+                    OwnSheetCard(row, "pay.mine.pending.${row.key}", Icons.Rounded.WatchLater, stringResource(R.string.pay_timesheet_pending_manager_signature), stringResource(R.string.pay_you_signed_waiting), PPFamily.Trade, onOpen)
                 }
             }
-            item { GroupTitle(stringResource(R.string.pay_past_timesheets)) }
-            if (mine.past.isEmpty()) item { EmptyCard(stringResource(R.string.pay_no_past_timesheets), "pay.mine.past.empty") }
+            if (mine.past.isNotEmpty()) item { GroupTitle(stringResource(R.string.pay_past_timesheets)) }
             items(mine.past.size) { i ->
                 val row = mine.past[i]
                 val subtitle = when (row.bucket) {
@@ -646,7 +649,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                     "awaiting" -> stringResource(R.string.pay_timesheet_pending_manager_signature)
                     else -> stringResource(R.string.pay_saved_draft)
                 }
-                OwnSheetCard(row, subtitle, stringResource(R.string.pay_past_detail), PPFamily.System, onOpen)
+                OwnSheetCard(row, "pay.mine.past.${row.key}", Icons.Rounded.History, subtitle, stringResource(R.string.pay_past_detail), PPFamily.System, onOpen)
             }
         }
     }
@@ -657,20 +660,23 @@ private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) 
 }
 
 @Composable
-private fun OwnSheetCard(row: SheetRow, subtitle: String, detail: String, family: PPFamily, onOpen: (String, String, String) -> Unit) {
-    PPCard(tag = "pay.mine.sheet.${row.documentId}", onClick = { onOpen(row.documentId, row.startDayKey, row.endDayKey) }) {
+private fun OwnSheetCard(row: SheetRow, tag: String, icon: ImageVector, subtitle: String, detail: String, family: PPFamily, onOpen: (String, String, String) -> Unit) {
+    PPCard(tag = tag, onClick = { onOpen(row.documentId, row.startDayKey, row.endDayKey) }) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            // iOS `hubCard` (`InvoicingView.swift:2679`): pending in trade, past in system, at 38.
-            IconTile(Icons.Rounded.Description, family, size = 38.dp)
+            // iOS `hubCard` (`InvoicingView.swift:2679`): pending in trade, past in system, at 38; "REV 1" beside the status.
+            IconTile(icon, family, size = 38.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(PayFormat.compactRun(row.startDayKey, row.endDayKey), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    RevisionBadge(row.revisionLabel, "pay.mine.sheet.${row.documentId}.rev")
+                Text(PayFormat.compactRun(row.startDayKey, row.endDayKey), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                // Under the status when there is no room beside it: at the largest text a word is never split.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.status"))
+                    RevisionBadge(row.revisionLabel, "$tag.rev", start = 0.dp)
                 }
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.mine.sheet.${row.documentId}.status"))
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
+            Spacer(Modifier.width(8.dp))
+            IosRowChevron()
         }
     }
 }

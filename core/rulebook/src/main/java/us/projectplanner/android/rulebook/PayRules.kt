@@ -114,6 +114,11 @@ suspend fun RulebookEngine.timesheetDocumentId(userId: String, startDayKey: Stri
     call("timesheetDocumentId", args(JsonPrimitive(userId), JsonPrimitive(startDayKey), JsonPrimitive(timeZone))).valueOrNull().textValue()
         ?.takeIf { it.isNotEmpty() }
 
+/** [timesheetDocumentId] of [userId] for each pay run starting on [startDayKeys], in their order: a list of pay runs in one call. */
+suspend fun RulebookEngine.timesheetDocumentIds(userId: String, startDayKeys: List<String>, timeZone: String): List<String>? =
+    each("timesheetDocumentId", startDayKeys.map { args(JsonPrimitive(userId), JsonPrimitive(it), JsonPrimitive(timeZone)) })
+        ?.map { it.textValue()?.takeIf(String::isNotEmpty) ?: return null }
+
 /** `timesheetDocumentSubjectId(documentId)`: the users id a timesheet id names ('' when not a timesheet id). */
 suspend fun RulebookEngine.timesheetDocumentSubjectId(documentId: String): String? =
     call("timesheetDocumentSubjectId", args(JsonPrimitive(documentId))).valueOrNull().textValue()
