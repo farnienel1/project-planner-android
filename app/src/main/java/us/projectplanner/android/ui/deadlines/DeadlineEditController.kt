@@ -335,7 +335,8 @@ class DeadlineEditController(
             if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
                 _form.value = null
             } else {
-                _form.value = ui.copy(busy = false, overtaken = result.takeIf { it.newer != null })
+                // The form as it is now: a day picked just before Save has been put in words meanwhile.
+                _form.update { it?.copy(busy = false, overtaken = result.takeIf { it.newer != null }) }
                 tell(result, ::saveForm)
             }
         }
@@ -389,10 +390,15 @@ class DeadlineEditController(
     private fun changeReschedule(next: DeadlineRescheduleUi) {
         if (_reschedule.value?.busy != false) return
         _reschedule.value = next
+        check(next)
+    }
+
+    /** Puts the day picked on [ui] in words, with the moved note and what Confirm would say, while the page still shows [ui]. */
+    private fun check(ui: DeadlineRescheduleUi) {
         checking?.cancel()
         checking = scope.launch {
-            val answer = moved(next) ?: next.copy(hold = DeadlineSave.RulesUnavailable)
-            _reschedule.update { if (it == next) answer else it }
+            val answer = moved(ui) ?: ui.copy(hold = DeadlineSave.RulesUnavailable)
+            _reschedule.update { if (it == ui) answer else it }
         }
     }
 
@@ -420,7 +426,9 @@ class DeadlineEditController(
             if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
                 _reschedule.value = null
             } else {
-                _reschedule.value = ui.copy(busy = false, overtaken = result.takeIf { it.newer != null })
+                _reschedule.update { it?.copy(busy = false, overtaken = result.takeIf { it.newer != null }) }
+                // Confirm stopped the check of a day picked just before it.
+                _reschedule.value?.let(::check)
                 tell(result, ::confirmReschedule)
             }
         }
