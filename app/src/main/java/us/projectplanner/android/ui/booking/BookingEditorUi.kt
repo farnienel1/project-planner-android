@@ -69,8 +69,20 @@ data class BookingEditorUi(
     val perDay: Boolean = false,
     /** The further "How the hours add up" cards after [breakdown] (iOS `HoursBreakdownCardView`: one per group of days). */
     val moreBreakdowns: List<Breakdown> = emptyList(),
+    /** Set on ⚙ on a timesheet's labour line: "Edit Hours", with what the booking would pay. */
+    val review: HoursReviewUi? = null,
     /** A firm's booking: "Operatives on site" (iOS `SubcontractorBookingEditSheet.bookedOperativesSection`); null: not shown. */
     val onSite: OnSite? = null,
+)
+
+/** iOS `TimesheetPayrollLineEditHoursSheet`: the line's day and job, the note over Save, and "Revised amount (this booking)" ([amount]; null: "—"). */
+data class HoursReviewUi(
+    val subtitle: String,
+    val note: String,
+    val amount: String? = null,
+    val saving: Boolean = false,
+    /** "Cannot save these hours": why. */
+    val refusal: String? = null,
 )
 
 /** The firm's people to tick for its booking, in the firm's order; none ticked is firm-wide attendance. */

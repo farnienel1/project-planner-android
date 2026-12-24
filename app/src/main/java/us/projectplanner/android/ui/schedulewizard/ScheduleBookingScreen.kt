@@ -827,6 +827,7 @@ internal fun WizardHoursSheetHost(sheet: WizardHoursSheet) {
             onKeepBreak = sheet::keepBreak,
             onPayFullDay = sheet::payFullDay,
             onGoBack = sheet::goBack,
+            onCloseRefusal = sheet::closeRefusal,
         ),
     )
 }
