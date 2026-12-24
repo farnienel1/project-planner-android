@@ -21,15 +21,23 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * timeZone })` through the one wrapper in OvertimeRules.kt (known issue #110) and shows the rulebook's rate rows.
  */
 class OvertimeCogStartTest {
-    /** Answers `overtimeRateControl` with [control] (null: no answer) and records what was sent. */
-    private class Recording(private val control: JsonObject?) : RulebookEngine {
+    /**
+     * Answers `overtimeRateControl` with [control] (null: no answer) and `bookingWheelTimes` with [wheels], and records
+     * what was sent.
+     */
+    private class Recording(private val control: JsonObject?, private val wheels: JsonObject? = null) : RulebookEngine {
         val asked = mutableListOf<RuleCall>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map {
             asked += it
-            if (it.function == "overtimeRateControl" && control != null) RuleAnswer.Value(control) else RuleAnswer.NoAnswer("test: ${it.function}")
+            val answer = when (it.function) {
+                "overtimeRateControl" -> control
+                "bookingWheelTimes" -> wheels
+                else -> null
+            }
+            answer?.let { value -> RuleAnswer.Value(value) } ?: RuleAnswer.NoAnswer("test: ${it.function}")
         }
     }
 
@@ -46,10 +54,7 @@ class OvertimeCogStartTest {
     )
 
     @Test fun theCogAsksTheRateControlWithTheBookingOrganisationAndZone() = runTest {
-        val engine = Recording(obj(
-            """{"show":true,"organizationMultiplier":1.5,"organizationLabel":"Organisation (×1.5)","customMultiplier":2,
-               "steps":[1,1.25,1.5,1.75,2,2.25,2.5,2.75,3]}""",
-        ))
+        val engine = Recording(control, wheels("07:00", "18:00"))
         val start = OvertimeChoices(engine).cogStart(page, booking)!!
         val sent = engine.asked.single { it.function == "overtimeRateControl" }
         assertEquals(
@@ -63,7 +68,25 @@ class OvertimeCogStartTest {
         assertEquals(OvertimeCogStart("07:00", "18:00", 2.0, "Organisation (×1.5)", listOf(1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0)), start)
     }
 
-    @Test fun noRateControlAnswerGivesNoSheet() = runTest {
-        assertNull(OvertimeChoices(Recording(null)).cogStart(page, booking))
+    private val control = obj(
+        """{"show":true,"organizationMultiplier":1.5,"organizationLabel":"Organisation (×1.5)","customMultiplier":2,
+           "steps":[1,1.25,1.5,1.75,2,2.25,2.5,2.75,3]}""",
+    )
+
+    private fun wheels(start: String, end: String, midnight: Boolean = false) =
+        obj("""{"start":"$start","end":"$end","startMoved":false,"endMoved":$midnight,"midnightFinish":$midnight}""")
+
+    /** The Finish list has 24:00 only when the rulebook says the booking finishes then (`midnightFinish`, 1.166.0). */
+    @Test fun finishOffersMidnightOnlyWhenTheRulebookSaysSo() = runTest {
+        val midnight = Recording(control, wheels("07:00", "23:45", midnight = true))
+        val start = OvertimeChoices(midnight).cogStart(page, JsonObject(booking + ("workEndTime" to JsonPrimitive("24:00"))))!!
+        assertEquals("24:00" to true, start.end to start.midnightFinish)
+        assertEquals(JsonArray(listOf("07:00", "24:00").map(::JsonPrimitive)), midnight.asked.single { it.function == "bookingWheelTimes" }.args)
+        assertEquals(false, OvertimeChoices(Recording(control, wheels("07:00", "18:00"))).cogStart(page, booking)!!.midnightFinish)
+    }
+
+    @Test fun noRulebookAnswerGivesNoSheet() = runTest {
+        assertNull(OvertimeChoices(Recording(null, wheels("07:00", "18:00"))).cogStart(page, booking))
+        assertNull(OvertimeChoices(Recording(control)).cogStart(page, booking))
     }
 }

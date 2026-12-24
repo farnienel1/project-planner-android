@@ -194,8 +194,8 @@ data class OrganisationSettings(
  * every value shown is a parser's or formatter's answer. iOS reads the same fields in `FirebaseBackend` (organisation
  * decode) and `Rulebook+OrganisationSettings.swift`.
  *
- * Left out because iOS works them out in Swift (proposal P23): the role counts on the hub, the owner line, the "Since"
- * pill, the working-hours clamping (`sanitizePolicy`).
+ * The hub's owner line, "Since" pill and role counts are [OrganisationHubData]'s. Left out because iOS works it out in
+ * Swift (proposal P23): the working-hours clamping (`sanitizePolicy`).
  *
  * Warnings: `parseWarningDetection` of the map `resolveWarningDetectionRaw(warningDetection, settings.warningDetection)`
  * picks (1.157.0), as web and iOS.

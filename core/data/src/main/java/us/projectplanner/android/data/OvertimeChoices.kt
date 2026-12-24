@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.overtimeChoiceAfter
@@ -118,6 +119,8 @@ data class OvertimeCogStart(
     val multiplier: Double?,
     val organizationLabel: String,
     val steps: List<Double>,
+    /** The booking finishes at 24:00 (`bookingWheelTimes` `midnightFinish`), so the Finish list has 24:00 at its end. */
+    val midnightFinish: Boolean = false,
 )
 
 /**
@@ -289,17 +292,22 @@ class OvertimeChoices(private val engine: RulebookEngine) {
 
     /**
      * The cog sheet's start (iOS `OvertimeCogSheet.init`): the booking's start and finish, else 07:30 and 16:00 as iOS;
-     * its rate; the rate rows from `overtimeRateControl`. Null without a rulebook answer.
+     * its rate; the rate rows from `overtimeRateControl`; and whether Finish offers 24:00 (`bookingWheelTimes`, 1.166.0).
+     * Null without a rulebook answer.
      */
     suspend fun cogStart(page: OvertimePage, booking: JsonObject): OvertimeCogStart? {
         val control = engine.overtimeRateControl(booking, page.organization, page.timeZone) ?: return null
         val steps = (control["steps"] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull ?: return null } ?: return null
+        val start = booking.text("workStartTime")?.takeIf(String::isNotBlank) ?: DEFAULT_START
+        val end = booking.text("workEndTime")?.takeIf(String::isNotBlank) ?: DEFAULT_END
+        val wheels = engine.bookingWheelTimes(start, end) ?: return null
         return OvertimeCogStart(
-            start = booking.text("workStartTime")?.takeIf(String::isNotBlank) ?: DEFAULT_START,
-            end = booking.text("workEndTime")?.takeIf(String::isNotBlank) ?: DEFAULT_END,
+            start = start,
+            end = end,
             multiplier = (booking["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull,
             organizationLabel = control.text("organizationLabel") ?: return null,
             steps = steps,
+            midnightFinish = wheels.midnightFinish,
         )
     }
 

@@ -21,6 +21,8 @@ data class BookingEditorUi(
     val endText: String = "",
     val startMinutes: Int = 0,
     val endMinutes: Int = 0,
+    /** The finish wheel has 24:00 at its end (`bookingWheelTimes` `midnightFinish`): only for a finish that is 24:00 already. */
+    val midnightFinish: Boolean = false,
     val glance: Glance? = null,
     /** `bookingBreakText.label` after the times in THE DAY card ("· 30 min unpaid break 12:00–12:30"). */
     val dayBreakLabel: String? = null,

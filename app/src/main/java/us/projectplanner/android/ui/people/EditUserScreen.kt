@@ -94,8 +94,8 @@ import us.projectplanner.android.ui.settings.RemotePhoto
 
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
-// the rulebook's. Left off for now, as known issue #150 lists: photo, name / email / mobile edits, pay edits, the
-// allowance figures, resending an invitation email, Change Super Admin.
+// the rulebook's. Left off for now, as known issue #150 lists: photo, name / email / mobile edits, pay edits, resending an
+// invitation email, Change Super Admin.
 
 @Composable
 fun EditUserScreen(
@@ -112,7 +112,8 @@ fun EditUserScreen(
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onBack() }
     val account by viewModel.account.collectAsStateWithLifecycle()
-    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, account, viewModel.accountActions, onLeaveReport)
+    val remaining by viewModel.remaining.collectAsStateWithLifecycle()
+    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, remaining, account, viewModel.accountActions, onLeaveReport)
 }
 
 /** One state of Edit user, with no live data (tests). [ui] null: the person is no longer in the roster. */
@@ -122,6 +123,7 @@ internal fun EditUserContent(
     actions: EditUserActions,
     onCancel: () -> Unit,
     onQualifications: () -> Unit = {},
+    remaining: LeaveRemaining = LeaveRemaining.Counting,
     account: AccountActionsUi = AccountActionsUi(),
     accountActions: AccountActions = NoAccountActions,
     onLeaveReport: () -> Unit = {},
@@ -151,7 +153,7 @@ internal fun EditUserContent(
             }
             return@PPPage
         }
-        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, account, accountActions, onLeaveReport) }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport) }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
     if (ready != null) AppAccessDialog(account, accountActions, tag)
@@ -162,6 +164,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     actions: EditUserActions,
     tag: String,
     onQualifications: () -> Unit,
+    remaining: LeaveRemaining,
     account: AccountActionsUi,
     accountActions: AccountActions,
     onLeaveReport: () -> Unit,
@@ -211,6 +214,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
                 Text(loaded.allowance.note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
             }
         }
+    }
+    // The person's own allowance, leave year and start date (iOS `annualLeaveEntitlementSection`, parity A64).
+    ui.entitlement?.let { entitlement ->
+        item { SectionTitle(stringResource(R.string.edit_user_leave_section)) }
+        item(key = "leaveEntitlement") { Card { LeaveEntitlementFields(entitlement, remaining, enabled = !ui.saving, actions, tag) } }
     }
     // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids.
     if (!loaded.ghost && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {

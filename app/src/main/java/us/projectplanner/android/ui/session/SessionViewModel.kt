@@ -112,9 +112,8 @@ class SessionViewModel @Inject constructor(
                         if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
                         if (gate.endsReminders()) reminders.clear()
                         if (gate is SessionGate.TrialBlocked) {
-                            // iOS `rejectTrialBlockedOrganizationIfNeeded`: signed out, and the sign-in page says why.
-                            signedOutNotice.say(gate.message)
-                            signOut()
+                            // Launched: signing out ends this flow.
+                            viewModelScope.launch { signOutBlocked(gate, signedOutNotice, offlineSync, ::leave) }
                         } else {
                             emit(SessionUi.SignedIn(user, gate, count))
                         }
@@ -138,9 +137,23 @@ class SessionViewModel @Inject constructor(
     fun signOut() {
         viewModelScope.launch {
             offlineSync.clearOnSignOut()
-            auth.signOut()
-            // iOS `AppSignOut.perform`: the lock lets go at once (the auth listener above does it again).
-            appLock.deactivate()
+            leave()
         }
     }
+
+    private suspend fun leave() {
+        auth.signOut()
+        // iOS `AppSignOut.perform`: the lock lets go at once (the auth listener above does it again).
+        appLock.deactivate()
+    }
+}
+
+/**
+ * iOS `rejectTrialBlockedOrganizationIfNeeded`: the person is signed out and the sign-in page says why. They did not choose
+ * it, so their site audit drafts stay on this phone for when they are back (RULEBOOK §29).
+ */
+internal suspend fun signOutBlocked(gate: SessionGate.TrialBlocked, notice: SignedOutNotice, offlineSync: OfflineSyncControl, leave: suspend () -> Unit) {
+    notice.say(gate.message)
+    offlineSync.clearOnSignOut(chosen = false)
+    leave()
 }

@@ -6,7 +6,12 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -15,6 +20,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
+import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
@@ -48,6 +54,16 @@ class EditUserViewModel @Inject constructor(
         .flatMapLatest { it?.closed ?: flowOf(false) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    private val leave = MutableStateFlow<Flow<LeaveRemaining>?>(null)
+
+    /**
+     * "Remaining this leave year" (iOS `remainingLeaveLine`): the balance the person's own leave page shows
+     * ([PersonLeaveData]), read only while the entitlement editor is on the page.
+     */
+    val remaining: StateFlow<LeaveRemaining> = combine(leave, ui.map { (it as? PageState.Ready)?.value?.entitlement != null }.distinctUntilChanged()) { source, shown -> source.takeIf { shown } }
+        .flatMapLatest { it ?: flowOf(LeaveRemaining.Counting) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveRemaining.Counting)
+
     val actions: EditUserController? get() = controller.value
 
     private val accountController = MutableStateFlow<AccountActionsController?>(null)
@@ -67,5 +83,8 @@ class EditUserViewModel @Inject constructor(
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources),
         )
+        leave.value = PersonLeaveData(
+            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+        ).state(id, monthOffset = 0).mapLatest { LeaveRemaining.of(shared.engine, it) }
     }
 }

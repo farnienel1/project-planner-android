@@ -35,8 +35,8 @@ import us.projectplanner.android.data.TaskAttachments
 import us.projectplanner.android.data.TaskDocument
 import us.projectplanner.android.data.TaskProof
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.ViewerState
 import us.projectplanner.android.data.attachableAudits
-import us.projectplanner.android.data.mayManageDeadlines
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TaskUploadRules
 import us.projectplanner.android.rulebook.taskAttachmentHelp
@@ -88,12 +88,11 @@ class TaskAttaching(val uploads: AttachmentUploads, val intake: AttachmentIntake
 
 /** [TaskAttaching] for the app. */
 class TaskAttachingFactory @Inject constructor(private val uploads: AttachmentUploader, @ApplicationContext private val context: Context) {
-    fun of(engine: RulebookEngine, listener: PlannedListener, session: Session) = TaskAttaching(
+    fun of(engine: RulebookEngine, listener: PlannedListener, session: Session, viewer: Flow<ViewerState>) = TaskAttaching(
         uploads,
         AttachmentIntake.forApp(context, uploads, AttachmentPlace.Task("", image = true).kind),
         context.getString(R.string.task_files_not_uploaded),
-        // The people who see every site audit of a job. Which ones an operative may see is not asked here (known issue #154).
-        if (mayManageDeadlines(session)) { jobId -> attachableAudits(engine, listener, session, jobId) } else null,
+        audits = { jobId -> attachableAudits(engine, listener, session, viewer, jobId) },
     )
 }
 

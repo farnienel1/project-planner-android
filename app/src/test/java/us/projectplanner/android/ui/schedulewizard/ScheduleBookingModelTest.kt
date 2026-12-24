@@ -117,6 +117,7 @@ open class ScheduleBookingModelTest {
         val coverageAsked = mutableListOf<List<String>>()
         /** The weekday prefill's start, scripted (07:30 unless a test gives one the wheels cannot hold). */
         var weekdayStart = "07:30"
+        var weekdayEnd = "16:00"
         override fun state(): Flow<ScheduleBookingState> = state
         val priced = mutableListOf<ScheduleHoursChoice>()
         override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<ScheduleDayHours> {
@@ -140,7 +141,7 @@ open class ScheduleBookingModelTest {
             when {
                 dayKeys.isEmpty() -> null
                 dayKeys.all { it == SATURDAY } -> ScheduleHoursPrefill("weekend", "07:30", "13:00")
-                dayKeys.none { it == SATURDAY } -> ScheduleHoursPrefill("weekday", weekdayStart, "16:00")
+                dayKeys.none { it == SATURDAY } -> ScheduleHoursPrefill("weekday", weekdayStart, weekdayEnd)
                 else -> ScheduleHoursPrefill("none", "07:30", "16:00")
             },
         )
@@ -839,6 +840,18 @@ open class ScheduleBookingModelTest {
         // 07:15 are not canned here, so the sheet says it has no answer for them, but on the rulebook's wheels.
         assertEquals("07:15", ui.startText)
         assertEquals("16:00", ui.endText)
+    }
+
+    /** Hours that finish at 24:00 open the End wheel on it, not on 23:45 (`midnightFinish`, 1.166.0). */
+    @Test
+    fun aMidnightFinishOpensOnMidnight() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source().apply { weekdayEnd = "24:00" }, noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        // The figures for 07:30–24:00 are not canned here, as above.
+        val ui = h.model.sheet.value!!.ui.first { !it.loading }
+        assertEquals("24:00" to 24 * 60, ui.endText to ui.endMinutes)
     }
 
     @Test
