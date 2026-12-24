@@ -34,7 +34,35 @@
         "editedByUserId": "u1"
       },
       "remove": []
-    }
+    },
+    "operative": {
+      "permissions": {
+        "operativeMode": true
+      },
+      "firstName": "Ollie",
+      "surname": "Op",
+      "email": "ollie-address"
+    },
+    "catalogue": [
+      {
+        "id": "c2",
+        "name": "Glue",
+        "brand": "",
+        "productCode": null,
+        "defaultUnit": "Number",
+        "orderUnit": "Each",
+        "contentAmount": null,
+        "contentMeasure": null,
+        "size": null,
+        "length": null,
+        "lengthUnit": null,
+        "category": "Fixings",
+        "createdAtMs": null,
+        "createdByUserId": "",
+        "createdByName": "",
+        "updatedAtMs": null
+      }
+    ]
   },
   "calls": [
     {
@@ -394,6 +422,734 @@
         },
         "remove": []
       }
+    },
+    {
+      "function": "taskViewerRole",
+      "args": [
+        {
+          "permissions": {
+            "adminAccess": true
+          },
+          "firstName": " Site ",
+          "surname": "Lead"
+        }
+      ],
+      "answer": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+      }
+    },
+    {
+      "function": "taskViewerRole",
+      "args": [
+        {
+          "permissions": {
+            "operativeMode": true
+          },
+          "firstName": "Ollie",
+          "surname": "Op",
+          "email": "ollie-address"
+        }
+      ],
+      "answer": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+      }
+    },
+    {
+      "function": "rosterPersonName",
+      "args": [
+        {
+          "permissions": {
+            "operativeMode": true
+          },
+          "firstName": "Ollie",
+          "surname": "Op",
+          "email": "ollie-address"
+        }
+      ],
+      "answer": "Ollie Op"
+    },
+    {
+      "function": "canManageMaterialLine",
+      "args": [
+        {
+          "userId": "u1",
+          "person": {
+            "permissions": {
+              "adminAccess": true
+            },
+            "firstName": " Site ",
+            "surname": "Lead"
+          },
+          "accountEmail": null
+        },
+        {
+          "addedByUserId": "u1",
+          "addedBy": "Site Lead"
+        }
+      ],
+      "answer": true
+    },
+    {
+      "function": "canManageMaterialLine",
+      "args": [
+        {
+          "userId": "u1",
+          "person": {
+            "permissions": {
+              "adminAccess": true
+            },
+            "firstName": " Site ",
+            "surname": "Lead"
+          },
+          "accountEmail": null
+        },
+        {
+          "addedByUserId": null,
+          "addedBy": "Ollie Op"
+        }
+      ],
+      "answer": true
+    },
+    {
+      "function": "canManageMaterialLine",
+      "args": [
+        {
+          "userId": "u1",
+          "person": {
+            "permissions": {
+              "operativeMode": true
+            },
+            "firstName": "Ollie",
+            "surname": "Op",
+            "email": "ollie-address"
+          },
+          "accountEmail": null
+        },
+        {
+          "addedByUserId": "u1",
+          "addedBy": "Ollie Op"
+        }
+      ],
+      "answer": true
+    },
+    {
+      "function": "canManageMaterialLine",
+      "args": [
+        {
+          "userId": "u1",
+          "person": {
+            "permissions": {
+              "operativeMode": true
+            },
+            "firstName": "Ollie",
+            "surname": "Op",
+            "email": "ollie-address"
+          },
+          "accountEmail": null
+        },
+        {
+          "addedByUserId": "u2",
+          "addedBy": "Ollie Op"
+        }
+      ],
+      "answer": false
+    },
+    {
+      "function": "canManageMaterialLine",
+      "args": [
+        {
+          "userId": "u1",
+          "person": {
+            "permissions": {
+              "operativeMode": true
+            },
+            "firstName": "Ollie",
+            "surname": "Op",
+            "email": "ollie-address"
+          },
+          "accountEmail": null
+        },
+        {
+          "addedByUserId": null,
+          "addedBy": "Site Lead"
+        }
+      ],
+      "answer": false
+    },
+    {
+      "function": "canManageMaterialLine",
+      "args": [
+        {
+          "userId": "u1",
+          "person": {
+            "permissions": {
+              "operativeMode": true
+            },
+            "firstName": "Ollie",
+            "surname": "Op",
+            "email": "ollie-address"
+          },
+          "accountEmail": null
+        },
+        {
+          "addedByUserId": null,
+          "addedBy": null
+        }
+      ],
+      "answer": false
+    },
+    {
+      "function": "canManageMaterialLine",
+      "args": [
+        {
+          "userId": "u1",
+          "person": {
+            "permissions": {
+              "operativeMode": true
+            },
+            "firstName": "Ollie",
+            "surname": "Op",
+            "email": "ollie-address"
+          },
+          "accountEmail": null
+        },
+        {
+          "addedByUserId": null,
+          "addedBy": "Ollie Op"
+        }
+      ],
+      "answer": true
+    },
+    {
+      "function": "materialLineFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "material": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": "Level 3 plant room",
+          "editedBy": "Ollie Op",
+          "editedByUserId": "u1"
+        },
+        "Europe/London"
+      ],
+      "answer": {
+        "id": "line1",
+        "projectId": "job1",
+        "quantity": 2,
+        "orderUnit": "Drum",
+        "contentAmount": 50,
+        "contentMeasure": "m",
+        "unit": "Drum",
+        "length": "50",
+        "sizeOrLength": "50",
+        "lengthUnit": "M",
+        "material": "Cable 2.5mm",
+        "name": "Cable 2.5mm",
+        "dayKey": "2026-12-21",
+        "date": 1797811200000,
+        "status": "draft",
+        "catalogueItemId": "cat1",
+        "brand": null,
+        "productCode": "CB25",
+        "category": "Electrical",
+        "size": null,
+        "websiteURL": null,
+        "notes": "Level 3 plant room",
+        "editedBy": "Ollie Op",
+        "editedByUserId": "u1"
+      }
+    },
+    {
+      "function": "materialLineWriteFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "unit": "Drum",
+          "length": "50",
+          "sizeOrLength": "50",
+          "lengthUnit": "M",
+          "material": "Cable 2.5mm",
+          "name": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": null,
+          "editedBy": null,
+          "editedByUserId": null
+        },
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "unit": "Drum",
+          "length": "50",
+          "sizeOrLength": "50",
+          "lengthUnit": "M",
+          "material": "Cable 2.5mm",
+          "name": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": "Level 3 plant room",
+          "editedBy": "Ollie Op",
+          "editedByUserId": "u1"
+        }
+      ],
+      "answer": {
+        "set": {
+          "notes": "Level 3 plant room",
+          "editedBy": "Ollie Op",
+          "editedByUserId": "u1"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "materialQuantityError",
+      "args": [
+        3,
+        "Reel"
+      ],
+      "answer": null
+    },
+    {
+      "function": "materialContentError",
+      "args": [
+        null,
+        null,
+        "Reel"
+      ],
+      "answer": null
+    },
+    {
+      "function": "materialContentError",
+      "args": [
+        "",
+        "",
+        "Reel"
+      ],
+      "answer": null
+    },
+    {
+      "function": "materialLineFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 3,
+          "orderUnit": "Reel",
+          "contentAmount": null,
+          "contentMeasure": null,
+          "material": "Glue",
+          "dayKey": "2026-12-21",
+          "status": "draft",
+          "catalogueItemId": null,
+          "brand": null,
+          "productCode": null,
+          "category": "Fixings",
+          "size": null,
+          "websiteURL": null,
+          "notes": null,
+          "addedBy": "Site Lead",
+          "addedByUserId": "u1"
+        },
+        "Europe/London"
+      ],
+      "answer": {
+        "id": "line1",
+        "projectId": "job1",
+        "quantity": 3,
+        "orderUnit": "Reel",
+        "contentAmount": null,
+        "contentMeasure": null,
+        "unit": "Drum",
+        "length": null,
+        "sizeOrLength": null,
+        "lengthUnit": null,
+        "material": "Glue",
+        "name": "Glue",
+        "dayKey": "2026-12-21",
+        "date": 1797811200000,
+        "status": "draft",
+        "catalogueItemId": null,
+        "brand": null,
+        "productCode": null,
+        "category": "Fixings",
+        "size": null,
+        "websiteURL": null,
+        "notes": null,
+        "addedBy": "Site Lead",
+        "addedByUserId": "u1"
+      }
+    },
+    {
+      "function": "materialLineWriteFields",
+      "args": [
+        null,
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 3,
+          "orderUnit": "Reel",
+          "contentAmount": null,
+          "contentMeasure": null,
+          "unit": "Drum",
+          "length": null,
+          "sizeOrLength": null,
+          "lengthUnit": null,
+          "material": "Glue",
+          "name": "Glue",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "catalogueItemId": null,
+          "brand": null,
+          "productCode": null,
+          "category": "Fixings",
+          "size": null,
+          "websiteURL": null,
+          "notes": null,
+          "addedBy": "Site Lead",
+          "addedByUserId": "u1"
+        }
+      ],
+      "answer": {
+        "set": {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 3,
+          "orderUnit": "Reel",
+          "unit": "Drum",
+          "material": "Glue",
+          "name": "Glue",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "category": "Fixings",
+          "addedBy": "Site Lead",
+          "addedByUserId": "u1"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "materialLineFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 3,
+          "orderUnit": "Reel",
+          "contentAmount": null,
+          "contentMeasure": null,
+          "material": "Glue",
+          "dayKey": "2026-12-21",
+          "status": "draft",
+          "catalogueItemId": null,
+          "brand": null,
+          "productCode": null,
+          "category": "Fixings",
+          "size": null,
+          "websiteURL": null,
+          "notes": null
+        },
+        "Europe/London"
+      ],
+      "answer": {
+        "id": "line1",
+        "projectId": "job1",
+        "quantity": 3,
+        "orderUnit": "Reel",
+        "contentAmount": null,
+        "contentMeasure": null,
+        "unit": "Drum",
+        "length": null,
+        "sizeOrLength": null,
+        "lengthUnit": null,
+        "material": "Glue",
+        "name": "Glue",
+        "dayKey": "2026-12-21",
+        "date": 1797811200000,
+        "status": "draft",
+        "catalogueItemId": null,
+        "brand": null,
+        "productCode": null,
+        "category": "Fixings",
+        "size": null,
+        "websiteURL": null,
+        "notes": null
+      }
+    },
+    {
+      "function": "materialCatalogueItemFromLine",
+      "args": [
+        {
+          "line": {
+            "id": "line1",
+            "projectId": "job1",
+            "quantity": 3,
+            "orderUnit": "Reel",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "unit": "Drum",
+            "length": null,
+            "sizeOrLength": null,
+            "lengthUnit": null,
+            "material": "Glue",
+            "name": "Glue",
+            "dayKey": "2026-12-21",
+            "date": 1797811200000,
+            "status": "draft",
+            "catalogueItemId": null,
+            "brand": null,
+            "productCode": null,
+            "category": "Fixings",
+            "size": null,
+            "websiteURL": null,
+            "notes": null
+          },
+          "catalogue": [],
+          "viewer": {
+            "isSuperAdmin": false,
+            "isAdmin": true,
+            "isManager": false,
+            "isOperativeMode": false
+          },
+          "newId": "line1",
+          "nowMs": 1797811200000,
+          "createdByUserId": "u1",
+          "createdByName": "Site Lead"
+        }
+      ],
+      "answer": {
+        "documentId": "line1",
+        "set": {
+          "id": "line1",
+          "name": "Glue",
+          "brand": "",
+          "orderUnit": "Reel",
+          "contentAmount": null,
+          "contentMeasure": null,
+          "defaultUnit": "Drum",
+          "length": null,
+          "sizeOrLength": null,
+          "lengthUnit": null,
+          "category": "Fixings",
+          "productCode": null,
+          "size": null,
+          "createdAt": 1797811200000,
+          "createdByUserId": "u1",
+          "createdByName": "Site Lead"
+        },
+        "timestampFields": [
+          "createdAt"
+        ]
+      }
+    },
+    {
+      "function": "materialCatalogueItemWriteFields",
+      "args": [
+        null,
+        {
+          "id": "line1",
+          "name": "Glue",
+          "brand": "",
+          "orderUnit": "Reel",
+          "contentAmount": null,
+          "contentMeasure": null,
+          "defaultUnit": "Drum",
+          "length": null,
+          "sizeOrLength": null,
+          "lengthUnit": null,
+          "category": "Fixings",
+          "productCode": null,
+          "size": null,
+          "createdByUserId": "u1",
+          "createdByName": "Site Lead"
+        }
+      ],
+      "answer": {
+        "set": {
+          "id": "line1",
+          "name": "Glue",
+          "brand": "",
+          "orderUnit": "Reel",
+          "defaultUnit": "Drum",
+          "category": "Fixings",
+          "createdByUserId": "u1",
+          "createdByName": "Site Lead"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "materialCatalogueDuplicate",
+      "args": [
+        {
+          "name": "Glue",
+          "productCode": ""
+        },
+        []
+      ],
+      "answer": null
+    },
+    {
+      "function": "materialCatalogueItemFromLine",
+      "args": [
+        {
+          "line": {
+            "id": "line1",
+            "projectId": "job1",
+            "quantity": 3,
+            "orderUnit": "Reel",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "unit": "Drum",
+            "length": null,
+            "sizeOrLength": null,
+            "lengthUnit": null,
+            "material": "Glue",
+            "name": "Glue",
+            "dayKey": "2026-12-21",
+            "date": 1797811200000,
+            "status": "draft",
+            "catalogueItemId": null,
+            "brand": null,
+            "productCode": null,
+            "category": "Fixings",
+            "size": null,
+            "websiteURL": null,
+            "notes": null
+          },
+          "catalogue": [
+            {
+              "id": "c2",
+              "name": "Glue",
+              "brand": "",
+              "productCode": null,
+              "defaultUnit": "Number",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "size": null,
+              "length": null,
+              "lengthUnit": null,
+              "category": "Fixings",
+              "createdAtMs": null,
+              "createdByUserId": "",
+              "createdByName": "",
+              "updatedAtMs": null
+            }
+          ],
+          "viewer": {
+            "isSuperAdmin": false,
+            "isAdmin": true,
+            "isManager": false,
+            "isOperativeMode": false
+          },
+          "newId": "line1",
+          "nowMs": 1797811200000,
+          "createdByUserId": "u1",
+          "createdByName": "Site Lead"
+        }
+      ],
+      "answer": null
+    },
+    {
+      "function": "materialCatalogueDuplicate",
+      "args": [
+        {
+          "name": "Glue",
+          "productCode": ""
+        },
+        [
+          {
+            "id": "c2",
+            "name": "Glue",
+            "brand": "",
+            "productCode": null,
+            "defaultUnit": "Number",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": null,
+            "length": null,
+            "lengthUnit": null,
+            "category": "Fixings",
+            "createdAtMs": null,
+            "createdByUserId": "",
+            "createdByName": "",
+            "updatedAtMs": null
+          }
+        ]
+      ],
+      "answer": {
+        "id": "c2",
+        "name": "Glue",
+        "brand": "",
+        "productCode": null,
+        "defaultUnit": "Number",
+        "orderUnit": "Each",
+        "contentAmount": null,
+        "contentMeasure": null,
+        "size": null,
+        "length": null,
+        "lengthUnit": null,
+        "category": "Fixings",
+        "createdAtMs": null,
+        "createdByUserId": "",
+        "createdByName": "",
+        "updatedAtMs": null
+      }
+    },
+    {
+      "function": "materialCatalogueDuplicateMessage",
+      "args": [
+        {
+          "name": "Glue",
+          "productCode": ""
+        }
+      ],
+      "answer": "\"Glue\" with code \"\" is already in your catalogue. Add anyway?"
     }
   ]
 }

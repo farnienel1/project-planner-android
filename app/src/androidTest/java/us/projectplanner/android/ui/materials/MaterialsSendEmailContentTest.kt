@@ -49,7 +49,7 @@ class MaterialsSendEmailContentTest {
     )
 
     private val maxMessage = "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
-    private val ready = SendEmailUi(typedMax = 3, typedMessage = maxMessage, maySend = true, offlineAllowed = false)
+    private val ready = SendEmailUi(maySend = true, offlineAllowed = false)
     private val ticked = SendListSelection(lineIds = setOf("m1", "m2"), contactIds = setOf("c1"))
 
     private val names = mutableListOf<String>()
@@ -82,7 +82,8 @@ class MaterialsSendEmailContentTest {
     )
 
     @Test fun theFooterShowsTheCountsTheCutOffAndSendsAQuoteOrAnOrder() {
-        show(ready.copy(name = "One Off", email = "one@other.test"))
+        val typed = OneOffRecipient("pending", "One Off", "one@other.test")
+        show(ready.copy(name = "One Off", email = "one@other.test", pending = typed, oneOffs = listOf(typed)))
         // The ticked contact and the filled-in one-off row (iOS counts it without Add).
         rule.onNodeWithTag("materialsSendList.counts").assertTextEquals("2 items · 2 recipients")
         rule.onNodeWithTag("materialsSendList.cutOff").assertTextEquals("Cut-off 16:00")
@@ -97,7 +98,7 @@ class MaterialsSendEmailContentTest {
 
     /** Owner, 21 Dec 2026: Quote and Order both ship at launch; Order shows on every Send list, as on the iPhone. */
     @Test fun orderShowsByDefault() {
-        show(SendEmailUi(typedMax = 3, typedMessage = maxMessage, maySend = true, offlineAllowed = false))
+        show(SendEmailUi(maySend = true, offlineAllowed = false))
         rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsEnabled().performClick()
         assertEquals(1, orders)
     }
@@ -142,7 +143,7 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun theOneOffRowsAreTypedAddedAndRemoved() {
-        show(ready.copy(added = listOf(OneOffRecipient("o1", "One Off", "one@other.test")), email = "two@other.test"))
+        show(ready.copy(added = listOf(OneOffRecipient("o1", "One Off", "one@other.test")), email = "two@other.test", needsName = "Add a name to include this email."))
         rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.oneOffTitle"))
         rule.onNodeWithTag("materialsSendList.oneOffTitle").assertTextEquals("ONE-OFF EMAIL · not saved to wholesalers")
         rule.onNodeWithTag("materialsSendList.oneOff.o1.remove").performClick()
@@ -156,18 +157,18 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun addIsOnForAFilledInRowAndTheMaximumIsTheRulebooks() {
-        show(ready.copy(name = "Two", email = "two@other.test"))
+        show(ready.copy(name = "Two", email = "two@other.test", pending = OneOffRecipient("pending", "Two", "two@other.test")))
         rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.add"))
         rule.onNodeWithTag("materialsSendList.add").assertIsEnabled().performClick()
         assertEquals(1, adds)
     }
 
-    @Test fun atTheMaximumTheRulebooksWordsShow() {
+    @Test fun aFourthAddressShowsTheRulebooksWords() {
         val full = (1..3).map { OneOffRecipient("o$it", "P$it", "p$it@x.test") }
-        show(ready.copy(added = full, name = "Four", email = "four@x.test"))
+        show(ready.copy(added = full, oneOffs = full, name = "Four", email = "four@x.test", pending = OneOffRecipient("pending", "Four", "four@x.test"), tooMany = maxMessage))
         rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.add"))
         rule.onNodeWithTag("materialsSendList.oneOffMax").assertTextEquals(maxMessage)
-        rule.onNodeWithTag("materialsSendList.add").assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.counts").assertTextEquals("2 items · 4 recipients")
     }
 
     @Test fun aSendThatDidNotGoSaysWhy() {

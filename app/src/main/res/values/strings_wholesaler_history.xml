@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The wholesaler page's search, figures, recent activity and quote and order history (parity A51; iOS WholesalersListContent, WholesalerDetailView, WholesalerSendHistoryView, words as iOS). -->
+    <string name="wholesalers_search">Search by name, trade or contact…</string>
+    <string name="wholesalers_empty_add">+ Add Wholesaler</string>
+    <string name="wholesaler_total_orders">Total orders</string>
+    <string name="wholesaler_last_order">Last order</string>
+    <string name="wholesaler_history_row">Quote &amp; order history</string>
+    <string name="wholesaler_history_row_detail">Search sends across all projects and small works</string>
+    <string name="wholesaler_recent">RECENT ACTIVITY</string>
+    <string name="wholesaler_required_delivery">Required %1$s</string>
+    <string name="wholesaler_history_title">%1$s history</string>
+    <string name="wholesaler_history_close">Close</string>
+    <string name="wholesaler_history_quotes">Quotes</string>
+    <string name="wholesaler_history_orders">Orders</string>
+    <string name="wholesaler_history_filters">Filters</string>
+    <string name="wholesaler_history_clear">Clear</string>
+    <string name="wholesaler_history_job">Job</string>
+    <string name="wholesaler_history_all_jobs">All jobs</string>
+    <string name="wholesaler_history_ordered_by">Ordered by</string>
+    <string name="wholesaler_history_anyone">Anyone</string>
+    <string name="wholesaler_history_by_day">Filter by materials day</string>
+    <string name="wholesaler_history_change_day">Materials day, %1$s</string>
+    <string name="wholesaler_history_search">Search materials (name, brand, code)</string>
+    <string name="wholesaler_history_no_quotes">No quotes match your filters</string>
+    <string name="wholesaler_history_no_orders">No orders match your filters</string>
+    <string name="wholesaler_history_day_by">Materials day: %1$s · by %2$s</string>
+    <string name="wholesaler_history_line">· %1$s — %2$s</string>
+</resources>

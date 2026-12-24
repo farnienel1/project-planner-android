@@ -21,6 +21,7 @@ import org.junit.Test
 import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
+import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.ui.components.ServerWaitState
@@ -65,8 +66,10 @@ class CatalogueEditorControllerTest {
         val deleted = mutableListOf<String>()
         override suspend fun mayManage(session: Session): Boolean = true
         override suspend fun blocked(): CatalogueSave? = null
-        override suspend fun create(session: Session, input: CatalogueItemInput): CatalogueSave {
+        val against = mutableListOf<Pair<List<JsonObject>?, Boolean>>()
+        override suspend fun create(session: Session, input: CatalogueItemInput, catalogue: List<JsonObject>?, addAnyway: Boolean): CatalogueSave {
             created += input
+            against += catalogue to addAnyway
             return answers.removeFirst()
         }
         override suspend fun update(session: Session, id: String, input: CatalogueItemInput, opened: CatalogueItemInput): CatalogueSave {
@@ -97,6 +100,54 @@ class CatalogueEditorControllerTest {
         val drum = ui.units!!.first { it.unit == "Drum" }
         assertEquals("Cable on a drum. Add the metres on one drum (50 m).", drum.hint)
         assertEquals(listOf("m"), drum.measures)
+    }
+
+    private val held = canned["refs"]!!.jsonObject["catalogue"]!!.jsonArray.map { it.jsonObject }
+
+    /** The save is given the catalogue only as the server holds it: never this phone's copy or a failed read. */
+    @Test fun aNewItemIsCheckedAgainstTheServersCatalogueOnly() = runTest {
+        val editing = FakeEditing()
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        val states = listOf(ReadState.Loading, ReadState.Ready(held, fromCache = true), ReadState.Ready(held, failedSources = 1), ReadState.Ready(held))
+        for (state in states) {
+            editing.answers += CatalogueSave.Failed("no")
+            c.openNew()
+            c.setCatalogue(state)
+            c.change(c.editor.value!!.input.copy(name = "Cable"))
+            c.save()
+            advanceUntilIdle()
+        }
+        assertEquals(listOf(null, null, null, held), editing.against.map { it.first })
+    }
+
+    @Test fun aDuplicateAsksAndAddAnywaySaves() = runTest {
+        val editing = FakeEditing().apply { answers += CatalogueSave.Duplicate("Add anyway?"); answers += CatalogueSave.Saved }
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        c.setCatalogue(ReadState.Ready(held))
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        advanceUntilIdle()
+        assertEquals(CatalogueAlert.Duplicate("Add anyway?"), c.alert.value)
+        assertEquals("the sheet stays", "Cable", c.editor.value!!.input.name)
+        c.addAnyway()
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), editing.against.map { it.second })
+        assertNull(c.editor.value)
+        assertNull(c.alert.value)
+    }
+
+    @Test fun theCategoriesAlreadyUsedAreSuggested() = runTest {
+        val c = CatalogueEditorController(engine(), FakeEditing(), this, session)
+        c.openNew()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), c.editor.value!!.categoryChips)
+        c.setCatalogue(ReadState.Ready(held))
+        advanceUntilIdle()
+        assertEquals(listOf("Electrical"), c.editor.value!!.categoryChips)
+        c.change(c.editor.value!!.input.copy(category = "plum"))
+        advanceUntilIdle()
+        assertEquals("nothing that contains it", emptyList<String>(), c.editor.value!!.categoryChips)
     }
 
     @Test fun changingTheUnitFitsTheMeasureAsIos() = runTest {

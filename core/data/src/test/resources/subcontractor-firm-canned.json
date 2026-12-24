@@ -1,0 +1,1737 @@
+{
+ "about": "Made with node from the packed canonical-business.js 1.164.0. Each call: a function, the exact arguments Android passes, the rulebook's answer.",
+ "refs": {
+  "now": 1796900000000,
+  "stored": {
+   "id": "f1",
+   "name": "Bolt Ltd",
+   "subcontractorType": "Electrical",
+   "address": "1 High Street",
+   "createdAt": {
+    "seconds": 1700000000,
+    "nanoseconds": 0
+   },
+   "documents": {
+    "insurance": []
+   },
+   "contacts": [
+    {
+     "id": "c1",
+     "name": "Al Ash",
+     "email": "al@bolt.test",
+     "contactNumber": "07700 900001",
+     "position": "Supervisor",
+     "tradeType": "Fixer",
+     "createdAt": {
+      "seconds": 1700000100,
+      "nanoseconds": 123000000
+     },
+     "webNote": "kept",
+     "seenAt": {
+      "seconds": 1700000500,
+      "nanoseconds": 0
+     }
+    },
+    {
+     "id": "c2",
+     "name": "Bea Birch",
+     "email": "",
+     "contactNumber": "",
+     "position": "Installer",
+     "createdAt": {
+      "seconds": 1700000200,
+      "nanoseconds": 0
+     }
+    },
+    {
+     "id": "c3",
+     "name": "Cy Cole",
+     "email": "",
+     "contactNumber": "",
+     "position": "Installer",
+     "createdAt": {
+      "seconds": 1700000300,
+      "nanoseconds": 0
+     }
+    }
+   ]
+  },
+  "opened": {
+   "id": "f1",
+   "name": "Bolt Ltd",
+   "subcontractorType": "Electrical",
+   "website": null,
+   "address": "1 High Street",
+   "contacts": [
+    {
+     "id": "c1",
+     "idStored": true,
+     "name": "Al Ash",
+     "email": "al@bolt.test",
+     "contactNumber": "07700 900001",
+     "position": "Supervisor",
+     "tradeType": "Fixer",
+     "createdAtMs": 1700000100123
+    },
+    {
+     "id": "c2",
+     "idStored": true,
+     "name": "Bea Birch",
+     "email": "",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1700000200000
+    }
+   ],
+   "createdAtMs": 1700000000000,
+   "updatedAtMs": 1700000000000
+  },
+  "manager": {
+   "role": "manager",
+   "permissions": {
+    "manager": true,
+    "subContractors": true
+   }
+  },
+  "operative": {
+   "role": "operative"
+  }
+ },
+ "calls": [
+  {
+   "function": "canManageSubcontractors",
+   "args": [
+    {
+     "role": "manager",
+     "permissions": {
+      "manager": true,
+      "subContractors": true
+     }
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "canManageSubcontractors",
+   "args": [
+    {
+     "role": "operative"
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "subcontractors.save"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "EDIT_OF_MISSING_DOCUMENT_MESSAGE",
+   "args": [],
+   "answer": "This was deleted on another device."
+  },
+  {
+   "function": "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION",
+   "args": [],
+   "answer": "you no longer have permission"
+  },
+  {
+   "function": "syncWriteAllowed",
+   "args": [
+    "userAction"
+   ],
+   "answer": true
+  },
+  {
+   "function": "writeMetadataFields",
+   "args": [
+    "u1",
+    "android"
+   ],
+   "answer": {
+    "updatedBy": "u1",
+    "updatedFrom": "android"
+   }
+  },
+  {
+   "function": "subcontractorContactReady",
+   "args": [
+    {
+     "firstName": " Dee ",
+     "lastName": "Dale"
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "subcontractorContactReady",
+   "args": [
+    {
+     "firstName": "Dee",
+     "lastName": " "
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "subcontractorContactFields",
+   "args": [
+    {
+     "id": "n1",
+     "firstName": " Dee ",
+     "lastName": "Dale",
+     "email": "dee@x.test ",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": "",
+     "createdAtMs": null
+    },
+    {
+     "nowMs": 1796900000000
+    }
+   ],
+   "answer": {
+    "id": "n1",
+    "name": "Dee Dale",
+    "email": "dee@x.test",
+    "contactNumber": "",
+    "position": "Installer",
+    "tradeType": null,
+    "createdAtMs": 1796900000000
+   }
+  },
+  {
+   "function": "subcontractorContactFields",
+   "args": [
+    {
+     "id": "n1",
+     "firstName": " Dee ",
+     "lastName": " ",
+     "email": "dee@x.test ",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": "",
+     "createdAtMs": null
+    },
+    {
+     "nowMs": 1796900000000
+    }
+   ],
+   "answer": null
+  },
+  {
+   "function": "subcontractorContactFields",
+   "args": [
+    {
+     "id": "c2",
+     "firstName": "Bea",
+     "lastName": "Birch",
+     "email": "bea@bolt.test",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": "",
+     "createdAtMs": 1700000200000
+    },
+    {
+     "nowMs": 1796900000000
+    }
+   ],
+   "answer": {
+    "id": "c2",
+    "name": "Bea Birch",
+    "email": "bea@bolt.test",
+    "contactNumber": "",
+    "position": "Installer",
+    "tradeType": null,
+    "createdAtMs": 1700000200000
+   }
+  },
+  {
+   "function": "subcontractorContactsWith",
+   "args": [
+    [],
+    {
+     "id": "n1",
+     "name": "Dee Dale",
+     "email": "dee@x.test",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1796900000000
+    }
+   ],
+   "answer": [
+    {
+     "id": "n1",
+     "name": "Dee Dale",
+     "email": "dee@x.test",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1796900000000
+    }
+   ]
+  },
+  {
+   "function": "subcontractorContactsWith",
+   "args": [
+    [
+     {
+      "id": "c1",
+      "idStored": true,
+      "name": "Al Ash",
+      "email": "al@bolt.test",
+      "contactNumber": "07700 900001",
+      "position": "Supervisor",
+      "tradeType": "Fixer",
+      "createdAtMs": 1700000100123
+     },
+     {
+      "id": "c2",
+      "idStored": true,
+      "name": "Bea Birch",
+      "email": "",
+      "contactNumber": "",
+      "position": "Installer",
+      "tradeType": null,
+      "createdAtMs": 1700000200000
+     }
+    ],
+    {
+     "id": "c2",
+     "name": "Bea Birch",
+     "email": "bea@bolt.test",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1700000200000
+    }
+   ],
+   "answer": [
+    {
+     "id": "c1",
+     "idStored": true,
+     "name": "Al Ash",
+     "email": "al@bolt.test",
+     "contactNumber": "07700 900001",
+     "position": "Supervisor",
+     "tradeType": "Fixer",
+     "createdAtMs": 1700000100123
+    },
+    {
+     "id": "c2",
+     "name": "Bea Birch",
+     "email": "bea@bolt.test",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1700000200000
+    }
+   ]
+  },
+  {
+   "function": "subcontractorContactsWith",
+   "args": [
+    [
+     {
+      "id": "c1",
+      "idStored": true,
+      "name": "Al Ash",
+      "email": "al@bolt.test",
+      "contactNumber": "07700 900001",
+      "position": "Supervisor",
+      "tradeType": "Fixer",
+      "createdAtMs": 1700000100123
+     },
+     {
+      "id": "c2",
+      "idStored": true,
+      "name": "Bea Birch",
+      "email": "",
+      "contactNumber": "",
+      "position": "Installer",
+      "tradeType": null,
+      "createdAtMs": 1700000200000
+     }
+    ],
+    {
+     "id": "n1",
+     "name": "Dee Dale",
+     "email": "dee@x.test",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1796900000000
+    }
+   ],
+   "answer": [
+    {
+     "id": "c1",
+     "idStored": true,
+     "name": "Al Ash",
+     "email": "al@bolt.test",
+     "contactNumber": "07700 900001",
+     "position": "Supervisor",
+     "tradeType": "Fixer",
+     "createdAtMs": 1700000100123
+    },
+    {
+     "id": "c2",
+     "idStored": true,
+     "name": "Bea Birch",
+     "email": "",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1700000200000
+    },
+    {
+     "id": "n1",
+     "name": "Dee Dale",
+     "email": "dee@x.test",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1796900000000
+    }
+   ]
+  },
+  {
+   "function": "subcontractorFirmFields",
+   "args": [
+    {
+     "id": "n1",
+     "name": " Acme Ltd ",
+     "subcontractorType": "Roofing",
+     "website": " ",
+     "address": "2 Low Road",
+     "contacts": [
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1796900000000
+      }
+     ],
+     "createdAtMs": null
+    },
+    {
+     "nowMs": 1796900000000,
+     "storedContacts": null,
+     "openedContacts": null
+    }
+   ],
+   "answer": {
+    "fields": {
+     "id": "n1",
+     "name": "Acme Ltd",
+     "subcontractorType": "Roofing",
+     "website": null,
+     "address": "2 Low Road",
+     "contacts": [
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAt": 1796900000000
+      }
+     ],
+     "createdAt": 1796900000000,
+     "updatedAt": 1796900000000
+    },
+    "timestampFields": [
+     "createdAt",
+     "updatedAt"
+    ],
+    "contactTimestampFields": [
+     "createdAt"
+    ]
+   }
+  },
+  {
+   "function": "subcontractorWriteFields",
+   "args": [
+    null,
+    {
+     "id": "n1",
+     "name": "Acme Ltd",
+     "subcontractorType": "Roofing",
+     "website": null,
+     "address": "2 Low Road",
+     "contacts": [
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAt": 1796900000000
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "id": "n1",
+     "name": "Acme Ltd",
+     "subcontractorType": "Roofing",
+     "address": "2 Low Road",
+     "contacts": [
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAt": 1796900000000
+      }
+     ]
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "subcontractorFirmFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": "",
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "bea@bolt.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1700000200000
+      }
+     ],
+     "createdAtMs": 1700000000000
+    },
+    {
+     "nowMs": 1796900000000,
+     "storedContacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "openedContacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      },
+      {
+       "id": "c2",
+       "idStored": true,
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1700000200000
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "fields": {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "bea@bolt.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       },
+       "tradeType": null
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "createdAt": 1700000000000,
+     "updatedAt": 1796900000000
+    },
+    "timestampFields": [
+     "createdAt",
+     "updatedAt"
+    ],
+    "contactTimestampFields": [
+     "createdAt"
+    ]
+   }
+  },
+  {
+   "function": "subcontractorWriteFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "address": "1 High Street",
+     "createdAt": {
+      "seconds": 1700000000,
+      "nanoseconds": 0
+     },
+     "documents": {
+      "insurance": []
+     },
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "bea@bolt.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       },
+       "tradeType": null
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "bea@bolt.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       },
+       "tradeType": null
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "subcontractorFirmFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": "",
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      },
+      {
+       "id": "c2",
+       "idStored": true,
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1700000200000
+      },
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1796900000000
+      }
+     ],
+     "createdAtMs": 1700000000000
+    },
+    {
+     "nowMs": 1796900000000,
+     "storedContacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "openedContacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      },
+      {
+       "id": "c2",
+       "idStored": true,
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1700000200000
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "fields": {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAt": 1796900000000
+      }
+     ],
+     "createdAt": 1700000000000,
+     "updatedAt": 1796900000000
+    },
+    "timestampFields": [
+     "createdAt",
+     "updatedAt"
+    ],
+    "contactTimestampFields": [
+     "createdAt"
+    ]
+   }
+  },
+  {
+   "function": "subcontractorWriteFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "address": "1 High Street",
+     "createdAt": {
+      "seconds": 1700000000,
+      "nanoseconds": 0
+     },
+     "documents": {
+      "insurance": []
+     },
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAt": 1796900000000
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "n1",
+       "name": "Dee Dale",
+       "email": "dee@x.test",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAt": 1796900000000
+      }
+     ]
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "subcontractorFirmFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": "",
+     "address": " ",
+     "contacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      }
+     ],
+     "createdAtMs": 1700000000000
+    },
+    {
+     "nowMs": 1796900000000,
+     "storedContacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "openedContacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      },
+      {
+       "id": "c2",
+       "idStored": true,
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1700000200000
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "fields": {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": null,
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "createdAt": 1700000000000,
+     "updatedAt": 1796900000000
+    },
+    "timestampFields": [
+     "createdAt",
+     "updatedAt"
+    ],
+    "contactTimestampFields": [
+     "createdAt"
+    ]
+   }
+  },
+  {
+   "function": "subcontractorWriteFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "address": "1 High Street",
+     "createdAt": {
+      "seconds": 1700000000,
+      "nanoseconds": 0
+     },
+     "documents": {
+      "insurance": []
+     },
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": null,
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    "remove": [
+     "address"
+    ]
+   }
+  },
+  {
+   "function": "subcontractorFirmFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": "",
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      },
+      {
+       "id": "c2",
+       "idStored": true,
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1700000200000
+      }
+     ],
+     "createdAtMs": 1700000000000
+    },
+    {
+     "nowMs": 1796900000000,
+     "storedContacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "openedContacts": [
+      {
+       "id": "c1",
+       "idStored": true,
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAtMs": 1700000100123
+      },
+      {
+       "id": "c2",
+       "idStored": true,
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "tradeType": null,
+       "createdAtMs": 1700000200000
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "fields": {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ],
+     "createdAt": 1700000000000,
+     "updatedAt": 1796900000000
+    },
+    "timestampFields": [
+     "createdAt",
+     "updatedAt"
+    ],
+    "contactTimestampFields": [
+     "createdAt"
+    ]
+   }
+  },
+  {
+   "function": "subcontractorWriteFields",
+   "args": [
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "address": "1 High Street",
+     "createdAt": {
+      "seconds": 1700000000,
+      "nanoseconds": 0
+     },
+     "documents": {
+      "insurance": []
+     },
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "f1",
+     "name": "Bolt Ltd",
+     "subcontractorType": "Electrical",
+     "website": null,
+     "address": "1 High Street",
+     "contacts": [
+      {
+       "id": "c1",
+       "name": "Al Ash",
+       "email": "al@bolt.test",
+       "contactNumber": "07700 900001",
+       "position": "Supervisor",
+       "tradeType": "Fixer",
+       "createdAt": {
+        "seconds": 1700000100,
+        "nanoseconds": 123000000
+       },
+       "webNote": "kept",
+       "seenAt": {
+        "seconds": 1700000500,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c2",
+       "name": "Bea Birch",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000200,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "c3",
+       "name": "Cy Cole",
+       "email": "",
+       "contactNumber": "",
+       "position": "Installer",
+       "createdAt": {
+        "seconds": 1700000300,
+        "nanoseconds": 0
+       }
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {},
+    "remove": []
+   }
+  },
+  {
+   "function": "subcontractorFirmReady",
+   "args": [
+    {
+     "name": " Acme Ltd ",
+     "subcontractorType": "Roofing"
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "subcontractorFirmReady",
+   "args": [
+    {
+     "name": "Acme",
+     "subcontractorType": " "
+    }
+   ],
+   "answer": false
+  }
+ ]
+}
