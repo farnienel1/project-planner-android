@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -350,13 +353,17 @@ class EditUserContentTest {
 
     @Test fun giveAppAccessAsksForTheEmail() {
         val calls = mutableListOf<String>()
+        var typed by mutableStateOf("")
         val account = object : AccountActions {
-            override fun typeAppAccessEmail(email: String) { calls += email }
+            // Kept as the real page keeps it: a box that forgets what was typed is told "" again by the keyboard.
+            override fun typeAppAccessEmail(email: String) { calls += email; typed = email }
             override fun giveAppAccess() { calls += "send" }
             override fun closeAppAccess() { calls += "close" }
         }
-        val shown = AccountActionsUi(appAccess = appAccess, form = AppAccessForm("", "Enter an email address."))
-        rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account) }
+        rule.setContent {
+            val shown = AccountActionsUi(appAccess = appAccess, form = AppAccessForm(typed, "Enter an email address."))
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account)
+        }
         rule.onNodeWithTag("editUser.giveAppAccess.email").performTextInput("gus@x.test")
         rule.onNodeWithTag("editUser.giveAppAccess.error").assertTextEquals("Enter an email address.")
         rule.onNodeWithTag("editUser.giveAppAccess.send").assertUsable().performClick()
