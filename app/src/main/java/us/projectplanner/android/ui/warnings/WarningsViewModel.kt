@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.data.ClashCard
+import us.projectplanner.android.data.clash
 import us.projectplanner.android.data.NoticeCards
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
@@ -221,7 +222,7 @@ class WarningsViewModel @Inject constructor(
     /** "Approve for weekly report" on the active clash [key] ([ClashCard.cardId]; iOS `approveClash`). */
     override fun approve(key: String) {
         val session = session ?: return
-        val card = shown?.active?.firstOrNull { (it as? ClashCard)?.cardId == key } as? ClashCard ?: return
+        val card = shown?.active?.clash(key) ?: return
         // One approve per clash at a time (the button spins meanwhile).
         while (true) {
             val running = approving.value
@@ -245,7 +246,7 @@ class WarningsViewModel @Inject constructor(
     override fun unapprove(key: String) {
         val session = session ?: return
         val state = shown ?: return
-        val card = state.approved.firstOrNull { it.cardId == key } ?: return
+        val card = state.approved.clash(key) ?: return
         val decisions = state.decisions ?: return
         if (!unapproving.compareAndSet(null, key)) return
         viewModelScope.launch {

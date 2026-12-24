@@ -137,6 +137,20 @@ class ClashWarningRowsTest {
         assertEquals(listOf("b1|b2", "b1|b2"), active.map { it.key })
         assertEquals(listOf("b1|b2", "b3|b4|b5"), active.map { it.cardId })
         assertEquals(listOf(listOf("b1|b2"), listOf("b3|b4", "b3|b5", "b4|b5")), active.map { it.dismiss!!.keys })
+        // The buttons find a card by its own id; the priority count is given the rulebook's key.
+        assertEquals("2026-12-09", active.clash("b3|b4|b5")?.dayKey)
+        assertEquals("2026-12-08", active.clash("b1|b2")?.dayKey)
+        assertNull(active.clash("b3|b4"))
+        assertEquals(listOf("b1|b2", "b1|b2"), WarningsData.severityRows(active).map { it.text("resolutionKey") })
+    }
+
+    /** A manager's clash is found by its id on the page, which is not the key it writes. */
+    @Test fun aManagersClashIsFoundByItsOwnId() = runTest {
+        val active = families().manager!!.active
+        val card = active.single()
+        assertEquals("m-m1|o-b10", card.cardId)
+        assertEquals(card, active.clash(card.cardId))
+        assertNull(active.clash(card.key))
     }
 
     /** A manager who looks after Mia only (`isWarningRowInScope`). */

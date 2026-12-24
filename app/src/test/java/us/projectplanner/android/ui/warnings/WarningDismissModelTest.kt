@@ -115,6 +115,20 @@ class WarningDismissModelTest {
         assertEquals("Ollie Op on Wed 9 Dec 2026: Operative booking clash.", model.question.first()?.detail)
     }
 
+    /** The other card has a pair of its own left, so it is still there: "all clear" is not said ([FeedbackOutcomes]). */
+    @Test fun aClashThatSharesOnlyOneKeyIsStillCounted() = runTest {
+        val firstAsk = clashAsk.copy(keys = listOf("b1|b2"))
+        val first = clash.copy(dismiss = firstAsk)
+        val later = clash.copy(dayKey = "2026-12-09", dismiss = clashAsk.copy(keys = listOf("b1|b2", "b1|b3")), cardId = "b1|b2|b3")
+        val both = state.copy(active = listOf(first, later))
+        model.press(both, first.cardId)
+        model.confirm(session) { both }
+        // Dismissing the one with both keys leaves neither.
+        model.press(both, later.cardId)
+        model.confirm(session) { both }
+        assertEquals(listOf(1, 0), played.map { it.second })
+    }
+
     /** With no question's words, or an approved clash, there is nothing to press. */
     @Test fun aClashThatCannotBeAskedAboutDoesNothing() = runTest {
         assertNull(model.press(state.copy(cards = state.cards.copy(copy = null)), clash.key))

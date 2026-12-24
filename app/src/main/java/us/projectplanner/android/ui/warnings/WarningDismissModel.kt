@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.ClashApprovalResult
 import us.projectplanner.android.data.ClashCard
+import us.projectplanner.android.data.clash
 import us.projectplanner.android.data.NoticeCard
 import us.projectplanner.android.data.NoticeDismiss
 import us.projectplanner.android.data.Session
@@ -48,7 +49,7 @@ class WarningDismissModel(
     /** Dismiss pressed on the card [key] ([ClashCard.cardId] or [NoticeCard.key]) of [state]: opens its question, or returns the qualification to dismiss now. */
     fun press(state: WarningsState.Ready, key: String): Pair<NoticeCard, NoticeDismiss.Qualification>? {
         val copy = state.cards.copy ?: return null
-        val clash = state.active.firstOrNull { (it as? ClashCard)?.cardId == key } as? ClashCard
+        val clash = state.active.clash(key)
         val card = state.cards.byRow.values.firstOrNull { it.key == key }
         when (val dismiss = clash?.dismiss ?: card?.dismiss) {
             null -> return null
@@ -77,7 +78,8 @@ class WarningDismissModel(
         try {
             val now = latest() ?: open.state
             // The rows left once this card's have gone (iOS counts its list after the dismissal).
-            val remaining = now.active.count { it.key !in open.ask.keys }
+            // A clash has gone once every key it writes has: two days' cards can share one of them.
+            val remaining = now.active.count { row -> !open.ask.keys.containsAll((row as? ClashCard)?.dismiss?.keys ?: listOf(row.key)) }
             // Without the stored keys an approval could be written over: nothing is written then.
             val result = resolvedKeys(now)?.let { dismissals.dismiss(session, open.ask, it) } ?: ClashApprovalResult.RulesUnavailable
             dismissed(result, remaining)

@@ -120,6 +120,9 @@ data class ClashCard(
     val cardId: String = key,
 ) : WarningRow
 
+/** The clash the page calls [cardId] ([ClashCard.cardId], never the key two cards can share), or null. */
+fun List<WarningRow>.clash(cardId: String): ClashCard? = firstNotNullOfOrNull { row -> (row as? ClashCard)?.takeIf { it.cardId == cardId } }
+
 /**
  * A warning row other than a clash, with the rulebook's own [title] and [message]; the page shows it as the rulebook's
  * card ([NoticeCard], built from [rule]): qualification expiry rows (`qualificationExpiryRows`, `withoutDismissedQualificationRows`),
