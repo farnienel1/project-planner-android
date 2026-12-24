@@ -348,7 +348,7 @@ internal fun HealthSafetyContent(
     onScheduled: () -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
-    // iOS `HSManagerTab` without Library (the talk library is Swift only, known issue #372).
+    // iOS `HSManagerTab` without Library (its talk pages, known issue #372).
     val tabs = if (page?.operativeMode == false) listOf("hub", "tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
     // iOS keeps two flags: `showAllAssignedInHub` (the hub's "See all" sets it and opens Tracking) and
