@@ -35,6 +35,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 /**
  * Home's Quick actions (RULEBOOK §38, P207), the "+" sheet and the admins' task-limit banner (P209), from plain state:
@@ -200,7 +201,7 @@ class HomeQuickActionsContentTest {
     )
 
     @Test fun theTaskLimitBannerShowsTheRulebooksWords() {
-        rule.setContent { HomeTaskLimitBannerView(banner) }
+        rule.setContent { ProjectPlannerTheme { HomeTaskLimitBannerView(banner) } }
         rule.onNodeWithTag("home.taskLimit.title").assertTextEquals("Task limit reached")
         rule.onNodeWithTag("home.taskLimit.row.J1").assertTextEquals("C123: Delete first 50 completed tasks to clear some space")
         rule.onNodeWithTag("home.taskLimit.more").assertTextEquals("And 2 more projects...")
