@@ -45,4 +45,9 @@ class WriteRulesTest {
     @Test fun theEditOfMissingMessageIsExported() = runTest {
         assertEquals("This was deleted on another device.", engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE"))
     }
+
+    /** P390: how often this phone reports that its user is active. */
+    @Test fun lastActiveIsEvery15MinutesAndNeverTwiceIn2() = runTest {
+        assertEquals(LastSeenTimings(intervalMillis = 900_000, minGapMillis = 120_000), engine.lastSeenTimings())
+    }
 }

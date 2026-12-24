@@ -70,4 +70,21 @@ class OrganizationRosterRulesTest {
             assertEquals(level, JsonPrimitive(false), here["timesheetSelfSign"])
         }
     }
+
+    /** RULEBOOK §11 "Names per organisation": the company's entry, matched without case by any id the person goes by. */
+    @Test fun aCompanysOwnNameIsLaidOverThePerson() = runTest {
+        assertEquals("memberNames", engine.memberNamesCollection())
+        val people = listOf(
+            obj("id" to "Sam-1", "firstName" to "Samuel", "surname" to "Stone", "displayName" to "Samuel Stone", "email" to "s@x"),
+            obj("id" to "ann", "firstName" to "Ann", "surname" to "Ash"),
+        )
+        val named = engine.withMemberNames(people, listOf(
+            StoredDocument("sam-1", obj("firstName" to " Sammy ", "surname" to "Stone")),
+            StoredDocument("ann", obj("firstName" to " ", "surname" to "")),
+            StoredDocument("nobody", obj("firstName" to "No", "surname" to "One")),
+        ))!!
+        assertEquals(obj("id" to "Sam-1", "firstName" to "Sammy", "surname" to "Stone", "displayName" to "Sammy Stone", "email" to "s@x"), named[0])
+        assertEquals("a blank entry names nobody", people[1], named[1])
+        assertEquals(people, engine.withMemberNames(people, emptyList()))
+    }
 }

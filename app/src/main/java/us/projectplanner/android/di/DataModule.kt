@@ -151,6 +151,7 @@ import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.rulebook.lastSeenTimings
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.data.VariationEditor
 import us.projectplanner.android.data.VariationNotifier
@@ -882,8 +883,8 @@ object DataModule {
      * device-owned write (RULEBOOK §1) through [FirestoreWriter.deviceOwnedTransaction].
      */
     @Provides @Singleton
-    fun provideLastSeenHeartbeat(writer: FirestoreWriter): LastSeenHeartbeat =
-        LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) })
+    fun provideLastSeenHeartbeat(writer: FirestoreWriter, engine: RulebookEngine): LastSeenHeartbeat =
+        LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) }, timings = { engine.lastSeenTimings() })
 
     /**
      * Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`), and on the

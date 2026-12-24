@@ -37,6 +37,10 @@ import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.staffTradeComplete
 import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.person
+import us.projectplanner.android.ui.feedback.personDelete
 import us.projectplanner.android.ui.profile.SensitiveDraft
 
 /*
@@ -404,6 +408,7 @@ class EditUserController(
         scope.launch {
             val result = editing.save(session, edit)
             saving.value = false
+            Feedback.saved(FeedbackOutcomes.person(result))
             // The roster row stays "not updated" until a save copies it: only a save that went through with the copy (or
             // a failure after it) settles it; Offline, Refused and no rulebook answer copied nothing, so the line stays.
             val rowLeft = when (result) {
@@ -446,6 +451,7 @@ class EditUserController(
         scope.launch {
             val result = deleter.delete(session, loaded)
             delete.value = DeleteChrome()
+            Feedback.saved(FeedbackOutcomes.personDelete(result))
             when (result) {
                 is UserDeleteResult.Deleted -> {
                     result.notice?.let { deleteNotices?.post(session.organizationId, it) }
@@ -499,6 +505,7 @@ class EditUserController(
             val shown = rows.map { it.field }.toSet()
             val screen = current.toggles.filterKeys { it in shown }
             val result = editing.changeType(session, loaded, current.kind, screen)
+            Feedback.saved(FeedbackOutcomes.person(result))
             when (result) {
                 is UserEditSave.Saved -> { sheet.value = null; note.value = result.note }
                 UserEditSave.PendingSync -> { sheet.value = null; note.value = loaded.pendingSyncLabel }
