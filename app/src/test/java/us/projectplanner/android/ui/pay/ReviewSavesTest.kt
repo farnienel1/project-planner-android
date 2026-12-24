@@ -120,6 +120,31 @@ class ReviewSavesTest {
         assertEquals(SheetReviewUi(), saves.state.value)
     }
 
+    /** Another sheet's page or box opened while a save runs leaves it alone (`PayViewModel.reviewOpened`); another person never sees its answer. */
+    @Test fun anAnswerFindsItsSheetButNotAnotherPerson() = runTest {
+        val saves = saves()
+        val first = CompletableDeferred<ReviewAnswer>()
+        saves.save("a", "expense:e1") { first.await() }
+        runCurrent()
+        for (sheet in listOf("b", "a")) saves.state.value = saves.state.value.opened(sheet)
+        assertEquals("still saving", SheetReviewUi(documentId = "a", busy = "expense:e1"), saves.state.value)
+        first.complete(ReviewAnswer("Not saved."))
+        runCurrent()
+        assertEquals(SheetReviewUi(documentId = "a", message = "Not saved.", entryKey = "expense:e1"), saves.state.value)
+        assertEquals("the other sheet's page shows none of it", SheetReviewUi(), saves.state.value.forSheet("b"))
+
+        val second = CompletableDeferred<ReviewAnswer>()
+        saves.save("a", "expense:e2") { second.await() }
+        runCurrent()
+        saves.clear()
+        assertTrue("another person waits for nobody", press(saves, "a", key = "priceWork:p1", answer = ReviewAnswer("Connect to the internet to change this")))
+        val theirs = saves.state.value
+        assertEquals("priceWork:p1", theirs.entryKey)
+        second.complete(ReviewAnswer(null, wrote = true))
+        runCurrent()
+        assertEquals("their words stay", theirs, saves.state.value)
+    }
+
     @Test fun openingABoxAnswersTheLastRefusalUnlessItAsksWhetherItWasSaved() {
         val refused = SheetReviewUi(documentId = "a", message = "Not saved.", entryKey = "sign", closed = "sign")
         assertEquals(SheetReviewUi(), refused.opened("a"))

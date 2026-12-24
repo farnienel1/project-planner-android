@@ -137,9 +137,9 @@ class ReviewAmountEditContentTest {
     /** The stored sheet as the page read it, for a test only its price work's amount. */
     private fun shown(amount: String) = JsonObject(mapOf("amount" to JsonPrimitive(amount)))
 
-    private fun page(entry: SheetEntry, amount: String, shown: JsonObject = shown(amount), readAtMs: Long? = null): SheetDetail {
+    private fun page(entry: SheetEntry, amount: String, stored: JsonObject = shown(amount), readAtMs: Long? = null): SheetDetail {
         val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
-        val request = EntryReviewRequest("timesheet_ollie_1", "ollie", listOf("ollie"), "2026-11-30", "2026-12-06", who, shown, readAtMs)
+        val request = EntryReviewRequest("timesheet_ollie_1", "ollie", listOf("ollie"), "2026-11-30", "2026-12-06", who, stored, readAtMs)
         return sheet().copy(priceWork = listOf(entry), review = SheetReview(who, canDecide = true, request = request))
     }
 
