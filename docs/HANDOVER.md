@@ -48,8 +48,8 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 2. **Switch Crashlytics on, then Play Console and Firebase:** `docs/release/RELEASE_GUIDE.md` (O1 to O8), with the Data safety answers in
    `docs/release/PLAY_DATA_SAFETY.md` and the store words and pictures in `PLAY_STORE_LISTING.md` and `play/`. The upload key is made and
    kept on his Mac. Nothing is uploaded before his yes to a tester build.
-3. **Answer:** Q84 and Q85 (where the map centres; `docs/reports/WEB_PROMPT_P100_P115.md`), P710 (sending a new RAMS out to be signed; known
-   issue #706), and #472 (picture tests; suggested: no).
+3. **Answer:** the site map (above: it closes A11, A39, A40 and A44), #472 (picture tests; suggested: no; it closes A82), Q84 and Q85 (where the map centres; `docs/reports/WEB_PROMPT_P100_P115.md`), P710 (sending a new RAMS out to be signed; known
+   issue #706).
 
 ### Numbers in use, and the lessons of the day
 
