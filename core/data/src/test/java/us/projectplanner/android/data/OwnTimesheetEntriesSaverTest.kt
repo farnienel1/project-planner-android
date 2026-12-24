@@ -343,6 +343,58 @@ class OwnTimesheetEntriesSaverTest {
         failing.nothingWritten()
     }
 
+    private fun noteAnswers(vararg changes: Pair<String, JsonElement>) = answers(
+        "TIMESHEET_EXPORTED_EXTRAS_MESSAGE" to JsonPrimitive("Exported."), "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE" to JsonPrimitive("Being changed."),
+        "timesheetRevisionDraftState" to json("""{"personMaySign":true}"""), *changes,
+    )
+    private suspend fun Rig.note(text: String, vararg known: String) = saver.saveNote(session, request, text, known.toSet())
+
+    /** The note alone is written, through the same rules; a signed sheet keeps its signature as the entries rule leaves it. */
+    @Test fun theNoteToTheLineManagerIsSavedOnItsOwn() = runTest {
+        val r = rig(noteAnswers(), json("""{"managerNote":"Old","operativeSignedAt":"x","priceWorkEntries":[{"id":"P1"}]}"""))
+        assertEquals(OwnNoteOutcome.Saved, r.note("Late on Monday", "Old"))
+        assertEquals("the entries rule decides what else changes", JsonPrimitive("Late on Monday"), asked.getValue("timesheetOwnerEntriesNext")[0].jsonObject["sheet"]!!.jsonObject["managerNote"])
+        assertEquals(setOf("managerNote", "decidedBy", "updatedAt", "updatedBy", "updatedFrom"), r.sink.committedUpdates.single().second.keys)
+        // Nothing stored for the pay run yet: the note makes the sheet.
+        val first = rig(noteAnswers())
+        assertEquals(OwnNoteOutcome.Saved, first.note("Late on Monday", ""))
+        assertEquals("Late on Monday", first.sink.committed.single().single().second!!["managerNote"])
+        // Already as asked: nothing to write.
+        val same = rig(noteAnswers(), json("""{"managerNote":"Late on Monday"}"""))
+        assertEquals(OwnNoteOutcome.Saved, same.note("Late on Monday", "Old"))
+        same.nothingWritten()
+    }
+
+    @Test fun aNoteAnotherDeviceWroteIsNeverWrittenOver() = runTest {
+        val r = rig(noteAnswers(), json("""{"managerNote":"Theirs"}"""))
+        assertEquals(OwnNoteOutcome.ChangedElsewhere("Theirs"), r.note("Mine", "Old"))
+        r.nothingWritten()
+        assertEquals("known now: theirs may go", OwnNoteOutcome.Saved, r.note("Mine", "Old", "Theirs"))
+    }
+
+    /** What the security rules take no note on is said in the rulebook's words, and an entry's save does not hold a note's. */
+    @Test fun aNoteIsNotSentWhereItCannotBeSaved() = runTest {
+        val exported = rig(noteAnswers(), json("""{"exportedAtStored":true}"""))
+        assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused("Exported.")), exported.note("Mine", ""))
+        val draft = rig(noteAnswers("timesheetRevisionDraftState" to json("""{"personMaySign":false}""")), json("{}"))
+        assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused("Being changed.")), draft.note("Mine", ""))
+        val offline = rig(noteAnswers(), online = false)
+        assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Offline("Connect to the internet to change this")), offline.note("Mine", ""))
+        for (rule in listOf("TIMESHEET_EXPORTED_EXTRAS_MESSAGE", "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE", "timesheetLoadedSheet", "timesheetRevisionDraftState", "timesheetOwnerEntriesNext", "timesheetSavePlan")) {
+            val r = rig(noteAnswers() - rule, json("{}"))
+            assertEquals(rule, OwnNoteOutcome.NotSaved(OwnEntryOutcome.RulesUnavailable), r.note("Mine", ""))
+            r.nothingWritten()
+        }
+        for (it in listOf(exported, draft, offline)) it.nothingWritten()
+        val busy = rig(noteAnswers(), json("{}"))
+        busy.store.hold = CompletableDeferred()
+        val entry = async { busy.add(pending = listOf(photo())) }
+        runCurrent()
+        assertEquals("an entry's photo still uploads", OwnNoteOutcome.Saved, busy.note("Mine", ""))
+        busy.store.hold!!.complete(Unit)
+        assertEquals(OwnEntryOutcome.Saved(), entry.await())
+    }
+
     @Test fun aRuleWithoutAnAnswerWritesNothing() = runTest {
         for (rule in listOf(
             "offlineAvailability", "timesheetEntryDraft", "timesheetDocumentSubjectId", "EDIT_OF_MISSING_DOCUMENT_MESSAGE", "timesheetLoadedSheet",

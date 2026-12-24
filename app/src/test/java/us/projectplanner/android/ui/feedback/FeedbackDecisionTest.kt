@@ -20,6 +20,7 @@ import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
@@ -225,6 +226,16 @@ class FeedbackDecisionTest {
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.overtime(OvertimeWriteResult.NotAllowed, FeedbackEvent.OVERTIME_RETURNED))
         assertEquals(savedHaptic, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Saved("x")))
         assertEquals(refused, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Refused("no")))
+    }
+
+    /** iOS `MyTimesheetView.createRevisionAndOpen`: an update that was made, one that was open already, and one that was not made. */
+    @Test fun startingAnUpdateToAnExportedTimesheet() {
+        assertEquals(savedHaptic, FeedbackOutcomes.ownRevision(OwnRevisionOutcome.Open("sheet_rev1", created = true)))
+        assertNull(FeedbackOutcomes.ownRevision(OwnRevisionOutcome.Open("sheet_rev1", created = false)))
+        assertNull(FeedbackOutcomes.ownRevision(OwnRevisionOutcome.AlreadyRunning))
+        listOf(OwnRevisionOutcome.Offline("offline"), OwnRevisionOutcome.RulesUnavailable, OwnRevisionOutcome.Refused("no"), OwnRevisionOutcome.Failed("x")).forEach {
+            assertEquals("$it", refused, FeedbackOutcomes.ownRevision(it))
+        }
     }
 
     /** iOS `playTimesheetFeedback(_:success: .timesheetSigned)` for the person, the sign sheet's own call for the line manager. */
