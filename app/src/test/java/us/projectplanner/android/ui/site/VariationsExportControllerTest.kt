@@ -234,10 +234,12 @@ class VariationsExportControllerTest {
     /** Anything unexpected while the file is made ends in the Failed line; the button never stays on "Preparing". */
     @Test fun anUnexpectedErrorSaysFailedAndFreesTheButton() = runTest {
         val throwing = WorkbookFileWriter { _, _ -> throw IllegalStateException("disk gone") }
-        // A sheet name Excel refuses (a wrong app string) throws inside the workbook build.
-        val badWords = words.copy(title = "Variations: all")
-        for ((writer, w) in listOf(throwing to words, Writer() to badWords)) {
-            val c = controller(this, engine(), writer, words = w)
+        // A sheet name Excel refuses throws inside the workbook build.
+        val badName = engine().also {
+            it.answers["VARIATION_WORKBOOK_TEXT"] = { _ -> Json.parseToJsonElement("""{"summarySheet":"Variations: all","linesSheet":"Line items","company":"Company","job":"Job","generated":"Generated","logo":"Company logo"}""") }
+        }
+        for ((writer, engine) in listOf(throwing to engine(), Writer() to badName)) {
+            val c = controller(this, engine, writer)
             c.export(request)
             assertTrue(c.ui.value.preparing)
             advanceUntilIdle()

@@ -117,7 +117,7 @@ class EditUserLeaveTest {
         assertNull(start(ready(allowanceOn = false)).ui.entitlement)
         val run = start()
         run.controller.setLeaveDays("30")
-        run.controller.setAnnualLeave(false)
+        run.controller.setAllowance(false)
         runCurrent()
         assertNull(run.ui.entitlement)
         assertNull("a hidden editor writes nothing", saved(run))
