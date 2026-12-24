@@ -600,7 +600,8 @@ class TimesheetExporter(
         val first = email.send(message)
         val settled = first is MaterialEmailAnswer.Sent || first is MaterialEmailAnswer.Refused && first.status in 400..499
         return when (val answer = if (settled) first else email.send(message)) {
-            is MaterialEmailAnswer.Sent -> null
+            // One address: when the provider refused it or nobody was sent to, it did not go.
+            is MaterialEmailAnswer.Sent -> if (answer.failed.isEmpty() && (answer.sentCount > 0 || answer.deduped)) null else words.emailUnconfirmed
             is MaterialEmailAnswer.Refused -> answer.reason
             MaterialEmailAnswer.Unconfirmed -> words.emailUnconfirmed
             MaterialEmailAnswer.StillSending -> words.emailStillSending

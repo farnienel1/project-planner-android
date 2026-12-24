@@ -1,0 +1,148 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetSelfSignedAll
+import java.time.Instant
+
+/**
+ * What an export prices each person from ([TimesheetExportReads]), from stored documents through the real rulebook: only
+ * what the server gave counts, and pay that may be stored elsewhere is never read as "no pay". Ada is the admin, Olga the
+ * organisation's creator without the stored Super Admin flag, Ollie an operative.
+ */
+@RunWith(AndroidJUnit4::class)
+class TimesheetExportReadsTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+
+    private fun s(v: String) = JsonPrimitive(v)
+    private fun at(iso: String) = JsonObject(mapOf("seconds" to JsonPrimitive(Instant.parse(iso).epochSecond), "nanoseconds" to JsonPrimitive(0)))
+    private fun doc(id: String, vararg pairs: Pair<String, JsonElement>) = StoredDocument(id, JsonObject(pairs.toMap()))
+    private fun user(id: String, role: String, vararg more: Pair<String, JsonElement>) = doc(
+        id, "organizationId" to s("orgA"), "email" to s("$id@example.test"), "role" to s(role), "firstName" to s(id.replaceFirstChar(Char::uppercase)),
+        "surname" to s("Tester"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("self_employed"), "payBasis" to s("day"), "dayRate" to JsonPrimitive(255), *more,
+    )
+
+    private val stored: Map<String, List<StoredDocument>> = mapOf(
+        "organization" to listOf(doc("orgA", "name" to s("Acme Build"), "countryCode" to s("GB"), "currencyCode" to s("GBP"), "creatorUserId" to s("olga"))),
+        "users" to listOf(user("ada", "admin"), user("olga", "admin", "timesheetSelfSign" to JsonPrimitive(true)), user("ollie", "operative")),
+        "bookings" to listOf(doc(
+            "b1", "operativeId" to s("ollie"), "projectId" to s("p1"), "date" to at("2026-12-02T00:00:00Z"), "timeSlot" to s("FULL DAY"), "status" to s("Confirmed"),
+        )),
+    )
+
+    /** Answers from [stored]; the collections in [cached] only ever come from the phone's copy. */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val cached: Set<String> = emptySet()) : PlannedListener {
+        val asked = mutableSetOf<String>()
+        private fun rows(name: String, docs: List<StoredDocument>) = PlannedRows(docs, name in cached, 0)
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            synchronized(asked) { asked += queries.map { it.collection } }
+            return flowOf(PlannedRows(queries.flatMap { q ->
+                val docs = stored[q.collection].orEmpty()
+                when (q) {
+                    is PlannedQuery.Where -> docs.filter { (it.data[q.field] as? JsonPrimitive)?.content in q.values }
+                    is PlannedQuery.Documents -> docs.filter { it.id in q.ids }
+                    else -> docs
+                }
+            }.distinctBy { it.id }, queries.any { it.collection in cached }, 0))
+        }
+        override fun listenUsers(organizationId: String) = flowOf(rows("users", stored["users"].orEmpty()))
+        override fun listenOrganization(organizationId: String) = flowOf(rows("organization", stored["organization"].orEmpty()))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
+    }
+
+    /** Ada's reads. Real time, not a test clock: the reads' own limits would otherwise run out while the engine works. */
+    private suspend fun read(people: List<String>, listener: Listener = Listener(stored), config: JsonObject? = null, labour: Boolean = true, waitMs: Long = 20_000): ExportInputs {
+        val raw = stored.getValue("users").first { it.id == "ada" }.data
+        val session = Session("ada", "ada@example.test", "orgA", "Acme Build", zone, "admin", engine.parseUserDocument("ada", raw, null, zone)!!, raw)
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            val platform = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false))
+            val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope)
+            val pay = PayData(engine, org, listener, session, scope, platformConfig = platform)
+            return TimesheetExportReads(engine, org, listener, session, pay, platform, waitMs).read(people, labour)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private suspend fun ready(people: List<String>, listener: Listener = Listener(stored), config: JsonObject? = null, labour: Boolean = true): ExportInputs.Ready {
+        val read = read(people, listener, config, labour)
+        assertTrue("$read", read is ExportInputs.Ready)
+        return read as ExportInputs.Ready
+    }
+
+    private val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+
+    @Test fun aPersonIsPricedFromWhatTheServerGave() = runBlocking<Unit> {
+        val read = ready(listOf("ollie", "someone-who-left"))
+        assertEquals("GBP", read.currency)
+        val ollie = read.people.values.single()
+        assertEquals(listOf("Ollie Tester", ExportPayStatus.READY), listOf(ollie.name, ollie.pay))
+        assertEquals(listOf("b1"), ollie.inputs.bookings.map { it.text("id") })
+        assertTrue(ollie.inputs.bookingsFromServer && ollie.inputs.rateHistoryLoaded && ollie.inputs.payProfileLoaded)
+    }
+
+    @Test fun aDrawnCopyNeedsNoBookings() = runBlocking<Unit> {
+        val listener = Listener(stored)
+        val ollie = ready(listOf("ollie"), listener, labour = false).people.getValue("ollie")
+        assertEquals(ExportPayStatus.READY, ollie.pay)
+        assertFalse("bookings" in listener.asked)
+    }
+
+    @Test fun bookingsOnlyThePhoneHasAreNotLoaded() = runBlocking<Unit> {
+        val read = read(listOf("ollie"), Listener(stored, cached = setOf("bookings")), waitMs = 3_000) as ExportInputs.Ready
+        val inputs = read.people.getValue("ollie").inputs
+        assertFalse(inputs.bookingsLoaded || inputs.bookingsFromServer)
+        assertTrue(inputs.bookingsFailed)
+    }
+
+    @Test fun peopleOnlyThePhoneHasStopTheExport() = runBlocking<Unit> {
+        assertEquals(ExportInputs.NotLoaded, read(listOf("ollie"), Listener(stored, cached = setOf("users")), waitMs = 3_000))
+    }
+
+    @Test fun theCreatorCountsAsTheSuperAdmin() = runBlocking<Unit> {
+        val people = ready(listOf("olga", "ollie")).people
+        assertEquals(JsonPrimitive(true), people.getValue("olga").inputs.person["organizationSuperAdmin"])
+        assertEquals(listOf(true, false), engine.timesheetSelfSignedAll(listOf(people.getValue("olga").inputs.person, people.getValue("ollie").inputs.person)))
+    }
+
+    @Test fun privatePayIsTheirOwnProfiles() = runBlocking<Unit> {
+        val docs = stored + ("payProfiles" to listOf(doc("ollie", "userId" to s("ollie"), "dayRate" to JsonPrimitive(300))))
+        val ollie = ready(listOf("ollie"), Listener(docs), privatePay).people.getValue("ollie")
+        assertEquals(ExportPayStatus.READY, ollie.pay)
+        assertEquals("ollie", ollie.inputs.payProfile!!.text("subjectId"))
+    }
+
+    /** Their pay is stored under the login they had before: held back, never priced at nothing. */
+    @Test fun privatePayUnderAFormerLoginIsNotReadAsNoPay() = runBlocking<Unit> {
+        val docs = stored + mapOf(
+            "users" to stored.getValue("users").map { if (it.id == "ollie") user("ollie", "operative", "formerUserIds" to JsonArray(listOf(s("ollie-old")))) else it },
+            "payProfiles" to listOf(doc("ollie-old", "userId" to s("ollie-old"), "dayRate" to JsonPrimitive(300))),
+        )
+        val ollie = ready(listOf("ollie"), Listener(docs), privatePay).people.getValue("ollie")
+        assertEquals(ExportPayStatus.FAILED, ollie.pay)
+        assertNull(ollie.inputs.payProfile)
+        assertFalse(ollie.inputs.payProfileLoaded)
+    }
+}

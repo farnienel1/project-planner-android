@@ -136,6 +136,7 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
         val ids = if (revision == 0) emptyList() else setOf(0, revision - 1).map { engine.timesheetRevisionDocId(base, it)?.ifBlank { null } ?: return null }
         return ids.map { id ->
             val read = reader.serverThenCache("organizations/${session.organizationId}/settings/$id") as? DocumentRead.Found ?: return null
+            if (read.fromCache) return null
             id to (FirestoreJson.of(read.data) as? JsonObject ?: return null)
         }
     }
@@ -151,7 +152,7 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
         if (!(engine.exportIncludesSensitiveFields(requested, canView) ?: return none)) return ExportTaxRead.Read(null)
         val path = engine.sensitiveProfileDocPath(personId) ?: return none
         val stored = when (val read = reader.serverThenCache(path)) {
-            is DocumentRead.Found -> FirestoreJson.of(read.data) as? JsonObject ?: return ExportTaxRead.Failed
+            is DocumentRead.Found -> (if (read.fromCache) null else FirestoreJson.of(read.data) as? JsonObject) ?: return ExportTaxRead.Failed
             DocumentRead.Missing -> null
             is DocumentRead.Failed -> return ExportTaxRead.Failed
         }
