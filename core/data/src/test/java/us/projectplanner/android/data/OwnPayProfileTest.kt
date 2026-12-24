@@ -40,7 +40,7 @@ class OwnPayProfileTest {
         "parsePayProfileDocument" to { a -> JsonObject(mapOf("subjectId" to a[0], "fields" to a[1])) },
     )
 
-    /** Pay profile documents by id; [refused] ids fail, [cached] ids come only from the phone. Anything else is not stored. */
+    /** Pay profile documents by id; [refused] ids fail (as `FirestorePlannedListener` says it: also "from cache"), [cached] ids come only from the phone. Anything else is not stored. */
     private class Profiles(val stored: Map<String, JsonObject> = emptyMap(), val refused: Set<String> = emptySet(), val cached: Set<String> = emptySet()) : PlannedListener {
         val read = mutableListOf<String>()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = error("not read")
@@ -49,7 +49,7 @@ class OwnPayProfileTest {
         override fun listenDocument(path: String): Flow<PlannedRows> {
             val id = path.removePrefix("organizations/org1/payProfiles/")
             read += id
-            if (id in refused) return flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 1))
+            if (id in refused) return flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
             return flowOf(PlannedRows(listOfNotNull(stored[id]?.let { StoredDocument(id, it) }), fromCache = id in cached, failedSources = 0))
         }
     }
@@ -73,14 +73,21 @@ class OwnPayProfileTest {
         assertEquals(listOf("U-1", "INVITE-1", "INVITE-2"), listener.read)
     }
 
-    /** The security rules refuse a former id's document: the pay may be there, so it is not loaded, never "no pay". */
-    @Test fun aRefusedOrCachedReadIsNotLoaded() = runTest {
-        assertEquals(listOf(waiting), pay(Profiles(refused = setOf("INVITE-1")), read()))
-        assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-1" to rate200), cached = setOf("INVITE-1")), read()))
-        // INVITE-2's profile counts only if INVITE-1 has none, which nobody knows.
-        assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-2" to rate200), refused = setOf("INVITE-1")), read()))
-        // Refused after the one that counts: it could not change the answer.
+    /** As web's `payStripReady.test.ts`: a former id the security rules refuse has no profile, and the next one counts. */
+    @Test fun aRefusedFormerIdHasNoProfile() = runTest {
+        assertEquals(listOf(waiting, OwnPay(null, loaded = true)), pay(Profiles(refused = setOf("INVITE-1")), read()))
+        assertEquals(listOf(waiting, OwnPay(null, loaded = true)), pay(Profiles(refused = setOf("INVITE-1", "INVITE-2")), read()))
+        assertEquals(listOf(waiting, OwnPay(profile("INVITE-2", 200), loaded = true)), pay(Profiles(mapOf("INVITE-2" to rate200), refused = setOf("INVITE-1")), read()))
         assertEquals(listOf(waiting, OwnPay(profile("INVITE-1", 200), loaded = true)), pay(Profiles(mapOf("INVITE-1" to rate200), refused = setOf("INVITE-2")), read()))
+    }
+
+    /** Their own id refused, or any id only the phone answered for: pay may be there, so it is not loaded. */
+    @Test fun anOwnIdRefusedOrACachedReadIsNotLoaded() = runTest {
+        assertEquals(listOf(waiting), pay(Profiles(refused = setOf("U-1")), read()))
+        assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-1" to rate200), refused = setOf("U-1")), read()))
+        assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-1" to rate200), cached = setOf("INVITE-1")), read()))
+        assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-2" to rate200), cached = setOf("INVITE-1")), read()))
+        assertEquals(listOf(waiting), pay(Profiles(cached = setOf("INVITE-1", "INVITE-2")), read()))
     }
 
     @Test fun noProfileAnywhereIsLoadedOnceTheServerSaysSo() = runTest {

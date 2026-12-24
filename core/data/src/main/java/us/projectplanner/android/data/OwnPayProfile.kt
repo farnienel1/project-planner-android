@@ -22,8 +22,10 @@ internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean)
  * their own id, else under a login id they had before. `personPayProfileIds` names the ids and `personPayProfile` picks.
  * The ids the roster's read ([RosterPayProfiles.Read]) did not give are read one by one, only when the answer needs them.
  *
- * An id the server did not answer for (refused by the security rules, or only the phone's copy) is never read as "no
- * profile": the rule is asked with a blank profile in its place, and when it picks that one the pay counts as not loaded.
+ * A former id the server refuses has no profile here, as on web (`readOwnPayProfile`) and the iPhone (`ownPayRecord`):
+ * its users document is gone, so the security rules hide it from the person. Any other id the server did not answer for
+ * (their own id refused, or only the phone's copy) is never read as "no profile": the rule is asked with a blank profile
+ * in its place, and when it picks that one the pay counts as not loaded.
  */
 internal class OwnPayProfile(private val engine: RulebookEngine, private val listener: PlannedListener, private val organizationId: String) {
 
@@ -41,8 +43,9 @@ internal class OwnPayProfile(private val engine: RulebookEngine, private val lis
         if (first.loaded) return flowOf(first)
         val reads = others.map { id -> listener.listenDocument(engine.payProfilePath(organizationId, id) ?: return flowOf(null)) }
         return combine(reads) { rows ->
-            val answered = rows.map { it.failedSources == 0 && !it.fromCache }
-            val found = rows.filterIndexed { i, _ -> answered[i] }.flatMap { it.documents }
+            // A refusal is asked first: the listener reports it as "from the phone's copy" too.
+            val answered = rows.mapIndexed { i, row -> if (row.failedSources > 0) others[i] != person.text("id") else !row.fromCache }
+            val found = rows.filter { it.failedSources == 0 && !it.fromCache }.flatMap { it.documents }
                 .map { engine.parsePayProfileDocument(it.id, it.data) ?: return@combine null }
             pick(person, known.values + found, others.filterIndexed { i, _ -> !answered[i] })
         }.onStart { emit(OwnPay(null, loaded = false)) }.distinctUntilChanged()

@@ -264,7 +264,7 @@ data class SheetDetail(
     val currencySymbol: String = "",
     /**
      * Signing the person's own sheet ([OwnSheetSigning]): only the signed-in person's own `users/{uid}` sheet. Null on a
-     * reviewer's page, and on a sheet kept under an older login id of theirs (known issue #404).
+     * reviewer's page, and on a sheet kept under an older login id of theirs (known issue #575).
      */
     val signing: SheetSigning? = null,
     /** When each signature was made (`parseTimesheetStatusFields`), shown in the organisation's zone. */
