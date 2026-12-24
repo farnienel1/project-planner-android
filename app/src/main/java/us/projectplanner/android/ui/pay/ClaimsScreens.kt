@@ -553,10 +553,13 @@ internal fun ClaimFormDialog(
         ui.editing != null -> stringResource(if (priceWork) R.string.pay_claims_edit_price_work else R.string.pay_claims_edit_expense)
         else -> words.addLabel
     }
-    // Back and Cancel always close the form; during a save that cancels the upload (the editor deletes what it uploaded).
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Back and Cancel close the form; during a PAYE claim's save that cancels the upload (the editor deletes what it uploaded).
+    // A timesheet entry's save, once sent, goes on without the form and may take the signature off, so there is no way out
+    // while it runs (iOS `TimesheetMoneyEntrySheet`: no back button, Cancel `.disabled(saving != nil)`).
+    val mayLeave = timesheet == null || ui.saving == null
+    Dialog(onDismissRequest = { if (mayLeave) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize()) {
-            PPPage(plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose) {
+            PPPage(plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose.takeIf { mayLeave }) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
                     item { RulesUnavailableRow("pay.claims.form", onClose) }
                     return@PPPage
@@ -626,7 +629,7 @@ internal fun ClaimFormDialog(
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
+                        OutlinedButton(onClick = onClose, enabled = mayLeave, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
                             Text(stringResource(R.string.pay_claims_cancel))
                         }
                         Button(onClick = form::save, enabled = ui.canSave, modifier = Modifier.weight(1f).testTag("pay.claims.form.save")) {

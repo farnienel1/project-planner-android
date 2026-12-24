@@ -34,7 +34,7 @@ import us.projectplanner.android.rulebook.timesheetDocumentId
 class OwnTimesheetEntriesRulesEmulatorTest {
     companion object {
         private var rig: WriterRulesRig? = null
-        /** Signs for a line manager to counter-sign. */
+        /** An operative, who signs for a line manager to counter-sign. */
         private lateinit var sam: WriterRulesRig.Person
         /** An admin who signs for themselves. */
         private lateinit var ada: WriterRulesRig.Person
@@ -45,6 +45,11 @@ class OwnTimesheetEntriesRulesEmulatorTest {
             runBlocking {
                 val r = WriterRulesRig("ownentries")
                 r.organisation()
+                // As an operative meets it once the owner has switched everything on (web `firestore.rules` `enforcedReadsOn`,
+                // `privatePayOn`, `operativeOwnLeaveOn`), for this class's organisation only.
+                r.seed("platformConfig", "app", rigObj(
+                    "enforcedReadsOrganizationIds" to listOf(r.org), "privatePayOrganizationIds" to listOf(r.org), "operativeOwnLeaveOrganizationIds" to listOf(r.org),
+                ))
                 sam = r.person("sam", "operative")
                 ada = r.person("ada", "admin")
                 rig = r

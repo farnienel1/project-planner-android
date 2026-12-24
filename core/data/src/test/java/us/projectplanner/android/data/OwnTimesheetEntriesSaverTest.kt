@@ -82,7 +82,9 @@ class OwnTimesheetEntriesSaverTest {
             },
             "timesheetSavePlan" to { a -> plan(a[0].jsonObject) },
             "timesheetEntryEvidenceToDelete" to { a ->
-                fun paths(name: String) = a[0].jsonObject[name]!!.jsonObject["expenseEntries"]!!.jsonArray.flatMap { (it.jsonObject["evidence"] as? JsonArray).orEmpty() }
+                fun paths(name: String) = listOf("priceWorkEntries", "expenseEntries")
+                    .flatMap { (a[0].jsonObject[name]!!.jsonObject[it] as? JsonArray).orEmpty() }
+                    .flatMap { (it.jsonObject["evidence"] as? JsonArray).orEmpty() }
                 JsonArray((paths("before") - paths("after").toSet()).map { it.jsonObject["path"]!! })
             },
         ) + changes.toMap().mapValues { (_, answer) -> { _: JsonArray -> answer } }
@@ -298,6 +300,17 @@ class OwnTimesheetEntriesSaverTest {
         assertEquals(OwnEntryOutcome.Saved(), deleted.saver.delete(session, request, expense))
         assertEquals(1, deleted.sink.committedUpdates.size)
         assertEquals("the evidence of the entry this press removed", listOf("a.jpg"), deleted.store.deletes)
+    }
+
+    /** The rule is given every entry of the sheet, so a file that another entry still names is not deleted. */
+    @Test fun aFileAnotherEntryStillNamesStays() = runTest {
+        val evidence = """"evidence":[{"path":"a.jpg"}]"""
+        val inPriceWork = rig(stored = json("""{"expenseEntries":[{"id":"E1",$evidence}],"priceWorkEntries":[{"id":"P9",$evidence}]}"""))
+        assertEquals(OwnEntryOutcome.Saved(), inPriceWork.saver.delete(session, request, expense))
+        assertTrue(inPriceWork.store.deletes.isEmpty())
+        val inLateExtras = rig(stored = json("""{"expenseEntries":[{"id":"E1",$evidence}],"lateExtras":[{"id":"L9",$evidence}]}"""))
+        assertEquals(OwnEntryOutcome.Saved(), inLateExtras.saver.delete(session, request, expense))
+        assertTrue(inLateExtras.store.deletes.isEmpty())
     }
 
     /** Sent and never answered: it may be saved, so its photo stays and the words say so. */

@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -193,19 +196,22 @@ internal fun LazyListScope.ownEntriesAdding(entries: OwnSheetEntries, ui: OwnEnt
     item {
         val open = entries.mayAdd || entries.mayAddLate
         fun add(kind: String) = onAsk(EntryAsk.Add(kind, late = !entries.mayAdd))
-        Row(
-            // Beside each other and equally high, as iOS's two tiles.
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        val tiles: @Composable (Modifier) -> Unit = { modifier ->
             AddTile(
                 stringResource(R.string.pay_price_work), stringResource(R.string.pay_entry_price_work_hint), Icons.Rounded.Bolt,
-                ppDynamic(Color(0xFF544AB7), Color(0xFFA9A2F0)), open && !ui.busy, open, "pay.sheet.entries.addPriceWork", Modifier.weight(1f),
+                ppDynamic(Color(0xFF544AB7), Color(0xFFA9A2F0)), open && !ui.busy, open, "pay.sheet.entries.addPriceWork", modifier,
             ) { add(TimesheetEntryKinds.PRICE_WORK) }
             AddTile(
                 stringResource(R.string.pay_expenses), stringResource(R.string.pay_entry_expenses_hint), Icons.Rounded.Receipt,
-                ppDynamic(Color(0xFFB45309), Color(0xFFF0A35B)), open && !ui.busy, open, "pay.sheet.entries.addExpense", Modifier.weight(1f),
+                ppDynamic(Color(0xFFB45309), Color(0xFFF0A35B)), open && !ui.busy, open, "pay.sheet.entries.addExpense", modifier,
             ) { add(TimesheetEntryKinds.EXPENSE) }
+        }
+        val around = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        if (LocalDensity.current.fontScale > 1.3f) {
+            Column(around, verticalArrangement = Arrangement.spacedBy(10.dp)) { tiles(Modifier.fillMaxWidth()) }
+        } else {
+            // Beside each other and equally high, as iOS's two tiles.
+            Row(around.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) { tiles(Modifier.weight(1f)) }
         }
     }
     ui.message?.let { item { ClaimNote(it, "pay.sheet.entries.message", PPInk.RedText) } }
@@ -249,10 +255,11 @@ private fun EvidenceLinks(entries: OwnSheetEntries, entry: OwnEntryRef, tag: Str
     }
 }
 
-/** Edit and Delete under one entry (iOS `entryActions`). */
+/** Edit and Delete under one entry (iOS `entryActions`); under each other when large text leaves no room beside. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EntryButtons(words: OwnEntryWords, entry: OwnEntryRef, busy: Boolean, tag: String, onAsk: (EntryAsk) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = { onAsk(EntryAsk.Edit(entry)) }, enabled = !busy, modifier = Modifier.testTag("$tag.edit")) { Text(words.edit) }
         TextButton(onClick = { onAsk(EntryAsk.Delete(entry)) }, enabled = !busy, modifier = Modifier.testTag("$tag.delete")) { Text(words.delete, color = PPInk.RedText) }
     }

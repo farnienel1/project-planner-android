@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,6 +44,7 @@ import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.dates.pressBackInDialog
 import us.projectplanner.android.ui.pay.claims.ClaimFieldErrors
 import us.projectplanner.android.ui.pay.claims.ClaimFields
 import us.projectplanner.android.ui.pay.claims.ClaimFormActions
@@ -91,14 +93,17 @@ class OwnEntriesContentTest {
         onDelete = { _, entry -> done += "delete ${entry.kind} ${entry.id} ${entry.late}" },
     )
 
+    /** The list item that is tagged [tag] itself, or has it inside. */
+    private fun holds(tag: String) = hasTestTag(tag) or hasAnyDescendant(hasTestTag(tag))
+
     private fun tap(tag: String) {
-        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasAnyDescendant(hasTestTag(tag)))
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds(tag))
         rule.onNodeWithTag(tag).performClick()
     }
 
     @Test fun addingAndChangingStartAtOnceAndADeleteAsksFirst() {
         rule.setContent { SheetContent(PageState.Ready(sheet(open)), onBack = {}, entries = actions()) }
-        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasAnyDescendant(hasTestTag("pay.sheet.expenses.e1.file.0")))
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds("pay.sheet.expenses.e1.file.0"))
         rule.onNodeWithTag("pay.sheet.expenses.e1.file.0").assertTextEquals("Parking ticket").assertHasClickAction()
         tap("pay.sheet.priceWork.p1.edit")
         tap("pay.sheet.entries.addPriceWork")
@@ -139,7 +144,7 @@ class OwnEntriesContentTest {
         val late = open.copy(mayAdd = false, mayAddLate = true, mayEdit = false, late = lateRows, changeWarning = signAgain)
         rule.setContent { SheetContent(PageState.Ready(sheet(late)), onBack = {}, entries = actions()) }
         rule.onNodeWithTag("pay.sheet.priceWork.p1.edit").assertDoesNotExist()
-        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasAnyDescendant(hasTestTag("pay.sheet.late.l1.label")))
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds("pay.sheet.late.l1.label"))
         rule.onNodeWithTag("pay.sheet.late.l1.label", useUnmergedTree = true).assertTextEquals("Changed, waiting for approval · £80.00")
         rule.onNodeWithText("Price work · J-1", useUnmergedTree = true).assertIsDisplayed()
         tap("pay.sheet.late.l1.edit")
@@ -158,7 +163,7 @@ class OwnEntriesContentTest {
         var ui by mutableStateOf(OwnEntriesUi())
         var entries by mutableStateOf(closed)
         rule.setContent { SheetContent(PageState.Ready(sheet(entries)), onBack = {}, entries = actions(ui)) }
-        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasAnyDescendant(hasTestTag("pay.sheet.entries.addExpense")))
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds("pay.sheet.entries.addExpense"))
         rule.onNodeWithTag("pay.sheet.entries.locked").assertTextEquals("This timesheet has been exported.")
         rule.onNodeWithTag("pay.sheet.entries.addExpense").assertIsNotEnabled()
         rule.onNodeWithTag("pay.sheet.entries.addPriceWork").assertIsNotEnabled()
@@ -177,7 +182,7 @@ class OwnEntriesContentTest {
         val ui = OwnEntriesUi("timesheet_sam_1", message = "Your signature was removed.")
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(late)), onBack = {}, entries = actions(ui)) }) {
             for (tag in listOf("pay.sheet.priceWork.p1.edit", "pay.sheet.late.l1.label", "pay.sheet.late.l1.delete", "pay.sheet.entries.addPriceWork", "pay.sheet.entries.addExpense")) {
-                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasAnyDescendant(hasTestTag(tag)))
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds(tag))
                 rule.onNodeWithTag(tag, useUnmergedTree = true).assertExists()
                 rule.assertTextsNotCut(tag)
             }
@@ -214,12 +219,12 @@ class OwnEntriesContentTest {
         ClaimFormUi(editing, fields, emptyList(), emptyList(), emptyList(), 20, draftError = check.error, check = check, fromText = "Fri 11 Dec", toText = "Fri 11 Dec")
 
     @Composable
-    private fun Form(fake: FakeForm, kind: String, title: String) = ClaimFormDialog(
-        fake.ui, kind, words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = {}, onPickAudit = {}, onOpen = {},
+    private fun Form(fake: FakeForm, kind: String, title: String, onClose: () -> Unit = {}) = ClaimFormDialog(
+        fake.ui, kind, words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = onClose, onPickAudit = {}, onOpen = {},
         timesheet = OwnEntryFormLook(title, "Save changes"),
     )
 
-    private fun scrollTo(tag: String) = rule.onNodeWithTag("pay.claims.form.page").performScrollToNode(hasAnyDescendant(hasTestTag(tag)))
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("pay.claims.form.page").performScrollToNode(holds(tag))
 
     @Test fun priceWorkIsFilledInWithWhatTheRulebookOffers() {
         val fake = FakeForm(form(ClaimFormCheck(null, jobNumbers = listOf("J-1", "J-12"), managers = listOf("Pat Manager"))))
@@ -243,12 +248,31 @@ class OwnEntriesContentTest {
         assertEquals(1, fake.saves)
     }
 
+    /** Once Save is pressed the entry may already be on its way: there is no way out that looks like a cancel (iOS `.disabled(saving != nil)`). */
+    @Test fun theFormCannotBeLeftWhileItSaves() {
+        val fake = FakeForm(form().copy(saving = 1 to 1))
+        var closed = 0
+        rule.setContent { Form(fake, "expense", "Add Expense", onClose = { closed++ }) }
+        rule.pressBackInDialog()
+        rule.onNodeWithTag("pay.claims.form.back").assertDoesNotExist()
+        scrollTo("pay.claims.form.cancel")
+        rule.onNodeWithTag("pay.claims.form.cancel").assertIsNotEnabled()
+        assertEquals(0, closed)
+        // Refused or failed: the form is open again, and can be left.
+        fake.ui = fake.ui.copy(saving = null)
+        rule.onNodeWithTag("pay.claims.form.cancel").assertIsEnabled().performClick()
+        rule.pressBackInDialog()
+        rule.waitForIdle()
+        assertEquals(2, closed)
+    }
+
     @Test fun whatIsMissingShowsUnderItsFieldOnceStarted() {
         val missing = ClaimFormCheck("Enter an amount.", ClaimFieldErrors(amount = "Enter an amount.", evidence = "Add at least one receipt."))
         val fake = FakeForm(form(missing))
         rule.setContent { Form(fake, "expense", "Add Expense") }
         rule.onNodeWithTag("pay.claims.form.amount.error").assertDoesNotExist()
-        rule.onNodeWithTag("pay.claims.form.title").performTextInput("Parking")
+        // The page's own title has the same tag.
+        rule.onNode(hasTestTag("pay.claims.form.title") and hasSetTextAction()).performTextInput("Parking")
         scrollTo("pay.claims.form.amount.error")
         rule.onNodeWithTag("pay.claims.form.amount.error").assertTextEquals("Enter an amount.")
         scrollTo("pay.claims.form.evidence.missing")

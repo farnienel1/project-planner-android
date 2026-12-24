@@ -167,10 +167,10 @@ class OwnTimesheetEntriesSaver(
         /** A run's plan took off a signature. */
         @Volatile var signatureRemoved = false
 
-        /** The entry's list before and after the change, for the evidence that goes with it. */
-        @Volatile var before: List<JsonObject> = emptyList()
+        /** The sheet before and after the change, for the evidence that goes with it. */
+        @Volatile var before: JsonObject? = null
 
-        @Volatile var after: List<JsonObject> = emptyList()
+        @Volatile var after: JsonObject? = null
     }
 
     /** Whether an entry may be saved now (`offlineAvailability("timesheets.save")`). */
@@ -356,8 +356,8 @@ class OwnTimesheetEntriesSaver(
         } else {
             update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
         }
-        runs.before = rows
-        runs.after = after
+        runs.before = sheet
+        runs.after = next.sheet
         runs.signatureRemoved = runs.signatureRemoved || signatureRemoved
         runs.sent++
         return Step.Written
@@ -365,10 +365,18 @@ class OwnTimesheetEntriesSaver(
 
     /** After a saved change: the evidence it removed (`timesheetEntryEvidenceToDelete`), best effort; the rest is kept. */
     private suspend fun deleteRemoved(session: Session, runs: Runs) {
-        // The rule reads every entry's evidence, whichever list it is in.
-        fun sheet(rows: List<JsonObject>) = JsonObject(mapOf(TimesheetAmountEditLists.EXPENSES to JsonArray(rows)))
-        if (runs.before.isEmpty()) return
-        val paths = engine.timesheetEntryEvidenceToDelete(sheet(runs.before), sheet(runs.after), session.organizationId, session.uid, nowMs()) ?: return
+        // Every entry of the sheet, so a file another entry still names stays. The rule reads two lists, whatever is in them:
+        // the late extras go with the expenses.
+        fun entries(sheet: JsonObject): JsonObject {
+            fun rows(list: String) = (sheet[list] as? JsonArray).orEmpty()
+            return JsonObject(mapOf(
+                TimesheetAmountEditLists.PRICE_WORK to JsonArray(rows(TimesheetAmountEditLists.PRICE_WORK)),
+                TimesheetAmountEditLists.EXPENSES to JsonArray(rows(TimesheetAmountEditLists.EXPENSES) + rows(TimesheetAmountEditLists.LATE_EXTRAS)),
+            ))
+        }
+        val before = entries(runs.before ?: return)
+        val after = entries(runs.after ?: return)
+        val paths = engine.timesheetEntryEvidenceToDelete(before, after, session.organizationId, session.uid, nowMs()) ?: return
         files.delete(session, paths)
     }
 
