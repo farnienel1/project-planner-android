@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildLegalPack, SOURCE_PREFIX } from './legal-pack-transform.mjs'
+import { fetchAgain } from './lib/fetch-again.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const ASSET = 'app/src/main/assets/legal/customer-legal-pack.json'
@@ -36,7 +37,7 @@ function owner() {
 const headers = { Accept: 'application/vnd.github+json' }
 if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
 async function get(url, text = false) {
-  const res = await fetch(url, { headers })
+  const res = await fetchAgain(url, { headers })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${url}`)
   return text ? res.text() : res.json()
 }
