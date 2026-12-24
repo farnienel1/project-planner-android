@@ -329,6 +329,38 @@ class TaskEditControllerTest {
         assertEquals(1, editing.proofs.size)
     }
 
+    /** Known issue #815: the page closed with New task open. What was typed goes; a save on its way, its file included, does not. */
+    @Test fun oncePageClosesItsSheetsGoUnlessTheyAreBeingSaved() = runTest {
+        val editing = FakeEditing()
+        val c = withFiles(editing)
+        c.openNew(board(), "J1")
+        runCurrent()
+        c.change(c.form.value!!.draft.copy(title = "half"))
+        c.pageClosed()
+        assertNull(c.form.value)
+        c.openComplete(task, isAssignee = true)
+        runCurrent()
+        c.pageClosed()
+        assertNull(c.complete.value)
+        c.askDelete("T1", "Fix gate")
+        runCurrent()
+        c.pageClosed()
+        assertNull(c.deleteConfirm.value)
+        c.openNew(board(), "J1")
+        runCurrent()
+        pick(c, "one.jpg")
+        uploads.holds["one.jpg"] = CompletableDeferred()
+        editing.answers += TaskSave.Saved
+        c.saveForm()
+        runCurrent()
+        c.pageClosed()
+        assertTrue("the upload goes on", c.files!!.uploading)
+        uploads.holds.getValue("one.jpg").complete(AttachmentOutcome.Stored(uploads.up("one.jpg")))
+        runCurrent()
+        assertEquals("saved once", 1, editing.created.size)
+        assertNull("and its form closed", c.form.value)
+    }
+
     @Test fun cancelAsksFirstOnlyWhenSomethingChanged() = runTest {
         val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
         c.openNew(board(), "J1")

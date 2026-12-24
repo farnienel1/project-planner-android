@@ -95,7 +95,8 @@ class SiteMapViewModel @Inject constructor() : ViewModel(), StartsAgain {
         viewModelScope.launch {
             days.withLock {
                 val today = shared.engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone)
-                if (today == null) noDay.value = true else show(today)
+                noDay.value = today == null
+                today?.let(::show)
             }
         }
     }

@@ -67,6 +67,20 @@ class PageVisitIdTest {
         }
     }
 
+    /** Known issue #815: each of these lists keeps its one view model, so it starts again after each visit instead. */
+    @Test fun eachListWithASearchATabOrASheetStartsAgain() {
+        val registry = File("src/main/java/us/projectplanner/android/ui/nav/PageRegistry.kt").readText()
+        for (name in listOf(
+            "MANAGERS, Routes.OPERATIVES", "MANAGE_USERS", "PERSON_QUALIFICATIONS", "CLIENTS", "JOB_TYPES", "SUBCONTRACTORS", "SUBCONTRACTOR",
+            "JOB_VARIATIONS", "VARIATION_TRACKER", "VARIATION", "JOB_HEALTH_SAFETY", "SITE_MAP", "JOB_MATERIALS", "MATERIAL_CATALOGUE",
+            "MATERIAL_CATALOGUE_CSV", "WHOLESALERS", "QUALIFICATIONS", "MY_QUALIFICATIONS", "PAYRUN_SNAPSHOT", "JOB_TASKS", "TASKS", "DEADLINES",
+            "DEADLINE", "INSURANCE_ACCREDITATIONS", "LEAVE_REPORT",
+        )) {
+            val case = registry.substringAfter("\n        Routes.$name ->", "").substringBefore("\n        Routes.")
+            assertTrue(name, "listModel(page, shared" in case)
+        }
+    }
+
     /** The id only helps a page whose view model is found by the whole page. */
     @Test fun eachOfThemFindsItsViewModelByThePage() {
         val registry = File("src/main/java/us/projectplanner/android/ui/nav/PageRegistry.kt").readText()
