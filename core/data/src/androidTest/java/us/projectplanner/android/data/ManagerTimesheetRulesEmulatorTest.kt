@@ -399,8 +399,14 @@ class ManagerTimesheetRulesEmulatorTest {
         val writer = rig().writer(pat.db)
         val gate = OfflineGate(engine)
         val online = MutableStateFlow(true)
+        suspend fun decline() = TimesheetEntryReviewer(engine, writer, gate, online).decide(session(pat), request, TimesheetEntryKinds.EXPENSE, "EXP-1", TimesheetEntryDecisions.DECLINED)
 
-        assertEquals(EntryReviewOutcome.Saved, TimesheetEntryReviewer(engine, writer, gate, online).decide(session(pat), request, TimesheetEntryKinds.EXPENSE, "EXP-1", TimesheetEntryDecisions.DECLINED))
+        // Signed with its bookings: whether they changed since can't be told without the labour, so nothing is decided here (known issue #152).
+        assertEquals(EntryReviewOutcome.NoLongerDecidable, decline())
+        assertEquals("pending", storedExpense(id, "EXP-1")["managerDecision"])
+        // Signed on an app from before 1.47.0, which kept no bookings.
+        rig().seed("organizations/${rig().org}/settings", id, JsonObject((asSeed(rig().stored(sam.db, path(id))!!) as JsonObject) - "operativeSignedBookings"))
+        assertEquals(EntryReviewOutcome.Saved, decline())
         assertEquals("declined", storedExpense(id, "EXP-1")["managerDecision"])
         assertEquals("pending", storedExpense(id, "EXP-2")["managerDecision"])
         val next = request.copy(shown = loaded(id, page.ownerUserIds))
@@ -569,6 +575,9 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals(ManagerSaveOutcome.Saved, save(pat, first, ManagerAction.SignOff("cGF0")))
         suspend fun page(ok: (ManagerSheet) -> Boolean) = opens(pat, id, period) { page -> page.manager?.takeIf { it.wait == null && ok(it) } }
         val signedOff = fields(pat, id)
+        // An approval is kept in the reviews; the entry itself stays as Sam stored it, and that is what goes back.
+        val entry = storedExpense(id, "EXP-1")
+        assertEquals("pending" to null, entry["managerDecision"] to entry["managerRevisedAmount"])
         val paid = page { it.signOff == ManagerSignOff.Done }.totals!!
 
         for (pressed in listOf(decide("EXP-1", TimesheetEntryDecisions.DECLINED), ManagerAction.Amount(TimesheetAmountEditLists.EXPENSES, "EXP-1", "5"))) {
@@ -576,7 +585,7 @@ class ManagerTimesheetRulesEmulatorTest {
             assertEquals("$pressed", ManagerSaveOutcome.Saved, saveFrom(pat, open.making(open.correction!!.signedOff).request, pressed))
             assertFalse("$pressed", signedOff["expenseEntries"] == fields(pat, id)["expenseEntries"])
             val record = (fields(pat, id)["reviewerBookingEdits"] as Map<*, *>).values.single() as Map<*, *>
-            assertEquals("the save keeps what the entry said", mapOf("managerDecision" to "approved", "managerRevisedAmount" to null), record["beforeEntry"])
+            assertEquals("the save keeps what the entry said", mapOf("managerDecision" to "pending", "managerRevisedAmount" to null), record["beforeEntry"])
 
             val cancel = page { it.cancelChanges != null }
             val undo = ReviewerChangesUndo(engine, rig().writer(pat.db), OfflineGate(engine), MutableStateFlow(true), CoroutineScope(Dispatchers.Default + SupervisorJob()))
