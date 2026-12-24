@@ -61,6 +61,8 @@ class CatalogueEditorControllerTest {
     private class FakeEditing : CatalogueEditing {
         override val connection: StateFlow<Boolean> = MutableStateFlow(true)
         val answers = ArrayDeque<CatalogueSave>()
+        /** A slow connection: when set, a create or update answers with it, once it is completed. */
+        var hold: CompletableDeferred<CatalogueSave>? = null
         val created = mutableListOf<CatalogueItemInput>()
         val updated = mutableListOf<Triple<String, CatalogueItemInput, CatalogueItemInput>>()
         val deleted = mutableListOf<String>()
@@ -70,11 +72,11 @@ class CatalogueEditorControllerTest {
         override suspend fun create(session: Session, input: CatalogueItemInput, catalogue: List<JsonObject>?, addAnyway: Boolean): CatalogueSave {
             created += input
             against += catalogue to addAnyway
-            return answers.removeFirst()
+            return hold?.await() ?: answers.removeFirst()
         }
         override suspend fun update(session: Session, id: String, input: CatalogueItemInput, opened: CatalogueItemInput): CatalogueSave {
             updated += Triple(id, input, opened)
-            return answers.removeFirst()
+            return hold?.await() ?: answers.removeFirst()
         }
         override suspend fun delete(session: Session, id: String): CatalogueSave {
             deleted += id
@@ -188,6 +190,47 @@ class CatalogueEditorControllerTest {
         runCurrent()
         assertEquals(1, editing.created.size)
         answer.complete(CatalogueSave.Saved)
+        advanceUntilIdle()
+        assertNull(c.editor.value)
+    }
+
+    /**
+     * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's Cancel, never greyed out: a slow save does not
+     * hold the person in the sheet. It carries on, a sheet opened since is left alone, and a late answer that is not a save
+     * says so (a duplicate has no sheet to "Add anyway" from, so its words with OK).
+     */
+    @Test fun cancelDuringASaveClosesTheSheetAndALateFailureStillSaysSo() = runTest {
+        val editing = FakeEditing()
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        for ((late, said) in listOf(CatalogueSave.Failed("permission-denied") to "permission-denied", CatalogueSave.Duplicate("Already there.") to "Already there.")) {
+            val slow = CompletableDeferred<CatalogueSave>()
+            editing.hold = slow
+            c.openNew()
+            advanceUntilIdle()
+            c.change(c.editor.value!!.input.copy(name = "Cable"))
+            c.save()
+            runCurrent()
+            assertTrue(c.editor.value!!.busy)
+            c.cancel()
+            assertNull(c.editor.value)
+            c.openNew()
+            advanceUntilIdle()
+            c.change(c.editor.value!!.input.copy(name = "Conduit"))
+            slow.complete(late)
+            runCurrent()
+            assertEquals(CatalogueAlert.SaveFailed(said), c.alert.value)
+            assertEquals("Conduit" to false, c.editor.value!!.let { it.input.name to it.busy })
+            c.dismissAlert()
+            c.cancel()
+        }
+        assertEquals(listOf("Cable", "Cable"), editing.created.map { it.name })
+    }
+
+    /** Cancel while the units are still being read: the sheet does not come back once they are. */
+    @Test fun cancelWhileTheSheetOpensKeepsItClosed() = runTest {
+        val c = CatalogueEditorController(engine(), FakeEditing(), this, session)
+        c.openNew()
+        c.cancel()
         advanceUntilIdle()
         assertNull(c.editor.value)
     }

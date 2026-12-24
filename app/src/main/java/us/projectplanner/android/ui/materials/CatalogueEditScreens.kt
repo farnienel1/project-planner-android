@@ -221,7 +221,7 @@ internal fun CatalogueEditorContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("catalogueEditor.cancel")) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("catalogueEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
             }
             TextButton(onClick = onSave, enabled = !ui.busy && ui.serverWait == null && input.name.isNotBlank() && ui.units != null, modifier = Modifier.testTag("catalogueEditor.save")) {

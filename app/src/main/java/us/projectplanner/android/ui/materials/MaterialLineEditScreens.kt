@@ -102,7 +102,7 @@ internal fun MaterialLineEditorContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("materialLine.cancel")) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("materialLine.cancel")) {
                 Text(stringResource(R.string.material_line_cancel), color = Color.White)
             }
             TextButton(onClick = onSave, enabled = ui.saveEnabled, modifier = Modifier.testTag("materialLine.save")) {
