@@ -390,7 +390,7 @@ class ManagerBookingEditor(
         }
         val sheet = engine.timesheetLoadedSheet(stored, request.documentId, session.timeZone, request.ownerUserIds, at) ?: noAnswer()
         val reopened = engine.signedTimesheetChangeForPeriod(ManagerSheetBuilder.changeInput(lines.input, sheet, request.who.subjectSelfSigned)) ?: noAnswer()
-        if (!(engine.reviewStanding(stored, reopened, request.who) ?: noAnswer()).bookingsOpen(request)) return Step.NotNow
+        if (!(engine.reviewStanding(stored, reopened, request.who) ?: noAnswer()).bookingsOpen(request, sheet)) return Step.NotNow
         val actions = (engine.timesheetLabourLineReviewActions(stored, listOf(line)) ?: noAnswer()).single()
         if (!(if (change.hours) actions.editBooking else actions.removeBooking)) return Step.NotNow
         val record = (engine.reviewerBookingEditRecord(stored, booking, live, fields?.set, fields?.remove.orEmpty(), session.uid, session.timeZone) ?: noAnswer()).value

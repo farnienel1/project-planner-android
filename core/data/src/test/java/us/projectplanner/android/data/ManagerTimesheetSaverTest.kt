@@ -338,8 +338,10 @@ class ManagerTimesheetSaverTest {
 
     /** RULEBOOK §8 1.76.0, 1.90.0: ✕ and ⚙ on a signed-off entry once the reviewer pressed Make changes; ✓ and signing stay shut. */
     @Test fun makingChangesOpensASignedOffEntryForCrossAndCog() = runTest {
-        val rules = answers("timesheetMakeChangesAction" to JsonPrimitive("reopenReview"))
-        val making = request().copy(makingChanges = true)
+        val signOff = "2026-11-30T00:53:20.000Z"
+        val read = "timesheetLoadedSheet" to { a: JsonArray -> JsonObject(loaded(a[0].jsonObject) + ("managerSignedAt" to JsonPrimitive(signOff))) }
+        val rules = answers("timesheetMakeChangesAction" to JsonPrimitive("reopenReview")) + read
+        val making = request().copy(makingChangesOn = signOff)
         for (action in listOf(ManagerAction.Decide(expenses, "e1", TimesheetEntryDecisions.DECLINED), ManagerAction.Amount(expenses, "e1", "10"))) {
             val r = rig(rules, stored = signedOff)
             assertEquals(ManagerSaveOutcome.Saved, r.save(action, making))
@@ -351,8 +353,9 @@ class ManagerTimesheetSaverTest {
             assertEquals("$action", ManagerSaveOutcome.NotNow, r.save(action, making))
             r.nothingHappened()
         }
-        // Not pressed, or the sheet no longer offers it (exported meanwhile).
-        for ((r, request) in listOf(rig(rules, stored = signedOff) to request(), rig(stored = signedOff) to making)) {
+        // Not pressed, pressed on an earlier sign-off, or the sheet no longer offers it (exported meanwhile).
+        val earlier = request().copy(makingChangesOn = "2026-11-29T00:53:20.000Z")
+        for ((r, request) in listOf(rig(rules, stored = signedOff) to request(), rig(rules, stored = signedOff) to earlier, rig(answers() + read, stored = signedOff) to making)) {
             assertEquals(ManagerSaveOutcome.NotNow, r.save(ManagerAction.Decide(expenses, "e1", TimesheetEntryDecisions.DECLINED), request))
             r.nothingHappened()
         }

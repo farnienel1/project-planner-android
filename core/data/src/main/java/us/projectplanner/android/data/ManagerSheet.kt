@@ -75,8 +75,8 @@ data class ManagerSheetRequest(
     val who: SheetReviewer,
     /** The person's signature on the page (`timesheetLoadedSheet`'s `operativeSignedAt`): a sign-off stands only beside this one. */
     val shownPersonSignedAt: String?,
-    /** The reviewer pressed Make changes on the signed-off sheet the page shows ([ReviewStanding.reopenable]). */
-    val makingChanges: Boolean = false,
+    /** The sign-off ([ManagerCorrection.signedOff]) the reviewer pressed Make changes on ([ReviewStanding.reopenable]); null: not pressed. */
+    val makingChangesOn: String? = null,
 )
 
 /**
@@ -116,12 +116,16 @@ data class ReviewStanding(
      */
     val declinedOpen: Boolean = false,
 ) {
-    /** Make changes is on, and the sheet is still the signed-off one it was pressed on. */
-    fun makingChanges(request: ManagerSheetRequest): Boolean = request.makingChanges && reopenable
+    /** Make changes is on, and [sheet] (`timesheetLoadedSheet` of the stored one) still has the sign-off it was pressed on. */
+    fun makingChanges(request: ManagerSheetRequest, sheet: JsonObject): Boolean =
+        reopenable && request.makingChangesOn != null && request.makingChangesOn == signOffOf(sheet)
 
     /** ⚙ and ✕ on the labour lines. */
-    fun bookingsOpen(request: ManagerSheetRequest): Boolean = canReview || revisionBookingsOpen || makingChanges(request)
+    fun bookingsOpen(request: ManagerSheetRequest, sheet: JsonObject): Boolean = canReview || revisionBookingsOpen || makingChanges(request, sheet)
 }
+
+/** The line manager's signature on [sheet] (`timesheetLoadedSheet`), by its moment: the page and the saver tell one from the next by it. */
+private fun signOffOf(sheet: JsonObject): String = sheet.text("managerSignedAt").orEmpty()
 
 /**
  * [ReviewStanding] of [stored] for [who], where [change] is `signedTimesheetChangeForPeriod` over the pay run's live bookings
@@ -340,7 +344,7 @@ data class ManagerSheet(
 /** This page while the reviewer makes changes on the sign-off of [signedOff]; unchanged once the sheet has another one. */
 fun ManagerSheet.making(signedOff: String?): ManagerSheet =
     if (signedOff == null || changes != BookingChanges.AFTER_MAKE_CHANGES || correction?.signedOff != signedOff) this
-    else copy(changes = BookingChanges.OPEN, making = true, request = request.copy(makingChanges = true))
+    else copy(changes = BookingChanges.OPEN, making = true, request = request.copy(makingChangesOn = signedOff))
 
 /**
  * Works out [ManagerSheet] (parity A67; iOS `OperativeTimesheetReviewView`). The lines are the ones the person's own sheet
@@ -522,7 +526,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             action = option.action.takeIf { option.hasButton },
             activeNote = engine.textConstant("TIMESHEET_MAKE_CHANGES_ACTIVE_NOTE") ?: return null,
             stopLabel = engine.textConstant("TIMESHEET_MAKE_CHANGES_CANCEL_LABEL") ?: return null,
-            signedOff = loaded.text("managerSignedAt").orEmpty(),
+            signedOff = signOffOf(loaded),
         ))
     }
 
