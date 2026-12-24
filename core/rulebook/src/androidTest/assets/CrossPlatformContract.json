@@ -91028,6 +91028,3461 @@
       "expected": "Job"
     },
     {
+      "function": "taskEditFields",
+      "name": "the due date moved meanwhile, completed here: both stay",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766620800000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "Completed",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": [
+            "https://f/done.jpg"
+          ],
+          "completionFiles": null,
+          "completedAt": 1766490000000,
+          "completedBy": "Ben",
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "completionImages": [
+            "https://f/done.jpg"
+          ],
+          "status": "Completed",
+          "completedAt": 1766490000000,
+          "completedBy": "Ben"
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "nothing changed here: nothing to write",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit all lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": null,
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {},
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "a photo added on each phone: both photos",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg",
+            "https://f/mia.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg",
+            "https://f/max.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "attachedImageURLs": [
+            "https://f/one.jpg",
+            "https://f/mia.jpg",
+            "https://f/max.jpg"
+          ]
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "a photo taken off here, another added meanwhile",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg",
+            "https://f/mia.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": null,
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "attachedImageURLs": [
+            "https://f/mia.jpg"
+          ]
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "a proof photo stored as a row by an older app stays as it is",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": [
+            {
+              "url": "https://f/mia.jpg",
+              "by": "Mia"
+            }
+          ],
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": [
+            "https://f/max.jpg"
+          ],
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "completionImages": [
+            {
+              "url": "https://f/mia.jpg",
+              "by": "Mia"
+            },
+            "https://f/max.jpg"
+          ]
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "both changed the PDF: the last one stays, with the message",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/mia.pdf",
+          "attachedFileName": "mia.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/max.pdf",
+          "attachedFileName": "max.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "attachedFileURL": "https://f/max.pdf",
+          "attachedFileName": "max.pdf"
+        },
+        "message": "Changes saved. Your PDF replaced one somebody else put on this task while you had it open."
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "the PDF changed here only: no message",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit all lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/max.pdf",
+          "attachedFileName": "max.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "attachedFileURL": "https://f/max.pdf",
+          "attachedFileName": "max.pdf"
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "the old PDF taken off here, a new one put on meanwhile: the new one stays",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/mia.pdf",
+          "attachedFileName": "mia.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": null,
+          "attachedFileName": null,
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {},
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "completed meanwhile, started here from an older screen: it stays completed",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "Completed",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": 1766400000000,
+          "completedBy": "Ann",
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "In Progress",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {},
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "completed twice: the first person and time stay",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "Completed",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": 1766400000000,
+          "completedBy": "Ann",
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "Completed",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": 1766490000000,
+          "completedBy": "Ben",
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "status": "Completed",
+          "completedAt": 1766400000000,
+          "completedBy": "Ann"
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "reopened from a screen that showed it completed",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "Completed",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": 1766400000000,
+          "completedBy": "Ann",
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "Completed",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": 1766400000000,
+          "completedBy": "Ann",
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "In Progress",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "status": "In Progress",
+          "completedBy": null,
+          "completedAt": null
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "each ticked one item: both ticks",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": [
+            "i1"
+          ],
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": [
+            "I2"
+          ],
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": [
+            "i1",
+            "I2"
+          ]
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "an item added meanwhile, one renamed and one taken off here",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": "",
+              "by": "Ann"
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            },
+            {
+              "id": "I3",
+              "title": "Test",
+              "description": ""
+            }
+          ],
+          "completedItemIds": [
+            "I2"
+          ],
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix, both floors",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix, both floors",
+              "description": "",
+              "by": "Ann"
+            },
+            {
+              "id": "I3",
+              "title": "Test",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "the items moved here, one added meanwhile",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            },
+            {
+              "id": "I3",
+              "title": "Test",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            },
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "items": [
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            },
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I3",
+              "title": "Test",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "a person added on each phone",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1",
+            "OP2"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": "M1",
+          "assignedOperativeIds": [
+            "OP1",
+            "OP3"
+          ],
+          "assignedManagerIds": [
+            "M1"
+          ],
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "assignedOperativeIds": [
+            "OP1",
+            "OP2",
+            "OP3"
+          ],
+          "assignedOperativeId": "OP1",
+          "assignedManagerIds": [
+            "M1"
+          ],
+          "assignedManagerId": "M1"
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "one took the manager off, the other the operative: never nobody",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": "M1",
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": [
+            "M1"
+          ],
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": null,
+          "assignedManagerId": "M1",
+          "assignedOperativeIds": null,
+          "assignedManagerIds": [
+            "M1"
+          ],
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "assignedOperativeIds": null,
+          "assignedOperativeId": null,
+          "assignedManagerIds": [
+            "M1"
+          ],
+          "assignedManagerId": "M1"
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "taskEditFields",
+      "name": "each took a different person off: never nobody",
+      "input": {
+        "stored": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP2",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP2"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "opened": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1",
+            "OP2"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        },
+        "next": {
+          "id": "T1",
+          "projectId": "P1",
+          "title": "Fit lights",
+          "details": "",
+          "status": "To Do",
+          "priority": "Normal",
+          "assignedOperativeId": "OP1",
+          "assignedManagerId": null,
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedManagerIds": null,
+          "dueDate": 1766275200000,
+          "completionNotes": null,
+          "completionImages": null,
+          "completionFiles": null,
+          "completedAt": null,
+          "completedBy": null,
+          "attachedImageURLs": [
+            "https://f/one.jpg"
+          ],
+          "attachedFileURL": "https://f/old.pdf",
+          "attachedFileName": "old.pdf",
+          "attachedSiteAuditId": null,
+          "attachedSiteAuditTitle": null,
+          "items": [
+            {
+              "id": "I1",
+              "title": "First fix",
+              "description": ""
+            },
+            {
+              "id": "I2",
+              "title": "Second fix",
+              "description": ""
+            }
+          ],
+          "completedItemIds": null,
+          "createdBy": "Ann"
+        }
+      },
+      "expected": {
+        "fields": {
+          "assignedOperativeIds": [
+            "OP1"
+          ],
+          "assignedOperativeId": "OP1"
+        },
+        "message": null
+      }
+    },
+    {
+      "function": "subcontractorFirmFields",
+      "name": "opened: the address only: the name, trade and website are left out",
+      "input": null,
+      "args": [
+        {
+          "id": "F1",
+          "name": "Steele",
+          "subcontractorType": "Roofing",
+          "website": "steele.test",
+          "address": "1 High St",
+          "createdAtMs": 1766000000000,
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "",
+              "contactNumber": "1",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAtMs": 1766000000000
+            }
+          ]
+        },
+        {
+          "nowMs": 1766484000000,
+          "storedContacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "",
+              "contactNumber": "22",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            }
+          ],
+          "opened": {
+            "id": "F1",
+            "name": "Steele",
+            "subcontractorType": "Roofing",
+            "website": "steele.test",
+            "address": null,
+            "createdAtMs": 1766000000000,
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Sam Lee",
+                "email": "",
+                "contactNumber": "1",
+                "position": "Finance",
+                "tradeType": null,
+                "createdAtMs": 1766000000000
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "id": "F1",
+          "address": "1 High St",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "",
+              "contactNumber": "22",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            }
+          ],
+          "createdAt": 1766000000000,
+          "updatedAt": 1766484000000
+        },
+        "timestampFields": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "contactTimestampFields": [
+          "createdAt"
+        ]
+      }
+    },
+    {
+      "function": "subcontractorFirmFields",
+      "name": "opened: an operative’s email here, their phone number changed meanwhile: both stay",
+      "input": null,
+      "args": [
+        {
+          "id": "F1",
+          "name": "Steele",
+          "subcontractorType": "Roofing",
+          "website": "steele.test",
+          "address": null,
+          "createdAtMs": 1766000000000,
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "sam@x.test",
+              "contactNumber": "1",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAtMs": 1766000000000
+            }
+          ]
+        },
+        {
+          "nowMs": 1766484000000,
+          "storedContacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "",
+              "contactNumber": "22",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            }
+          ],
+          "opened": {
+            "id": "F1",
+            "name": "Steele",
+            "subcontractorType": "Roofing",
+            "website": "steele.test",
+            "address": null,
+            "createdAtMs": 1766000000000,
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Sam Lee",
+                "email": "",
+                "contactNumber": "1",
+                "position": "Finance",
+                "tradeType": null,
+                "createdAtMs": 1766000000000
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "id": "F1",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "sam@x.test",
+              "contactNumber": "22",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            }
+          ],
+          "createdAt": 1766000000000,
+          "updatedAt": 1766484000000
+        },
+        "timestampFields": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "contactTimestampFields": [
+          "createdAt"
+        ]
+      }
+    },
+    {
+      "function": "subcontractorFirmFields",
+      "name": "opened: the website emptied",
+      "input": null,
+      "args": [
+        {
+          "id": "F1",
+          "name": "Steele",
+          "subcontractorType": "Roofing",
+          "website": "",
+          "address": null,
+          "createdAtMs": 1766000000000,
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "",
+              "contactNumber": "1",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAtMs": 1766000000000
+            }
+          ]
+        },
+        {
+          "nowMs": 1766484000000,
+          "storedContacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "",
+              "contactNumber": "22",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            }
+          ],
+          "opened": {
+            "id": "F1",
+            "name": "Steele",
+            "subcontractorType": "Roofing",
+            "website": "steele.test",
+            "address": null,
+            "createdAtMs": 1766000000000,
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Sam Lee",
+                "email": "",
+                "contactNumber": "1",
+                "position": "Finance",
+                "tradeType": null,
+                "createdAtMs": 1766000000000
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "id": "F1",
+          "website": null,
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Lee",
+              "email": "",
+              "contactNumber": "22",
+              "position": "Finance",
+              "tradeType": null,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            }
+          ],
+          "createdAt": 1766000000000,
+          "updatedAt": 1766484000000
+        },
+        "timestampFields": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "contactTimestampFields": [
+          "createdAt"
+        ]
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "opened: the trade only: the contacts and the primary stay as a colleague left them",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Plumbing",
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "isPrimary": true
+            }
+          ]
+        },
+        [
+          {
+            "id": "K1",
+            "name": "Sam",
+            "email": "new@x.test",
+            "isPrimary": false,
+            "createdAt": 1766000000000,
+            "fax": "9"
+          },
+          {
+            "id": "K2",
+            "name": "Bo",
+            "email": "bo@x.test",
+            "isPrimary": true,
+            "createdAt": 1766100000000
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "trade": "Plumbing",
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "new@x.test",
+              "isPrimary": false,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            },
+            {
+              "id": "K2",
+              "name": "Bo",
+              "email": "bo@x.test",
+              "isPrimary": true,
+              "createdAt": 1766100000000
+            }
+          ],
+          "primaryContactId": "K2"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "opened: a contact’s phone here, their email changed meanwhile: both stay",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "phone": "07",
+              "isPrimary": true
+            }
+          ]
+        },
+        [
+          {
+            "id": "K1",
+            "name": "Sam",
+            "email": "new@x.test",
+            "isPrimary": false,
+            "createdAt": 1766000000000,
+            "fax": "9"
+          },
+          {
+            "id": "K2",
+            "name": "Bo",
+            "email": "bo@x.test",
+            "isPrimary": true,
+            "createdAt": 1766100000000
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "new@x.test",
+              "isPrimary": false,
+              "createdAt": 1766000000000,
+              "fax": "9",
+              "phone": "07"
+            },
+            {
+              "id": "K2",
+              "name": "Bo",
+              "email": "bo@x.test",
+              "isPrimary": true,
+              "createdAt": 1766100000000
+            }
+          ],
+          "primaryContactId": "K2"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "opened: a contact added here and made the primary",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "isPrimary": false
+            },
+            {
+              "id": "K3",
+              "name": "Cy",
+              "email": "cy@x.test",
+              "isPrimary": true
+            }
+          ]
+        },
+        [
+          {
+            "id": "K1",
+            "name": "Sam",
+            "email": "new@x.test",
+            "isPrimary": false,
+            "createdAt": 1766000000000,
+            "fax": "9"
+          },
+          {
+            "id": "K2",
+            "name": "Bo",
+            "email": "bo@x.test",
+            "isPrimary": true,
+            "createdAt": 1766100000000
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "new@x.test",
+              "isPrimary": false,
+              "createdAt": 1766000000000,
+              "fax": "9"
+            },
+            {
+              "id": "K2",
+              "name": "Bo",
+              "email": "bo@x.test",
+              "isPrimary": false,
+              "createdAt": 1766100000000
+            },
+            {
+              "id": "K3",
+              "name": "Cy",
+              "email": "cy@x.test",
+              "isPrimary": true,
+              "createdAt": 1766484000000
+            }
+          ],
+          "primaryContactId": "K3"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "opened: the contact taken off here, another added meanwhile stays",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K3",
+              "name": "Cy",
+              "email": "cy@x.test"
+            }
+          ]
+        },
+        [
+          {
+            "id": "K1",
+            "name": "Sam",
+            "email": "new@x.test",
+            "isPrimary": false,
+            "createdAt": 1766000000000,
+            "fax": "9"
+          },
+          {
+            "id": "K2",
+            "name": "Bo",
+            "email": "bo@x.test",
+            "isPrimary": true,
+            "createdAt": 1766100000000
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "contacts": [
+            {
+              "id": "K2",
+              "name": "Bo",
+              "email": "bo@x.test",
+              "isPrimary": true,
+              "createdAt": 1766100000000
+            },
+            {
+              "id": "K3",
+              "name": "Cy",
+              "email": "cy@x.test",
+              "isPrimary": false,
+              "createdAt": 1766484000000
+            }
+          ],
+          "primaryContactId": "K2"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "contactsOptional: the last contact taken off, another added meanwhile stays",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": []
+        },
+        [
+          {
+            "id": "K1",
+            "name": "Sam",
+            "email": "new@x.test",
+            "isPrimary": false,
+            "createdAt": 1766000000000,
+            "fax": "9"
+          },
+          {
+            "id": "K2",
+            "name": "Bo",
+            "email": "bo@x.test",
+            "isPrimary": true,
+            "createdAt": 1766100000000
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2",
+          "contactsOptional": true
+        }
+      ],
+      "expected": {
+        "fields": {
+          "contacts": [
+            {
+              "id": "K2",
+              "name": "Bo",
+              "email": "bo@x.test",
+              "isPrimary": true,
+              "createdAt": 1766100000000
+            }
+          ],
+          "primaryContactId": "K2"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "contactsOptional: the last contact taken off",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": []
+        },
+        [
+          {
+            "id": "K1",
+            "name": "Sam",
+            "email": "new@x.test",
+            "isPrimary": false,
+            "createdAt": 1766000000000,
+            "fax": "9"
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2",
+          "contactsOptional": true
+        }
+      ],
+      "expected": {
+        "fields": {
+          "contacts": [],
+          "primaryContactId": null
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "opened: each took the other contact off: never none",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "isPrimary": true
+            }
+          ]
+        },
+        [
+          {
+            "id": "K2",
+            "name": "Bo",
+            "email": "bo@x.test",
+            "isPrimary": true,
+            "createdAt": 1766100000000
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              },
+              {
+                "id": "K2",
+                "name": "Bo",
+                "email": "bo@x.test"
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "isPrimary": true,
+              "createdAt": 1766484000000
+            }
+          ],
+          "primaryContactId": "K1"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "opened: the last contact taken off meanwhile, only the name changed here: it stays off",
+      "input": null,
+      "args": [
+        {
+          "name": "Best Pipes",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "isPrimary": true
+            }
+          ]
+        },
+        [],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "name": "Best Pipes",
+          "contacts": [],
+          "primaryContactId": null
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "opened: the last contact taken off meanwhile, its phone changed here: it comes back once",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "address": null,
+          "trade": "Electrical",
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "isPrimary": true,
+              "phone": "0161"
+            }
+          ]
+        },
+        [
+          {
+            "id": "K1",
+            "name": "",
+            "email": ""
+          }
+        ],
+        {
+          "nowIso": "2025-12-23T10:00:00Z",
+          "wholesalerId": "W1",
+          "opened": {
+            "name": "City",
+            "address": null,
+            "trade": "Electrical",
+            "accountNumber": null,
+            "contacts": [
+              {
+                "id": "K1",
+                "name": "Sam",
+                "email": "sam@x.test",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": "K2"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Sam",
+              "email": "sam@x.test",
+              "isPrimary": true,
+              "phone": "0161",
+              "createdAt": 1766484000000
+            }
+          ],
+          "primaryContactId": "K1"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "Materials in another company",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "permissions.materials",
+          "materials",
+          "updatedAt"
+        ],
+        "firstName": "Sam"
+      },
+      "expected": "Change this in Sam's own company."
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "the permissions map",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "permissions"
+        ],
+        "firstName": "Sam"
+      },
+      "expected": "Change this in Sam's own company."
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "the trade, the home company stored as a path",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "organizations/A",
+        "changedFields": [
+          "tradeTypePreset"
+        ],
+        "firstName": " Sam "
+      },
+      "expected": "Change this in Sam's own company."
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "annual leave, no first name",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "annualLeaveEnabled"
+        ],
+        "firstName": ""
+      },
+      "expected": "Change this in this person's own company."
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "the employment start date, with a name",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "firstName",
+          "employmentStartDate"
+        ],
+        "firstName": "Sam"
+      },
+      "expected": "Change this in Sam's own company."
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "Timesheets on or off",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "timesheetsEnabled"
+        ],
+        "firstName": "Sam"
+      },
+      "expected": "Change this in Sam's own company."
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "the phone number only",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "mobileNumber",
+          "updatedAt"
+        ],
+        "firstName": "Sam"
+      },
+      "expected": null
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "nothing changed",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [],
+        "firstName": "Sam"
+      },
+      "expected": null
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "their own company, in another letter case",
+      "input": {
+        "organizationId": "a",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "materials",
+          "tradeTypePreset",
+          "annualLeaveEnabled"
+        ],
+        "firstName": "Sam"
+      },
+      "expected": null
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "an account that names no company",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": null,
+        "changedFields": [
+          "materials"
+        ],
+        "firstName": "Sam"
+      },
+      "expected": null
+    },
+    {
       "function": "toolboxTalkPicker",
       "name": "every talk: built-in, platform and the job’s own",
       "input": {
