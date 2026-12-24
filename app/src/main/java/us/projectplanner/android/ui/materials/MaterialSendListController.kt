@@ -159,8 +159,11 @@ data class ResendReviewUi(
         get() = (alreadyQuoted + alreadyOrdered).map { it.id }.filterNot { it in excluded } + fresh.map { it.id }
 }
 
-/** iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only). */
-data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int)
+/**
+ * iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only).
+ * [refused]: the addresses the email service refused, named on the page as web's `MaterialsSendListSheet` names them.
+ */
+data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int, val refused: List<String> = emptyList())
 
 /**
  * The Send list's email part (iOS `MaterialsSendListSheet`'s one-off rows, plain-text switch, Quote and Order).
@@ -451,7 +454,7 @@ class MaterialSendListController(
         val result = sending.send(s, input)
         Feedback.saved(FeedbackOutcomes.materialEmail(result))
         _email.update {
-            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount))
+            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount, result.refused))
             else it.copy(sending = false, error = result)
         }
     }

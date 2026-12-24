@@ -101,11 +101,16 @@ class OwnTimesheetRevisionRulesEmulatorTest {
         assertNull(fields("${id}_rev1"))
     }
 
-    /** A sheet filed under an id they went by before (`formerUserIds`) is theirs to correct; one under an id that is not linked is refused. */
+    /**
+     * A sheet filed under an id they went by before (`formerUserIds`) is theirs to correct; one under an id that is not linked
+     * is refused. With private pay on, web's rules show them the old id's sheet only while the staff list still has that id
+     * with their email address (`canViewPayOfAsMember`; web's own rules test calls the rest a known limit).
+     */
     @Test fun anOldLoginsSheetIsTheirsAndAnUnlinkedOneIsNot() = runBlocking<Unit> {
         rig()
         val old = "old-${sam.uid}"
         rig().seed("users", sam.uid, JsonObject(sam.document + rigObj("formerUserIds" to listOf(old))))
+        rig().seed("organizations/${rig().org}/operatives", old, rigObj("fullName" to "Sam Tester", "email" to sam.document["email"]!!))
         val theirs = exported(old, "2026-12-01")
         assertEquals(OwnRevisionOutcome.Open("${theirs}_rev1", created = true), start(theirs))
         assertEquals(old, fields("${theirs}_rev1")!!["userId"])

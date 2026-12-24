@@ -55,6 +55,9 @@ import us.projectplanner.android.data.HsYourTalks
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
 class HealthSafetyContentTest {
@@ -68,10 +71,16 @@ class HealthSafetyContentTest {
         others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
     )
 
+    /** iOS `PPIconTile(symbol: "shield.lefthalf.filled", family: .sites, size: 40)` (ProjectHealthSafetyView.swift:934). */
+    @Test fun theShieldIsAtTheTop() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.assertFamilyTile("healthSafety.headingIcon", PPFamily.Sites, 40.dp)
+    }
+
     @Test fun trackingShowsTheRulebooksStatus() {
         rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithText("High Street").assertIsDisplayed()
-        rule.onNodeWithText("P1 · Project").assertIsDisplayed()
+        rule.onNodeWithText("P1 · PROJECT").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.issue.I1").assertIsDisplayed()
         rule.onNodeWithText("W/C 7 Dec 2026").assertIsDisplayed()
         rule.onNodeWithText("Signed").assertIsDisplayed()
@@ -100,7 +109,7 @@ class HealthSafetyContentTest {
         // iOS `HSOperativeTab`: Toolbox first, and this person is not a signer of anything here.
         rule.onNodeWithTag("healthSafety.toolbox.empty").assertIsDisplayed()
         rule.onNodeWithText("No talks this week").assertIsDisplayed()
-        rule.onNodeWithText("P1 · Small Work").assertIsDisplayed()
+        rule.onNodeWithText("P1 · SMALL WORK").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.tab.other").performClick()
         assertEquals(listOf("other"), picked)
     }

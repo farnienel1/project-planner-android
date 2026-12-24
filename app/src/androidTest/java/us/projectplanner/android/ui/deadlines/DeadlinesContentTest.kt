@@ -36,6 +36,9 @@ import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import kotlin.math.abs
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
 class DeadlinesContentTest {
@@ -66,6 +69,12 @@ class DeadlinesContentTest {
         assertEquals(listOf("tab:overdue", "open:d1"), events)
     }
 
+    /** iOS `PPOverviewTitle` with its `PPIconTile` (DLScreens.swift:1481–1486). */
+    @Test fun aJobsDeadlinesHaveTheCalendarAtTheTop() {
+        rule.setContent { DeadlinesContent(ready(), {}, {}, {}) }
+        rule.assertFamilyTile("deadlines.headingIcon", PPFamily.Plan, 40.dp)
+    }
+
     @Test fun aMovedDeadlineShowsTheRulebooksNoteOnItsCardAndDetail() {
         rule.setContent { DeadlinesContent(ready(listOf(DeadlineSample.group("thisWeek", "This week", DeadlineSample.card, DeadlineSample.card.copy(id = "d2", movedText = null)))), {}, {}, {}) }
         rule.onNodeWithTag("deadlines.row.d1.moved", useUnmergedTree = true).assertTextEquals("Moved 3 days from 7 Dec")
@@ -94,7 +103,7 @@ class DeadlinesContentTest {
     /** iOS `DLDetailHero`: the job's name, and the countdown ring, read out as the due line. */
     @Test fun theDetailNamesTheJobAndShowsTheCountdown() {
         rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
-        rule.onNodeWithTag("deadline.job").assertTextEquals("High Street · P-104")
+        rule.onNodeWithTag("deadline.subtitle").assertTextEquals("High Street · P-104")
         rule.onNodeWithTag("deadline.ring").assertIsDisplayed().assertContentDescriptionEquals("Due in 2 days")
     }
 
@@ -237,7 +246,7 @@ class DeadlinesContentTest {
         rule.showUnderEachCondition(content = { DeadlineDetailContent(ready(), "d1", onBack = {}) }) { condition ->
             rule.onNodeWithTag("deadline.back").assertUsable()
             rule.onNodeWithTag("deadline.title").assertUsable().assertTextNotCut()
-            rule.onNodeWithTag("deadline.job").assertTextNotCut()
+            rule.onNodeWithTag("deadline.subtitle").assertTextNotCut()
             for (tag in listOf("name", "dueLine", "moved")) rule.onNodeWithTag("deadline.$tag").performScrollTo().assertUsable().assertTextNotCut()
             rule.onNodeWithTag("deadline.ring").performScrollTo().assertIsDisplayed()
             rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))

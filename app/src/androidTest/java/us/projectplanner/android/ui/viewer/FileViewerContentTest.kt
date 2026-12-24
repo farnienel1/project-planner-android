@@ -352,7 +352,7 @@ class FileViewerContentTest {
         val cut = File(folder, "view-cut").apply { writeBytes(whole.copyOf(pixels + 4 + 4)) }
         show(certificate) { _, _ -> FetchOutcome.Fetched(cut, "cert.png", "image/png") }
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("fileViewer.reason").assertTextEquals("This file could not be opened. Try again.")
+        rule.onNodeWithTag("fileViewer.failed.detail").assertTextEquals("This file could not be opened. Try again.")
         rule.onNodeWithText("This file could not be opened. Try again.").assertIsDisplayed()
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -67,16 +68,21 @@ import us.projectplanner.android.ui.theme.PPFont
 // stats and `activitySection`, and `WholesalerSendHistoryView`. Words as iOS; what is listed, and every figure, is the
 // rulebook's ([WholesalerActivityUi]).
 
-/** iOS `statTile`: the figure on one line, shrinking to 55 %, over its label. */
+/**
+ * iOS `statTile` (WholesalersRevampViews.swift:469–485): the figure in `.title2` rounded bold on one line, shrinking to 55 %,
+ * over its label on at most two lines. [divided]: iOS's `PPStatDivider` before it.
+ */
 @Composable
-internal fun RowScope.WholesalerStat(value: String, label: String, tag: String) {
-    Column(Modifier.weight(1f)) {
+internal fun RowScope.WholesalerStat(value: String, label: String, tag: String, divided: Boolean = false) {
+    if (divided) Box(Modifier.padding(horizontal = 12.dp).width(1.dp).fillMaxHeight().background(PPColor.OnNavyStroke))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val figure = MaterialTheme.typography.headlineSmall
         Text(
-            value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(MaterialTheme.typography.headlineMedium.fontSize, minScale = 0.55f),
+            value, style = figure, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(figure.fontSize, minScale = 0.55f),
             modifier = Modifier.testTag(tag),
         )
-        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

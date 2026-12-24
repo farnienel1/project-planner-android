@@ -315,8 +315,8 @@ class MaterialsContentTest {
     @Test fun wholesalersListTheirContacts() {
         val opened = mutableListOf<String>()
         rule.setContent { WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = { opened += it }) }
-        rule.onNodeWithTag("wholesalers.count").assertTextEquals("1")
-        rule.onNodeWithTag("wholesalers.contacts").assertTextEquals("3")
+        rule.onNodeWithTag("wholesalers.count.value").assertTextEquals("1")
+        rule.onNodeWithTag("wholesalers.contacts.value").assertTextEquals("3")
         rule.onNodeWithTag("wholesalers.row.w-acme.contacts", useUnmergedTree = true).assertTextEquals("3 contacts")
         rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contacts")
         rule.onNodeWithText("No email", useUnmergedTree = true).assertExists()
@@ -331,7 +331,7 @@ class MaterialsContentTest {
 
     @Test fun aWholesalersContactsAndDetails() {
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}) }
-        rule.onNodeWithTag("wholesaler.name").assertTextEquals("acme electrical")
+        rule.onNodeWithTag("wholesaler.heading").assertTextEquals("acme electrical")
         // GroupTitle upper-cases its text.
         rule.onNodeWithText("CONTACTS · 3").assertIsDisplayed()
         // Shown greyed out for a contact with no email, as iOS.

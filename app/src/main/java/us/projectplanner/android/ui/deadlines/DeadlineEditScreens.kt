@@ -68,6 +68,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.SearchField
@@ -92,7 +93,7 @@ private fun DeadlinePage(title: String, subtitle: String, tag: String, busy: Boo
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
             PPPage(
-                title = title, tag = tag, onBack = null, subtitle = subtitle.takeIf { it.isNotBlank() }, roundedTitle = true,
+                title = title, tag = tag, onBack = null, subtitle = subtitle.takeIf { it.isNotBlank() }, startTitle = StartTitleStyle.Bar,
                 leading = { OnNavyCircleButton(36.dp, "$tag.close", { if (!busy) onClose() }, stringResource(R.string.deadline_form_close), Icons.Rounded.Close) },
                 body = body,
             )

@@ -41,7 +41,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -447,9 +447,7 @@ private fun OpenJobButton(smallWorks: Boolean, tag: String, onClick: () -> Unit)
 private fun NoBookings() {
     OverviewCard(Modifier.padding(top = 20.dp).testTag("dailyOverview.empty")) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(PPFamily.System.gradient), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-            }
+            IconTile(Icons.Rounded.CalendarToday, PPFamily.System, 58.dp)
             Text(stringResource(R.string.overview_no_bookings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
         }
     }

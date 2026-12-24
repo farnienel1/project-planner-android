@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.canEditPayeClaims
 import us.projectplanner.android.rulebook.canReviewPayeClaims
 import us.projectplanner.android.rulebook.canViewPayeClaims
 import us.projectplanner.android.rulebook.canWritePayeClaim
+import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.claimEvidenceCountText
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -162,6 +163,9 @@ data class OwnPayWait(val failed: Boolean, val loadingText: String, val offline:
 /** Whose pay type a page needed and could not read: the page says so instead of deciding (web `PayStatusNotice`). */
 enum class PayFailed { OWN, THEIRS }
 
+/** When the organisation pays, as its settings say it: every [weekday] ("Friday"), or on the [days] of the month. */
+data class PayDay(val weekday: String? = null, val days: List<String> = emptyList())
+
 /** The Timesheets landing (iOS `InvoicingView` landing). */
 data class TimesheetsLanding(
     val run: PayRun,
@@ -184,6 +188,8 @@ data class TimesheetsLanding(
     val exported: Int?,
     /** The viewer's own pay type is not known: [showsMine] is not decided yet. Null: known. */
     val ownPay: OwnPayWait? = null,
+    /** The pay day under the run (iOS `paymentDateLine`), as `parseInvoicing` reads it. */
+    val payDay: PayDay? = null,
 )
 
 /** One sheet on a list: a person and a pay run. */
@@ -1171,6 +1177,12 @@ class PayData(
         val label = engine.textConstant("OVERTIME_HUB_LABEL")
         if (showsUsers == null || showsMine == null || seesEvery == null || overtime == null || label == null) return flowOf(PayLoad.RulesUnavailable)
         fun flag(name: String) = overtime.flag(name) == true
+        // iOS `paymentDateLine`: the days of the month in `specific_dates`, else the weekday (`capitalizeTimesheetWeekday`).
+        val payDay = if (b.invoicing.text("paymentDateMode") == "specific_dates") {
+            PayDay(days = (b.invoicing["paymentDates"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content })
+        } else {
+            PayDay(weekday = engine.capitalizeTimesheetWeekday(b.invoicing.text("recurringPaymentDay").orEmpty()) ?: return flowOf(PayLoad.RulesUnavailable))
+        }
         val landing = TimesheetsLanding(
             run = b.run,
             note = b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank),
@@ -1181,6 +1193,7 @@ class PayData(
             overtimeMine = flag("mine"),
             overtimeUsers = flag("users"),
             overtimeLabel = label,
+            payDay = payDay,
             awaiting = null, signed = null, exported = null,
             ownPay = if (known != null) null else OwnPayWait(failed = pay is PayRead.Failed, loadingText = loading, offline = (pay as? PayRead.Failed)?.offline == true),
         )

@@ -42,6 +42,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.assertTextSize
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 /**
  * Edit booking for hand-made states. Every figure and label below stands in for a rulebook answer (the controller copies
@@ -109,7 +112,7 @@ class BookingHoursEditorContentTest {
         saveLabel = "Save · 11.75 hours",
     )
 
-    private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
+    private fun show(ui: BookingEditorUi) = rule.setContent { ProjectPlannerTheme { BookingHoursEditorContent(ui, actions) } }
 
     @Test fun theEditorShowsTheRulebooksFigures() {
         show(ready)
@@ -117,6 +120,7 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.subtitle").assertTextEquals("Wed 9 Dec · J100 High St")
         rule.onNodeWithTag("bookingEditor.total").assertTextEquals("11.75 hours")
         rule.onNodeWithText("10.5h on site").assertIsDisplayed()
+        rule.assertTextSize("bookingEditor.total", 22.sp)
         rule.onNodeWithTag("bookingEditor.dayTimes").assertTextEquals("07:30 – 18:00")
         rule.onNodeWithTag("bookingEditor.timeline").assertExists()
         rule.onNodeWithTag("bookingEditor.slot.CUSTOM").performScrollTo().assertIsSelected()

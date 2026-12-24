@@ -44,7 +44,7 @@ class WholesalerHistoryContentTest {
         rule.setContent {
             WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = {}, query = "", onSearch = { asked = it }, totals = WholesalerTotals(7, 12))
         }
-        rule.onNodeWithTag("wholesalers.count").assertTextEquals("7")
+        rule.onNodeWithTag("wholesalers.count.value").assertTextEquals("7")
         rule.onNodeWithText("Leeds", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("wholesalers.search").performTextInput("lee")
         assertEquals("lee", asked)
@@ -60,7 +60,7 @@ class WholesalerHistoryContentTest {
     @Test fun aWholesalersFiguresAndRecentActivity() {
         var opened = 0
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}, activity = sent, onHistory = { opened++ }) }
-        rule.onNodeWithTag("wholesaler.subtitle").assertTextEquals("Electrical · Leeds")
+        rule.onNodeWithTag("wholesaler.headingNote").assertTextEquals("Electrical · Leeds")
         rule.onNodeWithTag("wholesaler.totalOrders").assertTextEquals("1")
         rule.onNodeWithTag("wholesaler.lastOrder").assertTextEquals("3 days ago")
         rule.onNodeWithTag("wholesaler.history").performClick()

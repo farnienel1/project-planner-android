@@ -124,7 +124,7 @@ internal fun ReportMadeContent(files: ReportFiles, onShare: (ReportFile.Made) ->
     ) {
         // Neither file could be made: no tick and no "ready to share", only why.
         if (files.excel is ReportFile.Made || files.pdf is ReportFile.Made) {
-            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Green, modifier = Modifier.size(48.dp))
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Green, modifier = Modifier.size(44.dp))
             Text(
                 stringResource(R.string.report_made_title), fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 10.dp).testTag("report.made.title"),

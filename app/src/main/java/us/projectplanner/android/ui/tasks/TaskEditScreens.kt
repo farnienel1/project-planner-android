@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.LocalOnNavy
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -273,10 +276,13 @@ internal fun TaskCompleteContent(
     onSaveProgress: () -> Unit,
     onComplete: () -> Unit,
     uploading: Boolean = false,
+    /** The task being completed and its job ("J-104 High Street"), as iOS names them at the top. Null: not read. */
+    hero: Pair<String, String?>? = null,
     proof: (@Composable () -> Unit)? = null,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
     PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = if (ui.busy && !uploading) null else onBack, inlineTitle = true) {
+        hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
             item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
             item {
@@ -578,13 +584,33 @@ internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
     )
 }
 
-/** The complete step for [ui], wired to [c]. */
+/** iOS `completeHeroCard` (ProjectDetailView.swift:5752–5784): a checklist on a green square, the task's title and its job. */
 @Composable
-internal fun TaskCompleteHost(c: TaskEditController, ui: TaskCompleteUi) {
+private fun CompleteHero(title: String, job: String?) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape).padding(18.dp).testTag("taskComplete.hero"),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(RevampColors.ActiveGreen, Color(0xFF2DA37D)))).testTag("taskComplete.hero.icon"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Checklist, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = RevampColors.Ink, modifier = Modifier.testTag("taskComplete.hero.title"))
+            if (!job.isNullOrBlank()) Text(job, fontSize = 13.sp, color = RevampColors.Muted, modifier = Modifier.testTag("taskComplete.hero.job"))
+        }
+    }
+}
+
+/** The complete step for [ui] of the task [hero] names, wired to [c]. */
+@Composable
+internal fun TaskCompleteHost(c: TaskEditController, ui: TaskCompleteUi, hero: Pair<String, String?>?) {
     val files = c.files?.ui?.collectAsStateWithLifecycle()?.value
     TaskCompleteContent(
         ui, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask,
         uploading = files?.uploading == true,
+        hero = hero,
         proof = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
     )
 }

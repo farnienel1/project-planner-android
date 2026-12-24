@@ -209,6 +209,7 @@ class SessionAccessScreensTest {
         show()
         rule.onNodeWithTag("projects").performClick()
         rule.onNodeWithTag("openPage").performClick()
+        // No wait between: the page tapped open and the change reach the app in one frame, and the page still counts.
         rule.onNodeWithTag("page.next").performClick()
         serverSays(person("manager", "materials" to JsonPrimitive(true)))
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("page.route").fetchSemanticsNodes().isNotEmpty() }

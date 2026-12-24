@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -179,6 +181,8 @@ class ClaimFormDialogTest {
         val fake = FakeForm(form(withEvidence = true))
         show(fake)
         scrollTo("pay.claims.form.pending.0")
+        // iOS `ClaimEvidenceEditor` rows: a 34-point tile.
+        rule.assertFamilyTile("pay.claims.form.kept.0", PPFamily.Plan, 34.dp)
         rule.onNodeWithTag("pay.claims.form.kept.0.remove", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).performClick()
         rule.waitForIdle()
@@ -239,6 +243,8 @@ class ClaimFormDialogTest {
             rule.waitForIdle()
             scrollTo("pay.claims.form.error")
             rule.onNodeWithTag("pay.claims.form.error").assertTextEquals(message)
+            // iOS `PayeClaimFormCard`: each group stands in its own white card, with its message.
+            rule.onNode(hasTestTag("pay.claims.form.error") and hasAnyAncestor(hasTestTag("pay.claims.form.card.${cards.getValue(message).name.lowercase()}"))).assertExists()
             assertTrue("$message is under its own field", top("pay.claims.form.error") > top(field) && top("pay.claims.form.error") - top(field) < 400 * rule.density.density)
         }
         fake.ui = fake.ui.copy(draftError = "No evidence")

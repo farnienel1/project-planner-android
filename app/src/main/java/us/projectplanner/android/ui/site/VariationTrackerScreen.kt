@@ -101,7 +101,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.ui.clients.OverviewTitle
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -245,10 +245,10 @@ internal fun VariationTrackerContent(
             if (page != null && tracker != null) {
                 OverviewTitle(
                     eyebrow = jobLine(page.job.jobNumber, page.job.siteName),
-                    count = tracker.count,
+                    count = "${tracker.count}",
                     label = pluralStringResource(R.plurals.variation_tracker_count, tracker.count),
-                    subtitle = null,
                     tag = "variationTracker.header",
+                    modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(
                     stringResource(R.string.variation_tracker_totals, SiteText.hours(tracker.hours), tracker.materials, tracker.evidence),

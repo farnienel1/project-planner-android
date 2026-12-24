@@ -8,11 +8,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,11 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Engineering
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -93,11 +94,16 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyEyebrow
+import us.projectplanner.android.ui.components.NavyPill
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -438,15 +444,6 @@ fun SubcontractorsScreen(session: Session, shared: SessionDataViewModel, viewMod
     )
 }
 
-@Composable
-private fun NavyStat(value: Int, label: String, tag: String) {
-    Column(Modifier.padding(end = 12.dp).testTag(tag)) {
-        // iOS `PPStat`: `.title` rounded bold.
-        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary)
-    }
-}
-
 /** The firms list for one state, with no live data (tests). */
 @Composable
 internal fun SubcontractorsContent(
@@ -467,14 +464,15 @@ internal fun SubcontractorsContent(
         actions = { onAdd?.let { NavyCircleAction(Icons.Rounded.Add, stringResource(R.string.firm_new_title), "$tag.add", it) } },
         header = {
             if (ready != null) {
-                Text(stringResource(R.string.subcontractors_eyebrow), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 12.dp, bottom = 14.dp))
+                NavyEyebrow(stringResource(R.string.subcontractors_eyebrow), Modifier.padding(top = 12.dp, bottom = 14.dp))
                 val firms = ready.firms.size
                 val people = ready.firms.sumOf { it.people.size }
-                Row(Modifier.height(IntrinsicSize.Min)) {
-                    NavyStat(firms, pluralStringResource(R.plurals.subcontractors_firms, firms), "$tag.stat.firms")
-                    Box(Modifier.padding(end = 12.dp).width(1.dp).height(44.dp).background(PPColor.OnNavyStroke))
-                    NavyStat(people, pluralStringResource(R.plurals.subcontractors_operatives, people), "$tag.stat.operatives")
-                }
+                NavyStats(
+                    listOf(
+                        NavyStat("$firms", pluralStringResource(R.plurals.subcontractors_firms, firms), "$tag.stat.firms"),
+                        NavyStat("$people", pluralStringResource(R.plurals.subcontractors_operatives, people), "$tag.stat.operatives"),
+                    ),
+                )
                 FirmSearch(query, onSearch, "$tag.search")
                 if (ready.trades.isNotEmpty()) TradeChips(ready, tag, onTrade)
             }
@@ -621,15 +619,15 @@ internal fun FirmContent(
                 }
                 Text(firm.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.name"))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NavyPill(firm.trade)
-                    NavyPill(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size))
+                    NavyPill(firm.trade, icon = Icons.Rounded.Construction)
+                    NavyPill(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), icon = Icons.Rounded.Groups)
                 }
             }
         },
     ) {
         stateItems(ui, tag) { value ->
             if (value == null) {
-                item { Text(stringResource(R.string.firm_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
+                item { UnavailableNotice(Icons.Rounded.WarningAmber, stringResource(R.string.firm_not_found), "$tag.notFound", Modifier.padding(top = 48.dp)) }
                 return@stateItems
             }
             item {
@@ -675,11 +673,6 @@ internal fun FirmContent(
             documents?.let { documentItems(it, tag) }
         }
     }
-}
-
-@Composable
-private fun NavyPill(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).padding(horizontal = 10.dp, vertical = 5.dp))
 }
 
 @Composable

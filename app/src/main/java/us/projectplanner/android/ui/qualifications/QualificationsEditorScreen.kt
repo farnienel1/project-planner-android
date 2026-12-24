@@ -1,14 +1,26 @@
 package us.projectplanner.android.ui.qualifications
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,12 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -35,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -56,8 +63,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
@@ -67,6 +72,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -74,11 +80,10 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
-import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
-import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
@@ -88,8 +93,6 @@ import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
-import us.projectplanner.android.ui.viewer.FileViewerDialog
-import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 
 /** What the person can press on the qualifications form. */
@@ -258,13 +261,16 @@ internal fun MyQualificationsContent(
     val back = { if (unsaved) leaving = true else onBack() }
     BackHandler(enabled = unsaved) { leaving = true }
     PPPage(
-        plainBar = switcher == null,
-        inlineTitle = !mine,
-        header = { switcher?.invoke() },
+        // Somebody else's list is a page of Edit user, with the system's plain bar.
+        plainBar = !mine,
+        header = {
+            // iOS `qualificationsHeaderTitle` (QualificationsManagementView.swift:137).
+            if (mine) NavyPageTitle(stringResource(R.string.my_qualifications_title), "myQualifications", Modifier.padding(top = 14.dp), eyebrow = stringResource(R.string.qualifications_title))
+            switcher?.invoke()
+        },
         title = stringResource(if (mine) R.string.my_qualifications_title else R.string.qualifications_title),
         tag = tag,
         onBack = if (mine) back else null,
-        subtitle = if (mine) stringResource(R.string.qualifications_title) else null,
         actions = {
             // iOS `line.3.horizontal.decrease.circle`: "Filter list".
             if (form != null) IconButton(onClick = { filtering = true }, modifier = Modifier.testTag("$tag.filter")) {
@@ -330,12 +336,14 @@ internal fun QualificationsFilterContent(filter: String, tag: String, onFilter: 
 }
 
 @Composable
-private fun NotLinkedCard(mine: Boolean, tag: String) = PPCard(tag = "$tag.notLinked") {
+private fun NotLinkedCard(mine: Boolean, tag: String) = if (mine) {
+    UnavailableNotice(Icons.Rounded.PersonSearch, stringResource(R.string.my_qualifications_not_linked_title), "$tag.notLinked", detail = stringResource(R.string.my_qualifications_not_linked_detail))
+} else PPCard(tag = "$tag.notLinked") {
     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            stringResource(if (mine) R.string.my_qualifications_not_linked_detail else R.string.person_qualifications_not_linked),
+            stringResource(R.string.person_qualifications_not_linked),
             style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
         )
     }

@@ -54,7 +54,7 @@ delete things.**
 | 9 | Home, **Annual leave** | **Allowance**, **Taken** and the days left are the same as the iPhone | 7.5, 6.10 | ☐ |
 | 10 | Under **Book time off**, tap a working day next month, then **Submit request**. Do it again for another day, with **AM** | "Annual leave request submitted" each time, and two requests under **Your requests** | 7.5 | ☐ |
 | 11 | Home, **Timesheets**, **My Timesheets**, then the current pay run | The same days, hours and total as the iPhone | 7.6 | ☐ |
-| 12 | Under **Add to this timesheet**, tap **Expenses**. Fill it in, tap **Add photo**, **Take photo**, photograph anything, then tap **Add expense** | The expense is on the timesheet, and its photo opens when you tap it | 7.6, 6.14 | ☐ |
+| 12 | Under **Add to this timesheet**, tap **Expenses**. Fill it in, tap **Take photo**, photograph anything, then tap **Add expense** | The expense is on the timesheet, and its photo opens when you tap it | 7.6, 6.14 | ☐ |
 | 13 | Tap **Continue to sign**, sign in the box, then tap **Confirm and send to line managers** | Back on **My Timesheets**, it is under **Pending manager signature** | 7.6 | ☐ |
 | 14 | **More**, **Sign out** | It asks first, then shows the sign-in page | 6.4 | ☐ |
 
@@ -75,7 +75,7 @@ Sign the iPhone in as the manager too.
 | 23 | Home, **Timesheets**, **Operative Timesheets**, then the operative under **Awaiting sign-off** | **Review Timesheet**, with the same days and total as the iPhone | 7.6 | ☐ |
 | 24 | Tap ✓ beside the expense. Tap **Sign off & finalise**, sign, and tap **Sign off & finalise** again | The expense is approved, and the timesheet is under **Signed off** | 7.6 | ☐ |
 | 25 | **Timesheets**, **Overtime, Expenses & Price Work**, **My Overtime, Expenses & Price Work**, **Overtime**, **Current PAYE payrun**. Tap ✓ on every line, then **Send for approval** | "Sent for approval." | 6.14 | ☐ |
-| 26 | Go back, tap **Price work**, then **Add Price Work**. Fill it in, turn the phone on its side and back, add a photo with **Add photo** and a PDF with **Add file**, then save | Nothing you typed was lost, and the item is in the list with both files | 6.14 | ☐ |
+| 26 | Go back, tap **Price work**, then **Add Price Work**. Fill it in, turn the phone on its side and back, add a photo with **Choose photo** and a PDF with **Add file**, then tap **Add** at the top | Nothing you typed was lost, and the item is in the list with both files | 6.14 | ☐ |
 | 27 | The project, **H&S**. Under **My toolbox talks** tap **Sign now** and sign. Then tap **Tracking** and open the talk | The operative and the manager under **Signed**, the admin under **Awaiting** | 7.4 | ☐ |
 | 28 | **Hub**, **Issue a toolbox talk**, **View Library**, pick a talk, choose the operative, tap **Issue now** at the bottom. Do it again, but under **When** tap **Schedule talk** and pick a later time. Then open the first one under **Tracking** and tap **Remove** | The first is under **Issued talks** until you remove it; it goes at once, without a question. The second is under **Scheduled toolbox talks** | 7.4 | ☐ |
 
@@ -101,7 +101,7 @@ Sign out, then sign in as the admin on both phones.
 |---|---|---|---|---|
 | 36 | Home, **Weekly report**, **This Week**, **Generate Report**. Tap **Share** beside the PDF and send it to yourself | **Report Generated Successfully**, and the PDF opens on your Mac | 6.14 | ☐ |
 | 37 | On the same page open **Payrun Snapshot** | The same people and figures as the iPhone | 6.14 | ☐ |
-| 38 | Home, **Site audit**, **New site audit**. Pick the project, **Next**, **Add item**, **Add photo**, **Save**, **Preview**, **Submit** | **Audit submitted**. **Open audit**, then **Share**: on your Mac the PDF looks like the iPhone's. Only the date printed on the photo itself is missing: Android writes the day in the audit instead | 6.16 | ☐ |
+| 38 | Home, **Site audit**, **New site audit**. Pick the project, **Next**, **Add item**, **Add photo**, **Save**, **Preview**, **Submit** | **Audit submitted**, with the PDF's name and size once it is made. **Share PDF**: on your Mac it looks like the iPhone's. When it has gone up, **Open audit** shows it. Only the date printed on the photo itself is missing: Android writes the day in the audit instead | 6.16 | ☐ |
 | 39 | **Site audit**, **Personal**, **Create Personal Site Audit**, **Take photo**, **Save audit**. Open it and tap **Share PDF** | The audit with its photo, and a PDF like the iPhone's | 6.16 | ☐ |
 | 40 | The project, **Variations**, **Add variation**. Add a photo under **Evidence**, tap **Save variation**, then the export button at the top of the list | The variation and its photo. On your Mac the Excel file has the same columns as the iPhone's | 6.16 | ☐ |
 | 41 | The project, **Materials**, **Add** one item. Tap the paper plane, then **Send via WhatsApp**, **Order**, **Open WhatsApp** (or **Copy message**, if the phone has no WhatsApp). Don't send it, and don't tap **Quote** or **Order** on the page before: those email a real address | WhatsApp opens with the list written out | 6.13 | ☐ |

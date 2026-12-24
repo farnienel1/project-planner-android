@@ -10,8 +10,21 @@
     <string name="site_audit_small_works_subtitle">Browse audits by small works job</string>
     <string name="site_audit_personal">Personal</string>
     <string name="site_audit_personal_subtitle">Your own audits, not linked to a job — only you can see them</string>
-    <string name="site_audit_jobs_empty">No jobs to show.</string>
+    <!-- iOS SiteAuditProjectsBrowserView: the header, the filters and the empty list. -->
+    <string name="site_audit_eyebrow">Site audit</string>
+    <string name="site_audit_count_projects">projects</string>
+    <string name="site_audit_count_small_works">small works</string>
+    <string name="site_audit_browse_no_projects">No Projects</string>
+    <string name="site_audit_browse_no_small_works">No Small Works</string>
+    <string name="site_audit_browse_try_all">Try switching the filter to All.</string>
+    <string name="site_audit_browse_own_projects">Shows projects you are booked onto, plus any job where you previously submitted a site audit.</string>
+    <string name="site_audit_browse_own_small_works">Shows small works you are booked onto, plus any job where you previously submitted a site audit.</string>
     <string name="site_audits_title">Site audits</string>
+    <!-- iOS SiteAuditProjectHero, over a job's audits. -->
+    <string name="site_audits_eyebrow">This project</string>
+    <string name="site_audits_stat_audits">Audits</string>
+    <string name="site_audits_stat_photos">Photos</string>
+    <string name="site_audits_last_submitted">Last submitted %1$s by %2$s</string>
     <string name="site_audits_empty">No site audits</string>
     <string name="site_audit_items_count">%1$d items</string>
     <string name="site_audit_detail_title">Audit detail</string>
@@ -80,8 +93,9 @@
     <string name="site_audit_visibility">Visibility</string>
     <string name="site_audit_visible">Visible to operatives</string>
     <string name="site_audit_visible_note">Ops working on this job can view it</string>
-    <string name="site_audit_no_projects">No projects in this list. Try another filter.</string>
-    <string name="site_audit_no_small_works">No small works in this list. Try another filter.</string>
+    <string name="site_audit_no_projects">No projects</string>
+    <string name="site_audit_no_small_works">No small works</string>
+    <string name="site_audit_no_jobs_in_filter">Nothing is %1$s in this list. Try another filter.</string>
     <string name="site_audit_add_item">Add item</string>
     <string name="site_audit_multi_add">Multi-add</string>
     <string name="site_audit_no_items">No items yet</string>
@@ -126,7 +140,7 @@
     <string name="site_audit_add_label">Add site audit</string>
     <string name="site_audits_empty_note">Create your first audit for this project.</string>
     <string name="site_audits_all">All</string>
-    <string name="site_audits_chip">%1$s %2$d</string>
+    <string name="site_audits_chip">%1$s · %2$d</string>
     <string name="site_audit_reference">Reference</string>
     <plurals name="site_audit_loading_photos">
         <item quantity="one">Loading %d photo — you can edit the others meanwhile.</item>

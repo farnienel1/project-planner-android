@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.auth
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -75,6 +74,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.BuildConfig
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.openOrSay
 
 /** iOS `LoginBrand` (AuthenticationView.swift): the sign-in screen's own colours, always dark. */
 private object LoginBrand {
@@ -452,10 +452,5 @@ private fun Modifier.pullUp(by: Dp): Modifier = layout { measurable, constraints
     layout(placeable.width, (placeable.height - shift).coerceAtLeast(0)) { placeable.place(0, -shift) }
 }
 
-private fun openLink(context: android.content.Context, url: String) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-    } catch (_: ActivityNotFoundException) {
-        // No browser on this phone: nothing to open.
-    }
-}
+private fun openLink(context: android.content.Context, url: String) =
+    openOrSay(context, R.string.open_no_browser) { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }

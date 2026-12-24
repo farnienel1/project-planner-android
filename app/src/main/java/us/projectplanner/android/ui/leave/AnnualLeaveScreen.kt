@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import us.projectplanner.android.ui.components.IosRowChevron
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -90,7 +89,6 @@ import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
-import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.components.ppNavyHeader
 import us.projectplanner.android.ui.components.ppNavyBackdrop
@@ -524,12 +522,12 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            hero.yearLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = Color.White,
+            hero.yearLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Black, color = Color.White,
             modifier = Modifier.clip(CircleShape).background(LeavePalette.HeroPane).padding(horizontal = 11.dp, vertical = 4.dp).testTag("$tag.balance.year"),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
+                Text(hero.headline, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
                 Text(
                     stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
@@ -638,7 +636,7 @@ private fun TeamHero(hero: TeamHeroUi) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f)) {
                 // iOS: `.largeTitle` rounded bold (HolidayView.swift:696–698).
-                Text(hero.awayToday, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
+                Text(hero.awayToday, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
                 Text(hero.awayTodayLabel, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnGlowSecondary)
             }
             TeamRing(hero.ring, hero.soonText)

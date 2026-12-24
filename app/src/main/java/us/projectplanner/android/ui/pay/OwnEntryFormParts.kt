@@ -101,8 +101,7 @@ internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, entries: Ow
 internal fun LazyListScope.ownEntryFields(ui: ClaimFormUi, priceWork: Boolean, words: ClaimWords, form: ClaimFormActions) {
     val errors = ui.check.errors
     fun shown(error: String?) = error?.takeIf { ui.started }
-    item { FormCardTitle(stringResource(R.string.pay_claims_details)) }
-    item {
+    item { FormCard {
         FormField(stringResource(if (priceWork) R.string.pay_claims_price_work_name else R.string.pay_claims_expense_name), ui.fields.title, "pay.claims.form.title") { v -> form.edit { it.copy(title = v) } }
         FormField(stringResource(R.string.pay_claims_description), ui.fields.details, "pay.claims.form.details", singleLine = false) { v -> form.edit { it.copy(details = v) } }
         FormField(if (priceWork) stringResource(R.string.pay_entry_job_number_required) else words.jobNumberLabel, ui.fields.jobNumber, "pay.claims.form.jobNumber") { v -> form.edit { it.copy(jobNumber = v) } }
@@ -110,16 +109,14 @@ internal fun LazyListScope.ownEntryFields(ui: ClaimFormUi, priceWork: Boolean, w
         FieldError(shown(errors.jobNumber), "pay.claims.form.jobNumber.error")
         FormField(words.amountLabel, ui.fields.amount, "pay.claims.form.amount", number = true) { v -> form.edit { it.copy(amount = v) } }
         FieldError(shown(errors.amount), "pay.claims.form.amount.error")
-    }
+    } }
     if (priceWork) {
-        item { FormCardTitle(stringResource(R.string.pay_entry_agreed_manager)) }
-        item {
+        item { FormCard {
             FormField(stringResource(R.string.pay_entry_agreed_manager), ui.fields.agreedManager, "pay.claims.form.agreedManager") { v -> form.edit { it.copy(agreedManager = v) } }
             Suggestions(ui.check.managers, Icons.Rounded.Person, "pay.claims.form.agreedManager.suggestion") { v -> form.edit { it.copy(agreedManager = v) } }
-        }
+        } }
     }
-    item { FormCardTitle(stringResource(if (priceWork) R.string.pay_claims_dates else R.string.pay_claims_date)) }
-    item {
+    item { FormCard {
         DayField(stringResource(if (priceWork) R.string.pay_entry_start_date else R.string.pay_claims_date), ui.fields.from, ui.fromText, "pay.claims.form.from") { day -> form.edit { it.copy(from = day) } }
         FieldError(shown(errors.date), "pay.claims.form.from.error")
         if (priceWork) {
@@ -138,7 +135,7 @@ internal fun LazyListScope.ownEntryFields(ui: ClaimFormUi, priceWork: Boolean, w
                 FieldError(shown(errors.endDate), "pay.claims.form.to.error")
             }
         }
-    }
+    } }
 }
 
 @Composable

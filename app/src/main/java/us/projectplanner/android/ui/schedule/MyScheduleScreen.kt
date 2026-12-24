@@ -627,7 +627,7 @@ private fun WeekNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit) {
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(stringResource(if (ui.isThisWeek) R.string.schedule_this_week else R.string.schedule_week), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
             // iOS `weekNavigation`: `.title2` rounded bold, monospaced digits (MyScheduleView.swift:3027–3030).
-            Text(ScheduleFormat.range(ui.weekStartKey, ui.weekEndKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("schedule.weekRange"))
+            Text(ScheduleFormat.range(ui.weekStartKey, ui.weekEndKey), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("schedule.weekRange"))
         }
         RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.schedule_next_week), "schedule.nextWeek") { onShift(7) }
     }

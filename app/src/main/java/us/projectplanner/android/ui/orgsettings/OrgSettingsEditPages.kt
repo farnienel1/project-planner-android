@@ -230,7 +230,7 @@ internal fun OrgSettingsEditContent(
             val navyHeader = section == OrgSection.Warnings
             PPPage(
                 plainBar = !navyHeader,
-                subtitle = if (navyHeader) stringResource(R.string.org_warnings_header) else null,
+                header = { if (navyHeader) OrgWarningsHeading(tag) },
                 title = stringResource(section.titleRes()),
                 tag = tag,
                 onBack = back,

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,20 +95,23 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.fileNameSafeText
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.viewer.FileShareOutcome
 import us.projectplanner.android.ui.viewer.FileShares
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -583,13 +587,21 @@ internal fun HealthSafetyContent(
     var week by rememberSaveable { mutableStateOf<String?>(null) }
     val kindLabel = stringResource(if (kind == "smallWorks") R.string.hs_kind_small_work else R.string.hs_kind_project)
     PPPage(
-        title = page?.job?.siteName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.hs_title),
+        title = stringResource(R.string.hs_title),
         tag = "healthSafety",
-        roundedTitle = true,
         onBack = onBack,
-        subtitle = stringResource(R.string.hs_title),
+        startTitle = StartTitleStyle.Bar,
+        glassBack = true,
+        subtitle = page?.job?.let { jobLine(it.jobNumber, it.siteName) },
         header = {
-            Eyebrow(page?.job?.jobNumber?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_eyebrow, it, kindLabel) } ?: kindLabel)
+            // iOS `hsNavyContextTitle` (ProjectHealthSafetyView.swift:926–936): the job and the green shield.
+            page?.job?.let { job ->
+                NavyPageTitle(
+                    job.siteName, "healthSafety", Modifier.padding(top = 4.dp),
+                    eyebrow = job.jobNumber.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_eyebrow, it, kindLabel) } ?: kindLabel,
+                    tile = TitleTileIcon(Icons.Rounded.Shield, PPFamily.Sites, 40.dp),
+                )
+            }
             if (page != null) {
                 // iOS `HSSegmented` scrolls sideways: four manager tabs do not fit a small phone at the largest text.
                 Row(Modifier.padding(top = 14.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

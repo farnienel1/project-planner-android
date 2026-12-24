@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Outbox
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WatchLater
@@ -35,9 +37,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -46,14 +52,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material.icons.rounded.SignalWifiStatusbarConnectedNoInternet4
 import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
@@ -95,7 +100,6 @@ import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PersonRow
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.data.ManagerSheet
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.making
 import us.projectplanner.android.data.SheetEntry
@@ -111,7 +115,6 @@ import us.projectplanner.android.data.UserTimesheets
 import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
-import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
@@ -119,6 +122,11 @@ import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.NavyEyebrow
+import us.projectplanner.android.ui.components.NavyPageTitle
+import us.projectplanner.android.ui.components.NavyPill
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -129,10 +137,11 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.components.RowDivider
-import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.iosShrinksTo
 import us.projectplanner.android.ui.components.iosSpacer
+import us.projectplanner.android.ui.components.statTint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.nav.LocalNavigator
@@ -347,11 +356,6 @@ private fun PayRangesPage(vm: PayViewModel, person: String, kind: String, openRa
 
 // MARK: - Shared bits
 
-@Composable
-private fun NavyEyebrow(text: String) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp))
-}
-
 /**
  * iOS `TimesheetRevisionBadge` (SignedTimesheetChangeViews.swift:73–86): "REV N" in `.caption2.weight(.bold)` (11 pt),
  * 6 either side and 2 above and below, in `.systemIndigo` on a capsule of indigo at 14 %. On a card the words are
@@ -463,17 +467,11 @@ internal fun TimesheetsLandingContent(
     PPPage(
         title = stringResource(R.string.pay_timesheets_title),
         tag = "pay.landing",
-        roundedTitle = true,
         onBack = onBack,
         header = {
-            if (ready != null && (ready.showsMine || ready.showsUsers)) {
-                NavyEyebrow(stringResource(R.string.pay_current_payment_run))
-                // iOS `paymentRunTitle`: `.title` rounded bold (InvoicingView.swift:271–273).
-                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("pay.landing.run"))
-                ready.note?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).background(PPColor.OnNavyFill).padding(10.dp).testTag("pay.landing.note"))
-                }
-            }
+            // iOS `hubNavyHeader` (InvoicingView.swift:233–249): the run for who has timesheets, else the page's title large.
+            if (ready != null && (ready.showsMine || ready.showsUsers)) PayRunHeader(ready)
+            else if (ready != null) NavyPageTitle(stringResource(R.string.pay_timesheets_title), "pay.landing", Modifier.padding(top = 16.dp))
         },
     ) {
         stateItems(state, "pay.landing") { landing ->
@@ -486,16 +484,7 @@ internal fun TimesheetsLandingContent(
             val nothing = !landing.showsMine && !landing.showsUsers
             if (nothing && !landing.overtimeButton) {
                 item {
-                    PPCard(tag = "pay.landing.unavailable") {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconTile(Icons.Rounded.Lock, PPInk.Ink3, PPInk.SlateTint)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(stringResource(R.string.pay_unavailable_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                                Text(stringResource(R.string.pay_unavailable_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                            }
-                        }
-                    }
+                    UnavailableNotice(Icons.Rounded.Lock, stringResource(R.string.pay_unavailable_title), "pay.landing.unavailable", detail = stringResource(R.string.pay_unavailable_body))
                 }
                 return@stateItems
             }
@@ -566,31 +555,73 @@ internal fun TimesheetsLandingContent(
                 }
             }
             if (landing.showsUsers) item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // iOS: the three figures share one card, a hairline between them (InvoicingView.swift:512–528).
+                PPCard(Modifier.padding(vertical = 3.dp), tag = "pay.landing.counts") {
                     val dash = stringResource(R.string.pay_count_unknown)
-                    HeroTile(landing.awaiting?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), PPInk.Amber, Modifier.weight(1f), tag = "pay.landing.awaiting")
-                    HeroTile(landing.signed?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.Green, Modifier.weight(1f), tag = "pay.landing.signed")
-                    HeroTile(landing.exported?.toString() ?: dash, stringResource(R.string.pay_exported), PPInk.Slate, Modifier.weight(1f), tag = "pay.landing.exported")
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        CountCell(landing.awaiting?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), PPInk.textFor(PPInk.Amber), "pay.landing.awaiting")
+                        CountDivider()
+                        CountCell(landing.signed?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.textFor(PPInk.Green), "pay.landing.signed")
+                        CountDivider()
+                        CountCell(landing.exported?.toString() ?: dash, stringResource(R.string.pay_exported), PPInk.Ink2, "pay.landing.exported")
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * iOS `paymentSummaryCard` (InvoicingView.swift:263–308): the run in `.title` rounded bold on at most two lines shrinking to
+ * 70 %, the pay day's pill and the office's note.
+ */
+@Composable
+private fun PayRunHeader(landing: TimesheetsLanding) {
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        NavyEyebrow(stringResource(R.string.pay_current_payment_run))
+        val style = MaterialTheme.typography.headlineMedium
+        Text(
+            landing.run.label, style = style, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            autoSize = IosLineLimitShrink(style.fontSize, minScale = 0.7f), modifier = Modifier.padding(top = 2.dp).testTag("pay.landing.run"),
+        )
+        landing.payDay?.let { day ->
+            NavyPill(
+                day.weekday?.let { stringResource(R.string.pay_paid_every, it) } ?: stringResource(R.string.pay_paid_on_days, day.days.joinToString(" & ")),
+                Modifier.padding(top = 12.dp).testTag("pay.landing.payDay"), Icons.Rounded.Payments,
+            )
+        }
+        landing.note?.let {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(16.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(16.dp)).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Rounded.FormatQuote, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(16.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("pay.landing.note"))
+            }
+        }
+    }
+}
+
+/** iOS `statMiniCard` (InvoicingView.swift:567–583): the figure in `.title` rounded bold over its `.caption` label on at most two lines. */
+@Composable
+private fun RowScope.CountCell(value: String, label: String, colour: Color, tag: String) {
+    Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = colour)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
+    }
+}
+
+@Composable
+private fun CountDivider() = Box(Modifier.padding(vertical = 12.dp).width(0.5.dp).fillMaxHeight().background(PPInk.Line))
+
 /** The viewer's own pay details being read, or not readable (iOS `ownPayWaitingCard`). */
 @Composable
 private fun OwnPayWaitCard(wait: OwnPayWait) {
     if (!wait.failed) return LoadingRow("pay.landing.ownPay", wait.loadingText)
-    PPCard(tag = "pay.landing.ownPay.failed") {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Rounded.WifiOff, PPInk.Ink3, PPInk.SlateTint)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(stringResource(R.string.pay_details_unavailable_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                Text(stringResource(if (wait.offline) R.string.pay_own_details_offline else R.string.pay_own_details_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-            }
-        }
-    }
+    UnavailableNotice(
+        if (wait.offline) Icons.Rounded.WifiOff else Icons.Rounded.SignalWifiStatusbarConnectedNoInternet4, stringResource(R.string.pay_details_unavailable_title), "pay.landing.ownPay.failed",
+        detail = stringResource(if (wait.offline) R.string.pay_own_details_offline else R.string.pay_own_details_failed),
+    )
 }
 
 // MARK: - A65 My Timesheets
@@ -604,13 +635,15 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
         onBack = onBack,
         header = {
             if (ready != null) {
-                NavyEyebrow(stringResource(R.string.pay_current_pay_run_period))
-                // iOS `PPNavyPageTitle(eyebrow: "Current pay run period", title:)` (InvoicingView.swift:2645): rounded bold.
-                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HeroTile("${ready.pending.size}", stringResource(R.string.pay_pending_manager_signature), if (ready.pending.isNotEmpty()) PPInk.Amber else PPInk.Ink3, Modifier.weight(1f), tag = "pay.mine.pendingCount")
-                    HeroTile("${ready.past.size}", stringResource(R.string.pay_past_timesheets), PPInk.Blue, Modifier.weight(1f), tag = "pay.mine.pastCount")
-                }
+                // iOS `myTimesheetsNavyHeader` (InvoicingView.swift:2643–2661).
+                NavyPageTitle(PayFormat.compactRun(ready.run.startDayKey, ready.run.endDayKey), "pay.mine", Modifier.padding(top = 16.dp), eyebrow = stringResource(R.string.pay_current_pay_run_period))
+                NavyStats(
+                    listOf(
+                        NavyStat("${ready.pending.size}", stringResource(R.string.pay_pending_manager_signature), "pay.mine.pendingCount", tint = statTint(ready.pending.isNotEmpty())),
+                        NavyStat("${ready.past.size}", stringResource(R.string.pay_past_timesheets), "pay.mine.pastCount"),
+                    ),
+                    Modifier.padding(top = 18.dp),
+                )
             }
         },
     ) {
@@ -677,6 +710,21 @@ private fun OwnSheetCard(row: SheetRow, subtitle: String, detail: String, family
 
 // MARK: - A66 User / Operative Timesheets
 
+/** iOS `Picker("Status")` in its segmented style: Awaiting sign-off, Signed off, Exported. */
+@Composable
+private fun StatusPicker(tab: UserTimesheetsTab, onTab: (UserTimesheetsTab) -> Unit) = PPSegmentedControl(
+    segments = UserTimesheetsTab.entries.map { PPSegment("pay.users.tab.${it.name.lowercase()}") },
+    selectedIndex = tab.ordinal,
+    onSelect = { onTab(UserTimesheetsTab.entries[it]) },
+    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth(),
+) { i, selected ->
+    Text(
+        stringResource(listOf(R.string.pay_awaiting_sign_off, R.string.pay_signed_off, R.string.pay_exported)[i]),
+        fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = PPInk.Ink, textAlign = TextAlign.Center,
+        maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
+    )
+}
+
 @Composable
 internal fun UserTimesheetsContent(
     state: PageState<UserTimesheets>,
@@ -699,14 +747,16 @@ internal fun UserTimesheetsContent(
             val dash = stringResource(R.string.pay_count_unknown)
             // iOS `userTimesheetsNavyHeader`: `PPNavyPageTitle(eyebrow: "Pay period", title: week.title)`.
             ready?.run?.let { run ->
-                NavyEyebrow(stringResource(R.string.pay_period))
-                Text(PayFormat.compactRun(run.startDayKey, run.endDayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("pay.users.run"))
+                NavyPageTitle(PayFormat.compactRun(run.startDayKey, run.endDayKey), "pay.users", Modifier.padding(top = 16.dp), eyebrow = stringResource(R.string.pay_period))
             }
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeroTile(ready?.awaiting?.size?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), PPInk.Amber, Modifier.weight(1f), tag = "pay.users.tab.awaiting") { onTab(UserTimesheetsTab.Awaiting) }
-                HeroTile(ready?.signed?.size?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.Green, Modifier.weight(1f), tag = "pay.users.tab.signed") { onTab(UserTimesheetsTab.Signed) }
-                HeroTile(ready?.exported?.size?.toString() ?: dash, stringResource(R.string.pay_exported), PPInk.Slate, Modifier.weight(1f), tag = "pay.users.tab.exported") { onTab(UserTimesheetsTab.Exported) }
-            }
+            NavyStats(
+                listOf(
+                    NavyStat(ready?.awaiting?.size?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), "pay.users.stat.awaiting", tint = statTint(ready?.awaiting?.isNotEmpty() == true)),
+                    NavyStat(ready?.signed?.size?.toString() ?: dash, stringResource(R.string.pay_signed_off), "pay.users.stat.signed"),
+                    NavyStat(ready?.exported?.size?.toString() ?: dash, stringResource(R.string.pay_exported), "pay.users.stat.exported"),
+                ),
+                Modifier.padding(top = 18.dp),
+            )
         },
     ) {
         stateItems(state, "pay.users") { users ->
@@ -715,24 +765,22 @@ internal fun UserTimesheetsContent(
                 UserTimesheetsTab.Signed -> users.signed to R.string.pay_help_signed
                 UserTimesheetsTab.Exported -> users.exported to R.string.pay_help_exported
             }
-            timesheetExportMessage(export)
+            // iOS: the "Status" segmented control, then what the chosen list is in `.caption` (InvoicingView.swift:4986–4996).
+            item { StatusPicker(tab, onTab) }
             item {
-                SectionTitle(
-                    stringResource(when (tab) {
-                        UserTimesheetsTab.Awaiting -> R.string.pay_awaiting_sign_off
-                        UserTimesheetsTab.Signed -> R.string.pay_signed_off
-                        UserTimesheetsTab.Exported -> R.string.pay_exported
-                    }),
-                    Modifier.testTag("pay.users.section.${tab.name.lowercase()}"),
-                    detail = stringResource(help),
-                    rounded = false,
+                Text(
+                    stringResource(help), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.users.section.${tab.name.lowercase()}"),
                 )
             }
+            timesheetExportMessage(export)
             if (tab == UserTimesheetsTab.Exported) {
                 exportedList(users, exportedUi, timeZone, export) { UserSheetRow(it, timeZone, users.todayKey, onOpen) }
             } else if (rows.isEmpty()) item {
                 when (tab) {
-                    UserTimesheetsTab.Awaiting -> EmptyCard(stringResource(R.string.pay_empty_awaiting_title) + "\n" + stringResource(R.string.pay_empty_awaiting_body), "pay.users.empty")
+                    UserTimesheetsTab.Awaiting -> PPCard {
+                        UnavailableNotice(Icons.Rounded.CheckCircleOutline, stringResource(R.string.pay_empty_awaiting_title), "pay.users.empty", detail = stringResource(R.string.pay_empty_awaiting_body))
+                    }
                     else -> EmptyCard(stringResource(R.string.pay_empty_signed), "pay.users.empty")
                 }
             } else item {
@@ -887,11 +935,11 @@ internal fun SheetContent(
                 val reviewed = sheet.managerSigned
                 entriesCard(
                     if (reviewed) R.string.pay_price_work_after_review else R.string.pay_price_work,
-                    sheet.priceWork, "pay.sheet.priceWork", Icons.Rounded.Bolt,
+                    sheet.priceWork, "pay.sheet.priceWork",
                 )
                 entriesCard(
                     if (reviewed) R.string.pay_expenses_after_review else R.string.pay_expenses,
-                    sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
+                    sheet.expenses, "pay.sheet.expenses",
                 )
             }
             val own = sheet.note
@@ -1175,7 +1223,7 @@ internal fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value:
     }
 }
 
-private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String) {
     item { GroupTitle(stringResource(title)) }
     item {
         PPCard(tag = tag) {
@@ -1183,8 +1231,7 @@ private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int,
             entries.forEachIndexed { i, entry ->
                 if (i > 0) RowDivider()
                 Row(Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.${entry.id}"), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(icon, PPInk.Violet, PPInk.VioletTint)
-                    Spacer(Modifier.width(12.dp))
+                    // Words only, as iOS `managerExtraRow` (InvoicingView.swift:7513–7568).
                     Column(Modifier.weight(1f)) {
                         Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = if (entry.decision == "declined") TextDecoration.LineThrough else null)
                         if (entry.details.isNotBlank()) Text(entry.details, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)

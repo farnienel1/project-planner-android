@@ -81,7 +81,6 @@ import us.projectplanner.android.ui.booking.TimeTile
 import us.projectplanner.android.ui.booklabour.TilesOrStack
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IosLineLimitShrink
-import us.projectplanner.android.ui.components.JobHeaderTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -89,10 +88,10 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.JobHeaderBlock
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import java.util.UUID
 
@@ -230,10 +229,7 @@ internal fun ScheduleSubcontractorContent(ui: ScheduleSubcontractorUi, actions: 
 @Composable
 private fun Header(r: ScheduleSubcontractorUi.Ready) {
     Column(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
-        JobHeaderTitle(r.jobNumber, r.siteName, r.smallWorks, "scheduleSubcontractor")
-        r.clientName?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
-        r.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
-        if (r.smallWorks) Text(stringResource(R.string.schedule_booking_small_works), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
+        JobHeaderBlock(r.jobNumber, r.siteName, r.smallWorks, "scheduleSubcontractor", r.clientName, r.address)
     }
 }
 

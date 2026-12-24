@@ -5,6 +5,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import us.projectplanner.android.ui.booklabour.TilesOrStack
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -83,7 +85,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
 import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.pay.TotalsRow
-import us.projectplanner.android.ui.schedulewizard.EqualOrStacked
+import us.projectplanner.android.ui.components.EqualOrStacked
+import us.projectplanner.android.ui.components.GlanceHeadline
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -320,25 +323,19 @@ private fun NavyPill(text: String, tag: String, onClick: () -> Unit) {
 @Composable
 private fun GlanceBlock(glance: Glance, create: Boolean, perDay: Boolean) {
     Column(Modifier.testTag("bookingEditor.glance")) {
-        Text(
-            stringResource(if (create) R.string.booking_create_at_a_glance else R.string.booking_edit_at_a_glance).uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = PPColor.OnNavySecondary,
-            letterSpacing = 1.1.sp,
+        // "9h on site" as the rulebook words it (`bookingOnSiteHours`); left out when it gives none.
+        GlanceHeadline(
+            stringResource(if (create) R.string.booking_create_at_a_glance else R.string.booking_edit_at_a_glance),
+            if (perDay) stringResource(R.string.booking_create_per_day, glance.primary) else glance.primary, "bookingEditor.total",
+            glance.onSiteHours, "bookingEditor.onSite",
         )
-        Text(if (perDay) stringResource(R.string.booking_create_per_day, glance.primary) else glance.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("bookingEditor.total"))
-        // "9h on site" as the rulebook words it (`bookingOnSiteHours`); no line when it gives none.
-        glance.onSiteHours?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavyCaption, modifier = Modifier.testTag("bookingEditor.onSite")) }
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            glance.tiles.forEach { tile ->
-                Column(Modifier.weight(1f)) {
-                    Text(tile.value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (tile.overtime) PPColor.WarningAmber else Color.White)
-                    Text(tile.label, style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavyCaption)
-                    tile.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPColor.WarningAmber) }
-                }
-            }
-        }
+        // iOS `PPStatRow` (BookingHoursEditSheet.swift:1055, :1069–1084).
+        NavyStats(
+            glance.tiles.mapIndexed { i, tile ->
+                NavyStat(tile.value, tile.label, "bookingEditor.tile.$i", hint = tile.detail, tint = if (tile.overtime) PPColor.WarningAmber else Color.White, hintTint = PPColor.WarningAmber)
+            },
+            Modifier.padding(top = 16.dp), compact = true,
+        )
     }
 }
 
@@ -625,7 +622,7 @@ internal fun TimeTile(title: String, value: String, active: Boolean, tag: String
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // iOS `PPTimeTileLabel`: `.title2` rounded semibold (PPBookingComponents.swift:396–398).
-            val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded)
+            val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded)
             // The time is one word: tiles that cannot hold it side by side go one under the other ([TilesOrStack]), never "07:3" / "0".
             val whole = with(LocalDensity.current) { widestWord(value, style).toDp() }
             Text(value, Modifier.widthIn(min = whole), style = style)
@@ -703,12 +700,7 @@ private fun BreakCardView(card: BreakCard, actions: BookingEditorActions) {
                 .testTag("bookingEditor.breakSwitch"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(if (card.on) PPFamily.Trade.gradient else PPFamily.System.gradient),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.FreeBreakfast, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-            }
+            IconTile(Icons.Rounded.FreeBreakfast, if (card.on) PPFamily.Trade else PPFamily.System, size = 34.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.booking_edit_unpaid_break), fontWeight = FontWeight.SemiBold)
@@ -812,12 +804,10 @@ private fun RateSheetHost(sheet: RateSheet, actions: BookingEditorActions) {
 fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(PPFamily.Trade.gradient), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color.White)
-            }
+            IconTile(Icons.Rounded.Bolt, PPFamily.Trade, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.booking_edit_overtime_rate), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
+                Text(stringResource(R.string.booking_edit_overtime_rate), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
                 if (sheet.organizationLabel != null) {
                     val spans = sheet.overtimeSpans.joinToString(", ") { (a, b) -> "$a – $b" }
                     Text(

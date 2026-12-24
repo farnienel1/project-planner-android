@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.OverviewTitle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -81,6 +82,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.ppNavyBackdrop
@@ -647,13 +649,11 @@ internal fun MaterialCatalogueContent(
         onBack = onBack,
         header = {
             if (total != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.catalogue_eyebrow).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("$total", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("catalogue.count"))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.catalogue_items), style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
-                }
+                // iOS `heroCard` (MaterialsCatalogueFlow.swift:261–267).
+                OverviewTitle(
+                    stringResource(R.string.catalogue_eyebrow), "$total", stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
+                    tile = TitleTileIcon(Icons.Rounded.Inventory2, PPFamily.Trade, 36.dp),
+                )
             }
         },
     ) {

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -112,7 +113,6 @@ import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.MenuRow
@@ -122,6 +122,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -546,7 +547,13 @@ private fun JobPickerPage(projects: PageState<SiteAuditJobChoice>, smallWorks: P
         item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(name), tab == id, "siteAuditJob.tab.$id") { tab = id } } } }
         stateItems(if (small) smallWorks else projects, "siteAuditJob") { choice ->
             val jobs = if (tab == ALL_JOBS) choice.jobs else choice.jobs.filter { it.id in choice.tabs[tab].orEmpty() }
-            if (jobs.isEmpty()) item { EmptyCard(stringResource(if (small) R.string.site_audit_no_small_works else R.string.site_audit_no_projects), "siteAuditJob.empty") }
+            if (jobs.isEmpty()) item {
+                UnavailableNotice(
+                    Icons.Rounded.FolderOpen, stringResource(if (small) R.string.site_audit_no_small_works else R.string.site_audit_no_projects), "siteAuditJob.empty",
+                    // iOS names the chosen filter: "Nothing is upcoming in this list. Try another filter."
+                    detail = stringResource(R.string.site_audit_no_jobs_in_filter, stringResource(JOB_TABS.first { it.first == tab }.second).lowercase()),
+                )
+            }
             else itemsIndexed(jobs, key = { index, job -> "$index-${job.id}" }) { _, job ->
                 PPCard {
                     MenuRow(
@@ -559,10 +566,10 @@ private fun JobPickerPage(projects: PageState<SiteAuditJobChoice>, smallWorks: P
     }
 }
 
-private const val ALL_JOBS = "all"
+internal const val ALL_JOBS = "all"
 
 /** `worksInTab`'s chips in iOS's order (`SiteAuditProjectFilter`). */
-private val JOB_TABS = listOf(ALL_JOBS to R.string.works_all, "active" to R.string.works_active, "upcoming" to R.string.works_upcoming, "completed" to R.string.works_completed)
+internal val JOB_TABS = listOf(ALL_JOBS to R.string.works_all, "active" to R.string.works_active, "upcoming" to R.string.works_upcoming, "completed" to R.string.works_completed)
 
 /** A row of chips that scrolls sideways. */
 @Composable
