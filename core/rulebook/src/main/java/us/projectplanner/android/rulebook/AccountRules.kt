@@ -236,6 +236,26 @@ suspend fun RulebookEngine.overlayPayProfiles(pairs: List<Pair<JsonObject, JsonO
         .map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
+/**
+ * `organizationPayPerson({ organizationId, person, payProfile })` (§7, §8, 1.176.0) for each `(person, pay profile)` pair, in
+ * order, in trips: the person as [organizationId] pays them. The pay on a document that names another company is taken off
+ * and only this company's own pay profile laid over it; anybody else comes back unchanged. Null when any had no answer. iOS
+ * has no wrapper yet (its hand-off v1.176.0).
+ *
+ * @param people each person as stored, with their `organizationId`, and the `parsePayProfileDocument` answer that counts for
+ *   them here (null: none, or private pay off).
+ */
+suspend fun RulebookEngine.organizationPayPeople(organizationId: String, people: List<Pair<JsonObject, JsonObject?>>): List<JsonObject>? {
+    if (people.isEmpty()) return emptyList()
+    return batchInTrips(people.map { (person, profile) ->
+        RuleCall("organizationPayPerson", args(JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "person" to person,
+            "payProfile" to (profile ?: JsonNull),
+        ))))
+    }).map { it.valueOrNull() as? JsonObject ?: return null }
+}
+
 /** `safeExternalUrl(url)`: the URL when it is safe to load, else null. iOS: `CanonicalBusinessEngine.safeExternalURL`. */
 suspend fun RulebookEngine.safeExternalUrl(url: String?): Answered<String>? =
     optionalText("safeExternalUrl", str(url))

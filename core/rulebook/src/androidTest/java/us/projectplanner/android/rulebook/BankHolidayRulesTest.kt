@@ -2,6 +2,10 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,5 +39,17 @@ class BankHolidayRulesTest {
             objsOf("""[$newYear,$second,{"dayKey":"2026-03-17","name":"Saint Patrick's Day"}]"""),
             engine.bankHolidaysForRegion(rows, "UK"),
         )
+    }
+
+    /** 1.176.0: every status of the contract, and no answer from the service, through the typed wrapper. */
+    @Test fun whatTheServiceSaidIsTheContractsAnswer() = runTest {
+        val words = mapOf("list" to BankHolidayServiceAnswer.Rows, "none" to BankHolidayServiceAnswer.None, "failed" to BankHolidayServiceAnswer.Failed)
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == "bankHolidayServiceAnswer" }
+        assertEquals(words.values.toSet(), calls.map { c ->
+            val want = words.getValue(c.getValue("expected").jsonPrimitive.content)
+            assertEquals(c.getValue("name").jsonPrimitive.content, want, engine.bankHolidayServiceAnswer(c.getValue("input").jsonPrimitive.intOrNull))
+            want
+        }.toSet())
     }
 }
