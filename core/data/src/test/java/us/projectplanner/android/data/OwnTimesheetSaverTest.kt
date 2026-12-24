@@ -108,11 +108,15 @@ class OwnTimesheetSaverTest {
         return cannedWriteRules + stand.mapValues { (name, answer) -> { a: JsonArray -> asked[name] = a; answer(a) } }
     }
 
-    /** The stored fields, marked; the time of the signature this test's sink stored as the reader gives it, ISO text. */
+    /**
+     * The stored fields, marked; the times this test's sink stored as `timesheetLoadedSheet` gives them, ISO text: a stored
+     * `operativeSignedAt` to the whole second, `operativeSignedBookingsSignedAt` to the millisecond (known issue #577).
+     */
     private fun loaded(data: JsonObject): JsonObject {
-        val signedMs = data.text("operativeSignedAt")?.let(Regex("""TIMESTAMP\((\d+)\)""")::matchEntire)?.groupValues?.get(1)?.toLong()
-        val signedAt = signedMs?.let { mapOf("operativeSignedAt" to JsonPrimitive(Instant.ofEpochMilli(it).toString())) }.orEmpty()
-        return JsonObject(mapOf("exportedAtStored" to JsonPrimitive(false), "revision" to JsonPrimitive(0)) + data + signedAt)
+        fun time(field: String, stepMs: Long) = data.text(field)?.let(Regex("""TIMESTAMP\((\d+)\)""")::matchEntire)?.groupValues?.get(1)?.toLong()
+            ?.let { mapOf(field to JsonPrimitive(Instant.ofEpochMilli(it / stepMs * stepMs).toString())) }.orEmpty()
+        return JsonObject(mapOf("exportedAtStored" to JsonPrimitive(false), "revision" to JsonPrimitive(0)) + data +
+            time("operativeSignedAt", 1_000) + time("operativeSignedBookingsSignedAt", 1))
     }
     private fun actions(again: Boolean) = json(
         """{"personMaySignAgain":$again,"lineManagerMayCounterSign":${!again},"mayExport":${!again},"mayGenerateInvoice":${!again},"rebuildSnapshot":$again}""",
@@ -310,8 +314,9 @@ class OwnTimesheetSaverTest {
     @Test fun onlyThisPressesMomentAndDrawingAreItsOwn() = runTest {
         val at = Instant.ofEpochMilli(now)
         for (sheet in listOf(
-            """{"operativeSignedAt":"$at","operativeSignatureImageBase64":"b3RoZXI="}""",
-            """{"operativeSignedAt":"${at.plusMillis(1)}","operativeSignatureImageBase64":"bmV3"}""",
+            """{"operativeSignedAt":"$at","operativeSignedBookingsSignedAt":"$at","operativeSignatureImageBase64":"b3RoZXI="}""",
+            """{"operativeSignedAt":"$at","operativeSignedBookingsSignedAt":"${at.plusMillis(1)}","operativeSignatureImageBase64":"bmV3"}""",
+            """{"operativeSignedAt":"$at","operativeSignatureImageBase64":"bmV3"}""",
         )) {
             val r = rig(stored = json(sheet))
             assertEquals(sheet, SignOutcome.NotNow, r.saver.sign(session, request(), "bmV3"))

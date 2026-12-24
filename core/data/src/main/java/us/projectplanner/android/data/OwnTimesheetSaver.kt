@@ -244,8 +244,9 @@ class OwnTimesheetSaver(
         val sheet = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, session.timeZone, request.ownerUserIds, at)
             ?: noAnswer()
         val written = Step.Written((sheet["revision"] as? JsonPrimitive)?.intOrNull ?: 0)
-        // This press's own signature, saved by an earlier run whose answer was lost.
-        val storedAt = sheet.text("operativeSignedAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        // This press's own signature, saved by an earlier run whose answer was lost. `timesheetOwnerSignNext` writes the
+        // moment twice; the reader gives `operativeSignedAt` to the whole second only (known issue #577), this one exactly.
+        val storedAt = sheet.text("operativeSignedBookingsSignedAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         if (storedAt == at && sheet.text("operativeSignatureImageBase64") == signature) return written.also { runs.found = it }
         if (!(engine.timesheetPersonMaySign(sheet) ?: noAnswer())) return Step.Refused(prepared.draftRefused)
         val exportedAtStored = sheet["exportedAtStored"] as? JsonPrimitive ?: noAnswer()
