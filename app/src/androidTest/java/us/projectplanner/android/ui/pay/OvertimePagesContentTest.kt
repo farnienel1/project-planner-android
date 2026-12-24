@@ -84,7 +84,7 @@ class OvertimePagesContentTest {
     @Test fun theRequestsThatWaitOpenTheirOwnDays() {
         val opened = mutableListOf<String>()
         var shown by mutableStateOf(ranges)
-        rule.setContent { PayRangesContent(PageState.Ready(shown), "overtime", onBack = {}, onRange = { s, e -> opened += "$s..$e" }, waiting = waiting) }
+        rule.setContent { PayRangesContent(PageState.Ready(shown), "overtime", onBack = {}, onRange = { s, e -> opened += "$s..$e" }, waiting = PageState.Ready(waiting)) }
         rule.onNodeWithTag("pay.ranges.page").performScrollToNode(hasTestTag("overtime.waiting.r1"))
         rule.onNodeWithText("Overtime request · 1 Nov – 3 Dec").assertIsDisplayed()
         rule.onNodeWithText("2 line(s)").assertIsDisplayed()
@@ -92,6 +92,22 @@ class OvertimePagesContentTest {
         assertEquals(listOf("2026-11-01..2026-12-03"), opened)
         shown = ranges.copy(paye = false)
         rule.onNodeWithTag("overtime.waiting.r1").assertDoesNotExist()
+    }
+
+    /** No answer about the waiting requests is not "none": the page says so, and the payruns still open. */
+    @Test fun noAnswerAboutTheWaitingRequestsSaysSo() {
+        var waitingNow by mutableStateOf<PageState<List<OvertimeWaiting>>>(PageState.RulesUnavailable)
+        var asked = 0
+        rule.setContent { PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }, waiting = waitingNow, onRetryWaiting = { asked++ }) }
+        rule.onNodeWithTag("pay.ranges.page").performScrollToNode(hasTestTag("overtime.waiting.rulesUnavailable"))
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithText("Waiting for approval", ignoreCase = true).assertIsDisplayed()
+        rule.onNodeWithTag("overtime.waiting.retry").performClick()
+        assertEquals(1, asked)
+        rule.onNodeWithTag("overtime.range.current").assertHasClickAction()
+        waitingNow = PageState.Ready(emptyList())
+        rule.onNodeWithTag("overtime.waiting.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithText("Waiting for approval", ignoreCase = true).assertDoesNotExist()
     }
 
     /** iOS `OvertimeTile` (OvertimeViews.swift:113–147) has no icon and no initials: every row of the pages is words only. */
@@ -104,7 +120,7 @@ class OvertimePagesContentTest {
                 0 -> OvertimeHubContent(PageState.Ready(OvertimeHub(true, true, null, "Overtime", "My overtime", "Users' overtime")), {}, {}, {})
                 1 -> OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = {})
                 2 -> OvertimePersonContent(PageState.Ready(ranges), null, onBack = {}, onKind = {})
-                3 -> PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }, waiting = waiting)
+                3 -> PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }, waiting = PageState.Ready(waiting))
                 else -> PastPayrunsContent(PageState.Ready(past), "overtime", onBack = {}, onRange = { _, _ -> }, reports = { words ->
                     overtimeReportItems(PageState.Ready(SavedReports(listOf(report))), words, busy = false, shareFailed = false) {}
                 })
@@ -139,7 +155,7 @@ class OvertimePagesContentTest {
         var page by mutableStateOf(0)
         rule.showUnderEachCondition(content = {
             if (page == 0) OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = {})
-            else PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }, waiting = waiting)
+            else PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }, waiting = PageState.Ready(waiting))
         }) {
             page = 0
             rule.waitForIdle()
