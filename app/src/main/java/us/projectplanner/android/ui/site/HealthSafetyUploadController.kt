@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.HEALTH_SAFETY_UPLOAD_KIND
@@ -29,6 +30,9 @@ import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.uploadAllowedHint
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.util.Locale
 import java.util.UUID
@@ -160,6 +164,33 @@ class HealthSafetyUploadController(
     /** Not while a cancelled page's save is still ending: its end belongs to that page only. */
     fun open(kind: HsUploadKind) {
         if (_form.value == null && !_saving.value) _form.value = HsUploadForm(kind, newId())
+    }
+
+    /** The form as the page keeps it for when Android closes the app (known issue #810): its file by where the copy is. */
+    @Serializable
+    private data class Filled(
+        val kind: HsUploadKind,
+        val id: String,
+        val title: String,
+        val trade: String?,
+        val category: String,
+        val issuableToClient: Boolean,
+        val purpose: String,
+        val reviewDay: String?,
+        val file: FilledFile?,
+    )
+
+    /** What is in the form, for `KeepFilledForm`; null while none is open, and while it is saved. */
+    fun filled(): String? = _form.value?.takeIf { !_saving.value }?.run {
+        Filled(kind, id, title, trade, category, issuableToClient, purpose, reviewDay, file?.let(FilledFile::of)).asFilled()
+    }
+
+    /** [filled] back after Android closed the app, with the id it had: a save whose answer was lost adds nothing twice. An open form stays. */
+    fun reopen(filled: String) {
+        if (_form.value != null || _saving.value) return
+        _form.value = readFilled<Filled>(filled)?.run {
+            HsUploadForm(kind, id, title, trade, category, issuableToClient, purpose, reviewDay, file?.source())
+        }
     }
 
     fun edit(change: (HsUploadForm) -> HsUploadForm) {
