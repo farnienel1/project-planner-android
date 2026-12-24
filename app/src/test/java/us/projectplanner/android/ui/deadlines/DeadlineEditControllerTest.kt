@@ -605,7 +605,7 @@ class DeadlineEditControllerTest {
             runCurrent()
             assertEquals(said, c.alert.value)
             assertEquals("the form opened since stays, and is free", "NEW-1" to false, c.form.value!!.let { it.id to it.busy })
-            assertEquals("a save never confirmed is looked up", if (answer is DeadlineSave.Unconfirmed) 1 else 0, editing.settled - settled)
+            assertEquals("a press never confirmed is looked up once the save has answered", 1, editing.settled - settled)
             c.dismissAlert()
             c.closeForm()
         }

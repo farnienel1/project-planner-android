@@ -484,6 +484,7 @@ class DeadlineEditController(
         // Closed before the file went: nothing is sent, as when it is closed while the file is going up.
         if (formsClosed != mine) {
             dropFile(ui)
+            editing.settleUnconfirmed()
             return null
         }
         blocked?.let { tell(it, ::saveForm); return null }
@@ -694,13 +695,12 @@ class DeadlineEditController(
 
     /**
      * A save answered once its page had closed. What did not go through still says so, with nothing to repeat. One never
-     * confirmed is looked up now, and says to reload and check: a new form is another deadline, so "try again" could add it twice.
+     * confirmed says to reload and check: a new form is another deadline, so "try again" could add it twice. Nobody presses
+     * again now, so it, and any press before it, is looked up as [closeForm] does.
      */
     private fun tellClosed(result: DeadlineSave) {
-        if (result is DeadlineSave.Unconfirmed) {
-            editing.settleUnconfirmed()
-            _alert.value = DeadlineAlert.Overtaken
-        } else tell(result, ::dismissAlert)
+        editing.settleUnconfirmed()
+        if (result is DeadlineSave.Unconfirmed) _alert.value = DeadlineAlert.Overtaken else tell(result, ::dismissAlert)
     }
 
     fun dismissAlert() {
