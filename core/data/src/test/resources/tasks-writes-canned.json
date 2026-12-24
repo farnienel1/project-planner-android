@@ -1123,6 +1123,19 @@
    "answer": {}
   },
   {
+   "function": "taskFormErrors",
+   "args": [
+    {
+     "title": "Fix gate",
+     "locationId": "J1",
+     "assigneeCount": 1,
+     "dueDate": "2026-12-12",
+     "checklistCount": 2
+    }
+   ],
+   "answer": {}
+  },
+  {
    "function": "taskEditStatus",
    "args": [
     "To Do",
