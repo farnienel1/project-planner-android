@@ -1,183 +1,200 @@
 # Google Play Data safety answers (Android)
 
-**Written:** 11 Dec 2026, wave 8 slice 4 (`docs/reports/WAVE8_PLAN.md`, "Data safety" and O5). **Code read:** Android `main` 47fba36. **Cross-checked with:** iOS `Project Planner/PrivacyInfo.xcprivacy` (iOS e08f711) and web `lib/legal/processors.ts` (web d0cb6ea). Read only; nothing was changed in either repo.
+**Corrected:** 24 Dec 2026, against the code at batch 11 (9763be2c), iOS cd9b924 and web c6b7e82 (both read only). First written 11 Dec (wave 8 slice 4).
 
-**Owner decision:** Q118 is answered "as recommended" (owner, 11 Dec: "carry on working"). So we declare the iPhone's list, plus files and documents, financial info, device ids, and diagnostics once P8 ships. Nothing is shared and nothing is used for ads or tracking. P146 asks the iPhone to add diagnostics and financial info to its own list.
+**How to use this page:** O5 in `docs/release/RELEASE_GUIDE.md` tells you where to click. This page tells you what to answer, in the order Play Console asks. The app collects the data below to do its job; nothing is sold, shared, or used for ads or tracking.
 
-**How to use this page:** O5 in `docs/release/RELEASE_GUIDE.md` tells you where to click. This page tells you what to answer. Every answer gives its evidence and a tag: [Certain] means the code shows it, [Likely] means the code shows it but how Play counts it is our reading of Play's definitions, and [Guessing] means we can't see it in our code. The [Guessing] answers are collected at the end.
+**Already agreed:** the list for Q118 on 11 Dec (the iPhone's list, plus files, financial info, device ids and diagnostics). The app has grown since, so three more types are answered "Collected": Emails, App interactions and Other info. Section 6 gives the reason for each.
 
-**This page is final only after** P8 (diagnostics), P144 (the public deletion page and what deletion keeps) and P146 (one shared list for both stores) land. Each of those changes one answer below, and the answer says which.
+**Tags:** [Certain] means the code shows it. [Likely] means the code shows it, but how Play counts it is our reading of Google's definitions. [Guessing] means we can't see it.
+
+**Where the evidence is.** Paths are shortened: `ui/…` and `crash/…` are in `app/src/main/java/us/projectplanner/android/`, and `data/…` is `core/data/src/main/java/us/projectplanner/android/data/…`. The number after the colon is the line. Where a row says there is none of something, the app's code was searched for it on 24 Dec 2026 and nothing was found.
 
 ## 1. Data collection and security (the first page of the form)
 
 | # | Play's question | Answer | Evidence | Tag |
 |---|---|---|---|---|
-| 1.1 | Does your app collect or share any of the required user data types? | **Yes** | Sign-in with email and password (`core/data/.../AuthRepository.kt` :60); writes to Firestore through `FirestoreWriter`; uploads to Firebase Storage (`core/data/.../StorageUpload.kt` :155) | [Certain] |
-| 1.2 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Firebase Auth, Firestore, Storage and Messaging talk to Google over HTTPS. The app's own calls are HTTPS too: account deletion (`core/data/.../FirebaseAccountDeletionBackend.kt` :101) and bank holidays (`core/data/.../BankHolidays.kt` :89). Clear-text traffic is never switched on in the app (only in the test manifest, `core/data/src/androidTest/AndroidManifest.xml` :8), and with `targetSdk = 37` (`app/build.gradle.kts` :59) Android blocks it by default | [Certain] |
-| 1.3 | Which account creation methods does your app support? | **Username and password**, and **Other** ("an invitation from your company"), as the plan's O5 step 2 says. **But check Play's wording first:** the answer may be "My app does not allow users to create an account" | The Android app only signs in (`AuthRepository.kt` :60) and resets passwords (:72). It has no sign-up and no invite acceptance (no `createUserWithEmailAndPassword` in `app/src/main` or `core/data/src/main`): accounts start from a company's invitation on the web. This answer also decides whether Play asks for a deletion URL (1.4) | [Guessing] which choice Play expects for an app that only signs in |
-| 1.4 | Delete account URL | **The P144 page**, once web has built it. [Likely] Play's deletion URL must name the app, show the steps to ask for deletion, and say what data is deleted and what is kept, and for how long. The privacy policy (`https://www.projectplanner.us/privacy`) only says to email, so it probably doesn't meet that. Fill the form in once P144 is live, if Play lets internal testing start without it ([Guessing]: check Play's help first); otherwise use the privacy page and expect a refusal (Q122). `/api/account/delete` is an API the apps call, not a page, so it is never the deletion URL | In the app: Settings › Delete my account (`app/.../ui/settings/DeleteMyAccountScreen.kt`, calling web's `/api/account/delete`, `FirebaseAccountDeletionBackend.kt` :101). On the web: deletion is inside signed-in Settings only, and the privacy policy says to email (web `lib/legal/customerLegalPack.ts` :409). | [Certain] for in-app; [Likely] for what Play wants from the URL |
-| 1.5 | Do you provide a way for users to request that some or all of their data is deleted, without deleting their account? | **No** (recommended until P144's statement says otherwise) | People can clear their own phone number and VAT / UTR numbers (`core/data/.../OwnAccountWriter.kt` :91, :129, "Blank values clear"), but there is no request process for other data. Answering Yes promises one. | [Guessing] |
-| 1.6 | Does your app use an advertising ID? (App content › Advertising ID, a separate form) | **No** | No ad or analytics library in `gradle/libs.versions.toml`; slice 1's manifest check fails the build if `com.google.android.gms.permission.AD_ID` appears, and it is absent from the merged release manifest | [Certain] |
+| 1.1 | Does your app collect or share any of the required user data types? | **Yes** | Sign-in with email and password (`data/AuthRepository.kt:72`); saves to our database (`data/write/FirestoreWriter.kt:255`); uploads (`data/FirebaseObjectStore.kt:25`) | [Certain] |
+| 1.2 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Firebase uses HTTPS. So do the app's own calls: account deletion (`data/FirebaseAccountDeletionBackend.kt:131`), email (`data/MaterialRequestEmail.kt:191`, `data/TimesheetExportEmail.kt:103`, `data/FirebaseInviteEmailSender.kt:62`), password reset (`data/PasswordResetSender.kt:115`) and bank holidays (`data/BankHolidays.kt:90`). Android blocks anything else for this app (`targetSdk = 37`, `app/build.gradle.kts:64`), and `scripts/check-release-manifest.sh` fails a release that turns that off | [Certain] |
+| 1.3 | Which account creation methods does your app support? | **My app does not allow users to create an account.** If Play then asks whether people can sign in with accounts created outside the app: **Yes** | The app only signs in (`data/AuthRepository.kt:72`) and resets passwords (`data/PasswordResetSender.kt:115`). It has no sign-up and no link to one (sign-in's only links are privacy and terms, `ui/auth/SignInScreen.kt:106`, :107). Accounts start on the website. Google counts account creation as making an account in the app, or being sent from the app to a page that makes one | [Certain] for the app; [Likely] for Play's choice |
+| 1.4 | Delete account URL (if Play shows the box) | **`https://projectplanner.us/account/delete`** | The page is live (opened 24 Dec 2026). It names Project Planner, gives the steps, an email address for people who can't sign in, what is deleted, and what is kept and for how long (web `lib/legal/accountDeletionPage.ts:18`). In the app: Settings, Delete my account (`ui/settings/DeleteMyAccountScreen.kt:217`) | [Certain] |
+| 1.5 | Do you provide a way for users to request that some or all of their data is deleted, without deleting their account? (optional) | **No** | People can clear their own phone number (`data/OwnAccountWriter.kt:120`) and VAT and UTR numbers (:167), but the public page offers only whole-account deletion. Answering Yes promises a request process we don't have | [Likely] |
+| 1.6 | Does your app use an advertising ID? (App content, Advertising ID: a separate form) | **No** | No ad or analytics library (`gradle/libs.versions.toml:63` to :66 are the only Google services besides sign-in, database and files). `scripts/check-release-manifest.sh` fails a release that holds the advertising ID permission | [Certain] |
 
 ## 2. Data types, one by one
 
-For every type marked **Collected**, answer the follow-up questions the same way unless the row says otherwise:
+For every type marked **Collected**, Play asks the same follow-up questions. Answer them like this unless the row says otherwise:
 
-- **Collected:** yes. **Shared:** no. Our only recipients are Google Firebase (our processor) and the web app's own server, and Play does not count a service provider that processes data for us as "sharing" [Likely, Play's definition of sharing]. Web lists the same processors (`lib/legal/processors.ts` :19–33).
-- **Processed ephemerally:** no. It is stored in Firestore or Storage. [Certain]
-- **Required or optional:** as the row says.
-- **Purpose:** **App functionality** only. Not Analytics, not Advertising, not Personalisation, not Fraud prevention. (Plan O5 step 3: "App functionality" only, even for diagnostics.)
+- **Collected or shared?** Collected only. Our suppliers (Google Firebase, and the email service behind our own server) handle data for us, which Google does not call sharing. Things a person sends themselves, such as an order email to a wholesaler, are not sharing either [Likely, Google's help page on this form].
+- **Processed ephemerally?** No.
+- **Required or can users choose?** As the row says.
+- **Why?** Tick **App functionality** only. Not analytics, not advertising, not personalisation. For Name, Email address and User IDs, also tick **Account management** if Play offers it [Likely: Google's help page asks for it where data is used to sign in].
 
-Each row also says whether it matches the iPhone's privacy manifest. The iPhone declares six types, all linked to the person, none for tracking, all for app functionality: Name, Email address, Phone number, Photos or videos, User ID and Other user content (`PrivacyInfo.xcprivacy` :11–82).
+"iPhone" says whether the iPhone's privacy list declares the same type (`PrivacyInfo.xcprivacy`: Name :13, Email :25, Phone :37, Photos or videos :49, User ID :61, Other user content :73).
 
 ### Location
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Approximate location | **Not collected** | No location permission: the only permissions in our manifests are `POST_NOTIFICATIONS` (`app/src/main/AndroidManifest.xml` :8) and `ACCESS_NETWORK_STATE` (`core/data/src/main/AndroidManifest.xml` :5). No `LocationManager` or fused-location call in `app/src/main` or `core/data/src/main` (grep). | [Certain] | Yes (iOS declares no location) |
-| Precise location | **Collected, optional, App functionality** (until P92 or a HEIC refusal lands; then **Not collected**) | A **HEIC / HEIF** photo is uploaded with whatever location tags it carries. `stripPhotoLocation` returns `NotRewritable` for any type other than JPEG, PNG or WebP (`app/.../ui/pay/claims/PhotoLocation.kt` :50) and leaves the file as it is (:11–15); the callers refuse only `Failed` (for example `ui/subcontractors/SubcontractorDocumentsController.kt` :128). A HEIC can be picked through claims "Add file" (`image/*`, `ui/pay/ClaimsScreens.kt` :579), the Insurance & accreditations picker (`image/heic`, `image/heif`, `ui/compliance/InsuranceAccreditationsScreen.kt` :319) and the sub contractor documents picker (`image/*`, `ui/subcontractors/SubcontractorDocumentsSection.kt` :207). JPEG, PNG and WebP have every EXIF `GPS…` tag removed, or are refused (`PhotoLocation.kt` :45–59), in claims (`ui/pay/PayViewModel.kt` :103), site audits (`ui/site/PersonalSiteAuditCreateScreens.kt` :118), Insurance & accreditations (`InsuranceAccreditationsScreen.kt` :149) and sub contractor documents. The app never asks for, reads or uses the phone's location. A job's map pin is a business address, and the site audit's "location" box (`PersonalSiteAuditCreateScreens.kt` :297) is text the person types, counted under user content | [Certain] that a HEIC keeps its tags; [Likely] that Play counts location inside an uploaded photo | **No.** iOS and web redraw every photo, which drops the location, and iOS declares no location. Known issues #71 (3), #75 (8), #76 (1); P92 |
+| Approximate location | **Not collected** | The app has no location permission (the only ones it asks for: `app/src/main/AndroidManifest.xml:8`, :11, `core/data/src/main/AndroidManifest.xml:5`) and never reads the phone's location | [Certain] | Same |
+| Precise location | **Collected, optional** | Only through photos. A photo can carry the place it was taken. The app removes that from JPEG, PNG and WebP photos, but not from **HEIC** photos, which it uploads as they are (`ui/pay/claims/PhotoLocation.kt:50`, types :22). This can happen in: Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:149`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:77`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:114`), site audits (`ui/site/SiteAuditCreateScreens.kt:155`), Health & Safety files (`ui/site/HealthSafetyScreen.kt:294`) and sub contractor documents (`ui/subcontractors/SubcontractorDocumentsController.kt:130`). It can't happen with claim photos (`ui/pay/claims/ClaimEvidencePhotoDrawing.kt:52`), the profile photo (`ui/profile/ProfilePhotoJpeg.kt:57`), certificates (`ui/qualifications/CertificatePick.kt:47`) or the company logo (`ui/orgsettings/OrgSettingsEditController.kt:363`): those are redrawn, which drops the location | [Certain] that a HEIC keeps it; [Likely] that Play counts it | **Different:** not declared; the iPhone redraws photos |
 
-**Why "Collected" for now** [Likely]: Play asks what data leaves the phone, not what the app uses. A HEIC photo with GPS tags sends the place it was taken. Once P92 (photos redrawn as on iOS) or a HEIC refusal on Android lands, change this to **Not collected** in its own PR.
+When every photo is redrawn (P92), Precise location becomes **Not collected**, in its own PR.
 
 ### Personal info
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Name | **Collected, required** | Names are shown and stored on bookings, claims and reports. For example, a claim stores the person's roster name or email (known issue #71 (1)). Accounts carry the name the company entered. | [Certain] | Yes (`PrivacyInfo.xcprivacy` :13) |
-| Email address | **Collected, required** | Sign-in (`AuthRepository.kt` :60), password reset (:72) and deletion's password check (`FirebaseAccountDeletionBackend.kt` :28, :95) | [Certain] | Yes (:25) |
-| User IDs | **Collected, required** | The Firebase Auth uid is on every write (`writeMetadataFields(uid, 'android')`, AGENTS.md "Rule 0") and in the user's own document path (`OwnAccountWriter.kt`) | [Certain] | Yes (:61) |
-| Address | **Not collected** | No home address is written. The addresses in the app belong to jobs and wholesalers, which are business details (`ui/materials/MaterialsViewModels.kt` :469; `ui/job/JobDetailScreen.kt` :361) | [Likely] | Yes (iOS declares none) |
-| Phone number | **Collected, optional** | My Profile's mobile number (`ui/profile/MyProfileScreen.kt` :177 → `OwnAccountWriter.saveMobileNumber`, :91, through `userProfileWriteFields`) | [Certain] | Yes (:37) |
-| Race and ethnicity, Political or religious beliefs, Sexual orientation | **Not collected** | No such field in the app | [Certain] | Yes |
-| Other info | **Not collected** | Qualifications and certificates are uploaded as documents (Files and docs, below). The terms say no dates of birth are collected (web `customerLegalPack.ts` :60) | [Likely] | Yes |
+| Name | **Collected, required** | People's names, including colleagues you invite (`data/AddUserData.kt:407`) | [Certain] | Same |
+| Email address | **Collected, required** | Sign-in (`data/AuthRepository.kt:72`), password reset, sent to the website (`data/PasswordResetSender.kt:115`), which sends the email; Firebase sends it only when the website says it can't (:55), a colleague's email in Add user (`data/AddUserData.kt:404`) and in their invitation (`data/FirebaseInviteEmailSender.kt:57`) | [Certain] | Same |
+| User IDs | **Collected, required** | The account's id is saved with every change (`data/write/FirestoreWriter.kt:225`) | [Certain] | Same |
+| Address | **Not collected** | No home address. The addresses in the app belong to jobs, companies and wholesalers | [Likely] | Same |
+| Phone number | **Collected, optional** | My Profile (`data/OwnAccountWriter.kt:120`), a colleague's number in Add user (`data/AddUserData.kt:413`), and the sender's number in a material email (`data/MaterialRequestEmail.kt:112`) | [Certain] | Same |
+| Race and ethnicity | **Not collected** | No such field | [Certain] | Same |
+| Political or religious beliefs | **Not collected** | No such field | [Certain] | Same |
+| Sexual orientation | **Not collected** | No such field | [Certain] | Same |
+| Other info | **Collected, optional** | Work details about a person: PAYE or self-employed (`data/AddUserData.kt:409`), trade (:420), line manager (:414), leave allowance and leave year (`data/LeaveEntitlementEdit.kt:72`); and a drawn signature on a timesheet (`data/OwnTimesheetSaver.kt:155`, `data/ManagerTimesheetSaver.kt:46`) or a toolbox talk (`data/ToolboxSigner.kt:171`). No date of birth, no national insurance number | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
 
 ### Financial info
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| User payment info | **Not collected** | No card or bank details. No Google Play Billing (`docs/ANDROID_DECISIONS.md` :12). Web's Stripe billing is web only (`processors.ts` :56–60) | [Certain] | Yes |
-| Purchase history | **Not collected** | No purchases in the app | [Certain] | Yes |
-| Credit score | **Not collected** | None | [Certain] | Yes |
-| Other financial info | **Collected, optional** | VAT and UTR numbers (`MyProfileScreen.kt` :197 → `OwnAccountWriter.saveBillingDetails`, :129, to `users/{uid}/private/taxIds`); PAYE price-work and expense claims with amounts (`core/data/.../PayeClaimEditor.kt` :106); a booking's overtime rate (`core/data/.../BookingEditor.kt` :237). Pay is shown only where `canViewPersonPay` allows | [Certain] that the app sends it; [Likely] that Play files it under "Other financial info" | **No.** The iOS manifest does not declare financial info, although iOS saves the same VAT / UTR fields. **P146** |
+| User payment info | **Not collected** | No card or bank details anywhere in the app | [Certain] | Same |
+| Purchase history | **Not collected** | Nothing is sold in the app | [Certain] | Same |
+| Credit score | **Not collected** | None | [Certain] | Same |
+| Other financial info | **Collected, optional** | Google's own example is a person's salary. A colleague's day rate in Add user (`data/AddUserData.kt:418`), VAT and UTR numbers (`data/OwnAccountWriter.kt:167`, `data/UserEditor.kt:279`), price work and expense claims (`data/PayeClaimEditor.kt:447`, :448), an overtime rate (`data/BookingEditor.kt:305`) and amounts on timesheets (`data/TimesheetEntryAmountEditor.kt:142`) | [Certain] | **Different:** not declared |
 
 ### Health and fitness
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Health info, Fitness info | **Not collected** | No health fields. No "sick" or "medical" leave type in `docs/RULEBOOK.md` or the app's code (grep) | [Certain] | Yes |
+| Health info | **Not collected** | No health field, and no sick leave type. "Health & Safety" in the app is site paperwork, not a person's health | [Certain] | Same |
+| Fitness info | **Not collected** | None | [Certain] | Same |
 
 ### Messages
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Emails | **Not collected** | The app never sends email. "Email" on a wholesaler opens the phone's mail app (`ui/materials/WholesalersScreens.kt` :282–288) | [Certain] | Yes |
-| SMS or MMS | **Not collected** | None. "Send via WhatsApp" hands text to WhatsApp, which the person sends themselves (`ui/materials/MaterialsScreens.kt` :102) | [Certain] | Yes |
-| Other in-app messages | **Not collected** | There is no chat. Notes and comments on audits, bookings and claims count as user content (below) | [Likely] | Yes |
+| Emails | **Collected, optional** | The app sends three emails through our own server when a person presses the button: a material quote or order, with who it goes to and the items (`data/MaterialRequestEmail.kt:119` to :123), a timesheet export with its PDFs attached (`data/TimesheetExportEmail.kt:65` to :78), and an invitation (`data/FirebaseInviteEmailSender.kt:53` to :58). The app never reads anyone's inbox. "Email" on a wholesaler only opens the phone's mail app (`ui/materials/WholesalersScreens.kt:431`) | [Certain] that they are sent; [Likely] that Play counts them | **Different:** not declared |
+| SMS or MMS | **Not collected** | None. "Send via WhatsApp" opens WhatsApp, and the person sends it there (`ui/materials/MaterialSendListScreens.kt:298`) | [Certain] | Same |
+| Other in-app messages | **Not collected** | There is no chat. Notes and comments are counted under Other user-generated content | [Likely] | Same |
 
 ### Photos and videos
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Photos | **Collected, optional** | Camera and photo picker for claim evidence (`ui/pay/ClaimsScreens.kt` :448, :490) and site audits (`ui/site/PersonalSiteAuditCreateScreens.kt` :178, :212); photos picked as documents for Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt` :262, :319) and sub contractor documents (`ui/subcontractors/SubcontractorDocumentsSection.kt` :197, :207). Uploaded through `StorageUpload.upload` (:155) after the location is removed from JPEG, PNG and WebP (a HEIC keeps it: see Location). No camera permission is needed: the phone's camera app takes the picture | [Certain] | Yes (:49). The plan also named the profile photo: Android only **shows** it (`MyProfileScreen.kt` :344), it never uploads one |
-| Videos | **Not collected** | The pickers ask for images only (`PickVisualMedia.ImageOnly`, `ClaimsScreens.kt` :575, `PersonalSiteAuditCreateScreens.kt` :231). The document pickers take PDFs and images only | [Certain] | iOS declares "Photos or videos" as one type; Play splits them |
+| Photos | **Collected, optional** | A person takes or picks each photo: profile photo (`ui/profile/MyProfileScreen.kt:522`, :528; uploaded at `data/ProfilePhotoSaver.kt:96`), claim evidence (`ui/pay/ClaimsScreens.kt:553`, :601; `data/ClaimEvidenceFiles.kt:47`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:138`, :168; `data/AttachmentUploader.kt:106`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:174`, :208; `data/PersonalSiteAuditEditor.kt:208`), site audits (`ui/site/SiteAuditCreateScreens.kt:243`, :276; `data/SiteAuditSender.kt:298`) and the company logo (`ui/orgsettings/OrgSettingsScreens.kt:412`; `data/OrganisationSettingsEditor.kt:1030`). The document buttons below take photos too. The app has no camera or photo library permission: the phone's own camera and picker hand over only what the person chose | [Certain] | Same |
+| Videos | **Not collected** | The photo picker offers images only (`ui/files/AttachmentIntake.kt:186`, `ui/site/SiteAuditCreateScreens.kt:285`) | [Certain] | Apple has one type for both |
 
 ### Audio files
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Voice or sound recordings, Music files, Other audio files | **Not collected** | No microphone permission, no audio picker | [Certain] | Yes |
+| Voice or sound recordings | **Not collected** | No microphone permission and no recording | [Certain] | Same |
+| Music files | **Not collected** | None | [Certain] | Same |
+| Other audio files | **Not collected** | None | [Certain] | Same |
 
 ### Files and docs
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Files and docs | **Collected, optional** | PDFs and documents: claim evidence files (`ClaimsScreens.kt` :491, :579), Insurance & accreditations (`InsuranceAccreditationsScreen.kt` :262, types :319), sub contractor Insurance and RAMS (`SubcontractorDocumentsSection.kt` :197, :207) | [Certain] that the app uploads them | **Differs in form, not in substance:** iOS has no separate type and counts these under "Other user content" [Likely]. **P146** |
+| Files and docs | **Collected, optional** | Files a person picks: claim evidence (`ui/pay/ClaimsScreens.kt:667`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:187`), Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:319`; `data/ComplianceEditor.kt:176`), certificates (`ui/qualifications/QualificationsEditorScreen.kt:196`; `data/QualificationsEditor.kt:184`), RAMS, Health & Safety documents and toolbox talks (`ui/site/HealthSafetyUploadScreens.kt:147`; `data/HealthSafetyUploads.kt:158`), sub contractor documents (`ui/subcontractors/SubcontractorDocumentsSection.kt:203`; `data/SubcontractorDocumentEditor.kt:161`). The app also stores a copy of each exported timesheet PDF (`data/TimesheetExporter.kt:685`) | [Certain] | Counted there under "Other user content" |
 
-### Calendar and Contacts
+### Calendar
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Calendar events | **Not collected** | No calendar permission or `CalendarContract` use. Calendar export is not built (plan Q125, P147) | [Certain] | iOS writes events to the phone's calendar on the phone only (EventKit, `processors.ts` :77–82), which is not collection |
-| Contacts | **Not collected** | No `ContactsContract` and no contacts permission (grep) | [Certain] | Yes |
+| Calendar events | **Not collected** | "Add this week to Calendar" goes the other way: the app makes a calendar file on the phone (`ui/schedule/WeekCalendarExport.kt:130`) and the person chooses which app gets it (:160). The app has no calendar permission, never reads the phone's calendar, and sends nothing to us | [Certain] | Same |
+
+### Contacts
+
+| Play type | Answer | Evidence | Tag | iPhone |
+|---|---|---|---|---|
+| Contacts | **Not collected** | No contacts permission. Names and emails of colleagues are typed in, not read from the phone (`data/AddUserData.kt:404`) | [Certain] | Same |
 
 ### App activity
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| App interactions | **Not collected** | Android has no analytics. Web records product usage events in the browser only, with consent (web `lib/analytics/trackEvent.ts`), and Android has no equivalent (grep for `productEvents`, `logEvent`: none). Web's own list says no analytics SDK is used (`processors.ts`, `PROCESSORS_NOT_USED`) | [Certain] | Yes |
-| In-app search history | **Not collected** | Search filters lists on the phone and nothing is sent | [Likely] | Yes |
-| Installed apps | **Not collected** | None | [Certain] | Yes |
-| Other user-generated content | **Collected, required** | Bookings, timesheets, overtime, leave, claims, site audits, the material catalogue, notes and notices to colleagues, all written to Firestore through `FirestoreWriter` (wave 1 onwards). Using the app at all means writing some of it | [Certain] | Yes ("Other user content", :73) |
-| Other actions | **Not collected** | None | [Likely] | Yes |
+| App interactions | **Collected, required** | "Last active". The app saves the time a person last had it open: when it starts, at sign-in, on return, and about every 15 minutes while it is open (`data/LastSeenHeartbeat.kt:119`, started at `ProjectPlannerApp.kt:86`). Their company sees it on the person's page (`ui/people/EditUserScreen.kt:345`). It can't be switched off. The app records no screens, taps or page views, and has no analytics library | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
+| In-app search history | **Not collected** | Searches are not saved | [Likely] | Same |
+| Installed apps | **Not collected** | None | [Certain] | Same |
+| Other user-generated content | **Collected, required** | Bookings, timesheets, leave, claims, audits, tasks, variations, material lists, notes and comments (`data/write/FirestoreWriter.kt:255`), and a report about a file with its details (`data/FileReporter.kt:147`) | [Certain] | Same |
+| Other actions | **Not collected** | None | [Likely] | Same |
 
 ### Web browsing
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Web browsing history | **Not collected** | Links (privacy, terms, Play Store, Google Maps) open in the phone's browser or app (`ui/auth/SignInScreen.kt` :96–97, `ui/job/JobDetailScreen.kt` :414) | [Certain] | Yes |
+| Web browsing history | **Not collected** | Links open in the phone's browser or another app (`ui/auth/SignInScreen.kt:106`, `ui/gates/GateScreens.kt:140`) | [Certain] | Same |
 
 ### App info and performance
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Crash logs | **Collected, not shared, required**, not linked to the user's identity; purpose **App functionality** | Firebase Crashlytics (owner's choice, 23 Dec 2026), release builds only (`app/build.gradle.kts`, `crashlyticsCollection`; `scripts/check-release-manifest.sh` checks it is on). A report holds the error's class names and stack trace (no message: `CrashReportScrub`), the device model, Android version, app version and a random install id. No user id, email or name is set. People can't turn it off in the app | [Certain] | **Differs:** iOS sends its own reports (`Project Planner/Core/ClientErrorReporter.swift` :5) but does not declare them. **P146** |
-| Diagnostics | **Collected, not shared, required**, not linked to the user's identity; purpose **App functionality** | Crashlytics records each crash's state with it (free memory and disk, orientation, whether the app was in front) | [Likely] that Play counts this as Diagnostics | Same as above, **P146** |
-| Other app performance data | **Not collected** | None | [Certain] | Yes |
+| Crash logs | **Collected, required** | Firebase Crashlytics, in release builds only (`app/build.gradle.kts:93`; off everywhere else, :72, :106; read at `app/src/main/AndroidManifest.xml:26`). A report holds the kind of error and where in the code it happened, the phone's model, the Android and app versions, and a random install number. The error's own message is removed first, because it could hold a name or an amount (`crash/CrashReportScrub.kt:17`, installed at `ProjectPlannerApp.kt:59`). The app adds no name, email or account id. People can't switch it off | [Certain] | **Different:** the iPhone sends its own error reports (`Project Planner/Core/ClientErrorReporter.swift:5`) but does not declare them |
+| Diagnostics | **Collected, required** | The same library (`app/build.gradle.kts:153`) adds the phone's state at the moment of the crash, such as free memory and whether the app was open | [Likely] | **Different:** not declared |
+| Other app performance data | **Not collected** | None | [Certain] | Same |
 
-**Now (Crashlytics):** tick Crash logs and Diagnostics as **Collected, not shared, required** (people can't turn them off, as on iOS) [Likely], purpose **App functionality** (you may add Analytics, but we suggest not). Data is not linked to the user's identity: no user id is sent.
+**You switch Crashlytics on yourself** in the Firebase console (O8 in `docs/release/RELEASE_GUIDE.md`). Answer as above even before you do: the signed app is built to send the reports either way [Likely].
 
 ### Device or other IDs
 
-| Play type | Answer | Evidence | Tag | Same as iOS? |
+| Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Device or other IDs | **Collected, required** (recommended, Q118) | The Firebase Messaging library is in the app (`app/build.gradle.kts` :60). On first launch, Google's libraries create a Firebase installation id and a push token and send them to Google, even though the app doesn't save the token yet (P41, slice 5; no `onNewToken` in our code). App Check sends a Play Integrity check in release builds (`app/src/release/.../AppCheckSetup.kt` :9). No advertising id and no `ANDROID_ID` read (grep). Purpose: App functionality (push delivery, App Check) | [Likely] that the libraries send these ids from the first build; [Guessing] that Play counts them before P41 stores the token | **No.** The iOS manifest declares no device id. **P146** |
+| Device or other IDs | **Collected, required** | The **push token**, the address Google uses to send this phone a notification. The app gets it (`ui/push/PushTokenDevice.kt:43`), saves it to the person's record at sign-in and whenever it changes (`ui/push/PushTokenService.kt:25`, `data/push/PushTokenRegistrar.kt:231`), and takes it off again at sign-out (:253). Google's libraries also make an install id. App Check asks Google whether the app is genuine (`app/src/release/java/us/projectplanner/android/AppCheckSetup.kt:9`). No advertising id, serial number or Android ID is read | [Certain] | **Different:** not declared |
 
 ## 3. Permissions the form is answered from
 
-The Data safety answers above rely on the app asking for no location, camera, microphone, contacts, calendar or storage permission.
+The app asks for no location, camera, microphone, contacts, calendar or storage permission. If Play's form warns about one, stop and tell me.
 
 | Permission | From | Why | Tag |
 |---|---|---|---|
-| `POST_NOTIFICATIONS` | `app/src/main/AndroidManifest.xml` :8 | Showing pushes on Android 13 and later, asked once signed in (`ui/push/PushTaps.kt` :191–195) | [Certain] |
-| `RECEIVE_BOOT_COMPLETED` | `app/src/main/AndroidManifest.xml` | The phone's own reminders are set again after a restart (A77); no data type on this form, nothing leaves the phone | [Certain] |
-| `ACCESS_NETWORK_STATE` | `core/data/src/main/AndroidManifest.xml` :5 | The offline banner and queue (wave 1 slice 2) | [Certain] |
+| `POST_NOTIFICATIONS` | `app/src/main/AndroidManifest.xml:8` | Showing notifications. The only one the phone asks the person about, once they are signed in (`ui/push/PushTaps.kt:201`) | [Certain] |
+| `RECEIVE_BOOT_COMPLETED` | `app/src/main/AndroidManifest.xml:11` | The phone's own reminders are set again after a restart. Nothing leaves the phone | [Certain] |
+| `ACCESS_NETWORK_STATE` | `core/data/src/main/AndroidManifest.xml:5` | Knowing when the phone is offline | [Certain] |
 | `INTERNET` | Firebase libraries | Every network call | [Certain] |
-| `WAKE_LOCK`, `com.google.android.c2dm.permission.RECEIVE` | Firebase Messaging | Receiving pushes | [Certain] (merged release manifest, slice 1 CI) |
-| `USE_BIOMETRIC`, `USE_FINGERPRINT` | androidx.biometric | App lock (A6) | [Certain] (merged release manifest, slice 1 CI) |
-| `us.projectplanner.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core | The app's own receivers only | [Certain] (merged release manifest, slice 1 CI) |
-| `com.google.android.providers.gsf.permission.READ_GSERVICES` | Firebase Auth's reCAPTCHA library (`recaptcha` 18.6.1) | Sign-in bot check; reads Google services settings, no data type on this form (known issue #80) | [Certain] that it is there; [Likely] that it changes no answer |
+| `WAKE_LOCK`, `com.google.android.c2dm.permission.RECEIVE` | Firebase Messaging | Receiving notifications | [Certain] |
+| `USE_BIOMETRIC`, `USE_FINGERPRINT` | androidx.biometric | App lock. The fingerprint or face never leaves the phone | [Certain] |
+| `us.projectplanner.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core | The app's own messages to itself | [Certain] |
+| `com.google.android.providers.gsf.permission.READ_GSERVICES` | Firebase sign-in's robot check | Reads Google's settings on the phone. No data type on this form (known issue #80) | [Likely] that it changes no answer |
 
-Slice 1's `scripts/check-release-manifest.sh` keeps this list (in `docs/release/RELEASE_GUIDE.md`) and fails on anything else, and on `com.google.android.gms.permission.AD_ID`, which is absent. [Certain]
+`scripts/check-release-manifest.sh` checks every release against this list and fails on anything else.
 
-Backups are off: `android:allowBackup="false"` (`AndroidManifest.xml` :12), and every domain is excluded from cloud backup and device transfer (`app/src/main/res/xml/data_extraction_rules.xml`). Nothing leaves the phone through Android's backup. [Certain]
+Backups are off, so nothing leaves the phone through Android's backup (`app/src/main/AndroidManifest.xml:15`, `app/src/main/res/xml/data_extraction_rules.xml:4`). [Certain]
 
-## 4. Where Android differs from iOS (all under P146)
+## 4. Where Android differs from the iPhone (all under P146)
 
-| Type | Android (this page) | iOS `PrivacyInfo.xcprivacy` | Why |
-|---|---|---|---|
-| Location › Precise location | Declared (optional) until P92 or a HEIC refusal | Not declared | Android uploads HEIC photos as picked, with their location tags; iOS redraws them (known issue #71 (3), P92) |
-| Financial info › Other financial info | Declared | Not declared | Both apps save VAT / UTR numbers and pay data. iOS should add it (P146, iOS part) |
-| Crash logs / Diagnostics | Declared (Firebase Crashlytics, release builds) | Not declared | iOS already sends `clientErrors` (`ClientErrorReporter.swift`). iOS should add it (P146) |
-| Device or other IDs | Declared | Not declared | The push token and installation id. Apple's list has "Device ID" too; P146 asks web to settle one shared list |
-| Files and docs | Declared separately | Inside "Other user content" | Play has a separate type for it; Apple has none |
-| Photos vs videos | Photos only | "Photos or videos" (one type) | Play splits them; neither app takes videos |
+P146 asks web for one list of what the apps collect, so both stores are answered from the same page. It is still open. Until it lands, this page is Android's copy, and Android declares more than the iPhone does:
 
-P146 asks web to keep one list of what the apps collect, so that this page and the iOS manifest are both checked against it. Until then, this page is Android's copy. When P146 lands, it is redone from web's list in its own PR.
+| Type | Why Android declares it | What the iPhone should do (for an iPhone session) |
+|---|---|---|
+| Precise location | HEIC photos keep their location | Nothing: it redraws photos |
+| Other info | Work details and signatures | Check: it saves the same |
+| Other financial info | Pay, VAT and UTR, claims | Add it: it saves the same |
+| Emails | Order, export and invitation emails | Check: it sends the same |
+| App interactions | "Last active" | Check: it saves the same |
+| Crash logs, Diagnostics | Crashlytics | Add it: it sends its own error reports |
+| Device or other IDs | The push token | Add it: it saves one too |
 
-## 5. Cross-check with web's processors list
+## 5. Cross-check with the website's list of suppliers
 
-Web's `lib/legal/processors.ts` is the list our terms page shows. It doesn't name Android yet (P145):
+The website's page (`https://projectplanner.us/processors`, web `lib/legal/processors.ts`) now names Android for sign-in, database and files (:24), notifications (:38) and App Check (:45). Two lines need a web session [Certain]:
 
-- Firebase Auth, Firestore, Storage: "Web and iOS" (:24). Android uses all three.
-- FCM: "iOS only" (:38). Android uses it too.
-- App Check: "Web" (:45). Android uses it with Play Integrity, and iOS with App Attest.
-- One service Android calls is not on web's list: `date.nager.at` for bank holidays (`BankHolidays.kt` :89). It receives only a country and a year, no personal data, so it is not a data type on this form. [Likely] It is a question for P145's list, not for Play.
+1. It still says the list "does not include … Crashlytics" (:101). Android now uses it, so the page should name it **before** the app is on Play.
+2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:90`). That service gets only a country and a year, so it changes no answer here.
 
-None of these change a Play answer. They only change who web's page says processes the data. [Certain]
+## 6. Added since Q118, and two things to look for on the day
 
-## 6. Answers marked [Guessing]
+Added, because of what the app does now:
 
-1. **1.3** Account creation: "Username and password" plus "Other", or "My app does not allow users to create an account" (Android only signs in). Check Play's wording; it decides whether a deletion URL is needed.
-2. **1.4** Whether Play lets internal testing start before the Data safety form has a deletion URL. Check Play's help.
-3. **1.5** Deleting some data without deleting the account: we recommend "No" until P144 (b) says what can be deleted on request.
-4. **Device or other IDs before P41:** whether Play counts the installation id and push token that Google's libraries make before our app saves the token. We recommend declaring it anyway (Q118). Declaring a type we don't strictly need to is safe; leaving out one we do need is not.
+1. **Emails:** a material order, a timesheet export and an invitation go through our own server, with names, addresses and what they contain.
+2. **App interactions:** the app saves when a person last used it, and their company sees that as "Last active".
+3. **Other info:** employment type, trade, line manager, leave allowance and a drawn signature are about a person, and fit no other line.
+
+On the day:
+
+1. **Account creation (1.3):** Google words its choices its own way. Pick the one that says people can't create an account in the app. If it still asks for a deletion link, give the one in 1.4.
+2. **Deleting some data (1.5):** "No". Our page offers deletion of the whole account, not parts of it.
+
+Google's own pages used, read 24 Dec 2026: `https://support.google.com/googleplay/android-developer/answer/10787469` (this form), `https://support.google.com/googleplay/android-developer/answer/13327111` (deletion), `https://firebase.google.com/docs/android/play-data-disclosure` (what Firebase collects).
