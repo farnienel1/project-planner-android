@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,11 +35,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.qualifications.LibraryUi
 import us.projectplanner.android.ui.qualifications.QualificationPickerContent
 import us.projectplanner.android.ui.qualifications.QualificationPickerUi
+import us.projectplanner.android.ui.settings.DeleteAccountForm
+import us.projectplanner.android.ui.settings.DeleteMyAccountContent
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
 
@@ -51,7 +56,7 @@ import us.projectplanner.android.ui.tabs.MainTabs
 class KeyboardRoomTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun showWithTheKeyboardUp(content: @Composable (phoneHeight: Dp) -> Unit) = rule.setContent {
+    private fun showWithTheKeyboardUp(phone: Modifier = Modifier.fillMaxSize(), content: @Composable (phoneHeight: Dp) -> Unit) = rule.setContent {
         val insets = with(LocalDensity.current) {
             WindowInsetsCompat.Builder()
                 .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION.roundToPx()))
@@ -60,7 +65,7 @@ class KeyboardRoomTest {
                 .build()
         }
         DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
-            BoxWithConstraints(Modifier.fillMaxSize().testTag("phone")) { content(maxHeight) }
+            BoxWithConstraints(phone.testTag("phone")) { content(maxHeight) }
         }
     }
 
@@ -123,6 +128,26 @@ class KeyboardRoomTest {
         val ui = QualificationPickerUi(PageState.Ready(LibraryUi(0, emptyList(), "", false, emptyList())), emptySet(), "")
         showWithTheKeyboardUp { QualificationPickerContent(ui, onSearch = {}, onChip = {}, onToggle = {}, onDone = {}) }
         assertEquals(keyboardTop.value, bottomOf("qualificationPicker.page").value, 1f)
+    }
+
+    /**
+     * A gate's Delete my account (no company, a lapsed or deactivated one, the terms) is drawn outside [PageHost], so it
+     * makes the room itself: "Type DELETE", the password and the button all come above the keyboard on a small phone.
+     */
+    @Test fun aGatesDeleteMyAccountCanBeBroughtAboveTheKeyboard() {
+        val form = DeleteAccountForm().withStart(DeletionStart.Delete)
+        showWithTheKeyboardUp(Modifier.size(SmallPhoneSize)) { DeleteMyAccountContent(form, blocked = null, onBack = {}, closeButton = true) }
+        listOf("confirmation", "password", "submit").forEach { name ->
+            val tag = "deleteMyAccount.$name"
+            rule.onNodeWithTag("deleteMyAccount.page").performScrollToNode(hasTestTag(tag))
+            assertTrue("$name ends at ${bottomOf(tag)}, the keyboard starts at $keyboardTop", bottomOf(tag) <= keyboardTop + 1.dp)
+        }
+    }
+
+    /** The same page from Settings is inside [PageHost]: the keyboard's room is made once, not twice. */
+    @Test fun settingsDeleteMyAccountMakesTheRoomOnce() {
+        openPage { DeleteMyAccountContent(DeleteAccountForm().withStart(DeletionStart.Delete), blocked = null, onBack = {}) }
+        assertEquals(keyboardTop.value, bottomOf("deleteMyAccount.page").value, 1f)
     }
 
     @Composable
