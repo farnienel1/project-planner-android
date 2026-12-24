@@ -149,7 +149,7 @@ class WeeklyReportViewModel @Inject constructor(
         engine = engine,
         lists = WeeklyReportLists(sources, shared.listener, session.organizationId),
         reads = reads,
-        holidays = { organization, years -> shared.bankHolidays.watch(flowOf(organization), flowOf(years)) },
+        holidays = shared.bankHolidays,
         platformConfig = shared.platformConfigSnapshots,
         session = session,
         needDays = { shared.need(NEEDED_DAYS, it) },
@@ -164,7 +164,7 @@ class WeeklyReportViewModel @Inject constructor(
 
     /** The finished report was put away (iOS closes its sheet). */
     fun reportClosed() {
-        generation.value?.clear()
+        generation.value?.close()
     }
 
     fun pick(range: QuickRange) {

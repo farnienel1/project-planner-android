@@ -3,7 +3,10 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportTimesheetRead
@@ -27,6 +30,28 @@ internal suspend fun readTimesheetsOf(reads: UserDeleteReads, organizationId: St
         failedPersonIds = people.filter { person -> person.userIds.any { answers[it] == null } }.map { it.personId },
     )
 }
+
+/**
+ * [people] as `weeklyReportUnreadNames` and `weeklyReportUnreadNotice` take them (web `loadWeeklyReportInputs`): each with
+ * their stored timesheets, read once from the server, or null, and whether the server refused those too.
+ */
+internal suspend fun readUnreadPeople(reads: UserDeleteReads, organizationId: String, people: List<UnreadPerson>): List<JsonObject> = coroutineScope {
+    people.map { person ->
+        async {
+            val sheets = reads.query("organizations/$organizationId/settings", equals = listOf("userId" to person.id))
+            JsonObject(mapOf(
+                "id" to JsonPrimitive(person.id),
+                "refused" to JsonPrimitive(person.refused),
+                "timesheets" to (sheets.found()?.let(::storedSheets) ?: JsonNull),
+                "timesheetsRefused" to JsonPrimitive((sheets as? ServerRead.Failed)?.refused == true),
+            ))
+        }
+    }.awaitAll()
+}
+
+/** Stored timesheets as the rules take them: `{ id, data }`. */
+internal fun storedSheets(documents: List<StoredDocument>) =
+    JsonArray(documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
 
 /** The whole collection from the server, or null when it could not be read. */
 internal suspend fun UserDeleteReads.collection(organizationId: String, name: String): List<StoredDocument>? =

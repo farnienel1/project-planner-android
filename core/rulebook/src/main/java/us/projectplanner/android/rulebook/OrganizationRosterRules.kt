@@ -110,13 +110,21 @@ suspend fun RulebookEngine.organizationMemberActive(
 suspend fun RulebookEngine.memberNamesCollection(): String? = textConstant("MEMBER_NAMES_COLLECTION")?.ifBlank { null }
 
 /**
- * [people] (`parseUserDocument` rows) with this company's own names laid over them: `parseMemberNameDocuments([entries])`,
- * then `applyMemberNames(people, names)`. A person with no entry keeps the name on their users document. Null: no answer.
+ * `parseMemberNameDocuments([entries])`: this company's own names by lower-case users id, for the rules that take
+ * `memberNames`. Null: no answer. iOS: `CanonicalBusinessEngine.parseMemberNames`.
+ */
+suspend fun RulebookEngine.parseMemberNames(entries: List<StoredDocument>): JsonObject? {
+    val stored = JsonArray(entries.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    return call("parseMemberNameDocuments", JsonArray(listOf(stored))).valueOrNull() as? JsonObject
+}
+
+/**
+ * [people] (`parseUserDocument` rows) with this company's own names laid over them: [parseMemberNames], then
+ * `applyMemberNames(people, names)`. A person with no entry keeps the name on their users document. Null: no answer.
  * iOS: `CanonicalBusinessEngine.parseMemberNames` and `memberNamesFor` (`MemberNameOverlay.apply`).
  */
 suspend fun RulebookEngine.withMemberNames(people: List<JsonObject>, entries: List<StoredDocument>): List<JsonObject>? {
-    val stored = JsonArray(entries.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
-    val names = call("parseMemberNameDocuments", JsonArray(listOf(stored))).valueOrNull() as? JsonObject ?: return null
+    val names = parseMemberNames(entries) ?: return null
     val named = call("applyMemberNames", JsonArray(listOf(JsonArray(people), names))).valueOrNull() as? JsonArray ?: return null
     return named.map { it as? JsonObject ?: return null }.takeIf { it.size == people.size }
 }

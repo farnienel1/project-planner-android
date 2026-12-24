@@ -202,10 +202,11 @@ suspend fun RulebookEngine.weeklyReportTimesheetInputs(input: JsonObject): Weekl
 data class ReportReadsCheck(val ready: Boolean, val failedNames: List<String>, val message: String?)
 
 /**
- * `reportReadsCheck({ timesheetsFailedNames, payRateHistoryFailed, clashApprovalsFailed, payrunRecordsFailed,
- * bookingsFailed })`: the Weekly report and the Payrun Snapshot are built only from complete reads. A read that answered
- * "nothing" did not fail. [bookingsFailed] (1.166.0): the bookings or jobs are only this phone's own copy. iOS has no
- * wrapper yet: `WeeklyReportView.buildExportSections` checks its own reads.
+ * `reportReadsCheck({ bookingsFailed, leaveFailed, bankHolidaysFailed, payRateHistoryFailed, clashApprovalsFailed,
+ * payrunRecordsFailed, payFailedNames, timesheetsFailedNames })`: the Weekly report and the Payrun Snapshot are built only
+ * from complete reads. A read that answered "nothing" did not fail. [bookingsFailed] (1.166.0): the bookings or jobs are
+ * only this phone's own copy. [payFailedNames] (1.176.0): `weeklyReportUnreadNames`. iOS: `ReportReads.check`
+ * (`Core/ReportReads.swift`, as its hand-off v1.176.0 names it).
  */
 suspend fun RulebookEngine.reportReadsCheck(
     timesheetsFailedNames: List<String> = emptyList(),
@@ -213,6 +214,9 @@ suspend fun RulebookEngine.reportReadsCheck(
     clashApprovalsFailed: Boolean = false,
     payrunRecordsFailed: Boolean = false,
     bookingsFailed: Boolean = false,
+    leaveFailed: Boolean = false,
+    bankHolidaysFailed: Boolean = false,
+    payFailedNames: List<String> = emptyList(),
 ): ReportReadsCheck? {
     val input = JsonObject(mapOf(
         "timesheetsFailedNames" to JsonArray(timesheetsFailedNames.map(::JsonPrimitive)),
@@ -220,6 +224,9 @@ suspend fun RulebookEngine.reportReadsCheck(
         "clashApprovalsFailed" to JsonPrimitive(clashApprovalsFailed),
         "payrunRecordsFailed" to JsonPrimitive(payrunRecordsFailed),
         "bookingsFailed" to JsonPrimitive(bookingsFailed),
+        "leaveFailed" to JsonPrimitive(leaveFailed),
+        "bankHolidaysFailed" to JsonPrimitive(bankHolidaysFailed),
+        "payFailedNames" to JsonArray(payFailedNames.map(::JsonPrimitive)),
     ))
     val row = call("reportReadsCheck", args(input)).valueOrNull() as? JsonObject ?: return null
     val ready = row["ready"].boolOf() ?: return null
@@ -227,6 +234,28 @@ suspend fun RulebookEngine.reportReadsCheck(
     if (!ready && message == null) return null
     return ReportReadsCheck(ready, (row["failedNames"] as? JsonArray)?.map { it.textOf() ?: return null } ?: return null, message)
 }
+
+/**
+ * `weeklyReportUnreadNames(input)` (§7, 1.176.0): the people of the company who could not be read, have something in the
+ * period, and may be had by asking again. They go to [reportReadsCheck] as `payFailedNames`. Null: no answer. iOS has no
+ * wrapper yet (its hand-off v1.176.0), nor for [weeklyReportUnreadNotice].
+ *
+ * @param input `{ unread, users, operatives, formerPeople, memberNames, bookings, managerSiteBookings, leave, range,
+ *   timeZone }` (web `WeeklyReportUnreadInput`), `unread` as `{ id, refused, timesheets, timesheetsRefused }`.
+ */
+suspend fun RulebookEngine.weeklyReportUnreadNames(input: JsonObject): List<String>? =
+    (call("weeklyReportUnreadNames", args(input)).valueOrNull() as? JsonArray)?.map { it.textOf() ?: return null }
+
+/**
+ * `weeklyReportUnreadNotice(input)` (§7, 1.176.0), over the same [input]: the line about the people the server refuses, for
+ * the page and for `weeklyReportFigures`' `unreadNotice`, or `Answered(null)` when there is nobody to name. Null: no answer.
+ */
+suspend fun RulebookEngine.weeklyReportUnreadNotice(input: JsonObject): Answered<String>? =
+    when (val answer = call("weeklyReportUnreadNotice", args(input)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> answer.textOf()?.let { Answered(it) }
+    }
 
 /**
  * `reportPayCheck({ organizationStatus: "failed", people: [] })` (1.143.0, P93): why a page built from pay shows nothing,

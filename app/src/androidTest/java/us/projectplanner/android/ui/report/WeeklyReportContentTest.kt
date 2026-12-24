@@ -214,6 +214,32 @@ class WeeklyReportContentTest {
         assertEquals(PhoneCondition.entries.size, generated)
     }
 
+    private val unread = "The details of Jo Lee and Christopher Featherstonehaugh could not be read, so their pay is not in this report. Their hours are listed as \"Unknown\"."
+
+    /** RULEBOOK §7: a report made without somebody the server refuses says so where Generate's messages are, with no Try again. */
+    @Test fun whoIsNotInTheReportIsSaidOnThePage() {
+        var step by mutableStateOf<ReportGenerate>(ReportGenerate.Made(ReportFiles(made("excel"), made("pdf")), unread))
+        rule.setContent { page(step)() }
+        toGenerate()
+        rule.onNodeWithTag("report.generate.notice", useUnmergedTree = true).assertTextEquals(unread)
+        rule.onNodeWithText("Try again").assertDoesNotExist()
+        // The files closed: it stays, and Generate Report makes another.
+        step = ReportGenerate.Closed(unread)
+        rule.onNodeWithTag("report.generate.notice", useUnmergedTree = true).assertTextEquals(unread)
+        rule.onNodeWithText("Generate Report").performClick()
+        assertEquals(1, generated)
+        // Nobody missing: no line.
+        step = ReportGenerate.Made(ReportFiles(made("excel"), made("pdf")))
+        rule.onNodeWithTag("report.generate.notice", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun whoIsNotInTheReportFitsEveryPhone() = rule.showUnderEachCondition(content = page(ReportGenerate.Closed(unread))) {
+        toGenerate()
+        rule.onNodeWithTag("report.generate").assertUsable()
+        rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.generate.notice"))
+        rule.onNodeWithTag("report.generate.notice", useUnmergedTree = true).assertTextNotCut()
+    }
+
     private fun made(name: String) = ReportFile.Made(File(name), "type/$name", failed = "The $name file is gone.")
     private val shared = mutableListOf<ReportFile.Made>()
 
