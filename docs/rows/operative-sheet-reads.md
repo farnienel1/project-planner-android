@@ -10,4 +10,4 @@
 
 ## docs/ANDROID_PARITY_CHECKLIST.md
 
-| P721 (new, A27 / A65, known issue #722) | **Which ids a person's own bookings may be asked for under, once `enforcedReads` is on.** `bookingIdsForAccount` lists a second people record on the same email when the app passes it: the iPhone and Android do, web does not. The security rules refuse that id unless the person's own users document lists it, and one refused id refuses the whole read. One answer for every app (`docs/reports/WEB_PROMPT_P721.md`) | Schedule, timesheets |
+| P721 (new, A27 / A65, known issue #722) | **Which ids a person's own bookings may be asked for under, once `enforcedReads` is on.** The security rules refuse a second people record on the same email unless the person's own users document lists it, so all three apps leave it out, and its bookings are missing from the timesheet they sign with nothing said. One refused id still refuses the whole read (an Operatives row whose email has a space beside it). One answer for every app (`docs/reports/WEB_PROMPT_P721.md`) | Schedule, timesheets |

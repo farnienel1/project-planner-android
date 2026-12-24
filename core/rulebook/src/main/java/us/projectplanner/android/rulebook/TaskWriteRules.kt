@@ -203,3 +203,46 @@ suspend fun RulebookEngine.jobTaskLimitError(jobId: String, tasks: List<JsonObje
 
 /** `JOB_TASK_LIMIT`: how many tasks a project or small works may hold (500). */
 suspend fun RulebookEngine.jobTaskLimit(): Int? = constant("JOB_TASK_LIMIT").valueOrNull().twInt()
+
+// MARK: - Who is told
+
+/**
+ * `taskCreatedNotices({ task, actor, roster, operatives, managers })` (P239): "New Task Assigned", one row per assignee's
+ * account, never the person who created it: `{ id, title, message, dayKey, relatedId, recipientUserId }`. [task] is the task
+ * as saved with its `id`; [actor] and [roster] are `users` rows, [operatives] and [managers] the rows it is assigned to.
+ * iOS words and addresses it in `NotificationService.notifyTaskCreated`.
+ */
+suspend fun RulebookEngine.taskCreatedNotices(
+    task: JsonObject,
+    actor: JsonObject,
+    roster: List<JsonObject>,
+    operatives: List<JsonObject>,
+    managers: List<JsonObject>,
+): List<JsonObject>? =
+    noticeRows(call("taskCreatedNotices", twArgs(JsonObject(mapOf(
+        "task" to JsonObject(task.filterKeys { it in CREATED_TASK_FIELDS }),
+        "actor" to actor,
+        "roster" to JsonArray(roster),
+        "operatives" to JsonArray(operatives),
+        "managers" to JsonArray(managers),
+    )))).valueOrNull())
+
+/**
+ * `taskCompletedNotices({ task, actor, actorName, roster })` (P239): "Task Completed" for the task's creator, never the
+ * person who completed it. The name is the task's stored `completedBy`, else [actor]'s. Rows as [taskCreatedNotices].
+ * iOS: `NotificationService.notifyTaskCompleted`.
+ */
+suspend fun RulebookEngine.taskCompletedNotices(task: JsonObject, actor: JsonObject, roster: List<JsonObject>): List<JsonObject>? =
+    noticeRows(call("taskCompletedNotices", twArgs(JsonObject(mapOf(
+        "task" to JsonObject(task.filterKeys { it in COMPLETED_TASK_FIELDS }),
+        "actor" to actor,
+        "actorName" to actor,
+        "roster" to JsonArray(roster),
+    )))).valueOrNull())
+
+private val CREATED_TASK_FIELDS = setOf(
+    "id", "title", "createdBy", "createdByUserId", "assignedOperativeId", "assignedOperativeIds", "assignedManagerId", "assignedManagerIds",
+)
+private val COMPLETED_TASK_FIELDS = setOf("id", "title", "createdBy", "createdByUserId", "completedBy")
+
+private fun noticeRows(value: JsonElement?): List<JsonObject>? = (value as? JsonArray)?.map { it as? JsonObject ?: return null }

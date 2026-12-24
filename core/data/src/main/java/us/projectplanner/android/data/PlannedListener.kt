@@ -41,6 +41,12 @@ data class PlannedRows(
     val serverAnswered: Boolean = !fromCache,
     /** The server's rules refused a single document's listener (PERMISSION_DENIED), so its rows are what it held before. */
     val refused: Boolean = false,
+    /**
+     * Some source had a server answer and its last snapshot is the phone's saved copy again: the signal went. Never a
+     * source still waiting for its first answer or being retried, nor this phone's own unconfirmed write
+     * ([pendingWrites]), which turns [fromCache] on as well.
+     */
+    val signalLost: Boolean = false,
 )
 
 /**

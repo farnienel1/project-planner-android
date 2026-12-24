@@ -88,6 +88,8 @@ sealed interface Live {
          * only has the default, which that unsent change does turn off.
          */
         val serverAnswered: Boolean = !fromCache,
+        /** [PlannedRows.signalLost], for the lists made by `read` (the booking lists among them); false on any other. */
+        val signalLost: Boolean = false,
     ) : Live
 }
 
@@ -198,7 +200,7 @@ class OrganizationData(
                 parse = parse,
             ) { rows, items ->
                 if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
-                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered)
+                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered, signalLost = rows.signalLost)
             }
             .distinctUntilChanged()
     }

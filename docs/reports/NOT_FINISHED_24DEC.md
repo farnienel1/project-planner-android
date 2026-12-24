@@ -90,6 +90,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
 - Adding or changing a sub contractor and its operatives: use the iPhone or web app (76, 630).
 - Sending a failed set-up email again: use the iPhone or web app (151).
+- Edit user for somebody whose main company is another one: an admin of their main company changes them there; Android doesn't open it (734).
 
 ## Company settings
 - The time of the material cut-off: use the iPhone or web app (73).
@@ -105,12 +106,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Still visible but not working
 **On the screen, and nothing explains it**
-1. Payrun Snapshot: a timesheet whose bookings changed after signing still says "Signed" (70).
-2. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
-3. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
+1. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
 
 **Works, but somebody is not told, and the screen doesn't say so**
-4. A new or finished task: the people on it get no notice (154).
-5. A material added to a job: its managers get no notice (240).
-6. A decision on leave: the person is told, their other line managers are not (203).
-7. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+2. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
+3. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
