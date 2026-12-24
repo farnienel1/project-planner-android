@@ -1,22 +1,30 @@
 package us.projectplanner.android.ui.report
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.ComplianceData
 import us.projectplanner.android.data.ReportRange
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.WeeklyReportData
+import us.projectplanner.android.data.WeeklyReportGenerator
+import us.projectplanner.android.data.WeeklyReportLists
 import us.projectplanner.android.data.WeeklyReportState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
@@ -24,6 +32,7 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.schedule.PageVisit
 import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.io.File
 import javax.inject.Inject
 
 /** Which quick range is picked, if any. */
@@ -46,13 +55,19 @@ sealed interface WeeklyReportUi {
         val offline: Boolean,
         /** `PAYRUN_SNAPSHOT_LABEL` for the Payrun card's row; null until the rulebook answered (the screen's own words then, as iOS's fallback). */
         val payrunLabel: String? = null,
+        /** Where Generate Report stands for [selected]. */
+        val generate: ReportGenerate = ReportGenerate.Idle,
     ) : WeeklyReportUi
 }
 
-/** The Weekly report's launch page, read only: quick ranges and a custom range. Generating the files comes later. */
+/** The Weekly report's page: quick ranges, a custom range, and Generate Report ([ReportGeneration]). Writes nothing. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngine) : ViewModel() {
+class WeeklyReportViewModel @Inject constructor(
+    private val engine: RulebookEngine,
+    private val reads: UserDeleteReads,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
     private val gate = MutableStateFlow(Gate.Asking)
@@ -60,6 +75,7 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
     private val quick = MutableStateFlow(QuickRange.ThisWeek)
     private val custom = MutableStateFlow<ReportRange?>(null)
     private val payrunLabel = MutableStateFlow<String?>(null)
+    private val generation = MutableStateFlow<ReportGeneration?>(null)
     private val visits = PageVisit(viewModelScope)
 
     /** The visit shown; the screen shows Loading until its own visit has started. */
@@ -74,6 +90,10 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
                 Gate.Open -> p.data?.ranges()?.map { present(it, p.quick, p.custom, p.payrunLabel) } ?: flowOf(WeeklyReportUi.Loading)
             }
         }
+        .combine(generation.flatMapLatest { it?.state ?: flowOf(null) }) { ui, run ->
+            // Only the chosen range's report: one for another range (after midnight, "this week") never shows.
+            if (ui is WeeklyReportUi.Ready && run != null && run.isFor(ui.selected)) ui.copy(generate = run.step) else ui
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WeeklyReportUi.Loading)
 
     private data class Pick(val gate: Gate, val data: WeeklyReportData?, val quick: QuickRange, val custom: ReportRange?, val payrunLabel: String?)
@@ -86,6 +106,7 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
             quick.value = QuickRange.ThisWeek
             custom.value = null
             payrunLabel.value = null
+            generation.value = null
         }
         if (!started) return
         val scope = visits.scope
@@ -95,14 +116,40 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
                 gate.value = Gate.Locked
                 return@launch
             }
-            data.value = WeeklyReportData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope))
+            val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
+            data.value = WeeklyReportData(engine, sources)
+            generation.value = ReportGeneration(scope, generator(session, shared, sources)::generate, CacheWeeklyReportFiles { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
             gate.value = Gate.Open
             payrunLabel.value = engine.textConstant("PAYRUN_SNAPSHOT_LABEL")
         }
     }
 
+    private fun generator(session: Session, shared: SessionDataViewModel, sources: ScheduleSources) = WeeklyReportGenerator(
+        engine = engine,
+        lists = WeeklyReportLists(sources, shared.listener, session.organizationId),
+        reads = reads,
+        holidays = { organization, years -> shared.bankHolidays.watch(flowOf(organization), flowOf(years)) },
+        platformConfig = shared.platformConfigSnapshots,
+        session = session,
+        needDays = { shared.need(NEEDED_DAYS, it) },
+        waitMs = { if (shared.isOnline.first()) ONLINE_WAIT_MS else ComplianceData.OFFLINE_WAIT_MS },
+    )
+
+    /** Generate Report (and Try again) for the chosen range. Not permitted any more: the page closes. */
+    fun generate() {
+        val range = (ui.value as? WeeklyReportUi.Ready)?.selected ?: return
+        generation.value?.start(range) { gate.value = Gate.Locked }
+    }
+
+    /** The finished report was put away (iOS closes its sheet). */
+    fun reportClosed() {
+        generation.value?.clear()
+    }
+
     fun pick(range: QuickRange) {
-        if (range != QuickRange.Custom) quick.value = range
+        if (range == QuickRange.Custom) return
+        generation.value?.clear()
+        quick.value = range
     }
 
     /** A custom range from the date pickers (organisation day keys); the text is the rulebook's. */
@@ -115,12 +162,18 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
                 gate.value = Gate.Unanswered
                 return@launch
             }
+            generation.value?.clear()
             custom.value = ReportRange(start, end, text)
             quick.value = QuickRange.Custom
         }
     }
 
     companion object {
+        private const val NEEDED_DAYS = "weeklyReport"
+
+        /** How long each list the report needs may take from the server while the phone is online. */
+        private const val ONLINE_WAIT_MS = 30_000L
+
         /**
          * The custom range as iOS `WeeklyReportView` keeps it: a start after the end moves the end to the start (the end
          * picker only offers days on or after the start). Day keys (`YYYY-MM-DD`) compare as text.

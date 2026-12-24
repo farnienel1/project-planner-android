@@ -488,17 +488,7 @@ class PayData(
         )
         val currency = if (organizationLoaded) engine.resolveOrganizationCurrency(organization) ?: return unavailable else null
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
-        val roles = engine.taskViewerRoles(users.items) ?: return unavailable
-        val selfSigned = selfSigned(users.items, organization) ?: return unavailable
-        val roster = engine.rosterPeople(users.items)?.people ?: return unavailable
-        val sameEmail = roster.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
-        val members = users.items.mapIndexed { i, row ->
-            JsonObject(row + mapOf(
-                "role" to roles[i],
-                "timesheetSelfSigned" to JsonPrimitive(selfSigned[i]),
-                "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
-            ))
-        }
+        val members = engine.payMembers(users.items, orgId, organization) ?: return unavailable
         val ids = (viewer.viewer.viewer["ids"] as? JsonArray) ?: JsonArray(emptyList())
         val timesheetViewer = JsonObject(mapOf(
             "id" to JsonPrimitive(session.uid),
@@ -514,9 +504,8 @@ class PayData(
         )
     }
 
-    /** `timesheetSelfSigned` for each of [people], the organisation's creator counted as its Super Admin ([withOrganizationSuperAdmins]). */
     private suspend fun selfSigned(people: List<JsonObject>, organization: JsonObject): List<Boolean>? =
-        engine.withOrganizationSuperAdmins(people, orgId, organization.text("creatorUserId"))?.let { engine.timesheetSelfSignedAll(it) }
+        engine.selfSignedIn(people, orgId, organization)
 
     internal fun name(row: JsonObject?, fallback: String = ""): String =
         listOf("displayName", "name", "email").firstNotNullOfOrNull { row?.text(it)?.takeIf(String::isNotBlank) } ?: fallback
@@ -1298,4 +1287,23 @@ class PayData(
                 )
             }
     }.distinctUntilChanged()
+}
+
+/** `timesheetSelfSigned` for each of [people], the organisation's creator counted as its Super Admin ([withOrganizationSuperAdmins]). */
+internal suspend fun RulebookEngine.selfSignedIn(people: List<JsonObject>, organizationId: String, organization: JsonObject): List<Boolean>? =
+    withOrganizationSuperAdmins(people, organizationId, organization.text("creatorUserId"))?.let { timesheetSelfSignedAll(it) }
+
+/** [PayData.Base.members] of [users]: each with their `StaffAccountRole`, `timesheetSelfSigned` ([selfSignedIn]) and `sameEmailUserIds`. Null: no answer. */
+internal suspend fun RulebookEngine.payMembers(users: List<JsonObject>, organizationId: String, organization: JsonObject): List<JsonObject>? {
+    val roles = taskViewerRoles(users) ?: return null
+    val selfSigned = selfSignedIn(users, organizationId, organization) ?: return null
+    val roster = rosterPeople(users)?.people ?: return null
+    val sameEmail = roster.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
+    return users.mapIndexed { i, row ->
+        JsonObject(row + mapOf(
+            "role" to roles[i],
+            "timesheetSelfSigned" to JsonPrimitive(selfSigned[i]),
+            "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
+        ))
+    }
 }

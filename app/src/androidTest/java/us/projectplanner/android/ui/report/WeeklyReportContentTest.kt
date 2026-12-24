@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.report
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +17,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ReportRange
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class WeeklyReportContentTest {
@@ -43,12 +52,105 @@ class WeeklyReportContentTest {
         assertEquals(listOf(QuickRange.LastWeek, QuickRange.Invoicing), picks)
     }
 
-    @Test fun generatingSaysItComesLater() {
-        show()
-        rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.generate"))
-        rule.onNodeWithTag("report.generate").performClick()
-        rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.generateLater"))
-        rule.onNodeWithTag("report.generateLater").assertIsDisplayed()
+    private var generated = 0
+    private fun page(step: ReportGenerate): @Composable () -> Unit = {
+        WeeklyReportContent(
+            WeeklyReportUi.Ready(thisWeek, lastWeek, invoicing, QuickRange.ThisWeek, thisWeek, false, generate = step),
+            onClose = {}, onPick = {}, onCustom = { _, _ -> }, onGenerate = { generated++ },
+        )
+    }
+
+    private fun toGenerate() = rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.generate"))
+
+    /** iOS `generateSection`: the chosen days, the button and what it makes. */
+    @Test fun generateReportAsksForTheChosenRange() {
+        rule.setContent(page(ReportGenerate.Idle))
+        toGenerate()
+        rule.onNodeWithTag("report.generate.range", useUnmergedTree = true).assertTextEquals("7 Dec 2026  →  13 Dec 2026")
+        rule.onNodeWithText("Generates Excel (.xlsx) and PDF files ready to share.").assertExists()
+        rule.onNodeWithText("Generate Report").performClick()
+        assertEquals(1, generated)
+    }
+
+    @Test fun whileItWorksItSaysSoAndCannotBeTappedAgain() {
+        rule.setContent(page(ReportGenerate.Working))
+        toGenerate()
+        rule.onNodeWithText("Generating Report…").assertExists()
+        rule.onNodeWithTag("report.generate").assertIsNotEnabled()
+    }
+
+    @Test fun noReportSaysWhyAndOffersTryAgain() {
+        rule.setContent(page(ReportGenerate.Stopped(refused)))
+        toGenerate()
+        rule.onNodeWithText(refused).assertExists()
+        rule.onNodeWithText("Try again").performClick()
+        assertEquals(1, generated)
+    }
+
+    @Test fun noRulesWhileGeneratingSaysSo() {
+        rule.setContent(page(ReportGenerate.RulesUnavailable))
+        toGenerate()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
+        rule.onNodeWithText("Try again").assertExists()
+    }
+
+    private val refused = "Could not load pay-rate history, approved clashes and timesheets for Jo Lee, Al Lee, so this report cannot be built yet. Try again."
+
+    @Test fun generatingStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = page(ReportGenerate.Stopped(refused))) {
+            toGenerate()
+            rule.onNodeWithTag("report.generate").assertUsable().performClick()
+            rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.generate.problem"))
+            rule.onNodeWithTag("report.generate.problem", useUnmergedTree = true).assertTextNotCut()
+        }
+        assertEquals(PhoneCondition.entries.size, generated)
+    }
+
+    private fun made(name: String) = ReportFile.Made(File(name), "type/$name", failed = "The $name file is gone.")
+    private val shared = mutableListOf<ReportFile.Made>()
+
+    /** iOS `reportGeneratedSuccessSheet`: the tick, and Share for each file. */
+    @Test fun aFinishedReportOffersBothFiles() {
+        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { shared += it; true }) }
+        rule.onNodeWithText("Report Generated Successfully").assertIsDisplayed()
+        rule.onNodeWithText("Your weekly report is ready to share.").assertIsDisplayed()
+        rule.onNodeWithTag("report.excel.share").performClick()
+        rule.onNodeWithTag("report.pdf.share").performClick()
+        assertEquals(listOf("excel", "pdf"), shared.map { it.file.name })
+    }
+
+    /** One file failed: it says why and has no Share; the other is still offered. */
+    @Test fun aFileThatFailedSaysWhy() {
+        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), ReportFile.Failed("The PDF could not be made.")), onShare = { true }) }
+        rule.onNodeWithText("The PDF could not be made.").assertIsDisplayed()
+        rule.onNodeWithTag("report.pdf.share").assertDoesNotExist()
+        rule.onNodeWithTag("report.excel.share").assertIsDisplayed()
+    }
+
+    @Test fun neitherFileMadeIsNotCalledASuccess() {
+        rule.setContent { ReportMadeContent(ReportFiles(ReportFile.Failed("No Excel."), ReportFile.Failed("No PDF.")), onShare = { true }) }
+        rule.onNodeWithText("Report Generated Successfully").assertDoesNotExist()
+        rule.onNodeWithText("No Excel.").assertIsDisplayed()
+        rule.onNodeWithText("No PDF.").assertIsDisplayed()
+    }
+
+    /** The phone cleared the copy (after an hour): Share says so instead of doing nothing. */
+    @Test fun aFileThatIsGoneSaysSoAtShare() {
+        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { false }) }
+        rule.onNodeWithTag("report.excel.share").performClick()
+        rule.onNodeWithText("The excel file is gone.").assertIsDisplayed()
+        rule.onNodeWithTag("report.excel.share").assertDoesNotExist()
+    }
+
+    @Test fun theFinishedReportStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            ReportMadeContent(ReportFiles(made("excel"), ReportFile.Failed("The PDF could not be made. Check your connection and try again.")), onShare = { shared += it; true })
+        }) {
+            rule.onNodeWithTag("report.excel.share").assertUsable().performClick()
+            rule.onNodeWithTag("report.pdf.problem").assertUsable()
+            rule.assertTextsNotCut("report.made")
+        }
+        assertEquals(PhoneCondition.entries.size, shared.size)
     }
 
     /** iOS `payrunSnapshotButton`: the PAYRUN card's row carries the rulebook's label and opens the Snapshot. */
