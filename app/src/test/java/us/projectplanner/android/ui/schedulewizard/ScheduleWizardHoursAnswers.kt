@@ -7,10 +7,10 @@ package us.projectplanner.android.ui.schedulewizard
  * real engine the same inputs on the emulator and expects these answers. Never change an answer without that test.
  */
 internal val SCHEDULE_WIZARD_HOURS_ANSWERS: Map<String, String> = mapOf(
-    """bookingWheelTimes ["07:30","16:00"]""" to """{"start":"07:30","end":"16:00","startMoved":false,"endMoved":false}""",
-    """bookingWheelTimes ["07:30","13:00"]""" to """{"start":"07:30","end":"13:00","startMoved":false,"endMoved":false}""",
-    """bookingWheelTimes ["07:00","16:00"]""" to """{"start":"07:00","end":"16:00","startMoved":false,"endMoved":false}""",
-    """bookingWheelTimes ["07:20","16:00"]""" to """{"start":"07:15","end":"16:00","startMoved":true,"endMoved":false}""",
+    """bookingWheelTimes ["07:30","16:00"]""" to """{"start":"07:30","end":"16:00","startMoved":false,"endMoved":false,"midnightFinish":false}""",
+    """bookingWheelTimes ["07:30","13:00"]""" to """{"start":"07:30","end":"13:00","startMoved":false,"endMoved":false,"midnightFinish":false}""",
+    """bookingWheelTimes ["07:00","16:00"]""" to """{"start":"07:00","end":"16:00","startMoved":false,"endMoved":false,"midnightFinish":false}""",
+    """bookingWheelTimes ["07:20","16:00"]""" to """{"start":"07:15","end":"16:00","startMoved":true,"endMoved":false,"midnightFinish":false}""",
     """bookingOnSiteHours ["07:30","16:00"]""" to """{"hours":8.5,"text":"8.5h on site"}""",
     """bookingOnSiteHours ["07:30","16:30"]""" to """{"hours":9,"text":"9h on site"}""",
     """bookingOnSiteHours ["07:00","16:00"]""" to """{"hours":9,"text":"9h on site"}""",
