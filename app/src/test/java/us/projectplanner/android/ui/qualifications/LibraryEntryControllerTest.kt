@@ -92,7 +92,8 @@ class LibraryEntryControllerTest {
         assertEquals(LibraryEntryUi(), c.ui.value)
     }
 
-    @Test fun deletingAsksFirstAndCannotBeCancelledWhileItIsSent() = runTest(StandardTestDispatcher()) {
+    /** iOS's Cancel is never greyed out, a delete's neither: the form closes and the delete carries on. */
+    @Test fun deletingAsksFirstAndCancelLeavesItRunning() = runTest(StandardTestDispatcher()) {
         val answer = CompletableDeferred<QualificationOutcome>()
         val c = controller(delete = { sent += it to "deleted"; answer.await() })
         c.edit(gold)
@@ -104,12 +105,32 @@ class LibraryEntryControllerTest {
         c.askDelete()
         c.delete()
         advanceUntilIdle()
-        c.cancel()
         assertEquals(true, c.ui.value?.deleting)
+        c.cancel()
+        assertNull(c.ui.value)
         answer.complete(QualificationOutcome.Saved)
         advanceUntilIdle()
         assertNull(c.ui.value)
+        assertNull(c.notSaved.value)
         assertEquals(listOf<Pair<String?, String>>("Q1" to "deleted"), sent)
+    }
+
+    /** A slow save does not hold the person in the form: it carries on, a form opened since is left alone, a late refusal says so. */
+    @Test fun cancelDuringASaveClosesTheFormAndALateFailureStillSaysSo() = runTest(StandardTestDispatcher()) {
+        val c = controller(outcome = QualificationOutcome.Refused("A qualification with this name already exists."))
+        c.add()
+        c.type("IPAF")
+        advanceUntilIdle()
+        c.save()
+        c.cancel()
+        assertNull(c.ui.value)
+        c.edit(gold)
+        advanceUntilIdle()
+        assertEquals(listOf<Pair<String?, String>>(null to "IPAF"), sent)
+        assertEquals("A qualification with this name already exists.", c.notSaved.value)
+        assertEquals(LibraryEntryUi(entry = gold, name = "ECS Gold Card"), c.ui.value)
+        c.dismissNotSaved()
+        assertNull(c.notSaved.value)
     }
 
     /** "Add" on the library page and in the picker: on, or off with the rulebook's words or that there were none. */

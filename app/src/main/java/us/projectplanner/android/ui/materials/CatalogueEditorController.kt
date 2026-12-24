@@ -9,10 +9,12 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -159,8 +161,11 @@ class CatalogueEditorController(
     private fun open(id: String?, input: CatalogueItemInput, fitNew: Boolean) {
         sheet++
         _editor.value = CatalogueEditorUi(id, input, opened = null, units = emptyList(), busy = true)
+        val mine = sheet
         scope.launch {
             val units = units()
+            // Cancelled, or another opened, while the units were read.
+            if (sheet != mine) return@launch
             val shown = if (fitNew && units != null) fit(input, units) else input
             _editor.value = CatalogueEditorUi(id, shown, opened = if (id != null) input else null, units = units)
             suggestCategories()
@@ -188,9 +193,11 @@ class CatalogueEditorController(
 
     fun selectMeasure(measure: String) = _editor.update { it?.copy(input = it.input.copy(contentMeasure = measure)) }
 
-    /** Cancel: closes the sheet, nothing saved. */
+    /**
+     * Cancel and back: closes the sheet, also while a save is on its way, which carries on (iOS's Cancel is never greyed
+     * out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so.
+     */
     fun cancel() {
-        if (_editor.value?.busy == true) return
         sheet++
         _editor.value = null
     }
@@ -211,8 +218,12 @@ class CatalogueEditorController(
         _editor.value = ui.copy(busy = true, contentError = null)
         val mine = sheet
         scope.launch {
-            val result = if (ui.editingId == null) editing.create(session, ui.input, catalogue.fromServer(), addAnyway)
-            else editing.update(session, ui.editingId, ui.input, ui.opened ?: ui.input)
+            // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
+            val result = withContext(NonCancellable) {
+                if (ui.editingId == null) editing.create(session, ui.input, catalogue.fromServer(), addAnyway)
+                else editing.update(session, ui.editingId, ui.input, ui.opened ?: ui.input)
+            }
+            if (sheet != mine) return@launch showClosedLate(result)
             _editor.update { it?.copy(busy = false) }
             showSave(result, mine)
         }
@@ -250,7 +261,8 @@ class CatalogueEditorController(
      * feedback either: the person has left the sheet, and iOS, whose sheet closes on Save, plays nothing later. There is
      * no sheet to retry from.
      */
-    private suspend fun showClosedLate(late: CatalogueSave) {
+    private suspend fun showClosedLate(answer: CatalogueSave) {
+        val late = if (answer is CatalogueSave.WaitingForServer) followServerAnswer(answer.confirmation) {} else answer
         // What to show after the refusal feedback; a late save returns before any.
         val show: suspend () -> Unit = when (late) {
             CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> return

@@ -221,7 +221,7 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
         body.performScrollToNode(hasTestTag("deadlineForm.close"))
         rule.onNodeWithTag("deadlineForm.close").performClick()
-        assertEquals("nothing closes the page while it saves", listOf("start false", "save"), events)
+        assertEquals("the cross works while it saves, as on iOS", listOf("start false", "save", "close"), events)
     }
 
     /** The iPhone's words, now that this phone sends the reminders too (A77, known issue #630). */

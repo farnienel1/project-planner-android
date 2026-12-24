@@ -25,11 +25,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.QualificationOutcome
 import us.projectplanner.android.rulebook.QualificationNameCheck
@@ -79,18 +81,37 @@ internal class LibraryEntryController(
     val ui: StateFlow<LibraryEntryUi?> = form.asStateFlow()
     private var checking: Job? = null
 
+    private val late = MutableStateFlow<String?>(null)
+    /** Why a save or delete did not go through once its form had closed: an alert over the page. */
+    val notSaved: StateFlow<String?> = late.asStateFlow()
+
+    /** Counts forms opened and closed, so a late answer changes only the form that asked. */
+    private var opened = 0
+
     fun add() {
+        opened++
         form.value = LibraryEntryUi()
     }
 
     fun edit(row: LibraryRowUi) {
+        opened++
         form.value = LibraryEntryUi(entry = row, name = row.name)
     }
 
-    /** The page is started again: the form goes with it, unless something is being sent. */
-    fun close() = form.update { it?.takeIf(LibraryEntryUi::busy) }
+    /**
+     * Cancel, back, or the page started again: the form closes, also while a save or delete is on its way, which carries on
+     * (iOS's Cancel is never greyed out). A late refusal still says so ([notSaved]).
+     */
+    fun close() {
+        opened++
+        form.value = null
+    }
 
     override fun cancel() = close()
+
+    fun dismissNotSaved() {
+        late.value = null
+    }
 
     override fun type(name: String) {
         val now = form.value?.takeUnless { it.busy } ?: return
@@ -108,11 +129,20 @@ internal class LibraryEntryController(
     override fun save() {
         val now = form.value?.takeIf { it.canSave && !it.busy } ?: return
         form.value = now.copy(saving = true, message = null)
+        val mine = opened
         scope.launch {
-            // Asked again: Save may be pressed before the last letter's answer came.
-            val check = nameCheck(now.name, now.entry?.key)
-            if (check?.canSave == false) form.value = now.copy(canSave = false)
-            else finish(if (check == null) QualificationOutcome.RulesUnavailable else saveEntry(now.entry?.key, now.name))
+            // Once started, the save finishes even if the form and its page close (Cancel, then Back) meanwhile.
+            val outcome = withContext(NonCancellable) {
+                // Asked again: Save may be pressed before the last letter's answer came.
+                val check = nameCheck(now.name, now.entry?.key)
+                when (check?.canSave) {
+                    null -> QualificationOutcome.RulesUnavailable
+                    false -> null
+                    true -> saveEntry(now.entry?.key, now.name)
+                }
+            }
+            if (outcome == null && opened == mine) form.value = now.copy(canSave = false)
+            else finish(outcome ?: QualificationOutcome.Failed(null), mine)
         }
     }
 
@@ -124,11 +154,12 @@ internal class LibraryEntryController(
         val now = form.value?.takeIf { it.asking && !it.busy } ?: return
         val id = now.entry?.key ?: return
         form.value = now.copy(asking = false, deleting = true, message = null)
-        scope.launch { finish(deleteEntry(id)) }
+        val mine = opened
+        scope.launch { finish(withContext(NonCancellable) { deleteEntry(id) }, mine) }
     }
 
-    /** Done: the form closes. Otherwise it stays, with why. */
-    private fun finish(outcome: QualificationOutcome) {
+    /** Done: the form closes. Otherwise it stays, with why; closed meanwhile, why is said over the page. [mine]: the form that asked. */
+    private fun finish(outcome: QualificationOutcome, mine: Int) {
         val message = when (outcome) {
             QualificationOutcome.Saved, is QualificationOutcome.SavedExcept, is QualificationOutcome.Waiting -> null
             is QualificationOutcome.Offline -> outcome.message
@@ -137,8 +168,21 @@ internal class LibraryEntryController(
             is QualificationOutcome.Failed -> outcome.message ?: words.tryAgain
         }
         Feedback.saved(message == null)
-        form.update { if (message == null) null else it?.copy(saving = false, deleting = false, message = message) }
+        if (opened == mine) form.update { if (message == null) null else it?.copy(saving = false, deleting = false, message = message) }
+        else if (message != null) late.value = message
     }
+}
+
+/** A save or delete that did not go through once its form had closed ([LibraryEntryController.notSaved]). */
+@Composable
+internal fun LibraryEntryNotSaved(message: String?, onDismiss: () -> Unit) {
+    if (message == null) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sync_refused_title)) },
+        text = { Text(message, modifier = Modifier.testTag("qualificationEntry.notSaved")) },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("qualificationEntry.notSaved.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
+    )
 }
 
 /** The form over the page, as iOS's sheet. */
@@ -159,7 +203,7 @@ internal fun LibraryEntryContent(ui: LibraryEntryUi, actions: LibraryEntryAction
         title = stringResource(if (entry == null) R.string.qualifications_add_title else R.string.qualifications_edit_title),
         tag = tag, onBack = null, plainBar = true, inlineTitle = true,
         actions = {
-            TextButton(onClick = actions::cancel, enabled = !ui.busy, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White) }
+            TextButton(onClick = actions::cancel, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White) }
             TextButton(onClick = actions::save, enabled = canSave, modifier = Modifier.testTag("$tag.save")) {
                 Text(
                     // iOS says "Saving…" on the edit form only.

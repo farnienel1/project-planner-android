@@ -84,7 +84,7 @@ internal fun ClientEditorContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("clientEditor.cancel")) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("clientEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         },
