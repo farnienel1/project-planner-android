@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -48,6 +50,8 @@ class AttachmentUploaderTest {
     }
 
     private fun text(args: JsonArray, key: String) = args[0].jsonObject[key]?.jsonPrimitive?.content.orEmpty()
+    /** `jobIdQueryValues`: the id as given and in capitals. */
+    private val spellings: (JsonArray) -> JsonElement = { a -> JsonArray(a[0].jsonArray.flatMap { listOf(it, JsonPrimitive(it.jsonPrimitive.content.uppercase())) }) }
     private var refuse: JsonElement = JsonNull
     private val answers: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
@@ -177,6 +181,7 @@ class AttachmentUploaderTest {
         val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
             "parseSiteAuditDocument" to { a -> a[1] },
             "siteAuditsVisibleToViewer" to { a -> asked += a; JsonArray(listOf((a[0] as JsonArray)[1])) },
+            "jobIdQueryValues" to spellings,
             "deadlineSiteAuditTitle" to { a -> a[0].jsonObject.getValue("id") },
             "taskDateText" to { _ -> JsonPrimitive("11 Dec 2026") },
         )
@@ -199,6 +204,7 @@ class AttachmentUploaderTest {
         val documents = listOf(StoredDocument("A-1", audit("A-1", 1, "")), StoredDocument("A-2", audit("A-2", 2, "Riser cupboard")))
         val listener = Rows(listOf(PlannedRows(emptyList(), fromCache = true, failedSources = 0), PlannedRows(documents, fromCache = false, failedSources = 0)))
         val engine = CannedEngine(mapOf(
+            "jobIdQueryValues" to spellings,
             "parseSiteAuditDocument" to { a -> a[1] },
             "siteAuditsVisibleToViewer" to { a -> a[0] },
             "deadlineSiteAuditTitle" to { a -> JsonPrimitive("title of " + a[0].jsonObject.getValue("id").jsonPrimitive.content) },
@@ -208,8 +214,12 @@ class AttachmentUploaderTest {
             listOf(AttachableAudits.Loading, AttachableAudits.Ready(listOf("A-2", "A-1").map { AttachableAudit(it, "title of $it", "Snagging", "P104 High Street", "Mia Manager", 2, "11 Dec 2026") })),
             attachableAudits(engine, listener, session, mia, "job-1").toList(),
         )
-        assertEquals(listOf<PlannedQuery>(PlannedQuery.Where("siteAudits", "projectId", "==", listOf("job-1"))), listener.asked.single())
-        assertEquals(AttachableAudits.RulesUnavailable, attachableAudits(CannedEngine(emptyMap()), listener, session, mia, "job-1").toList().last())
+        assertEquals("every spelling of the job's id, as its own page asks", listOf<PlannedQuery>(PlannedQuery.Where("siteAudits", "projectId", "in", listOf("job-1", "JOB-1"))), listener.asked.single())
+        assertEquals(AttachableAudits.RulesUnavailable, attachableAudits(CannedEngine(mapOf("jobIdQueryValues" to spellings)), listener, session, mia, "job-1").toList().last())
+        // Without the ids to ask for, the rules are what is missing; nothing is listened to.
+        listener.asked.clear()
+        assertEquals(AttachableAudits.RulesUnavailable, attachableAudits(CannedEngine(emptyMap()), listener, session, mia, "job-1").first())
+        assertEquals(emptyList<List<PlannedQuery>>(), listener.asked)
     }
 
     /** Offline with none kept on the phone the listener never says more: it says so after the wait, never "none" and never for ever loading. */
@@ -220,7 +230,7 @@ class AttachmentUploaderTest {
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = server
         }
         val seen = mutableListOf<AttachableAudits>()
-        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("siteAuditsVisibleToViewer" to { a -> a[0] })
+        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("jobIdQueryValues" to spellings, "siteAuditsVisibleToViewer" to { a -> a[0] })
         backgroundScope.launch { attachableAudits(CannedEngine(rules), listener, session, mia, "job-1", offlineWaitMs = 1_000).collect { seen += it } }
         advanceTimeBy(999)
         assertEquals(listOf<AttachableAudits>(AttachableAudits.Loading), seen)
