@@ -16,7 +16,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +36,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 /**
@@ -97,7 +97,7 @@ internal fun ComplianceFormDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(labels["expiryToggle"].orEmpty(), color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        Switch(checked = form.hasExpiry, onCheckedChange = null)
+                        PPSwitch(checked = form.hasExpiry, onCheckedChange = null)
                     }
                     if (form.hasExpiry) {
                         ExpiryField(labels["expiry"].orEmpty(), form) { day -> onEdit { it.copy(expiresOn = day) } }

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 // My Profile's photo (parity A18; RULEBOOK §12 "Profile photo" (P58), §24 "What may be uploaded"). Where the photo is
@@ -71,7 +72,26 @@ suspend fun RulebookEngine.uploadMaxBytes(kind: String): Long? {
 }
 
 /**
- * How a phone makes a photo smaller before the upload (web `PROFILE_PHOTO_PHONE_REDRAW`'s shape; iOS `StorageUploadPolicy`):
+ * `PROFILE_PHOTO_PHONE_REDRAW` (P263, §36): how a phone redraws the profile photo. iOS holds the same numbers in Swift
+ * (`StorageUploadPolicy`, `uploadUserProfilePhoto`). Null: no answer, so nothing is uploaded.
+ */
+suspend fun RulebookEngine.profilePhotoRedraw(): PhotoRedraw? {
+    val o = constant("PROFILE_PHOTO_PHONE_REDRAW").valueOrNull() as? JsonObject ?: return null
+    fun number(name: String) = (o[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+    return PhotoRedraw(
+        maxLongEdge = number("maxLongEdge")?.toInt() ?: return null,
+        targetBytes = number("targetBytes")?.toLong() ?: return null,
+        firstQuality = number("firstQuality") ?: return null,
+        lowerQualities = (o["lowerQualities"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeUnless { p -> p.isString }?.doubleOrNull ?: return null } ?: return null,
+        firstShrinkFactor = number("firstShrinkFactor") ?: return null,
+        shrinkFactor = number("shrinkFactor") ?: return null,
+        shrinkSteps = number("shrinkSteps")?.toInt() ?: return null,
+        minLongEdge = number("minLongEdge")?.toInt() ?: return null,
+    )
+}
+
+/**
+ * How a phone makes a photo smaller before the upload (`PROFILE_PHOTO_PHONE_REDRAW`'s shape; iOS `StorageUploadPolicy`):
  * at most [maxLongEdge] px on the long edge (never enlarged), as JPEG at [firstQuality], then at each of [lowerQualities];
  * still over [targetBytes]: [firstShrinkFactor] of that size, then [shrinkFactor] of the one before, at most [shrinkSteps]
  * sizes and none under [minLongEdge] px, each at every quality. Qualities and factors are fractions of 1.

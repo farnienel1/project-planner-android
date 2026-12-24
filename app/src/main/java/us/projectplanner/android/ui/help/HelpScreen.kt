@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -279,7 +280,7 @@ internal fun HelpTopicContent(topic: HelpTopic, onDone: () -> Unit) {
                         if (index > 0) CardDivider(start = 0.dp)
                         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.step.$index"), verticalAlignment = Alignment.Top) {
                             Box(Modifier.size(24.dp).clip(CircleShape).background(PPInk.BrandFill), contentAlignment = Alignment.Center) {
-                                Text("${index + 1}", style = SettingsText.Footnote, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("${index + 1}", style = stepNumberStyle(), fontWeight = FontWeight.Bold, color = Color.White)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -308,6 +309,13 @@ internal fun HelpTopicContent(topic: HelpTopic, onDone: () -> Unit) {
             item { Spacer(Modifier.height(32.dp)) }
         }
     }
+}
+
+/** iOS `StepView`'s number: footnote, growing with the text size only as far as it stays whole in its fixed 24 circle. */
+@Composable
+private fun stepNumberStyle(): TextStyle = with(LocalDensity.current) {
+    val footnote = SettingsText.Footnote
+    if (footnote.fontSize.toDp() <= 17.dp) footnote else footnote.copy(fontSize = 17.dp.toSp(), lineHeight = 24.dp.toSp())
 }
 
 /**

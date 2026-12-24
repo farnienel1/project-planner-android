@@ -80,6 +80,7 @@ class AccountActionsControllerTest {
         override fun emailNotSent(why: String) = "email not sent: $why"
         override fun superAdminPassedOn(name: String) = "passed on to $name"
         override fun superAdminNotPassedOn(why: String) = "not passed on: $why"
+        override val superAdminUnconfirmed = "UNCONFIRMED"
         override val onlyTheSuperAdmin = "ONLY THE SUPER ADMIN"
         override val chooseAnAdministrator = "CHOOSE AN ADMINISTRATOR"
         override val rules = "RULES"
@@ -327,6 +328,7 @@ class AccountActionsControllerTest {
                 SuperAdminTransferResult.RulesUnavailable to "RULES",
                 SuperAdminTransferResult.NoLongerSuperAdmin to "ONLY THE SUPER ADMIN",
                 SuperAdminTransferResult.NoLongerASuccessor to "CHOOSE AN ADMINISTRATOR",
+                SuperAdminTransferResult.Unconfirmed to "UNCONFIRMED",
                 SuperAdminTransferResult.Failed("permission-denied") to "not passed on: permission-denied",
             )) {
                 passing.answer = answer
@@ -334,7 +336,7 @@ class AccountActionsControllerTest {
                 assertEquals(said, run.ui.note)
                 assertFalse(run.ui.passedOn)
             }
-            assertEquals(List(5) { "ACTION_REFUSED" }, spy.played)
+            assertEquals(List(6) { "ACTION_REFUSED" }, spy.played)
             passing.answer = SuperAdminTransferResult.Changed
             passOn(run, nameless)
             assertEquals("no name: the email", "passed on to cal@x.test", run.ui.note)

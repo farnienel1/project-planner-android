@@ -14,8 +14,8 @@ data class ScheduleDayHoursInput(
     val personIds: List<String>,
     val bookings: List<JsonObject>,
     val policy: JsonObject,
-    /** `payrollMultipliedHours` of the day's one booking with hours at a multiplier; null: none, or more than one. */
-    val overtime: JsonObject?,
+    /** `payrollHoursResult` of each of the day's bookings, whole: what `dayOvertimeIncludedText` adds up. */
+    val results: List<JsonObject>,
 )
 
 /** The day's unpaid break: "30" minutes, "11:30" to "12:00", and where it is on the drawing (minutes from midnight). */
@@ -29,7 +29,10 @@ data class DayTotalHours(
     val standardEnd: String,
     /** `weekdayPaidHours`, "8". */
     val paidDayText: String,
-    /** `overtimeIncludedText`: "incl. 6h OT × 1.5 = 9h"; null with none. */
+    /**
+     * `dayOvertimeIncludedText` (RULEBOOK 1.172.0 §4.3, P688) over all the day's bookings: "incl. 6h OT × 1.5 = 9h", with
+     * several rates "incl. 6h OT"; null with none. iOS adds them in Swift (`mergedDaySegments`, `overtimeIncludedLine`).
+     */
     val overtimeText: String?,
     /** `payrollBreakOnDay` when `unpaidBreakAppliesOnDay`; null when the day takes none off. */
     val unpaidBreak: ScheduleDayBreak?,
@@ -58,7 +61,7 @@ suspend fun RulebookEngine.scheduleDayHours(days: List<ScheduleDayHoursInput>, t
             RuleCall("weekdayPaidHours", JsonArray(listOf(d.policy))),
             RuleCall("unpaidBreakAppliesOnDay", JsonArray(listOf(d.policy, day, zone))),
             RuleCall("payrollBreakOnDay", JsonArray(listOf(d.policy, day, zone))),
-            RuleCall("overtimeIncludedText", JsonArray(listOf(d.overtime ?: JsonNull))),
+            RuleCall("dayOvertimeIncludedText", JsonArray(listOf(JsonArray(d.results)))),
         )
     }).chunked(6)
     val texts = batchInTrips(asked.flatMap { (total, _, paidDay, _, dayBreak) ->

@@ -89,7 +89,10 @@ class OvertimeWorkTest {
     private fun rows(vararg docs: StoredDocument) = PlannedRows(docs.toList(), fromCache = false, failedSources = 0)
 
     /** The page as [OvertimeWork.build] makes it from the listeners' documents. */
-    private suspend fun page(w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2)): OvertimePage {
+    private suspend fun page(w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2)): OvertimePage =
+        (load(w, personId, requests, reports, bookings) as PayLoad.Ready).value
+
+    private suspend fun load(w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2)): PayLoad<OvertimePage> {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val org = OrganizationData(w.engine, NoListener, w.session, flowOf(null), flowOf(emptyList()), scope)
         val pay = PayData(w.engine, org, NoListener, w.session, scope)
@@ -109,12 +112,11 @@ class OvertimeWorkTest {
         ))
         val shell = OvertimePage(personId, person.text("displayName")!!, true, personId == w.session.uid, start, end, "26 Nov – 25 Dec")
         val jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive("j1"), "jobNumber" to JsonPrimitive("P-1"), "siteName" to JsonPrimitive("Acme House"))))
-        val load = work.build(
+        return work.build(
             base, shell, person, listOf(personId),
             listOf(rows(*bookings.toTypedArray()), rows(), rows(*requests.toTypedArray()), rows(), rows(*reports.toTypedArray())),
             jobs, emptyList(), viewer, "Total overtime", "There is no overtime in this range.", offline = false,
         )
-        return (load as PayLoad.Ready).value
     }
 
     private class Writes(val sink: FakeSink, val actions: OvertimeActions)
@@ -155,6 +157,21 @@ class OvertimeWorkTest {
         assertEquals(listOf("b1", "b2"), card.lines.map { it.bookingId })
         assertTrue(card.lines.all { it.theirs && !it.stale })
         assertTrue(card.skipBookingIds.isEmpty())
+    }
+
+    /** P769: every line says its day, times and working day, and every line of a request what it asks, in the rulebook's words. */
+    @Test fun everyLineCarriesTheRulebooksWords() = runTest {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        assertEquals(setOf("detail of b1, slot CUSTOM_HOURS", "detail of b2, slot CUSTOM_HOURS"), p.lines.map { it.detail }.toSet())
+        assertEquals(listOf("b1 asks to keep", "b2 asks to strike"), p.pending.single().lines.map { it.text })
+    }
+
+    @Test fun noWordsNoPage() = runTest {
+        for (function in listOf("overtimeLineDetailText", "overtimeRequestLineText")) {
+            val w = world("lee", OvertimeCanned.engine(silent = setOf(function)))
+            assertEquals(function, PayLoad.RulesUnavailable, load(w, "sam", listOf(r1)))
+        }
     }
 
     // MARK: - Choices

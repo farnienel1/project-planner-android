@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -683,7 +685,7 @@ internal fun MaterialCatalogueContent(
         },
     ) {
         item { CatalogueActions(manage, loaded, onUploadDownload, onAdd, onRetryManage) }
-        item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onSearch) }
+        item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onChange = onSearch) }
         stateItems(ui, "catalogue") { c ->
             val matches = c.matches
             when {
@@ -751,13 +753,17 @@ private fun CatalogueFigures(counts: MaterialCatalogueCounts?) {
     )
 }
 
+/** A search box; with a [clearLabel] it has a clear button while there is text (iOS `HSSearchField`). */
 @Composable
-internal fun SearchField(value: String, placeholder: String, tag: String, onChange: (String) -> Unit) {
+internal fun SearchField(value: String, placeholder: String, tag: String, clearLabel: String? = null, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         placeholder = { Text(placeholder) },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PPInk.Ink3) },
+        trailingIcon = clearLabel?.takeIf { value.isNotEmpty() }?.let { label ->
+            { IconButton(onClick = { onChange("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = label, tint = PPInk.Ink3) } }
+        },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),

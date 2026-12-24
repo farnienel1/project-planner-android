@@ -46,7 +46,8 @@
     <string name="pay_pending_timesheets">Pending timesheets</string>
     <string name="pay_timesheet_pending_manager_signature">Timesheet pending manager signature</string>
     <string name="pay_you_signed_waiting">You signed — waiting for your line manager to counter-sign.</string>
-    <string name="pay_past_detail">View breakdown, signatures, and generate the timesheet again.</string>
+    <!-- iOS: "View breakdown, signatures, and generate the timesheet again." Android does not make that document yet (known issue #699), so it does not say so (#866). -->
+    <string name="pay_past_detail">View breakdown and signatures.</string>
     <string name="pay_saved_draft">Saved draft</string>
 
     <!-- User / Operative Timesheets -->

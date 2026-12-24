@@ -6,6 +6,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,6 +35,27 @@ class UserDeleteRulesTest {
         assertEquals(Answered("creator"), engine.userDeleteRefusal(a, person("c1", "c@x.test", operativeRole), emptyList(), "c1", false))
         val messages = answered(engine.userDeleteRefusalMessages())
         assertEquals("You cannot delete your own account here.", messages["self"])
+    }
+
+    /** `staffAccountRoleOf` (P775): every contract sample through the wrapper. */
+    @Test fun theStaffRolesAreTheContracts() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("staffAccountRoleOf") }
+        assertTrue(calls.isNotEmpty())
+        for (call in calls) assertEquals("${call["name"]}", call["expected"], engine.staffAccountRoleOf(call.getValue("input").jsonObject))
+    }
+
+    /** An Operatives manager deletes operatives only: with `staffAccountRoleOf` a manager who works as an operative is not one. */
+    @Test fun aManagerWhoWorksAsAnOperativeIsNotAnOperativesManagersToDelete() = runTest {
+        suspend fun role(user: String) = answered(engine.staffAccountRoleOf(objOf(user)))
+        val mia = person("m1", "m@x.test", role("""{"id":"m1","role":"manager","permissions":{"manager":true,"operatives":true}}"""))
+        suspend fun refusal(role: JsonObject) = engine.userDeleteRefusal(mia, person("t1", "t@x.test", role), emptyList(), "c1", actorManagesOperatives = true)
+        val max = """{"id":"t1","role":"manager","permissions":{"manager":true,"operativeMode":true}}"""
+        assertEquals(Answered("operatives_only"), refusal(role(max)))
+        assertEquals("the role Android passed before", Answered<String>(null), refusal(answered(engine.taskViewerRole(objOf(max)))))
+        assertEquals(Answered<String>(null), refusal(role("""{"id":"t1","role":"operative","permissions":{"operativeMode":true}}""")))
+        // The Manager permission left on an operative: this role does not say so, so `editUserAccess` is still asked beside it (#462).
+        assertEquals(Answered<String>(null), refusal(role("""{"id":"t1","role":"operative","permissions":{"operativeMode":true,"manager":true}}""")))
     }
 
     @Test fun thePlanStartsWithTheAccountBatch() = runTest {

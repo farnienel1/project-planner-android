@@ -138,6 +138,8 @@ import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
 import us.projectplanner.android.data.reminders.nextCutOffReminders
+import us.projectplanner.android.data.DeadlineReminderRows
+import us.projectplanner.android.data.DeadlineReminderWriting
 import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
 import us.projectplanner.android.ui.reminders.AndroidReminderPoster
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -619,6 +621,18 @@ object DataModule {
             nextCutOffs = engine::nextCutOffReminders,
         )
 
+    /** The lines "Deadline reminder" and "Deadline due today" in Notifications (parity A77, RULEBOOK §13), from the app's scope. */
+    @Provides @Singleton
+    fun provideDeadlineReminderRows(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        auth: AuthRepository,
+    ): DeadlineReminderWriting = DeadlineReminderRows(
+        engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedIn = { auth.currentUid }, log = { Log.w("DeadlineReminders", it) },
+    )
+
     /**
      * What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. A sign-out also
      * deletes that person's site audit drafts (RULEBOOK §29).
@@ -1078,7 +1092,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideLinkedRowCopier(engine: RulebookEngine, writer: FirestoreWriter, reader: DocumentReader): LinkedRowCopier =
-        LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(reader))
+        LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(engine, reader))
 
     /** Where a tapped push opens (parity A15). */
     @Provides @Singleton

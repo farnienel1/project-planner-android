@@ -19,7 +19,6 @@ import us.projectplanner.android.rulebook.overtimeCogPreview
 import us.projectplanner.android.rulebook.overtimeCogStart
 import us.projectplanner.android.rulebook.overtimeEditValidationError
 import us.projectplanner.android.rulebook.overtimeGenerateReady
-import us.projectplanner.android.rulebook.overtimeLineBaselineChoices
 import us.projectplanner.android.rulebook.overtimeLineChoices
 import us.projectplanner.android.rulebook.overtimeLineOutcomeLabel
 import us.projectplanner.android.rulebook.overtimeRateControl
@@ -65,8 +64,6 @@ data class OvertimeDeciderLineView(
     val item: OvertimeRequestLineItem,
     /** `formatPayePayrunDay(line.dayKey)`. */
     val dayLabel: String,
-    /** What the person sent, drawn as the person's choice on the live booking (`overtimeLineBaselineChoice`). */
-    val sent: OvertimeChoiceLook?,
     /** The decider's ✓ ✕ ⚙; null without a readable booking that is theirs. */
     val look: OvertimeChoiceLook?,
     /** `OVERTIME_BOOKING_UNREADABLE_MESSAGE` or `OVERTIME_NOT_THEIR_BOOKING_MESSAGE` for a line left out. */
@@ -185,25 +182,17 @@ class OvertimeChoices(private val engine: RulebookEngine) {
     }
 
     private suspend fun card(page: OvertimePage, card: OvertimeRequestCard, deciderChoices: JsonObject): OvertimeCardView? {
-        val baselines = engine.overtimeLineBaselineChoices(card.lines.map { line ->
-            JsonObject(mapOf("state" to JsonPrimitive("waiting"), "requestLine" to line.line))
-        }) ?: return null
-        val withBooking = card.lines.withIndex().filter { it.value.booking != null }
-        val sentLooks = engine.overtimeChoiceViews(withBooking.map { (i, line) -> lookInput(page, baselines[i], line.booking!!, PERSON) })
-            ?.map(::look) ?: return null
-        val deciding = withBooking.filter { it.value.theirs }
+        val deciding = card.lines.withIndex().filter { it.value.booking != null && it.value.theirs }
         val deciderLooks = engine.overtimeChoiceViews(deciding.map { (_, line) -> lookInput(page, choiceOf(deciderChoices, line.bookingId), line.booking!!, DECIDER) })
             ?.map(::look) ?: return null
         val unreadable = engine.textConstant("OVERTIME_BOOKING_UNREADABLE_MESSAGE") ?: return null
         val notTheirs = engine.textConstant("OVERTIME_NOT_THEIR_BOOKING_MESSAGE") ?: return null
         val stale = engine.overtimeLineOutcomeLabel("stale") ?: return null
         val lines = card.lines.mapIndexed { i, line ->
-            val w = withBooking.indexOfFirst { it.index == i }
             val d = deciding.indexOfFirst { it.index == i }
             OvertimeDeciderLineView(
                 item = line,
                 dayLabel = engine.formatPayePayrunDay(line.line.text("dayKey").orEmpty()) ?: return null,
-                sent = if (w >= 0) sentLooks[w] else null,
                 look = if (d >= 0) deciderLooks[d] else null,
                 note = when {
                     line.booking == null -> unreadable

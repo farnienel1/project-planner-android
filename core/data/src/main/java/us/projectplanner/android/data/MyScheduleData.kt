@@ -350,8 +350,7 @@ class MyScheduleData(
 
     /**
      * What [scheduleDayHours] is asked for [day]: the bookings shown on it, each under the id it is stored with (the
-     * rulebook said they are the viewer's), and its overtime when only one booking has any. iOS `mergedDaySegments` adds
-     * several together in Swift; the rulebook has no sum for that yet (web proposal P688, known issue #678).
+     * rulebook said they are the viewer's), and what the pay rule said of each, for the day's overtime line.
      */
     private fun hoursInput(day: ScheduleDay, policy: JsonObject): ScheduleDayHoursInput {
         val rows = day.onSite.map { ScheduleQuickAddData.dayRow(it.booking, "operativeId", day.dayKey) } +
@@ -361,7 +360,7 @@ class MyScheduleData(
             personIds = rows.mapNotNull { it.text("personId") }.distinct(),
             bookings = rows,
             policy = policy,
-            overtime = (day.onSite + day.attendance).mapNotNull { it.overtime }.singleOrNull(),
+            results = (day.onSite + day.attendance).map { it.result },
         )
     }
 

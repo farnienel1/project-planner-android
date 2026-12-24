@@ -2,9 +2,9 @@
 
 ## Status, 24 Dec 2026, night
 
-**43 of the 82 screens in `docs/ANDROID_PARITY_CHECKLIST.md` match the iPhone (✅, 52%); 39 are partly done (🟡).** [Certain, counted from the
-table] That was 14 this morning. Each of the 39 rows names the part that is left. Most wait for a rule the rulebook does not have yet, and the
-site map waits for the owner. Nothing here has been tried on a real phone yet, so no screen has the owner's own tick.
+**59 of the 82 screens in `docs/ANDROID_PARITY_CHECKLIST.md` match the iPhone (✅, 72%); 23 are partly done (🟡).** [Certain, counted from the
+table] That was 14 this morning. Each of the 23 rows names the part that is left. Most wait for a rule the rulebook does not have yet.
+Nothing here has been tried on a real phone yet, so no screen has the owner's own tick.
 
 - What a user would miss: `docs/reports/NOT_FINISHED_24DEC.md`.
 - What went in today, what waits and what the owner must do: the top of `docs/HANDOVER.md`.

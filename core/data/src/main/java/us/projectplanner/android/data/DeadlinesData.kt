@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
@@ -54,8 +55,8 @@ data class DeadlineRow(
      */
     val movedNote: String,
     /**
-     * The attached file's reference the document viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link,
-     * or a Storage object `storedFileKind` knows), null when there is no `fileURL` or the rulebook refuses it. The
+     * The attached file's reference the document viewer may open (`openableStoredFileRefs`: a link, or a
+     * reference that is read through Storage), null when there is no `fileURL` or the rulebook refuses it. The
      * stored `fileURL` itself stays in [item] (for "Report a problem with this file", as iOS passes it).
      */
     val fileLink: String? = null,
@@ -89,7 +90,26 @@ sealed interface DeadlinesState {
         val canManage: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** Every deadline of the job as `parseDeadlineItem` read it, also those this person does not see: only for [reminderLines]. */
+        val everyItem: List<JsonObject> = emptyList(),
     ) : DeadlinesState
+}
+
+/** What a job's Deadlines page reads ([DeadlinesData]). */
+interface DeadlinesPage {
+    val state: Flow<DeadlinesState>
+    fun reminderLines(jobName: (JsonObject) -> String): Flow<DeadlineReminderJob>
+    suspend fun list(state: DeadlinesState.Ready, choices: DeadlineListChoices): JsonObject?
+}
+
+/**
+ * What the job's reminder lines are made from. Only what the server has: null while the lists load, are this phone's own copy,
+ * or could not be read. Every deadline of the job, whoever is looking.
+ */
+internal fun deadlineReminderJob(state: DeadlinesState, operatives: Live?, jobName: (JsonObject) -> String): DeadlineReminderJob? {
+    if (state !is DeadlinesState.Ready || state.fromCache || state.failedSources > 0) return null
+    val catalogue = (operatives as? Live.Rows)?.takeIf { it.serverAnswered && it.failedSources == 0 }?.items ?: return null
+    return DeadlineReminderJob(jobName(state.job), state.everyItem, state.roster, catalogue)
 }
 
 /** What the New / Edit form offers: the trades and the people who can be put on a deadline. */
@@ -117,7 +137,7 @@ class DeadlinesData(
     private val collection: String,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
-) {
+) : DeadlinesPage {
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
@@ -132,7 +152,7 @@ class DeadlinesData(
         emitAll(listener.listenDocument("organizations/${session.organizationId}/settings/$id").distinctUntilChanged().mapLatest { id to it })
     }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    val state: Flow<DeadlinesState> = combine(org.viewer, org.users, org.jobs, document, midnight) { viewer, users, jobs, doc, now -> Inputs(viewer, users, jobs, doc, now) }
+    override val state: Flow<DeadlinesState> = combine(org.viewer, org.users, org.jobs, document, midnight) { viewer, users, jobs, doc, now -> Inputs(viewer, users, jobs, doc, now) }
         .mapLatest { build(it) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
@@ -160,8 +180,7 @@ class DeadlinesData(
         val canManage = mayManageDeadlines(engine, session) ?: return no
         // The attached files (iOS `DLDeadlineDetailScreen.attachmentCard`), checked as H&S documents are (RULEBOOK §24).
         val fileRefs = items.map { it.text("fileURL") }
-        val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
-        val fileLinks = engine.openableStoredFileRefs(fileRefs, safe) ?: return no
+        val fileLinks = engine.openableStoredFileRefs(fileRefs) ?: return no
         val histories = engine.deadlineHistoryLines(items, zone) ?: return no
         val dependants = engine.deadlineDependants(read.map { it.item }, items.map { it.text("id").orEmpty() }, zone) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
@@ -181,10 +200,16 @@ class DeadlinesData(
             canManage = canManage,
             fromCache = rows.fromCache || jobs.fromCache || users.fromCache,
             failedSources = rows.failedSources + jobs.failedSources + users.failedSources,
+            everyItem = read.map { it.item },
         )
     }
+
+    /** What the job's reminder lines are made from ([DeadlineReminderRows]), when it opens and after each change. */
+    override fun reminderLines(jobName: (JsonObject) -> String): Flow<DeadlineReminderJob> =
+        combine(state, org.operatives) { state, operatives -> deadlineReminderJob(state, operatives, jobName) }.filterNotNull().distinctUntilChanged()
+
     /** `deadlineList` for [state] with the person's [choices]. Null: no answer. */
-    suspend fun list(state: DeadlinesState.Ready, choices: DeadlineListChoices): JsonObject? = engine.deadlineList(
+    override suspend fun list(state: DeadlinesState.Ready, choices: DeadlineListChoices): JsonObject? = engine.deadlineList(
         items = state.rows.map { it.item },
         choices = choices,
         canManage = state.canManage,

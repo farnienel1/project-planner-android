@@ -54,6 +54,27 @@ class StoredFileRulesTest {
         assertNull(engine.storedFileKind("organizations/org1/../org2/tasks/t/x.pdf")!!.value)
     }
 
+    /** A saved link that lost its access key: the server would refuse it, so a fresh one is asked for (P78). */
+    @Test fun aLinkWithoutItsKeyIsReadThroughStorage() = runTest {
+        val stored = "${bucket}organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media"
+        assertEquals(StoredFileTarget.Storage("organizations/org1/healthSafety/job1/other/coshh.pdf"), engine.storedFileTarget(stored)!!.value)
+        assertEquals(StoredFileTarget.Url("$stored&token=abc"), engine.storedFileTarget("$stored&token=abc")!!.value)
+        assertEquals(StoredFileTarget.Url("https://files.example.com/a.pdf"), engine.storedFileTarget("https://files.example.com/a.pdf")!!.value)
+    }
+
+    @Test fun gsAndBarePathsAreStorage() = runTest {
+        val path = "organizations/org1/healthSafety/job1/rams/old.pdf"
+        assertEquals(StoredFileTarget.Storage(path), engine.storedFileTarget("gs://pp-test.appspot.com/$path")!!.value)
+        assertEquals(StoredFileTarget.Storage(path), engine.storedFileTarget(path)!!.value)
+        assertEquals("the canned tests' bare name", StoredFileTarget.Storage("rams.pdf"), engine.storedFileTarget("rams.pdf")!!.value)
+    }
+
+    @Test fun nothingToOpen() = runTest {
+        for (ref in listOf(null, "", "file:///var/mobile/a.pdf", "http://files.example.com/a.pdf", "ftp://files.example.com/a.pdf")) {
+            assertNull("$ref", engine.storedFileTarget(ref)!!.value)
+        }
+    }
+
     @Test fun onlyHttpsLinksOpen() = runTest {
         assertEquals("https://files.example.com/a.pdf", engine.safeExternalUrl(" https://files.example.com/a.pdf ")!!.value)
         assertNull(engine.safeExternalUrl("http://files.example.com/a.pdf")!!.value)

@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.canEditOwnBookingOvertime
 import us.projectplanner.android.rulebook.hasActiveLineManager
 import us.projectplanner.android.rulebook.overtimeBookingsAreTheirs
 import us.projectplanner.android.rulebook.overtimeEditableUntil
+import us.projectplanner.android.rulebook.overtimeLineDetailTexts
 import us.projectplanner.android.rulebook.overtimeLinesStale
 import us.projectplanner.android.rulebook.overtimeLinesTotal
 import us.projectplanner.android.rulebook.overtimePersonIds
@@ -23,6 +24,7 @@ import us.projectplanner.android.rulebook.overtimeReportRows
 import us.projectplanner.android.rulebook.overtimeReportsOutOfDate
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.overtimeRequestLineTexts
 import us.projectplanner.android.rulebook.overtimeRequestTitle
 import us.projectplanner.android.rulebook.payePagesCopy
 import us.projectplanner.android.rulebook.parseOvertimeReviews
@@ -43,6 +45,8 @@ data class OvertimeLineItem(
      * own page; `none` everywhere else and on deleted and cancelled lines, as iOS `editMode`.
      */
     val mode: String,
+    /** The words under the job: its day and times, the change asked for and the working day (`overtimeLineDetailText`). */
+    val detail: String = "",
 ) {
     val bookingId: String get() = line.text("bookingId").orEmpty()
     val key: String get() = "${line.text("collection")}/${line.text("bookingId")}"
@@ -58,6 +62,8 @@ data class OvertimeRequestLineItem(
     val theirs: Boolean,
     /** `overtimeLineIsStale` of the stored fingerprint; false without a booking. */
     val stale: Boolean,
+    /** What the line asks for, without its day (`overtimeRequestLineText`). */
+    val text: String = "",
 ) {
     val bookingId: String get() = line.text("bookingId").orEmpty()
 }
@@ -257,7 +263,8 @@ class OvertimeWork(
                 ))) ?: return unavailable
             }
         } else lines.map { NONE }
-        val items = lines.mapIndexed { i, line -> OvertimeLineItem(line, line.text("bookingId")?.lowercase()?.let(bookingById::get), modes[i]) }
+        val details = engine.overtimeLineDetailTexts(lines) ?: return unavailable
+        val items = lines.mapIndexed { i, line -> OvertimeLineItem(line, line.text("bookingId")?.lowercase()?.let(bookingById::get), modes[i], details[i]) }
 
         // The pending requests the lines name, in the order the lines name them.
         val pendingIds = lines.mapNotNull { it.text("requestId") }.distinctBy { it.lowercase() }
@@ -310,10 +317,11 @@ class OvertimeWork(
         val theirs = engine.overtimeBookingsAreTheirs(present, ids) ?: return null
         val stale = engine.overtimeLinesStale(withBooking.filter { it.second != null }.map { (line, booking) -> line.text("fingerprint").orEmpty() to booking })
             ?: return null
+        val asks = engine.overtimeRequestLineTexts(all) ?: return null
         var k = 0
-        val items = withBooking.map { (line, booking) ->
-            if (booking == null) OvertimeRequestLineItem(line, null, theirs = false, stale = false)
-            else OvertimeRequestLineItem(line, booking, theirs[k], stale[k]).also { k++ }
+        val items = withBooking.mapIndexed { i, (line, booking) ->
+            if (booking == null) OvertimeRequestLineItem(line, null, theirs = false, stale = false, text = asks[i])
+            else OvertimeRequestLineItem(line, booking, theirs[k], stale[k], asks[i]).also { k++ }
         }
         val skip = items.filter { it.booking == null || !it.theirs }.map { it.bookingId }
         val start = request.text("rangeStart").orEmpty()

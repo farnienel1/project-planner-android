@@ -8,10 +8,10 @@ The coordinator runs the Android work: it starts builders, has every pull reques
 merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026"
 below still counts; everything after it is history.
 
-**Where it stands.** **43 of the 82 screens are ✅** (52%): A2 to A10, A12, A13, A15 to A17, A19 to A23, A25, A26, A31 to A34, A36 to A38,
-A41, A46, A48, A49, A51, A57, A60, A64, A66, A69, A72, A74, A75, A79, A80. The other 39 are built apart from named parts, each written in
-its row of `ANDROID_PARITY_CHECKLIST.md`; most of those parts need a rule the rulebook does not have yet. **The owner has tried none of it
-on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT_FINISHED_24DEC.md`, the owner's own list.
+**Where it stands.** **59 of the 82 screens are ✅** (72%): A2 to A13, A15 to A26, A28 to A41, A44, A46, A48 to A51, A57, A60 to A64, A66,
+A69, A72, A74, A75, A77, A79, A80, A82. The other 23 are built apart from named parts, each written in its row of
+`ANDROID_PARITY_CHECKLIST.md`; most of those parts need a rule the rulebook does not have yet. **The owner has tried none of it on a real
+phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT_FINISHED_24DEC.md`, the owner's own list.
 
 ### What went in on 24 Dec
 
@@ -24,7 +24,10 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 | #410 | Operatives can load and sign their own timesheet with the server's stricter reading rules on |
 | #416, #417 | Schedule, timesheet review, people, leave, company settings and ten more pages, compared line by line with the iPhone |
 | #421 (with #418, #419 and #420 inside it) | A line manager's Make changes and Cancel changes, every past pay run, one unreadable record no longer blanks a page, every page makes room for the keyboard, the shrunk release build started on a phone emulator, corrected Data safety answers, the store pictures, the owner's phone walkthrough |
-| the closing pull request, this one | Overtime changed in quarter hours; signing your own timesheet signs the figures you saw (P601); every row file applied to the two tables |
+| the closing pull request | Overtime changed in quarter hours; signing your own timesheet signs the figures you saw (P601); every row file applied to the two tables |
+| #423 | The site map, and with it Home, a job's page and Create project |
+| #427 (batch 18) | Rulebooks 1.168.0 to 1.171.0 and the screens that waited for them: Weekly report, leave, catalogue figures, sub contractors, Change Super Admin; picture tests like the iPhone's |
+| batch 19, this one | Rulebook 1.172.0: My Profile, the file viewer, reminder lines in Notifications, role counts, Health & Safety search; the picture faults; nothing promises what isn't there |
 
 ### What waits
 
@@ -34,8 +37,10 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 - **Branch `use-rulebook-1167`** holds finished work that waits for P764 (rulebook 1.171.0) and P765: "Generate Timesheet" on the person's own sheet
   (known issue #699) and a line manager's decisions in its figures before they sign it off (#777). Do not build either again. What needed no
   missing rule went in with branch `ready-1167`.
-- **P785 (known issue #840):** an expense or price work declined during "Make changes" stays at £0 after "Cancel changes", on all three
-  apps. Web confirmed it and fixes it before launch, in the first version after 1.172.0. Do not write a second version here.
+- **P785 (known issue #840):** the rule is in rulebook 1.173.0 (branch `sync-rulebook-1.173.0`); Android's part is on branch
+  `timesheets-save-plan`, with the save rules of 1.171.0. The iPhone has to take 1.173.0 too.
+- **Written, not merged yet:** `qualifications-rest` (#657, #658), `deadline-form-kept` (#601), `timesheets-shown-sheet` (P764),
+  `settings-lows`. The four rules P678, P655, P60 and P97 come in web's 1.175.0; the plans are in `docs/coordinator/plans-1172/`.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
 - **After launch, by web's own list:** P655, P678, P709, P710, P350, P480, P481, P483, P730, P590, P592 to P596, P700 to P702, P111 (e), P530,
   P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
@@ -53,7 +58,7 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#857**: take **#858** next. Proposals are used up to **P792**: take **P793** next. Search first, open branches
+- Known issues are used up to **#871**: take **#872** next. Proposals are used up to **P792**: take **P793** next. Search first, open branches
   included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.

@@ -325,6 +325,7 @@ private fun LogoSection() {
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.125.em,
+        textAlign = TextAlign.Center,
     )
 }
 

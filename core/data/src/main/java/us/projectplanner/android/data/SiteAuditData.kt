@@ -110,8 +110,8 @@ data class SiteAuditsPage(
  * then `taskDateText`: "11 Dec 2026"), blank for none.
  *
  * Its photo (the stored `imagePath`, a private Storage file) as [openableStoredFileRefs] answers it, exactly what
- * [StoredFileFetcher.fetch] will open: [photoRef] is the reference to fetch (a link `safeExternalUrl` accepts, or a path
- * `fileReportStoragePath` and `storedFileKind` name), null for none or refused. [photoRefused] is true when the item
+ * [StoredFileFetcher.fetch] will open: [photoRef] is the reference to fetch (a link, or a path read through
+ * Storage, as `storedFileTarget` answers), null for none or refused. [photoRefused] is true when the item
  * has a stored path the rulebook refuses: the page says the photo could not be read and nothing is downloaded.
  */
 data class PersonalAuditItemView(
@@ -441,8 +441,8 @@ suspend fun organizationLogoUrl(engine: RulebookEngine, listener: PlannedListene
 /**
  * The signed-in person's personal site audits (owner only): `personalSiteAudits` where `ownerUserId` is them, read by
  * `parsePersonalSiteAuditDocument` and kept and ordered by `personalSiteAuditsFor`. iOS: `listenPersonalSiteAudits`,
- * `PersonalSiteAuditsView`. Each photo's stored path is checked by [openableStoredFileRefs] (`safeExternalUrl`,
- * `fileReportStoragePath`, `storedFileKind`); the page fetches it as the shared PDF does (known issue #78 (8)). New audits
+ * `PersonalSiteAuditsView`. Each photo's stored path is checked by [openableStoredFileRefs]
+ * (`storedFileTarget`); the page fetches it as the shared PDF does (known issue #78 (8)). New audits
  * are made by [PersonalSiteAuditEditor].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -477,8 +477,7 @@ class PersonalSiteAuditData(
         val taken = personalAuditTakenTexts(engine, rowsOf.flatten().map { it.siteLong("takenAtMs") }, session.timeZone)
             ?: return SiteState.RulesUnavailable
         val paths = rowsOf.flatten().map { it.text("imagePath")?.trim()?.ifEmpty { null } }
-        val safe = engine.safeExternalUrlsOfPresent(paths) ?: return SiteState.RulesUnavailable
-        val photos = engine.openableStoredFileRefs(paths, safe) ?: return SiteState.RulesUnavailable
+        val photos = engine.openableStoredFileRefs(paths) ?: return SiteState.RulesUnavailable
         var at = 0
         val views = mine.mapIndexed { index, audit ->
             PersonalAuditView(

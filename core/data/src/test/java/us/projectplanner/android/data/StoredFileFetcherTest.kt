@@ -34,9 +34,8 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * The viewers' fetcher (parity A24) against canned rulebook answers. `stored-file-canned.json` was produced by running
- * the packed `canonical-business.js` with node: each entry of `calls` is a function (`safeExternalUrl`,
- * `fileReportStoragePath`, `storedFileKind`), the exact arguments Android must pass and the rulebook's answer. The fake
+ * The viewers' fetcher (parity A24) against canned rulebook answers. `stored-file-canned.json` holds
+ * the rulebook's answers: each entry of `calls` is a function (`safeExternalUrl`, `storedFileTarget`), the exact arguments Android must pass and the rulebook's answer. The fake
  * engine answers only a call whose arguments match exactly. Nothing here decides which link is safe: the tests check
  * that the fetcher does what the answers say (a link the rulebook refuses is never downloaded; Storage is asked only for
  * an object the rulebook names). The real engine is tested on the emulator (`StoredFileRulesTest`).
@@ -108,16 +107,14 @@ class StoredFileFetcherTest {
         assertTrue(links.asked.isEmpty())
     }
 
-    @Test fun aRefusedLinkIsTheStatusNeverStorage() = runTest {
-        // A Firebase link without its token answers 403. The rulebook accepts it as a link, so it is opened as that
-        // link only (iOS / web send it to Storage with a pattern in app code: P78, known issue #64).
+    /** Known issue #64 (1): a saved Firebase link that has lost its access key; the server refuses it as it is (403). */
+    @Test fun aFirebaseLinkWithNoTokenOpensThroughStorage() = runTest {
         val stale = refs.getValue("tokenless")
         val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/other/coshh.pdf" to refs.getValue("fresh")))
-        val downloads = FakeDownloader(mapOf(stale to (403 to ByteArray(0))))
-        assertEquals(FetchOutcome.HttpStatus(403), fetcher(engine(), links, downloads).fetch(stale, FetchMode.Document))
-        assertEquals(listOf(stale), downloads.asked)
-        assertTrue(links.asked.isEmpty())
-        assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
+        val downloads = FakeDownloader(mapOf(stale to (403 to ByteArray(0)), refs.getValue("fresh") to (200 to pdf)))
+        val outcome = fetcher(engine(), links, downloads).fetch(stale, FetchMode.Document)
+        assertEquals("coshh.pdf", (outcome as FetchOutcome.Fetched).name)
+        assertEquals("the stale link itself is never asked", listOf(refs.getValue("fresh")), downloads.asked)
     }
 
     @Test fun aGsLinkOrABarePathOpensThroughStorage() = runTest {
@@ -143,12 +140,15 @@ class StoredFileFetcherTest {
         val links = FakeLinks(emptyMap())
         val downloads = FakeDownloader(emptyMap())
         val f = fetcher(engine(), links, downloads)
-        for (name in listOf("http", "file", "name")) {
+        for (name in listOf("http", "file")) {
             assertEquals(name, FetchOutcome.CannotOpen, f.fetch(refs.getValue(name), FetchMode.Document))
         }
-        // "rams.pdf" is a path no rule allows (`storedFileKind` null): Storage isn't asked.
         assertTrue(downloads.asked.isEmpty())
         assertTrue(links.asked.isEmpty())
+        // A bare file name is a path to the rulebook; Storage has no such file, so there is nothing to download.
+        assertEquals(FetchOutcome.CannotOpen, f.fetch(refs.getValue("name"), FetchMode.Document))
+        assertEquals(listOf("rams.pdf"), links.asked)
+        assertTrue(downloads.asked.isEmpty())
     }
 
     @Test fun theAttachmentViewerOpensOnlyAcceptedLinksNeverStorage() = runTest {
@@ -181,42 +181,43 @@ class StoredFileFetcherTest {
     }
 
     @Test fun noRulebookAnswerIsRulesUnavailableAndNothingIsFetched() = runTest {
-        for (silent in listOf("safeExternalUrl", "fileReportStoragePath", "storedFileKind")) {
-            val downloads = FakeDownloader(mapOf(refs.getValue("tokened") to (200 to pdf)))
-            val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/rams/old.pdf" to refs.getValue("freshGs")))
-            val f = fetcher(engine(setOf(silent)), links, downloads)
-            val ref = if (silent == "safeExternalUrl") refs.getValue("tokened") else refs.getValue("gs")
-            assertEquals(silent, FetchOutcome.RulesUnavailable, f.fetch(ref, FetchMode.Document))
-            assertTrue(silent, downloads.asked.isEmpty())
-            assertTrue(silent, links.asked.isEmpty())
+        for ((silent, mode) in listOf("storedFileTarget" to FetchMode.Document, "safeExternalUrl" to FetchMode.Attachment)) {
+            for (ref in listOf("tokened", "gs")) {
+                val downloads = FakeDownloader(mapOf(refs.getValue("tokened") to (200 to pdf)))
+                val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/rams/old.pdf" to refs.getValue("freshGs")))
+                assertEquals("$silent $ref", FetchOutcome.RulesUnavailable, fetcher(engine(setOf(silent)), links, downloads).fetch(refs.getValue(ref), mode))
+                assertTrue(silent, downloads.asked.isEmpty())
+                assertTrue(silent, links.asked.isEmpty())
+            }
         }
+        // Storage's fresh link is asked about too: with no answer for it, it is not opened.
+        val downloads = FakeDownloader(emptyMap())
+        val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/rams/old.pdf" to refs.getValue("freshGs")))
+        assertEquals(FetchOutcome.RulesUnavailable, fetcher(engine(setOf("safeExternalUrl")), links, downloads).fetch(refs.getValue("gs"), FetchMode.Document))
+        assertTrue(downloads.asked.isEmpty())
     }
 
     @Test fun rowsShowViewOnlyForWhatTheRulebookLetsOpen() = runTest {
-        val e = engine()
-        val order = listOf("tokened", "gs", "bare", "plain", "http", "file", "name")
+        val order = listOf("tokened", "tokenless", "gs", "bare", "plain", "http", "file")
         val input = order.map { refs.getValue(it) } + listOf(null, "")
-        val safe = input.map { ref -> if (ref == refs.getValue("tokened") || ref == refs.getValue("plain")) ref else null }
-        val open = e.openableStoredFileRefs(input, safe)!!
-        assertEquals(
-            listOf(refs.getValue("tokened"), refs.getValue("gs"), refs.getValue("bare"), refs.getValue("plain"), null, null, null, null, null),
-            open,
-        )
-        assertEquals(null, engine(setOf("storedFileKind")).openableStoredFileRefs(listOf(refs.getValue("gs")), listOf(null)))
+        val open = engine().openableStoredFileRefs(input)!!
+        // A Storage object keeps its own reference (the viewer asks for the fresh link when it is opened).
+        assertEquals(input.take(5) + listOf(null, null, null, null), open)
+        assertEquals(null, engine(setOf("storedFileTarget")).openableStoredFileRefs(listOf(refs.getValue("gs"))))
     }
 
-    /** Deadlines ask `safeExternalUrl` only for the rows that have a file; each answer goes back to its own row. */
+    /** `storedFileTarget` is asked only for the rows that have a file; each answer goes back to its own row. */
     @Test fun onlyPresentReferencesAreAskedAndAnswersKeepTheirRows() = runTest {
         val e = engine()
         val input = listOf(refs.getValue("tokened"), null, refs.getValue("http"), null, refs.getValue("plain"))
-        assertEquals(listOf(refs.getValue("tokened"), null, null, null, refs.getValue("plain")), e.safeExternalUrlsOfPresent(input))
-        assertEquals(listOf("safeExternalUrl", "safeExternalUrl", "safeExternalUrl"), e.asked)
+        assertEquals(listOf(refs.getValue("tokened"), null, null, null, refs.getValue("plain")), e.openableStoredFileRefs(input))
+        assertEquals(listOf("storedFileTarget", "storedFileTarget", "storedFileTarget"), e.asked)
         // No file anywhere: nothing is asked, every row stays without a link.
         val none = engine()
-        assertEquals(listOf(null, null), none.safeExternalUrlsOfPresent(listOf(null, null)))
+        assertEquals(listOf(null, null), none.openableStoredFileRefs(listOf(null, null)))
         assertTrue(none.asked.isEmpty())
         // All or nothing: no answer for one reference is no answer for the list.
-        assertEquals(null, engine(setOf("safeExternalUrl")).safeExternalUrlsOfPresent(input))
+        assertEquals(null, engine(setOf("storedFileTarget")).openableStoredFileRefs(input))
     }
 
     @Test fun answersThatDoNotMatchThePresentReferencesAreNoAnswerForTheList() {

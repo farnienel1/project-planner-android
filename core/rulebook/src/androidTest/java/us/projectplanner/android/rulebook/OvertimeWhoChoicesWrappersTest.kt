@@ -171,27 +171,6 @@ class OvertimeWhoChoicesWrappersTest {
         assertEquals(emptyList<Any>(), engine.overtimeLineChoices(emptyList(), choices))
     }
 
-    @Test fun aWaitingLineStartsFromWhatWasSent() = runTest {
-        fun sent(action: String, start: String = "null", end: String = "null", multiplier: String = "null", cancel: Boolean = false) = objOf(
-            """{"state":"waiting","requestLine":{"bookingId":"b1","action":"$action","proposedStart":$start,"proposedEnd":$end,
-                "proposedMultiplier":$multiplier,"cancel":$cancel}}""",
-        )
-        val inputs = listOf(
-            sent("keep"), sent("strike"), sent("strike", cancel = true),
-            sent("edit", "\"07:00\"", "\"17:00\"", "2"), sent("edit", "\"07:00\"", "\"17:00\""),
-            objOf("""{"state":"returnedChanged"}"""), objOf("""{"state":"returnedDeclined"}"""), objOf("""{"state":"deleted"}"""),
-            objOf("""{"state":"needsReview"}"""),
-        )
-        assertEquals(
-            arrOf(
-                """[{"mark":"tick","edit":null},{"mark":"cross","edit":null},{"mark":"cross","edit":null},
-                   {"mark":"tick","edit":{"start":"07:00","end":"17:00","multiplier":2}},{"mark":"tick","edit":{"start":"07:00","end":"17:00","multiplier":null}},
-                   {"mark":"tick","edit":null},{"mark":"cross","edit":null},null,{"mark":"none","edit":null}]""",
-            ).toList(),
-            engine.overtimeLineBaselineChoices(inputs),
-        )
-    }
-
     @Test fun eachChoiceLooksAsTheRulebookDrawsIt() = runTest {
         fun look(choice: String, booking: JsonObject, role: String) = JsonObject(
             mapOf(

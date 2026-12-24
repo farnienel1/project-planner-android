@@ -46,7 +46,10 @@ sealed interface SuperAdminTransferResult {
     /** The person chosen may no longer take over. */
     data object NoLongerASuccessor : SuperAdminTransferResult
 
-    /** The server refused it, or did not answer: nothing was changed. */
+    /** It was sent, no answer came back and the server could not be asked afterwards: it may have been passed on. */
+    data object Unconfirmed : SuperAdminTransferResult
+
+    /** The server refused it, or it was never sent: nothing was changed. */
     data class Failed(val message: String) : SuperAdminTransferResult
 }
 
@@ -103,33 +106,45 @@ class SuperAdminTransfer(
             .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
         // True once a run got as far as its writes: a lost answer may then be a transfer that landed.
         val sent = AtomicBoolean(false)
+        // True while the record of the person chosen is being read, and after that read was refused.
+        val choosing = AtomicBoolean(false)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val company = read("$ORGANIZATIONS/$org") ?: return@transaction SuperAdminTransferResult.Failed(NOT_FOUND)
             // Firestore runs this again when the answer to the first run was lost.
             if (sent.get() && company.text(CREATOR) == successorId) return@transaction SuperAdminTransferResult.Changed
-            pass(session, people, company.text(CREATOR), successorId) { sent.set(true) }
+            val fresh = LinkedHashMap<String, JsonObject?>()
+            fresh[session.uid] = read("$USERS/${session.uid}")
+            choosing.set(true)
+            fresh[successorId] = read("$USERS/$successorId")
+            choosing.set(false)
+            pass(session, people, fresh, company.text(CREATOR), successorId) { sent.set(true) }
         }
         return when (result) {
             is TransactionResult.Committed -> result.value
             TransactionResult.RulesUnavailable -> SuperAdminTransferResult.RulesUnavailable
             TransactionResult.NotAllowed -> SuperAdminTransferResult.Failed(NOT_ALLOWED)
-            is TransactionResult.Failed ->
-                if (sent.get() && landed(org, successorId)) SuperAdminTransferResult.Changed else SuperAdminTransferResult.Failed(result.message)
+            is TransactionResult.Failed -> when {
+                // A deleted person's record is refused, not missing. Only theirs: any other refusal is said as it is.
+                choosing.get() && result.code == PERMISSION_DENIED -> SuperAdminTransferResult.NoLongerASuccessor
+                !sent.get() -> SuperAdminTransferResult.Failed(result.message)
+                else -> afterwards(org, successorId, result)
+            }
         }
     }
 
-    /** The transaction gave up after sending: whether the server has the transfer all the same. */
-    private suspend fun landed(org: String, successorId: String): Boolean =
-        (reads.document("$ORGANIZATIONS/$org") as? ServerRead.Found)?.value?.text(CREATOR) == successorId
+    /** The transaction gave up after sending: what the server has now says whether it landed. */
+    private suspend fun afterwards(org: String, successorId: String, result: TransactionResult.Failed): SuperAdminTransferResult =
+        when (val read = reads.document("$ORGANIZATIONS/$org")) {
+            is ServerRead.Found -> if (read.value?.text(CREATOR) == successorId) SuperAdminTransferResult.Changed else SuperAdminTransferResult.Failed(result.message)
+            is ServerRead.Failed -> if (result.code == PERMISSION_DENIED) SuperAdminTransferResult.Failed(result.message) else SuperAdminTransferResult.Unconfirmed
+        }
 
-    /** One run of the transaction: the reads, the rules, then the writes ([sending] first). */
+    /** One run of the transaction, from the records read in it ([fresh]): the rules, then the writes ([sending] first). */
     private suspend fun TransactionWriter.pass(
-        session: Session, people: List<StoredDocument>, creatorUserId: String?, successorId: String, sending: () -> Unit,
+        session: Session, people: List<StoredDocument>, fresh: MutableMap<String, JsonObject?>, creatorUserId: String?, successorId: String, sending: () -> Unit,
     ): SuperAdminTransferResult {
         val org = session.organizationId
-        val fresh = LinkedHashMap<String, JsonObject?>()
         fun readAgain(ids: Collection<String>) = ids.filter { it !in fresh }.onEach { fresh[it] = read("$USERS/$it") }.isNotEmpty()
-        readAgain(listOf(session.uid, successorId))
         while (true) {
             val now = people.mapNotNull { row -> if (row.id in fresh) fresh[row.id]?.let { StoredDocument(row.id, it) } else row }
             val stored = now.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
@@ -173,6 +188,7 @@ class SuperAdminTransfer(
         const val PROFILE = "userProfile"
         const val PERMISSIONS = "permissions."
         const val UPDATED_AT = "updatedAt"
+        const val PERMISSION_DENIED = "permission-denied"
         const val NOT_ALLOWED = "This change can't be saved."
         const val NOT_FOUND = "The organisation was not found."
     }

@@ -1,5 +1,7 @@
 # Web prompt: P775, export the account role that web and iOS build themselves
 
+**24 Dec 2026: step 1's export shipped in rulebook 1.172.0 and Android uses it for Delete user. Step 2 is still open** (the function says `isManager: false` for the role "operative" with the Manager toggle on), and so is the second half of step 1: `lib/permissions.ts` still builds its own.
+
 Paste into a web session. A rulebook function is missing; nothing changes on the website or the iPhone. Found on rulebook 1.167.0 (Android known issue #462).
 
 ## What happens today

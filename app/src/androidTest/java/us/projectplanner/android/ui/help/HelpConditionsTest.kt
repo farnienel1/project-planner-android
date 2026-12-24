@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,6 +59,14 @@ class HelpConditionsTest {
         rule.onNodeWithTag("categoryHelp.step.0").assertUsable()
         rule.onNodeWithTag("categoryHelp.page").performScrollToNode(hasTestTag("categoryHelp.tip.0"))
         rule.onNodeWithTag("categoryHelp.tip.0").assertUsable()
+    }
+
+    /** iOS `StepView`: the number in its fixed 24 circle, whole at every text size. */
+    @Test fun aStepsNumberIsWholeInItsCircleUnderEachCondition() = rule.showUnderEachCondition(content = {
+        Surface(color = PPInk.Page) { HelpTopicContent(HelpTopic.Projects, onDone = {}) }
+    }) {
+        rule.onNodeWithTag("categoryHelp.page").performScrollToNode(hasTestTag("categoryHelp.step.0"))
+        rule.onNodeWithText("1", useUnmergedTree = true).assertTextNotCut()
     }
 
     @Test fun privacyAndTermsStaysUsableUnderEachCondition() {

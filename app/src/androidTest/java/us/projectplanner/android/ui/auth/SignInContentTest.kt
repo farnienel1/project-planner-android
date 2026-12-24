@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,6 +27,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -269,6 +272,15 @@ class SignInContentTest {
         }
         assertEquals(PhoneCondition.entries.size, calls.signIns)
         assertEquals(PhoneCondition.entries.size, calls.forgots)
+    }
+
+    /** The line under the name is in the middle, as everything above it, when large text gives it two lines. */
+    @Test fun theLineUnderTheNameIsCentredUnderEachCondition() = rule.showUnderEachCondition(content = {
+        SignInContent(SignInUi(), onEmail = {}, onPassword = {}, onSignIn = {}, onForgotPassword = {})
+    }) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("BUILT FOR CONSTRUCTION TEAMS").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertEquals(TextAlign.Center, layouts.first().layoutInput.style.textAlign)
     }
 
     @Test fun theOfflineLineIsReadableUnderEachCondition() {

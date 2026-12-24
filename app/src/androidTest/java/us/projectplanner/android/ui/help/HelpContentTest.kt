@@ -1,11 +1,16 @@
 package us.projectplanner.android.ui.help
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -36,6 +41,28 @@ class HelpContentTest {
         rule.onNodeWithTag("help.faq.0.answer", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("help.faq.0").performClick()
         rule.onNodeWithTag("help.faq.0.answer", useUnmergedTree = true).assertExists()
+    }
+
+    /** The Managers page has no "+", as on the iPhone, so Help names Add user, in the menu, which both pages' readers have. */
+    @Test fun helpDoesNotSendAnybodyToAPlusThatIsNotThere() {
+        var topic by mutableStateOf(HelpTopic.Operatives)
+        rule.setContent { key(topic) { HelpTopicContent(topic, onDone = {}) } }
+        for (shown in listOf(HelpTopic.Operatives, HelpTopic.Managers)) {
+            rule.runOnIdle { topic = shown }
+            scrollTo("categoryHelp.page", "categoryHelp.step.2")
+            rule.onNodeWithText("Tap Add user in the main menu, then fill in their details.").assertExists()
+            rule.onNodeWithText("Tap the +", substring = true).assertDoesNotExist()
+        }
+    }
+
+    /** No app has a button that deletes a job, so Help does not say it is only Android that can't. */
+    @Test fun helpDoesNotSayAnotherAppDeletesJobs() {
+        rule.setContent { HelpContent(onBack = {}, onTopic = {}) }
+        scrollTo("help.page", "help.faq.5")
+        rule.onNodeWithTag("help.faq.5").performClick()
+        scrollTo("help.page", "help.faq.5")
+        rule.onNodeWithText("Projects and small works can't be deleted. For operatives,", substring = true).assertExists()
+        rule.onNodeWithText("on Android", substring = true).assertDoesNotExist()
     }
 
     @Test fun searchFiltersTopicsByTitleOrDescription() {

@@ -77,7 +77,7 @@ class ToolboxIssueControllerTest {
                 "toolboxTalksForJob" -> Json.parseToJsonElement(JOB_TALKS)
                 "toolboxTalkTradeText" -> JsonPrimitive((input["trades"] as? JsonArray)?.joinToString { it.jsonPrimitive.content }?.ifEmpty { null } ?: "General")
                 "toolboxTalkDetailText" -> JsonPrimitive("TBT-GEN-001 · library · General")
-                "safeExternalUrl" -> args[0]
+                "storedFileTarget" -> JsonObject(mapOf("kind" to JsonPrimitive("url"), "url" to args[0]))
                 "toolboxTalkRecipientChoices" -> sample(function, if (word("trade") == "Live") "only the people booked" else if (input["alreadySentUserIds"] != JsonArray(emptyList())) "sending to more people" else "everyone")
                 "toolboxRecipientsSelectedText" -> JsonPrimitive(args[0].jsonPrimitive.int.let { if (it == 0) "Select at least one recipient." else "$it selected" })
                 "toolboxScheduleDefaults" -> Json.parseToJsonElement("""{"dayKey":"2026-12-25","time":"08:00"}""")
@@ -181,7 +181,7 @@ class ToolboxIssueControllerTest {
     }
 
     @Test fun theLibraryTabWithoutTheRulesSaysSo() = runTest(UnconfinedTestDispatcher()) {
-        for (function in listOf("toolboxTalkPicker", "toolboxTalksForJob", "toolboxTalkById", "toolboxTalkTradeText", "toolboxTalkDetailText", "safeExternalUrl")) {
+        for (function in listOf("toolboxTalkPicker", "toolboxTalksForJob", "toolboxTalkById", "toolboxTalkTradeText", "toolboxTalkDetailText", "storedFileTarget")) {
             val c = controller(Canned(silent = setOf(function)))
             backgroundScope.launch { c.libraryPage.collect { } }
             backgroundScope.launch { c.talkPage.collect { } }

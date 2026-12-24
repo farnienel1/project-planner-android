@@ -332,7 +332,7 @@ internal fun QualificationsFilterContent(filter: String, tag: String, onFilter: 
         TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), fontWeight = FontWeight.SemiBold) }
     }
     GroupTitle(stringResource(R.string.qualifications_title))
-    SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onFilter)
+    SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onChange = onFilter)
 }
 
 @Composable
@@ -433,9 +433,9 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 style = small, color = if (url != null) PPInk.GreenText else PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("$tag.certificate"),
             )
             if (url != null) Box {
-                // iOS: a long press on somebody else's certificate offers "Report a problem with this file"; My
-                // Qualifications is the viewer's own.
-                val menu = rememberFileReportMenu(if (mine) null else FileReportTarget(CERTIFICATE_SURFACE, form.operativeId, url), form.certificatePeople)
+                // iOS: a long press on somebody else's certificate offers "Report a problem with this file"; the rulebook
+                // says whose it is (`fileReportAllowed`), so one's own is not offered, on any page.
+                val menu = rememberFileReportMenu(FileReportTarget(CERTIFICATE_SURFACE, form.operativeId, url), form.certificatePeople)
                 Text(
                     stringResource(R.string.qualifications_edit_view), style = small, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText,
                     modifier = Modifier.heightIn(min = 48.dp).reportableClickable(menu) { actions.view(url) }.padding(horizontal = 12.dp).wrapContentHeight().testTag("$tag.view"),

@@ -56,6 +56,8 @@ class MyScheduleBookingsCoverTest {
 
     private class Engine : RulebookEngine {
         val missing = mutableSetOf<String>()
+        /** The pay rule's answers given to each `dayOvertimeIncludedText` call, one call a day. */
+        val overtimeAsked = mutableListOf<List<JsonElement>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
@@ -95,10 +97,10 @@ class MyScheduleBookingsCoverTest {
             "leaveQueryPlan" -> obj("readsEveryLeave" to true, "queries" to listOf(obj("collection" to "holidayBookings", "kind" to "all")))
             "parseBookingDocument" -> {
                 val data = a[1].jsonObject
-                obj("ok" to true, "booking" to obj(
+                obj("ok" to true, "booking" to JsonObject(data.filterKeys { it == "workStartTime" } + obj(
                     "id" to a[0], "operativeId" to data["operativeId"], "projectId" to data["projectId"], "dateMs" to startMs(data.text("date")!!),
                     "timeSlot" to "FULL DAY", "status" to "Confirmed",
-                ))
+                )))
             }
             "parseManagerSiteBookingDocument" -> {
                 val data = a[1].jsonObject
@@ -116,7 +118,8 @@ class MyScheduleBookingsCoverTest {
             "normalizeDocumentId" -> a[0]
             "bookingJobId" -> a[0].jsonObject.let { b -> json(b.text(if (b.text("collection") == "managerSiteBookings") "locationId" else "projectId")) }
             "payrollMultipliedHours", "slotInterval" -> JsonNull
-            "payrollHoursResult" -> obj("totalPaidHours" to 8)
+            // Carries its booking's start, so a test can tell whose answer goes where.
+            "payrollHoursResult" -> obj("totalPaidHours" to 8, "from" to a[0].jsonObject.getValue("booking").jsonObject["workStartTime"])
             "bookingHoursLabel" -> obj("label" to "8h")
             "leaveDayKind" -> obj("kind" to "none", "recordId" to null)
             // "Total hours".
@@ -125,7 +128,11 @@ class MyScheduleBookingsCoverTest {
             "weekdayPaidHours" -> JsonPrimitive(8)
             "unpaidBreakAppliesOnDay" -> JsonPrimitive(false)
             "payrollBreakOnDay" -> JsonNull
-            "overtimeIncludedText" -> JsonPrimitive("")
+            // Which bookings it was given, in place of the words.
+            "dayOvertimeIncludedText" -> {
+                overtimeAsked.add(a[0].jsonArray)
+                JsonPrimitive(a[0].jsonArray.map { it.jsonObject.text("from") ?: "no times stored" }.sorted().joinToString())
+            }
             "formatOverviewHours", "formatClockMinutes" -> JsonPrimitive("8")
             "parseCompanyDetails" -> obj("bankHolidayRegionId" to "GB")
             "bankHolidayNagerCountry" -> JsonPrimitive("GB")
@@ -371,6 +378,29 @@ class MyScheduleBookingsCoverTest {
         rig.listener.labour.value = mapOf("2026-12-24" to server(labour("p", "job-1", "projects"), labour("p-wrong", "job-1", "smallWorks"), labour("s", "job-2", "smallWorks"), labour("s-none", "job-2", null), labour("gone", "job-9", "smallWorks")))
         rig.show("2026-12-24")
         assertEquals(mapOf("p" to "project", "p-wrong" to "project", "s" to "small", "s-none" to "small"), rig.askedOf())
+    }
+
+    /** "Total hours" words the overtime of all the day's bookings, labour and manager schedule alike (P688, known issue #678 (1)). */
+    @Test fun theDaysOvertimeLineIsAskedWithEveryBookingsAnswer() = runTest {
+        val rig = Rig(this)
+        fun StoredDocument.from(start: String) = copy(data = JsonObject(data + obj("workStartTime" to start)))
+        rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")))
+        rig.listener.labour.value = mapOf("2026-12-24" to server(labour("early", "job-1", "projects").from("05:30"), labour("late", "job-1", "projects").from("16:00"), friday))
+        rig.listener.managers.value = mapOf("2026-12-24" to server(schedule("mine", "job-1", "project", "projects").from("07:30")))
+        rig.show("2026-12-24")
+        val lines = rig.ready.days.associate { it.dayKey to it.hours?.overtimeText }
+        assertEquals("05:30, 07:30, 16:00", lines["2026-12-24"])
+        assertEquals("no times stored", lines["2026-12-25"])
+        assertNull("nothing booked, no line", lines["2026-12-26"])
+        val asked = rig.engine.overtimeAsked.first { it.size == 3 }
+        assertEquals("each answer whole, as the pay rule gave it", listOf(setOf("totalPaidHours", "from")), asked.map { it.jsonObject.keys }.distinct())
+    }
+
+    @Test fun withoutTheOvertimeRuleThePageSaysTheRulesDidNotLoad() = runTest {
+        val rig = Rig(this)
+        rig.engine.missing += "dayOvertimeIncludedText"
+        rig.show("2026-12-24")
+        assertEquals(MyScheduleState.RulesUnavailable, rig.shown)
     }
 
     private companion object {

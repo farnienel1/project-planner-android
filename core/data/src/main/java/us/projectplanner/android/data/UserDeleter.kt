@@ -30,7 +30,7 @@ import us.projectplanner.android.rulebook.invitationListConstraints
 import us.projectplanner.android.rulebook.invitationReadErrorIsSkippable
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
 import us.projectplanner.android.rulebook.personAccessChange
-import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.staffAccountRoleOf
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userDeletePerson
@@ -112,8 +112,8 @@ class UserDeleter(
         val userId = loaded.stored.text("id")?.takeIf { it.isNotBlank() } ?: return UserDeleteResult.RulesUnavailable
 
         // 1. Who may delete, before any read or write.
-        val actorRole = engine.taskViewerRole(session.userDocument) ?: return UserDeleteResult.RulesUnavailable
-        val targetRole = engine.taskViewerRole(loaded.stored) ?: return UserDeleteResult.RulesUnavailable
+        val actorRole = engine.staffAccountRoleOf(session.userDocument) ?: return UserDeleteResult.RulesUnavailable
+        val targetRole = engine.staffAccountRoleOf(loaded.stored) ?: return UserDeleteResult.RulesUnavailable
         val managesOperatives = actorManagesOperatives(engine, session, actorRole) ?: return UserDeleteResult.RulesUnavailable
         when (val refusal = refusalMessage(engine, session, loaded.person, loaded.roster, loaded.creatorUserId, actorRole, targetRole, managesOperatives, loaded.canEdit)) {
             null -> return UserDeleteResult.RulesUnavailable
@@ -387,7 +387,7 @@ class UserDeleter(
 
         /**
          * iOS `UserStore.actorManagesOperativesOnly`: a manager (not an admin, not in operative mode) with the Operatives
-         * permission, from the rulebook's role (`taskViewerRole`) and `canManageOperatives`. Null without an answer.
+         * permission, from the rulebook's role (`staffAccountRoleOf`) and `canManageOperatives`. Null without an answer.
          */
         internal suspend fun actorManagesOperatives(engine: RulebookEngine, session: Session, actorRole: JsonObject): Boolean? {
             fun flag(name: String) = (actorRole[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
@@ -399,10 +399,11 @@ class UserDeleter(
          * `userDeleteRefusal` with its words: `Answered(message)` when the viewer may not delete [person] (the reader's person),
          * `Answered(null)` when they may (`canDeleteUser`). Null without an answer. iOS: `UserStore.userDeleteRefusalMessage`.
          *
-         * [canEdit] is `editUserAccess(...).canEdit`. The rule asks each person's role: web and iOS pass `staffAccountRole`,
-         * which the rulebook does not export (proposal P775), and `taskViewerRole` calls a manager who works as an operative
-         * an operative only. So an Operatives manager is told `operatives_only` for anybody whose profile is not theirs to
-         * change, as web, iOS and `firestore.rules` (`manageableOperative`) refuse it (known issue #462).
+         * The rule asks each person's role: `staffAccountRoleOf`, as web and iOS pass their `staffAccountRole`. [canEdit] is
+         * `editUserAccess(...).canEdit`: one case still needs it. For the role "operative" with the Manager permission left on,
+         * `staffAccountRoleOf` says no manager, while web's `staffAccountRole`, `editUserAccess` and `firestore.rules`
+         * (`manageableOperative`) read the stored permission. So an Operatives manager is told `operatives_only` for anybody
+         * whose profile is not theirs to change (known issue #462, the rest of P775).
          */
         internal suspend fun refusalMessage(
             engine: RulebookEngine,

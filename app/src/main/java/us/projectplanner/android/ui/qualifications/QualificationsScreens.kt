@@ -304,7 +304,7 @@ internal fun LazyListScope.libraryBrowser(
     onChip: (String) -> Unit,
     row: @Composable (LibraryRowUi) -> Unit,
 ) {
-    item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", onSearch) }
+    item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", onChange = onSearch) }
     if (lib.chips.size > 1) {
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
