@@ -23,10 +23,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Changing the warnings settings of a company whose settings are saved in the old place: use the iPhone or web app (20, 210).
 
 ## Annual leave
-- Searching the team, sorting it, and filtering by trade: use the iPhone or web app (482).
-- "Remaining after" on a request, and "Days booked" for the team: see them on the iPhone (482).
-- Changing a person's allowance from the leave report: use the iPhone or web app, or "Adjust leave for this year" on the person's leave page (28).
-- Changing the company's leave defaults: use the iPhone or web app (73).
+- "Remaining after" and "of 25" for somebody whose leave was adjusted this year: see them on the iPhone (661).
 - Taking back a request made without a signal, before it is sent: wait until it is sent (382).
 
 ## Timesheets and pay
@@ -96,8 +93,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Sending a failed set-up email again: use the iPhone or web app (151).
 
 ## Company settings
-- The time of the material cut-off: use the iPhone or web app (73).
-- Your own timesheet deadlines, line by line: use the iPhone or web app (73).
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
 
 ## The phone itself
