@@ -99,6 +99,8 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.save").assertIsEnabled().performClick()
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
         rule.onNodeWithTag("taskForm.operative.0").performClick()
+        // Under the people, so below the edge of a short phone.
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.due"))
         rule.onNodeWithTag("taskForm.due.value", useUnmergedTree = true).assertTextEquals("12 Dec")
         rule.onNodeWithTag("taskForm.status.To Do").assertDoesNotExist()
         assertEquals(1, saves)
