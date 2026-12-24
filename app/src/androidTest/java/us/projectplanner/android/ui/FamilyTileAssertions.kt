@@ -1,16 +1,29 @@
 package us.projectplanner.android.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPNavyBackdropKey
 import us.projectplanner.android.ui.components.PPNavyPlainBarKey
 import us.projectplanner.android.ui.components.PPTileFamilyKey
 import us.projectplanner.android.ui.theme.PPFamily
+import kotlin.math.abs
 
 /**
  * The node tagged [tag] draws exactly one icon tile, and it is iOS `PPIconTile` in [family]'s gradient (white glyph on
@@ -21,6 +34,28 @@ fun SemanticsNodeInteractionsProvider.assertFamilyTile(tag: String, family: PPFa
         .fetchSemanticsNodes()
     assertEquals("$tag draws one family tile", 1, tiles.size)
     assertEquals("$tag's tile family", family.name, tiles.single().config.getOrNull(PPTileFamilyKey))
+}
+
+/** The one icon tile inside the node tagged [tag]. */
+fun SemanticsNodeInteractionsProvider.familyTileIn(tag: String): SemanticsNodeInteraction =
+    onNode(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(PPTileFamilyKey), useUnmergedTree = true)
+
+/**
+ * The node tagged [tag], drawn [on] the page's colour (or a card's), draws iOS's big lifted tile (`PPIconTile(size:, lifted: true)`):
+ * [size] square in [family]'s gradient, on a soft shadow (just under the tile the colour is no longer [on]).
+ * Light mode.
+ */
+fun ComposeTestRule.assertLiftedTile(tag: String, family: PPFamily, size: Dp = 58.dp, on: Color = PPInk.Page) {
+    assertFamilyTile(tag, family)
+    val tile = familyTileIn(tag).getUnclippedBoundsInRoot()
+    assertEquals("$tag's tile width", size.value, tile.width.value, 0.6f)
+    assertEquals("$tag's tile height", size.value, tile.height.value, 0.6f)
+    val host = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+    val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+    val (x, y) = with(density) { ((tile.left + tile.right) / 2 - host.left).roundToPx() to (tile.bottom - host.top + 3.dp).roundToPx() }
+    val under = pixels[x, y]
+    val off = maxOf(abs(under.red - on.red), abs(under.green - on.green), abs(under.blue - on.blue))
+    assertTrue("no soft shadow under $tag's tile: $under", off > 0.05f)
 }
 
 /**

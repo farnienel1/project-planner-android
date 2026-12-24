@@ -14,6 +14,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * A read under several ids of which **web's real security rules** refuse one (Firebase emulator, `firestore.rules` read in
@@ -30,6 +34,7 @@ class RefusedReadsEmulatorTest {
         private var rig: WriterRulesRig? = null
         private lateinit var pat: WriterRulesRig.Person
         private lateinit var sam: WriterRulesRig.Person
+        private lateinit var late: WriterRulesRig.Person
         private val gone get() = "gone-${rig!!.run}"
         private val old get() = "old-sam-${rig!!.run}"
 
@@ -41,10 +46,11 @@ class RefusedReadsEmulatorTest {
                 r.organisation()
                 pat = r.person("pat", "manager")
                 sam = r.person("sam", "operative")
+                late = r.person("late", "operative")
                 rig = r
                 r.seed("users", sam.uid, JsonObject(sam.document + rigObj("assignedManagerUserId" to pat.uid, "assignedManagerUserIds" to listOf(pat.uid), "formerUserIds" to listOf(old))))
                 r.seed("platformConfig", "app", JsonObject(listOf("enforcedReads", "privatePay", "operativeOwnLeave").associate { "${it}OrganizationIds" to JsonArray(listOf(JsonPrimitive(r.org))) }))
-                for (id in listOf(sam.uid, gone)) r.seed(
+                for (id in listOf(sam.uid, gone, late.uid)) r.seed(
                     "organizations/${r.org}/settings", TestEngine.engine.timesheetDocumentId(id, "2026-11-30", WriterRulesRig.ZONE)!!,
                     rigObj("userId" to id, "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06"),
                 )
@@ -70,5 +76,27 @@ class RefusedReadsEmulatorTest {
         val rows = read(skipRefused = false) { it.failedSources > 0 }
         assertEquals(1, rows.failedSources)
         assertEquals(emptyList<String>(), rows.skipped)
+    }
+
+    /**
+     * Retry ([ReadRetries]): a read that failed is asked for again at once and its answer waited for. The rules refuse Pat
+     * Late's timesheets until Late is on Pat's team; the wait after a few failures is far longer than this test allows.
+     */
+    @Test fun retryAsksAFailedReadAgainAndWaitsForItsAnswer() = runBlocking {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        val r = rig!!
+        val retries = ReadRetries()
+        val query = PlannedQuery.Where("settings", "userId", "in", listOf(late.uid))
+        val seen = MutableStateFlow<PlannedRows?>(null)
+        val reading = launch(Dispatchers.Default) { FirestorePlannedListener(pat.db, retries = retries).listen(r.org, listOf(query)).collect { seen.value = it } }
+        withTimeout(30_000) { seen.first { it != null && it.failedSources > 0 } }
+        // Past the first waits (2 s, 4 s, 8 s): the next one by itself is 16 s away.
+        delay(15_000)
+        assertEquals(1, seen.value?.failedSources)
+        r.seed("users", late.uid, JsonObject(late.document + rigObj("assignedManagerUserId" to pat.uid, "assignedManagerUserIds" to listOf(pat.uid))))
+        retries.askAndWait()
+        val rows = withTimeout(2_000) { seen.first { it != null && it.failedSources == 0 } }!!
+        reading.cancel()
+        assertEquals(listOf(TestEngine.engine.timesheetDocumentId(late.uid, "2026-11-30", WriterRulesRig.ZONE)), rows.documents.map { it.id })
     }
 }

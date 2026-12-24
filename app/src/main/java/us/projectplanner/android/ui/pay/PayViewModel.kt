@@ -27,10 +27,15 @@ import us.projectplanner.android.data.ManagerLabourLine
 import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.ManagerSheetRequest
 import us.projectplanner.android.data.ManagerTimesheetSaver
+import us.projectplanner.android.data.NoteUi
 import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnSheetEntries
+import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.OwnNote
+import us.projectplanner.android.data.OwnTimesheetNotes
+import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.NoticePages
 import us.projectplanner.android.data.PayData
@@ -61,6 +66,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
@@ -73,7 +79,6 @@ import us.projectplanner.android.ui.pay.claims.OwnEntryFormWork
 import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.schedulewizard.HoursReview
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheet
@@ -103,6 +108,8 @@ class PayViewModel @Inject constructor(
     private val changesUndo: ReviewerChangesUndo,
     private val revisions: TimesheetRevisions,
     private val entriesSaver: OwnTimesheetEntriesSaver,
+    private val ownRevisions: OwnTimesheetRevisions,
+    private val ownNotes: OwnTimesheetNotes,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -135,10 +142,31 @@ class PayViewModel @Inject constructor(
     /** Signing your own timesheet: the save in progress and the last refusal's words (A65). */
     val signing: StateFlow<SheetSignUi> = signState.asStateFlow()
 
+    private val correctionState = MutableStateFlow(SheetCorrectionUi())
+
+    /** Starting an update to your own exported timesheet: what is running and the last refusal's words (A65). */
+    val correcting: StateFlow<SheetCorrectionUi> = correctionState.asStateFlow()
+
     private val entriesState = MutableStateFlow(OwnEntriesUi())
 
     /** Changing the price work and expenses of your own timesheet: what is running and the last answer's words (A65). */
     val ownEntries: StateFlow<OwnEntriesUi> = entriesState.asStateFlow()
+
+    /** The notes to the line manager this phone holds, by sheet ([noteOf], A65). */
+    val notes: StateFlow<Map<String, NoteUi>> get() = ownNotes.shown
+
+    fun noteOf(note: OwnNote, held: Map<String, NoteUi>): NoteUi? = session?.let { held[OwnTimesheetNotes.key(it, note.request)] }
+
+    fun noteShown(note: OwnNote) { session?.let { ownNotes.opened(it, note) } }
+
+    /** Over the text on the page: the stored one, unless this phone held one already. */
+    fun noteTyped(note: OwnNote, text: String) { session?.let { ownNotes.typed(it, note.request, seen = note.stored, text = text) } }
+
+    fun noteRetry(note: OwnNote) { session?.let { ownNotes.retry(it, note.request) } }
+
+    fun noteKeepMine(note: OwnNote) { session?.let { ownNotes.keepMine(it, note.request) } }
+
+    fun noteDropMine(note: OwnNote) { session?.let { ownNotes.dropMine(it, note.request) } }
 
     private val entryFormState = MutableStateFlow<OwnEntryForm?>(null)
 
@@ -171,6 +199,7 @@ class PayViewModel @Inject constructor(
         removalState.value = BookingRemovalUi()
         hoursState.value = null
         signState.value = SheetSignUi()
+        correctionState.value = SheetCorrectionUi()
         closeEntryForm()
         entriesState.value = OwnEntriesUi()
         this.engine = shared.engine
@@ -205,6 +234,13 @@ class PayViewModel @Inject constructor(
             folder = ::viewerFolder,
         )
         ClaimsController(engine, editor, session, viewModelScope, pdf)
+    }
+
+    /** The PDF of a saved overtime report on Past PAYE payruns; null when it could not be made ([OvertimeReportMaker.make]). */
+    suspend fun overtimeReportPdf(report: OvertimeReportShare): File? {
+        val engine = engine ?: return null
+        val brand = PayReportBrands.overtime(engine, fetcher, listener ?: return null, session?.organizationId ?: return null)
+        return OvertimeReportMaker(engine, brand, folder = { OvertimeReportPdf.folder(context) }).make(report)
     }
 
     /**
@@ -285,6 +321,7 @@ class PayViewModel @Inject constructor(
                 is EntryReviewOutcome.Failed -> outcome.message
             }
             reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
+            Feedback.saved(succeeded = message == null)
         }
     }
 
@@ -319,6 +356,7 @@ class PayViewModel @Inject constructor(
                 is AmountEditOutcome.Failed -> outcome.message
             }
             reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message, entryKey = SheetReviewUi.key(entry))
+            Feedback.saved(succeeded = message == null)
             if (message == null) onSaved()
         }
     }
@@ -392,6 +430,7 @@ class PayViewModel @Inject constructor(
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(removal.lineId))
         viewModelScope.launch {
             val outcome = bookingEditor.remove(session, request, removal)
+            Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
         }
@@ -404,9 +443,10 @@ class PayViewModel @Inject constructor(
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = CANCEL_KEY)
         viewModelScope.launch {
             val outcome = changesUndo.cancel(session, request)
+            Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
-            if (outcome is ManagerSaveOutcome.BookingChanged) onDone()
+            if (outcome is ManagerSaveOutcome.BookingChanged && outcome.complete) onDone()
         }
     }
 
@@ -425,6 +465,7 @@ class PayViewModel @Inject constructor(
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = REVISION_KEY)
         viewModelScope.launch {
             val outcome = act(session)
+            Feedback.saved(FeedbackOutcomes.timesheetRevision(outcome))
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             when (outcome) {
                 is RevisionOutcome.Open -> {
@@ -481,6 +522,7 @@ class PayViewModel @Inject constructor(
                 amount = { bookingEditor.preview(session, hours, typed(it)) },
                 save = { choice ->
                     val outcome = bookingEditor.saveHours(session, request, hours, typed(choice))
+                    Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))
                     if (outcome is ManagerSaveOutcome.BookingChanged) {
                         // Saved: the sheet closes, and the page says where the change went (iOS `reviewBookingNotice`).
                         removalState.value = BookingRemovalUi(documentId = request.documentId, notice = outcome.message)
@@ -523,6 +565,22 @@ class PayViewModel @Inject constructor(
             Feedback.play(FeedbackOutcomes.timesheetSign(outcome))
             signState.value = SheetSignUi(documentId = sheetId, message = message, untilSigned = outcome == SignOutcome.Unconfirmed)
             if (outcome == SignOutcome.Signed) onSigned()
+        }
+    }
+
+    /**
+     * "Correct this timesheet" on the exported sheet [sheetId]: makes the update to its latest version [exportedId]
+     * ([OwnTimesheetRevisions], online only) or finds it open already, then [onOpen] shows it to be signed as any sheet.
+     */
+    fun startRevision(sheetId: String, exportedId: String, onOpen: (documentId: String) -> Unit) {
+        val session = session ?: return
+        if (correctionState.value.busy) return
+        correctionState.value = SheetCorrectionUi(sheetId, busy = true)
+        viewModelScope.launch {
+            val outcome = ownRevisions.start(session, exportedId)
+            Feedback.saved(FeedbackOutcomes.ownRevision(outcome))
+            correctionState.value = SheetCorrectionUi.of(sheetId, outcome, context::getString)
+            if (outcome is OwnRevisionOutcome.Open) onOpen(outcome.documentId)
         }
     }
 

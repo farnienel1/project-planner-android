@@ -480,6 +480,7 @@ class TimesheetExporterTest {
         val done = r.export() as ExportOutcome.Done
         assertEquals(1, done.stamped)
         assertFalse(done.allSent)
+        assertTrue(done.stampFailed)
         assertTrue(summary()["stampError"].str()!!.startsWith("Ann not stamped: "))
         assertEquals(listOf("Luke stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
     }
@@ -516,7 +517,7 @@ class TimesheetExporterTest {
             r.reader.server = r.sink
             // The sheets are read well; the look after the lost answer is not.
             onceLost = { r.reader.refuses = true }
-            assertEquals(ExportOutcome.Done("exported 1", listOf("IN DOUBT (Luke)"), 1, allSent = false), r.export())
+            assertEquals(ExportOutcome.Done("exported 1", listOf("IN DOUBT (Luke)"), 1, allSent = false, stampFailed = true), r.export())
             assertEquals(listOf("timesheet_luke_1", "timesheet_ann_1"), r.sink.committedUpdates.map { it.first.substringAfterLast('/') })
             assertEquals(listOf("Ann stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
 
@@ -567,7 +568,7 @@ class TimesheetExporterTest {
         for (code in listOf("unavailable", "deadline-exceeded", "unknown")) {
             val r = Rig(scope = this)
             r.sink.transactionErrors += listOf(null, Refusal(code))
-            assertEquals(code, ExportOutcome.Done("exported 1", listOf("IN DOUBT (Ann)"), 1, allSent = false), r.export())
+            assertEquals(code, ExportOutcome.Done("exported 1", listOf("IN DOUBT (Ann)"), 1, allSent = false, stampFailed = true), r.export())
             assertEquals(JsonNull, summary()["stampError"])
             // The next press stamps it as usual.
             r.clock += 60_000
@@ -653,6 +654,7 @@ class TimesheetExporterTest {
         assertEquals(list("""[{"run":"run 2026-11-16","sent":false,"count":2,"reason":"UNCONFIRMED"}]"""), summary()["emailRuns"])
         // Stamped all the same: the message says so, and Exported has the PDFs.
         assertEquals(2, done.stamped)
+        assertFalse("only the email failed", done.stampFailed)
     }
 
     @Test fun theSecondTrySettlesItEitherWay() = runTest {

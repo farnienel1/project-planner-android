@@ -328,7 +328,7 @@ private fun CreateHero(smallWorks: Boolean) {
     PPCard(tag = "jobForm.hero") {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.BottomEnd) {
-                IconTile(if (smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (smallWorks) PPFamily.Trade else PPFamily.Sites, size = 52.dp)
+                IconTile(if (smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (smallWorks) PPFamily.Trade else PPFamily.Sites, size = 52.dp, lifted = true)
                 PlusBadge(Modifier.offset(x = 4.dp, y = 4.dp))
             }
             Spacer(Modifier.width(14.dp))
@@ -752,7 +752,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
 private fun EditHero(ui: JobFormUi.Ready) {
     PPCard(tag = "jobForm.hero") {
         Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(if (ui.smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (ui.smallWorks) PPFamily.Trade else PPFamily.Sites, size = 64.dp)
+            IconTile(if (ui.smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (ui.smallWorks) PPFamily.Trade else PPFamily.Sites, size = 64.dp, lifted = true)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // iOS job number (EditProjectView.swift:289–291): `.title3` rounded, bold.

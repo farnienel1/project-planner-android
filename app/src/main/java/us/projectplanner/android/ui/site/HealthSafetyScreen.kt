@@ -158,6 +158,7 @@ class HealthSafetyViewModel @Inject constructor(
                 session,
                 ToolboxSignRequest(jobId, kind == "smallWorks", issue.id, own.id, own.userId, imageBase64),
             )
+            if (outcome == ToolboxSignOutcome.AlreadySigning) return@launch
             Feedback.saved(FeedbackOutcomes.toolboxSign(outcome))
             if (outcome !is ToolboxSignOutcome.Saved && outcome !is ToolboxSignOutcome.PendingSync) _signOutcome.value = outcome
         }

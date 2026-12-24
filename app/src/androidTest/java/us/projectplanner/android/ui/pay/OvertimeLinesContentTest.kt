@@ -106,12 +106,12 @@ class OvertimeLinesContentTest {
     private val labels = OvertimeLabels("Send for approval", "Generate overtime report", "Return overtime", "Out of date", "Total")
     private val allEnabled = OvertimeOfflineAction.ALL.associateWith { ActionGate.Enabled as ActionGate }
 
-    private val pendingCard = OvertimeRequestCard(json("id" to "r1"), "26 Nov – 25 Dec", listOf(OvertimeRequestLineItem(line, booking, true, false)), emptyList())
+    private val pendingCard = OvertimeRequestCard(json("id" to "r1"), "26 Nov – 25 Dec", listOf(OvertimeRequestLineItem(line, booking, true, false)), emptyList(), title = "Overtime request · 26 Nov – 25 Dec")
 
     private fun minePage(lines: List<OvertimeLineItem> = listOf(item), pending: List<OvertimeRequestCard> = emptyList(), reports: List<OvertimeSavedReport> = emptyList()) = OvertimePage(
         personId = "u1", personName = "Pat Paye", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25",
         rangeTitle = "26 Nov – 25 Dec", lines = lines, total = 2.0, totalLabel = "Total overtime", emptyMessage = "No overtime in this range.",
-        pending = pending, reports = reports,
+        pending = pending, reports = reports, reportsTitle = "Saved reports for this range",
     )
 
     private fun mine(
@@ -199,6 +199,24 @@ class OvertimeLinesContentTest {
         assertEquals(listOf("tick:b1", "cross:b1", "cog:b1"), calls.calls)
     }
 
+    /** iOS `OvertimeButtonLook`: only the chosen mark is filled, and TalkBack hears it is selected; the others can still be tapped. */
+    @Test fun theChosenMarkIsSelectedAndTheOthersCanStillBeTapped() {
+        val ticked = lineView.copy(look = idle.copy(tick = "filled", cross = "grey", cog = "grey"))
+        val calls = show(mine().copy(view = OvertimeView(listOf(ticked), null, null, emptyList())))
+        rule.onNodeWithTag("overtime.line.b1.tick").assertIsSelected()
+        for (other in listOf("cross", "cog")) {
+            rule.onNodeWithTag("overtime.line.b1.$other").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).assertIsEnabled().assertHeightIsAtLeast(44.dp).performClick()
+        }
+        assertEquals(listOf("cross:b1", "cog:b1"), calls.calls)
+    }
+
+    /** iOS "Some overtime data could not be loaded": some of the rows failed, so lines may be missing. */
+    @Test fun rowsThatCouldNotBeReadAreSaid() {
+        show(mine(page = minePage().copy(incomplete = true)))
+        rule.onNodeWithTag("overtime.lines.incomplete").assertTextEquals("Some overtime data could not be loaded.")
+        rule.onNodeWithTag("overtime.line.b1").assertExists()
+    }
+
     /** Somebody who may change their own booking at once (#72): the same ✓ ✕ ⚙, with nothing to send. */
     @Test fun aLineChangedAtOnceHasItsMarksAndNoSend() {
         val own = item.copy(mode = "direct")
@@ -273,11 +291,12 @@ class OvertimeLinesContentTest {
     }
 
     @Test fun aSavedReportSharesItsPdfAndSaysWhenItIsOutOfDate() {
-        val report = OvertimeSavedReport("rep1", JsonObject(emptyMap()), json("total" to "Total 2h", "generated" to "Generated 9 Dec"), outOfDate = true)
+        val report = OvertimeSavedReport("rep1", JsonObject(emptyMap()), json("total" to "Total 2h", "totalValue" to "2h"), outOfDate = true, generated = "saving…")
         val calls = show(mine(page = minePage(reports = listOf(report))))
         scrollTo("overtime.report.rep1")
         rule.onNodeWithText("SAVED REPORTS FOR THIS RANGE").assertIsDisplayed()
-        rule.onNodeWithText("Generated 9 Dec · Share PDF", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("2h overtime", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("saving… · Share PDF", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("overtime.report.outOfDate", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("overtime.report.rep1").assert(hasRole(Role.Button)).performClick()
         assertEquals(listOf("share:Total 2h"), calls.calls)
@@ -340,7 +359,15 @@ class OvertimeLinesContentTest {
         assertEquals(listOf("dismissConfirm", "confirmDelete"), calls.calls)
     }
 
-    private val cogTarget = OvertimeCogTarget(booking, "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)))
+    private val cogTarget = OvertimeCogTarget(booking, "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)), day = "8 Dec", job = "P-1 Acme House")
+
+    /** iOS `bookingCard`: the day and the job of the booking being changed. */
+    @Test fun theCogSheetSaysWhichBookingItIs() {
+        show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h at ×1.5", "changed" to false)))
+        rule.onNodeWithTag("overtime.cog.booking").assertIsDisplayed()
+        rule.onNodeWithText("8 Dec").assertIsDisplayed()
+        rule.onNodeWithText("P-1 Acme House").assertIsDisplayed()
+    }
 
     @Test fun theCogSheetShowsBeforeAndAfterAndSavesTheChosenTimes() {
         val calls = show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h at ×1.5", "afterText" to "2h 15m at ×1.5", "changed" to true)))

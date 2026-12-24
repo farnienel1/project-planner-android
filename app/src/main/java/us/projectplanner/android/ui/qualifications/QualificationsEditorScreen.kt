@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.qualifications
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -178,7 +179,7 @@ private fun EditorScreen(
     var viewing by rememberFileViewerRequest()
     // The qualification the file picker is open for, kept while the activity may be recreated.
     var uploadingFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
         val id = uploadingFor
         uploadingFor = null
         if (id != null && uri != null) viewModel.attach(id, uri)
@@ -462,35 +463,38 @@ private const val CERTIFICATE_SURFACE = "qualification_certificate"
 @Composable
 internal fun QualificationPickerContent(ui: QualificationPickerUi, onSearch: (String) -> Unit, onChip: (String) -> Unit, onToggle: (String) -> Unit, onDone: () -> Unit) {
     val tag = "qualificationPicker"
-    PPPage(
-        plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null,
-        actions = {
-            TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
-        },
-    ) {
-        stateItems(ui.library, tag) { lib ->
-            if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
-                val words = when {
-                    lib.total > 0 -> R.string.qualifications_pick_all_held
-                    ui.keepsLibrary -> R.string.qualifications_keeper_no_templates
-                    else -> R.string.qualifications_pick_none
+    // Its own window, which Android does not make smaller for the keyboard: the list ends above it (the search is at its top).
+    Box(Modifier.imePadding(), propagateMinConstraints = true) {
+        PPPage(
+            plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null,
+            actions = {
+                TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
+            },
+        ) {
+            stateItems(ui.library, tag) { lib ->
+                if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
+                    val words = when {
+                        lib.total > 0 -> R.string.qualifications_pick_all_held
+                        ui.keepsLibrary -> R.string.qualifications_keeper_no_templates
+                        else -> R.string.qualifications_pick_none
+                    }
+                    item { EmptyCard(stringResource(words), "$tag.empty") }
+                    return@stateItems
                 }
-                item { EmptyCard(stringResource(words), "$tag.empty") }
-                return@stateItems
-            }
-            item { QualificationsNote(stringResource(R.string.qualifications_pick_hint), "$tag.hint") }
-            libraryBrowser(lib, ui.query, tag, onSearch, onChip) { row ->
-                val picked = row.key in ui.picked
-                PPCard(tag = "$tag.card.${row.key}") {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { onToggle(row.key) }.semantics { selected = picked }.testTag("$tag.row.${row.key}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LibraryRowText(row, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp))
-                        Icon(
-                            if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline, null,
-                            tint = if (picked) PPColor.Brand else PPInk.Ink2, modifier = Modifier.padding(end = 14.dp),
-                        )
+                item { QualificationsNote(stringResource(R.string.qualifications_pick_hint), "$tag.hint") }
+                libraryBrowser(lib, ui.query, tag, onSearch, onChip) { row ->
+                    val picked = row.key in ui.picked
+                    PPCard(tag = "$tag.card.${row.key}") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { onToggle(row.key) }.semantics { selected = picked }.testTag("$tag.row.${row.key}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LibraryRowText(row, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp))
+                            Icon(
+                                if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline, null,
+                                tint = if (picked) PPColor.Brand else PPInk.Ink2, modifier = Modifier.padding(end = 14.dp),
+                            )
+                        }
                     }
                 }
             }

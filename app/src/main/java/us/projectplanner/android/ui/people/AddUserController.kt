@@ -526,7 +526,8 @@ class AddUserController(
     override fun create(nameConfirmed: Boolean) {
         val c = context ?: return
         val f = form.value
-        if (f.saving) return
+        // [AddUserForm.created]: the person is made; a tap before the page has changed would make them again.
+        if (f.saving || f.created != null) return
         val ui = (ui.value as? PageState.Ready)?.value ?: return
         form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null)
         scope.launch {

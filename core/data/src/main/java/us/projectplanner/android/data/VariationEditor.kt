@@ -14,15 +14,20 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.SavePlanWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.NewVariation
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.VariationActor
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.VariationSaveFields
 import us.projectplanner.android.rulebook.VariationWrite
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.mergeVariationSources
 import us.projectplanner.android.rulebook.newVariationRow
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.parseVariationDocuments
 import us.projectplanner.android.rulebook.parseVariationLogDocument
 import us.projectplanner.android.rulebook.parseVariationTrades
 import us.projectplanner.android.rulebook.text
@@ -35,6 +40,7 @@ import us.projectplanner.android.rulebook.variationEvidenceRemovalWriteFields
 import us.projectplanner.android.rulebook.variationFields
 import us.projectplanner.android.rulebook.variationItemCopyFields
 import us.projectplanner.android.rulebook.variationLogEntryFields
+import us.projectplanner.android.rulebook.variationLogItems
 import us.projectplanner.android.rulebook.variationLogSave
 import us.projectplanner.android.rulebook.variationRowWithCounters
 import us.projectplanner.android.rulebook.variationRowWithStatus
@@ -101,7 +107,7 @@ sealed interface VariationOpened {
     data class Ready(val row: JsonObject) : VariationOpened
     data object RulesUnavailable : VariationOpened
 
-    /** It could not be read, or it is only in the settings copies (known issue #511). */
+    /** It could not be read. */
     data object NotRead : VariationOpened
 }
 
@@ -122,7 +128,11 @@ interface VariationSaving {
     /** The organisation's own trades (`settings/variationTrades`); null when they could not be read. */
     suspend fun savedTrades(session: Session): List<String>?
 
-    suspend fun open(session: Session, variationId: String): VariationOpened
+    /**
+     * The variation to edit. [jobId]: its job, so one that is only in the older settings copies opens from the copy the
+     * page shows (known issue #511), as on iOS.
+     */
+    suspend fun open(session: Session, variationId: String, jobId: String? = null): VariationOpened
 
     /** The id for a new variation: made once when its form opens, so pressing Save again is the same variation. */
     fun newId(): String
@@ -136,8 +146,8 @@ interface VariationSaving {
     /** Edit: only what differs from [opened], the row the editor opened on. */
     suspend fun edit(session: Session, opened: JsonObject, form: VariationFormInput): VariationSave
 
-    /** Open, Submitted or Closed. The current status again writes nothing. */
-    suspend fun setStatus(session: Session, variationId: String, status: String): VariationSave
+    /** Open, Submitted or Closed. The current status again writes nothing. [jobId]: as [open]'s. */
+    suspend fun setStatus(session: Session, variationId: String, status: String, jobId: String? = null): VariationSave
 }
 
 /** One uploaded evidence file, as it goes on the variation: what was really uploaded (§22 "Evidence"). */
@@ -166,11 +176,11 @@ data class VariationEvidenceLink(
 
 /** The evidence of a saved variation, as the editor uses it (a fake in its tests). */
 interface VariationEvidenceSaving {
-    /** Puts uploaded [files] on variation [variationId], tried twice as web and iOS. */
-    suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>): VariationEvidenceLink
+    /** Puts uploaded [files] on variation [variationId], tried twice as web and iOS. [jobId]: as [VariationSaving.open]'s. */
+    suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>, jobId: String? = null): VariationEvidenceLink
 
     /** Takes one file off it and records that on `removedEvidence`. Unchanged: it was no longer on it. The file itself is not touched. */
-    suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String): VariationSave
+    suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String, jobId: String? = null): VariationSave
 }
 
 /**
@@ -181,7 +191,10 @@ interface VariationEvidenceSaving {
  * Each save is one Firestore transaction on the three documents a variation lives in: `variations/{id}`, its copy
  * `settings/variationItem_{id}` and its entry in the job's log `settings/variations_{jobId}`. All three or none: web
  * and iOS write the copies after the variation and warn when one fails, which cannot happen here (P132 (c) is not
- * needed). Every document, partial update, date path and message is the rulebook's; the writer adds
+ * needed). A variation made before `variations/{id}` existed is only in the copies: it opens from the newest one and its
+ * first save writes the whole document beside them ([changeCopies], known issue #511).
+ *
+ * Every document, partial update, date path and message is the rulebook's; the writer adds
  * `writeMetadataFields(uid, 'android')` and the server's `updatedAt`.
  *
  * Online only: `variations.save` is not in the rulebook's `OFFLINE_ACTIONS`, and the rulebook answers an unlisted
@@ -211,9 +224,28 @@ class VariationEditor(
         }
     }
 
-    override suspend fun open(session: Session, variationId: String): VariationOpened {
-        val read = reader.serverThenCache(variation(session.organizationId, variationId)) as? DocumentRead.Found ?: return VariationOpened.NotRead
-        val row = engine.variationSaveRow(variationId, FirestoreJson.document(read.data), nowMs()) ?: return VariationOpened.RulesUnavailable
+    override suspend fun open(session: Session, variationId: String, jobId: String?): VariationOpened {
+        val org = session.organizationId
+        val read = reader.serverThenCache(variation(org, variationId))
+        // Web's rules refuse the read of one that is not there: only then the copies.
+        val notThere = read is DocumentRead.Missing || (read as? DocumentRead.Failed)?.refused == true
+        val stored = when {
+            read is DocumentRead.Found -> FirestoreJson.document(read.data)
+            jobId == null || !notThere -> null
+            else -> {
+                val paths = paths(org, variationId, jobId) ?: return VariationOpened.RulesUnavailable
+                val (item, log) = listOf(paths.item, paths.log).map { path ->
+                    when (val copy = reader.serverThenCache(path)) {
+                        is DocumentRead.Found -> FirestoreJson.document(copy.data)
+                        DocumentRead.Missing -> null
+                        is DocumentRead.Failed -> return VariationOpened.NotRead
+                    }
+                }
+                val copy = newestCopy(org, variationId, jobId, item, log) ?: return VariationOpened.RulesUnavailable
+                copy.value?.document?.takeUnless { it.flag("isDeleted") == true }
+            }
+        } ?: return VariationOpened.NotRead
+        val row = engine.variationSaveRow(variationId, stored, nowMs()) ?: return VariationOpened.RulesUnavailable
         return VariationOpened.Ready(row)
     }
 
@@ -305,15 +337,15 @@ class VariationEditor(
         val next = JsonObject(same + mapOf("updatedByUid" to JsonPrimitive(session.uid), "updatedAtMs" to JsonPrimitive(nowMs())))
         val write = engine.variationEditFields(base, next) ?: return VariationSave.RulesUnavailable
         val id = opened.text("id") ?: return VariationSave.RulesUnavailable
-        return change(session, id) { Change(base, next, write) }
+        return change(session, id, opened.text("parentId")) { Change(base, next, write) }
     }
 
-    override suspend fun setStatus(session: Session, variationId: String, status: String): VariationSave {
+    override suspend fun setStatus(session: Session, variationId: String, status: String, jobId: String?): VariationSave {
         blocked()?.let { return it }
         val who = VariationActor(session.uid, variationActorName(engine, session) ?: return VariationSave.RulesUnavailable)
         if (who.name.isEmpty()) return VariationSave.NoName
         val at = nowMs()
-        return change(session, variationId) { stored ->
+        return change(session, variationId, jobId) { stored ->
             val row = engine.variationSaveRow(variationId, stored, at) ?: noAnswer()
             if (row.text("status") == status) return@change null
             Change(
@@ -326,7 +358,7 @@ class VariationEditor(
 
     // MARK: - Evidence (§22 "Evidence", §24; iOS `linkVariationEvidence`, `recordVariationEvidenceRemoval`; web `addVariationEvidence`, `removeVariationEvidence`)
 
-    override suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>): VariationEvidenceLink {
+    override suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>, jobId: String?): VariationEvidenceLink {
         val entries = files.map { file ->
             JsonObject(
                 mapOf(
@@ -345,7 +377,7 @@ class VariationEditor(
         repeat(LINK_TRIES) { attempt ->
             if (attempt > 0) delay(LINK_PAUSE_MS)
             var link: VariationEvidenceLink? = null
-            val result = change(session, variationId) { stored ->
+            val result = change(session, variationId, jobId) { stored ->
                 val add = engine.variationEvidenceAddWriteFields(stored, entries) ?: noAnswer()
                 link = VariationEvidenceLink(linked = (add.added + add.alreadyLinked).toSet(), notLinked = add.refused.toSet(), overLimit = add.refused.size)
                 evidenceChange(session, variationId, stored, add.set) { copy -> (engine.variationEvidenceAddWriteFields(copy, entries) ?: noAnswer()).set }
@@ -361,10 +393,10 @@ class VariationEditor(
         return VariationEvidenceLink(linked.toSet(), notLinked.toSet(), problem = problem.takeIf { notLinked.isNotEmpty() })
     }
 
-    override suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String): VariationSave {
+    override suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String, jobId: String?): VariationSave {
         blocked()?.let { return it }
         val at = instant(nowMs())
-        return change(session, variationId) { stored ->
+        return change(session, variationId, jobId) { stored ->
             suspend fun without(document: JsonObject) = (engine.variationEvidenceRemovalWriteFields(document, evidenceId, session.uid, at, variationId) ?: noAnswer()).set
             evidenceChange(session, variationId, stored, without(stored), ::without)
         }
@@ -404,13 +436,17 @@ class VariationEditor(
 
     /**
      * One change of a stored variation on its three documents. [work] gets the variation as stored now; null: nothing to
-     * change. An item copy that was never written is written whole.
+     * change. An item copy that was never written is written whole. When there is no `variations/{id}` (web's rules then
+     * refuse the read) and [jobId] is given, [changeCopies].
      */
-    private suspend fun change(session: Session, id: String, work: suspend TransactionWriter.(JsonObject) -> Change?): VariationSave {
+    private suspend fun change(session: Session, id: String, jobId: String?, work: suspend TransactionWriter.(JsonObject) -> Change?): VariationSave {
         val org = session.organizationId
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return VariationSave.RulesUnavailable
+        var there = false
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            there = false
             val stored = read(variation(org, id)) ?: return@transaction VariationSave.Refused(gone)
+            there = true
             val change = work(stored) ?: return@transaction VariationSave.Unchanged
             val parentId = change.next.text("parentId") ?: noAnswer()
             val paths = paths(org, id, parentId) ?: noAnswer()
@@ -419,19 +455,96 @@ class VariationEditor(
             val entry = engine.variationLogEntryFields(change.base, change.next) ?: noAnswer()
             val partial = converted(change.write.set, change.write.remove, change.write.timestampFields)
             update(paths.variation, partial.write, withMetadata = true, tokens = partial.tokens)
-            if (item != null) {
-                val own = if (change.copy == null) partial else change.copy.invoke(item)?.let { converted(it.set, it.remove, it.timestampFields) }
-                own?.let { update(paths.item, it.write, withMetadata = true, tokens = it.tokens) }
-            } else {
-                val now = engine.variationSaveRow(id, JsonObject(stored - change.write.remove.toSet() + change.write.set), nowMs()) ?: noAnswer()
-                val whole = engine.variationFields(now) ?: noAnswer()
-                val copy = engine.variationItemCopyFields(now, org) ?: noAnswer()
-                createWhole(paths.item, whole.copy(fields = JsonObject(whole.fields + copy)))
-            }
+            saveItem(org, paths.item, item, change, partial) { wholeAfter(id, stored, change) }
             saveLog(paths.log, log, entry, parentId, change.next.text("parentType") ?: noAnswer(), org)
             VariationSave.Saved(id)
         }
-        return outcome(result)
+        val missing = !there && (result as? TransactionResult.Failed)?.code == PERMISSION_DENIED
+        return if (missing && jobId != null) changeCopies(session, id, jobId, work) ?: outcome(result) else outcome(result)
+    }
+
+    /**
+     * [change] of a variation that is only in the older settings copies (known issue #511): [work] gets the newest copy,
+     * and the variation is written whole to `variations/{id}` as a new one is, so every app then reads the same document
+     * (web `savePartialDocument` and iOS `writeOperationsDocument` write it whole when there is none). iOS saves the copies
+     * and is refused the document. Null: no copy holds it, or the copies say it was removed. A document that is there after
+     * all is never replaced: the read was refused because it has no job, and the rules refuse the write for the same reason.
+     */
+    private suspend fun changeCopies(session: Session, id: String, jobId: String, work: suspend TransactionWriter.(JsonObject) -> Change?): VariationSave? {
+        val org = session.organizationId
+        var none = false
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            none = false
+            val paths = paths(org, id, jobId) ?: noAnswer()
+            val item = read(paths.item)
+            val log = read(paths.log)
+            val copy = (newestCopy(org, id, jobId, item, log) ?: noAnswer()).value
+            if (copy == null || copy.document.flag("isDeleted") == true) {
+                none = true
+                return@transaction VariationSave.Unchanged
+            }
+            val change = work(copy.document) ?: return@transaction VariationSave.Unchanged
+            val partial = converted(change.write.set, change.write.remove, change.write.timestampFields)
+            val whole = wholeAfter(id, copy.document, change)
+            // A log without it gets the whole entry, as a new variation's.
+            val entry = (if (copy.inLog) engine.variationLogEntryFields(change.base, change.next) else engine.variationLogEntryFields(null, whole.row)) ?: noAnswer()
+            createWhole(paths.variation, whole.document)
+            saveItem(org, paths.item, item.takeIf { copy.fromItem }, change, partial) { whole }
+            saveLog(paths.log, log, entry, jobId, whole.row.text("parentType") ?: noAnswer(), org)
+            VariationSave.Saved(id)
+        }
+        return if (none) null else outcome(result)
+    }
+
+    /** A variation as a settings copy holds it. [fromItem]: `settings/variationItem_{id}`, else its entry in the job's log; [inLog]: the log has one. */
+    private class CopiedVariation(val document: JsonObject, val fromItem: Boolean, val inLog: Boolean)
+
+    /**
+     * The copy of variation [id] the page shows when there is no `variations/{id}`: the newer of its [item] copy and its
+     * entry in the job's [log] (`mergeVariationSources`). Value null: neither holds it. Null: no answer.
+     */
+    private suspend fun newestCopy(org: String, id: String, jobId: String, item: JsonObject?, log: JsonObject?): Answered<CopiedVariation>? {
+        val entry = if (log == null) null else (engine.variationLogItems(jobId, log) ?: return null).firstOrNull { it.id.equals(id, ignoreCase = true) }?.data
+        val ofItem = item?.let { copied(org, id, jobId, it, log) }
+        val ofLog = entry?.let { copied(org, id, jobId, it, log) }
+        if (ofItem == null) return Answered(ofLog?.let { CopiedVariation(it, fromItem = false, inLog = true) })
+        if (ofLog == null) return Answered(CopiedVariation(ofItem, fromItem = true, inLog = false))
+        val rows = engine.parseVariationDocuments(listOf(StoredDocument(id, ofItem), StoredDocument(id, ofLog)))?.takeIf { it.size == 2 } ?: return null
+        val shown = engine.mergeVariationSources(emptyList(), fallback = listOf(rows[1]), itemDocs = listOf(rows[0]))?.singleOrNull() ?: return null
+        val fromItem = shown == rows[0]
+        return Answered(CopiedVariation(if (fromItem) ofItem else ofLog, fromItem, inLog = true))
+    }
+
+    /** A copy with what an old one may lack: its id, the organisation's (iOS `payload.orgId = orgId`), and the job it is a copy for. */
+    private fun copied(org: String, id: String, jobId: String, copy: JsonObject, log: JsonObject?): JsonObject {
+        val whose = buildMap<String, JsonElement> {
+            put("id", JsonPrimitive(id))
+            put("orgId", JsonPrimitive(org))
+            if (copy.text("parentId").isNullOrBlank()) put("parentId", JsonPrimitive(jobId))
+            val type = log?.text("parentType")
+            if (copy.text("parentType").isNullOrBlank() && !type.isNullOrBlank()) put("parentType", JsonPrimitive(type))
+        }
+        return JsonObject(copy + whose)
+    }
+
+    /** The whole variation [change] leaves of [stored], and the fields its item copy has besides. */
+    private suspend fun TransactionWriter.wholeAfter(id: String, stored: JsonObject, change: Change): WholeVariation {
+        val now = engine.variationSaveRow(id, JsonObject(stored - change.write.remove.toSet() + change.write.set), nowMs()) ?: noAnswer()
+        return WholeVariation(now, engine.variationFields(now) ?: noAnswer())
+    }
+
+    private class WholeVariation(val row: JsonObject, val document: VariationSaveFields)
+
+    /** The item copy: [change]'s own fields on the stored one ([item]), or the whole variation when there is none to update. */
+    private suspend fun TransactionWriter.saveItem(org: String, path: String, item: JsonObject?, change: Change, partial: SavePlanWrite, whole: suspend () -> WholeVariation) {
+        if (item != null) {
+            val own = if (change.copy == null) partial else change.copy.invoke(item)?.let { converted(it.set, it.remove, it.timestampFields) }
+            own?.let { update(path, it.write, withMetadata = true, tokens = it.tokens) }
+        } else {
+            val now = whole()
+            val copy = engine.variationItemCopyFields(now.row, org) ?: noAnswer()
+            createWhole(path, now.document.copy(fields = JsonObject(now.document.fields + copy)))
+        }
     }
 
     private fun TransactionWriter.createWhole(path: String, document: VariationSaveFields) {
@@ -495,5 +608,7 @@ class VariationEditor(
         /** Web `addVariationEvidence` and iOS `uploadQueuedEvidence`: linked twice at most, a second apart. */
         private const val LINK_TRIES = 2
         private const val LINK_PAUSE_MS = 1_000L
+
+        private const val PERMISSION_DENIED = "permission-denied"
     }
 }

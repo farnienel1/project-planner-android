@@ -242,6 +242,8 @@ sealed interface AnnualLeaveState {
         val failedSources: Int,
         /** The leave itself could not be read (what the phone holds is shown): the page says so, with Retry. */
         val leaveFailed: Boolean = false,
+        /** Some leave is held: read before, or the person's own still waiting to be sent (iOS `holidayStore.bookings` is not empty). */
+        val leaveHeld: Boolean = true,
         /**
          * Each waiting request in the rulebook's words, by record id: its days, and how many (over its own range with the
          * region's bank holidays; iOS `AnnualLeaveDateFormat` on the "Waiting for you" card).
@@ -440,7 +442,7 @@ class AnnualLeaveData(
             queue.map { entries -> entries.filter { it.operation == OutboxOperation.LEAVE_CREATE } }.distinctUntilChanged(),
         )
         return combine(sources) { it.toList() }
-            .mapLatest { values -> build(monthOffset, teamMonthOffset, values) }
+            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable }) { values -> build(monthOffset, teamMonthOffset, values) }
             .distinctUntilChanged()
     }
 
@@ -646,6 +648,7 @@ class AnnualLeaveData(
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
             leaveFailed = leave.failedSources > 0,
+            leaveHeld = leave.items.isNotEmpty() || mineRecords.isNotEmpty(),
             waitingWords = waitingWords,
             alsoOff = clashes.alsoOff,
             weekendDayKeys = weekend,

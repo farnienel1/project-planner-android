@@ -475,7 +475,7 @@ class ManagerTimesheetRulesEmulatorTest {
         for (copied in listOf("userId", "weekStart", "weekEnd", "weekStartKey", "weekEndKey", "priceWorkEntries", "expenseEntries", "extraEntryReviews")) assertEquals(copied, exported[copied], made[copied])
         assertEquals(listOf<Any?>(id, 1L, id, pat.uid, true, "android"), listOf("revisionOf", "revision", "previousVersionId", "revisionCreatedBy", "revisionDraft", "updatedFrom").map(made::get))
         assertTrue("made at the server's time, with no signature", made["revisionCreatedAt"] is Timestamp && "operativeSignedAt" !in made && "exportedAt" !in made)
-        assertEquals("a second press opens the same one", RevisionOutcome.Open(draftId), revising(pat) { it.create(session(pat), page.request) })
+        assertEquals("a second press opens the same one", RevisionOutcome.Open(draftId, alreadyOpen = true), revising(pat) { it.create(session(pat), page.request) })
         assertEquals(made, fields(pat, draftId))
 
         val draft = opens(pat, draftId, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.draft != null } }

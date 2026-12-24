@@ -113,6 +113,7 @@ class SiteAuditSenderTest {
             a[0].jsonObject.entries.firstOrNull { (_, v) -> v.jsonPrimitive.content.length > 20 }?.let { text("${it.key} is too long.") } ?: JsonNull
         },
         "organizationDayStartMs" to { a -> if (a[0].jsonPrimitive.content == "2026-12-24") JsonPrimitive(1_798_070_400_000) else JsonNull },
+        "parseSiteAuditDocument" to { a -> a[1] },
         "siteAuditWriteFields" to { a -> built += a; if (builds) obj("set" to a[1], "remove" to JsonArray(emptyList())) else JsonNull },
         "taskViewerRole" to { _ -> obj("isAdmin" to JsonPrimitive(false)) },
         "fileDeletePermission" to { a -> obj("allowed" to JsonPrimitive(mayDelete(a.toString()))) },
@@ -430,5 +431,45 @@ class SiteAuditSenderTest {
         assertTrue(r.sink.committed.isEmpty())
         assertEquals(listOf("B1"), r.drafts.drafts(other).first().map { it.id })
         assertTrue(r.sender.states.value.isEmpty())
+    }
+
+    /** Known issue #696 (1): the PDF of an audit still waiting is what will be saved, with the photos of this phone. */
+    @Test fun aWaitingAuditIsReadForItsPdfFromThePhone() = runTest {
+        val r = Rig(this, online = false)
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.Waiting, r.state())
+        val copies = Files.createTempDirectory("pdf-photos").toFile()
+        var made = 0
+        val ready = r.sender.forReport(session, "A1") { File(copies, "${made++}.photo") } as SiteAuditForReport.Ready
+        assertEquals("p1", ready.job.id)
+        val audit = ready.audit
+        assertEquals(listOf("A1", "Snags", "J-1", "High Street", "Plant room", "Pat Paye"), listOf("id", "type", "projectJobNumber", "projectName", "customTitle", "authorName").map { audit[it]!!.jsonPrimitive.content })
+        assertEquals("""{"seconds":1798070400,"nanoseconds":0}""", audit["date"].toString())
+        assertEquals("""{"seconds":5,"nanoseconds":0}""", audit["createdAt"].toString())
+        val items = audit["items"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("""{"seconds":1798100000,"nanoseconds":1000000}""", items[1]["imageCapturedAt"].toString())
+        val photos = items.map { File(it["imageURL"]!!.jsonPrimitive.content) }
+        assertEquals(copies.listFiles()!!.map { it.path }.toSet(), photos.map { it.path }.toSet())
+        assertTrue(photos.all { it.length() == 4L })
+        // Its own copies: deleting them after drawing leaves the waiting audit whole.
+        photos.forEach { it.delete() }
+        assertTrue(r.kept().single().items.all { r.drafts.photo(owner, "A1", it.photo).exists() })
+        copies.deleteRecursively()
+    }
+
+    @Test fun anAuditThatLeftThePhoneHasNoPdfHereAndNothingIsLeftOver() = runTest {
+        val r = Rig(this, online = false)
+        val copies = Files.createTempDirectory("pdf-photos").toFile()
+        var made = 0
+        val ask: suspend () -> SiteAuditForReport = { r.sender.forReport(session, "A1") { File(copies, "${made++}.photo") } }
+        assertEquals(SiteAuditForReport.Gone, ask())
+        val draft = r.twoPhotos()
+        r.sender.submit(session, draft)
+        // One of its photos cannot be read: no half PDF, and the photo already copied goes.
+        assertTrue(r.drafts.photo(owner, "A1", draft.items[1].photo).delete())
+        assertEquals(SiteAuditForReport.Gone, ask())
+        assertEquals(2, made)
+        assertEquals(0, copies.listFiles()!!.size)
+        copies.deleteRecursively()
     }
 }

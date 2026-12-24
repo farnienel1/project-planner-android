@@ -34,6 +34,8 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
 
 /**
  * The Add user wizard's page (parity A57) against canned rulebook answers. `add-user-ui-canned.json` was produced by
@@ -312,6 +314,29 @@ class AddUserControllerTest {
         assertTrue(s.ui().ghostMode)
     }
 
+    /** Known issue #817: Add user opened again showed the person added before, for the rest of the session. */
+    @Test
+    fun openedAgainAfterAddingSomeoneItIsAnEmptyForm() = runTest {
+        val pages = SessionModels { setup(context = context(ghosts = true), invitesOn = false) }
+        val first = pages.open(Routes.ADD_USER)
+        first.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
+        repeat(3) { first.controller.next() }
+        runCurrent()
+        first.controller.create()
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), first.ui().form.created)
+        pages.nav.back()
+        val again = pages.open(Routes.ADD_USER)
+        assertNull(again.ui().form.created)
+        assertEquals(1, again.ui().step)
+        assertEquals("", again.ui().form.firstName)
+        // iOS: `AddUserView`'s fields are its own `@State`, so a half-typed form left by Back is gone too.
+        again.controller.update { it.copy(firstName = "Ann") }
+        runCurrent()
+        pages.nav.back()
+        assertEquals("", pages.open(Routes.ADD_USER).ui().form.firstName)
+    }
+
     @Test
     fun withInvitesOffAndNoGhostsNothingCanBeAdded() = runTest {
         val s = setup(context = context(ghosts = false), invitesOn = false)
@@ -331,6 +356,21 @@ class AddUserControllerTest {
         runCurrent()
         // `addUserLeaveDays` (1.128.0, P231): blank is the organisation's figure.
         assertEquals(25.0, s.adding.ghosts.single().leave.daysPerYear!!, 0.0)
+    }
+
+    /** The page takes a moment to show the person was added: a tap on Add in that moment adds nobody twice. */
+    @Test
+    fun aTapAfterThePersonIsAddedAddsNobodyTwice() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(1, s.adding.ghosts.size)
     }
 
     @Test

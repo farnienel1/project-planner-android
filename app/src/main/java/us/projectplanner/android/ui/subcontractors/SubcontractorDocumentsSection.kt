@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.subcontractors
 
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +56,7 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
@@ -190,10 +190,10 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
 internal fun rememberDocumentPicker(viewModel: SubcontractorsViewModel): (String, String) -> Unit {
     // The kind and its label, kept while the picker is open (the activity may be recreated).
     var target by rememberSaveable { mutableStateOf<List<String>?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val launcher = rememberPhonePicker(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val picked = target
         target = null
-        if (picked == null || uris.isEmpty()) return@rememberLauncherForActivityResult
+        if (picked == null || uris.isEmpty()) return@rememberPhonePicker
         val (kind, label) = picked
         viewModel.adoptPicked(kind, label, uris)
     }

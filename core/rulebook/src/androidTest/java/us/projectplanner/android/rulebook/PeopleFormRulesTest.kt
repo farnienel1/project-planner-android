@@ -56,6 +56,19 @@ class PeopleFormRulesTest {
         assertFalse(answered(engine.editUserAccess(operativesManager, manager, "c1", "o1")).canEdit)
     }
 
+    /** RULEBOOK 1.33.0 §11: the line manager of an operative they invited is theirs to change until that person joins. */
+    @Test fun anOperativesManagerChangesTheLineManagerOfTheirOwnOpenInvitation() = runTest {
+        suspend fun sections(viewer: JsonObject, target: JsonObject, invitation: SentInvitation?) =
+            answered(engine.editUserAccess(viewer, target, "c1", "o1", invitation)).sections
+        val own = SentInvitation(accepted = false, invitedBy = "M1")
+        assertEquals("the ids compare without case", EditUserSections(true, true, false, true, false, true, false, trade = true), sections(operativesManager, operative, own))
+        assertFalse("they have joined", sections(operativesManager, operative, own.copy(accepted = true)).lineManagers)
+        assertFalse("somebody else's invitation", sections(operativesManager, operative, own.copy(invitedBy = "a1")).lineManagers)
+        assertFalse("no invitation", sections(operativesManager, operative, null).lineManagers)
+        assertEquals("a manager without Operatives", EditUserSections.NONE, sections(manager, operative, own.copy(invitedBy = "m2")))
+        assertEquals("not an operative", EditUserSections.NONE, sections(operativesManager, manager, own))
+    }
+
     @Test fun anOperativeEditsNobodyAndAGhostHasNoChangeUserType() = runTest {
         assertFalse(answered(engine.editUserAccess(operative, manager, "c1", "o1")).canEdit)
         val onGhost = answered(engine.editUserAccess(admin, ghost, null, "o1"))

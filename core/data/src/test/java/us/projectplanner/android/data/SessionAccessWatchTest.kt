@@ -187,6 +187,24 @@ class SessionAccessWatchTest {
         assertEquals(listOf(shown, SessionGate.Open(session(toggled))), seen)
     }
 
+    /** Known issue #713: the pages a person had open are opened again only when nothing was taken away. */
+    @Test fun whatWasTakenAwayIsToldFromWhatWasGiven() = runTest {
+        val toggled = JsonObject(manager + ("wholesalersOrderHistory" to JsonPrimitive(true)))
+        assertEquals("a toggle more", false, engine.accessTakenAway(session(manager), session(toggled)))
+        assertEquals("a toggle less", true, engine.accessTakenAway(session(toggled), session(manager)))
+        assertEquals("a new name", false, engine.accessTakenAway(session(manager), session(JsonObject(manager + ("firstName" to JsonPrimitive("Mia"))))))
+        assertEquals("another level", true, engine.accessTakenAway(session(operative), session(manager)))
+        assertEquals("another level, down", true, engine.accessTakenAway(session(manager), session(operative)))
+        assertEquals("another company", true, engine.accessTakenAway(session(manager), session(manager, "orgB")))
+        // One page fewer with the same level, role and toggles.
+        val fewerPages = CannedEngine(rules + ("navigationPages" to { a: JsonArray ->
+            JsonArray(if ("less" in (a[0] as JsonObject)) emptyList() else listOf(JsonPrimitive("operatives")))
+        }))
+        assertEquals(true, fewerPages.accessTakenAway(session(manager), session(JsonObject(manager + ("less" to JsonPrimitive(true))))))
+        // No answer is never "nothing was taken away".
+        assertEquals(null, CannedEngine(rules - "effectivePermissions").accessTakenAway(session(manager), session(toggled)))
+    }
+
     @Test fun aCompanyDeletedOrLapsedStopsThePersonAndOpensAgain() = runTest {
         val seen = follow(shown)
         serverHas()

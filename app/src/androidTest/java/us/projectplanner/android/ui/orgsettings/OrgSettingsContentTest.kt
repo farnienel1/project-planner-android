@@ -19,7 +19,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsSelected
@@ -72,7 +71,7 @@ class OrgSettingsContentTest {
         name = "Acme Build", countryTitle = "United Kingdom", logoUrl = null,
         company = CompanyDetailsView("Acme Build", "ACM", "United Kingdom", null, listOf("1 High Street", "London")),
         currency = CurrencyView("GBP", "British pound", "£", "£1,250.00"),
-        hours = WorkingHoursView("08:00", "17:00", 8.0, "8 paid hours", "Day rate covers 8 hours", 60, false, 1.0, "Saturday: not a working day", "Sunday: not a working day", null),
+        hours = WorkingHoursView("08:00", "17:00", "8", "8 paid hours", "Day rate covers 8 hours", 60, false, 1.0, "Saturday: not a working day", "Sunday: not a working day", null),
         leave = LeaveDefaultsView(28.0, 1, 12, false, null, null),
         scheduleLocations = listOf("Office"),
         warnings = WarningsView("numberOfDays", 7, true, false, WeekendCoverView(false, null, null), WeekendCoverView(false, null, null), 0, null),
@@ -87,6 +86,21 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasTestTag("organisationSettingsHub.companyDetails"))
         rule.onNodeWithTag("organisationSettingsHub.companyDetails").performClick()
         assertEquals(Routes.ORGANISATION_SETTINGS_PAGE to mapOf("section" to OrgSection.Company.id), opened.single())
+    }
+
+    /** As the iPhone (`ScheduleCoverageFormat.hours`): the rulebook's 7.25, on the hub and on the page. */
+    @Test fun aPaidDayKeepsItsQuarterHour() {
+        val quarter = settings.copy(hours = settings.hours.copy(paidHours = "7.25"))
+        var hub by mutableStateOf(true)
+        rule.setContent {
+            if (hub) OrgSettingsHubContent(AccountLoad.Ready(quarter), onBack = {}, onOpen = { _, _ -> })
+            else OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(quarter), onBack = {})
+        }
+        rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasText("7.25h", substring = true))
+        hub = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.paidHours"))
+        rule.onNodeWithText("7.25h").assertIsDisplayed()
     }
 
     @Test fun deleteOnlyExplains() {

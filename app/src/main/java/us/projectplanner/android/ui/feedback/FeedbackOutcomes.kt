@@ -15,9 +15,11 @@ import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
+import us.projectplanner.android.data.RevisionOutcome
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.SiteAuditSubmit
@@ -174,11 +176,12 @@ object FeedbackOutcomes {
     /**
      * Signing a toolbox talk or RAMS (parity A54): iOS `Feedback.saved(signed, pendingSync: queued)` after `signTalk`.
      */
-    fun toolboxSign(result: ToolboxSignOutcome): SaveFeedback = when (result) {
+    fun toolboxSign(result: ToolboxSignOutcome): SaveFeedback? = when (result) {
         ToolboxSignOutcome.Saved -> saved
         is ToolboxSignOutcome.PendingSync -> offline
         is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed,
         is ToolboxSignOutcome.LateFailed -> refused
+        ToolboxSignOutcome.AlreadySigning -> null
     }
 
     /** Issuing a toolbox talk or sending it to more people (parity A54): iOS `Feedback.saved(issued)` after `issueTalk`. */
@@ -233,6 +236,16 @@ object FeedbackOutcomes {
         else -> refused
     }
 
+    /**
+     * The person started their update to an exported timesheet (parity A65; iOS `MyTimesheetView.createRevisionAndOpen`:
+     * `Feedback.saved(true)` when it was made, `actionRefused` for a refusal). An update that was open already is only opened.
+     */
+    fun ownRevision(result: OwnRevisionOutcome): SaveFeedback? = when (result) {
+        is OwnRevisionOutcome.Open -> saved.takeIf { result.created }
+        OwnRevisionOutcome.AlreadyRunning -> null
+        is OwnRevisionOutcome.Offline, OwnRevisionOutcome.RulesUnavailable, is OwnRevisionOutcome.Refused, is OwnRevisionOutcome.Failed -> refused
+    }
+
     /** Signing your own timesheet (iOS `MyTimesheetView.markTimesheetSigned` → `timesheetSigned`); a second press plays nothing. */
     fun timesheetSign(result: SignOutcome): FeedbackEvent? = when (result) {
         SignOutcome.Signed -> FeedbackEvent.TIMESHEET_SIGNED
@@ -253,11 +266,32 @@ object FeedbackOutcomes {
     }
 
     /**
-     * Email and export (iOS `OperativeTimesheetsView`): one haptic for the run, refused when a sheet could not be marked or
-     * its email was not confirmed; nothing when no sheet was exported.
+     * What a reviewer changed behind the lines: ✕ and ⚙ on a line's booking and Cancel changes (iOS `confirmReviewRemoval`,
+     * `saveReviewBookingEdit`, `cancelReviewerChanges`). Refused when Cancel changes left something; nothing for a second
+     * press, or for ⚙ with the hours as they were, which writes nothing.
+     */
+    fun reviewBookings(result: ManagerSaveOutcome): SaveFeedback? = when (result) {
+        is ManagerSaveOutcome.BookingChanged -> if (result.complete) saved else refused
+        ManagerSaveOutcome.Saved, ManagerSaveOutcome.Busy -> null
+        else -> refused
+    }
+
+    /**
+     * A revision made, sent or cancelled (iOS `createRevisionForPerson`, `sendDraftRevision`, `cancelDraftRevision`). One that
+     * was open already is only opened: nothing. A draft that had to stay is refused.
+     */
+    fun timesheetRevision(result: RevisionOutcome): SaveFeedback? = when (result) {
+        is RevisionOutcome.Open -> if (result.alreadyOpen) null else saved
+        is RevisionOutcome.Told -> if (result.kept) refused else saved
+        is RevisionOutcome.Stopped -> if (result.outcome == ManagerSaveOutcome.Busy) null else refused
+    }
+
+    /**
+     * Email and export (iOS `OperativeTimesheetsView`): one haptic for the run, refused when a sheet could not be marked as
+     * exported; saved when sheets were, though their email failed (the message says so); nothing when no sheet was exported.
      */
     fun timesheetExport(result: ExportOutcome): SaveFeedback? = when (result) {
-        is ExportOutcome.Done -> if (!result.allSent) refused else if (result.stamped > 0) saved else null
+        is ExportOutcome.Done -> if (result.stampFailed) refused else if (result.stamped > 0) saved else null
         is ExportOutcome.Stopped, ExportOutcome.RulesUnavailable, ExportOutcome.AlreadyRunning -> null
     }
 

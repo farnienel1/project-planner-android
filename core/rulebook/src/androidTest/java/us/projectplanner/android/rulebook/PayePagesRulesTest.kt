@@ -33,4 +33,8 @@ class PayePagesRulesTest {
         assertEquals(listOf("b", "a", "saving"), engine.overtimeReportsNewestFirst(reports)!!.map { it.text("id") })
         assertEquals(emptyList<JsonObject>(), engine.overtimeReportsNewestFirst(emptyList()))
     }
+
+    @Test fun anOvertimeRequestsTitle() = runTest {
+        assertEquals("Overtime request · 26 Oct – 25 Nov", engine.overtimeRequestTitle("2026-10-26", "2026-11-25"))
+    }
 }

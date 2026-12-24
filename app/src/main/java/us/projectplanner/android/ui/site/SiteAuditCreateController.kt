@@ -383,7 +383,8 @@ internal class SiteAuditCreateController(
 
     /** "Submit & generate PDF": kept on the phone as submitted, then sent; the page may close at once. */
     override fun submit() {
-        if (!_ui.value.canSubmit) return
+        // [submitted]: it is on the phone to send; keeping it again after it went would send it twice.
+        if (submitted || !_ui.value.canSubmit) return
         _ui.update { it.copy(submitting = true, notice = null) }
         scope.launch {
             val result = writing.withLock {

@@ -137,8 +137,8 @@ fun RosterScreen(
 ) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the users and roster are
-    // live listeners here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the live reads that
+    // failed are asked for again and what is waiting is sent (online only); the ones that work are kept (known issue #85).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     // "+" only when the rulebook says this viewer can add here (`addEntryAvailable`).
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
@@ -264,7 +264,7 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
 @Composable
 private fun RosterEmpty(title: String, tag: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag("$tag.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
+        IconTile(Icons.Rounded.Groups, PPFamily.People, size = 58.dp, lifted = true)
         Spacer(Modifier.height(14.dp))
         // iOS empty states: `.title3` rounded semibold (ManagersView.swift:252–254, OperativesView.swift:553–555).
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
@@ -352,8 +352,8 @@ fun ManageUsersScreen(
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): live listeners here, kept (known issue
-    // #85); a pull sends what is waiting (online only) and the list stays.
+    // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): the live reads that failed are
+    // asked for again and what is waiting is sent (online only); the ones that work are kept (known issue #85).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
@@ -516,7 +516,7 @@ internal fun ManageUsersContent(
                         val role = roleTitle(value.tab).lowercase()
                         PPCard(tag = "$tag.empty") {
                             Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
+                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 58.dp, lifted = true)
                                 Spacer(Modifier.height(14.dp))
                                 Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Text(
@@ -598,7 +598,7 @@ private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Un
 @Composable
 private fun AccessDenied(tag: String) {
     Column(Modifier.fillMaxWidth().padding(20.dp).padding(top = 60.dp).testTag("$tag.accessDenied"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Lock, PPFamily.System, size = 52.dp)
+        IconTile(Icons.Rounded.Lock, PPFamily.System, size = 58.dp, lifted = true)
         Spacer(Modifier.height(18.dp))
         // iOS: `.title2` rounded bold (ManageUsersView.swift:745–747).
         Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)

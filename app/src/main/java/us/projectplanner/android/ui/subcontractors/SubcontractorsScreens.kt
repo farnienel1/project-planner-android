@@ -92,6 +92,7 @@ import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -103,6 +104,7 @@ import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.materials.NavyCircleAction
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -111,6 +113,8 @@ import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** One firm operative (contact) as the reader gives it. Names only: no logins. */
 data class FirmPersonUi(val id: String, val name: String, val trade: String?, val email: String?)
@@ -470,9 +474,7 @@ internal fun SubcontractorsContent(
             if (value.shown.isEmpty()) item {
                 PPCard(tag = "$tag.empty") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(Brush.verticalGradient(listOf(rgb(0.85, 0.47, 0.10), rgb(0.71, 0.33, 0.04)))), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Engineering, null, tint = Color.White)
-                        }
+                        IconTile(Icons.Rounded.Engineering, PPFamily.Trade, size = 58.dp, lifted = true)
                         Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                         Text(stringResource(if (onAdd == null) R.string.subcontractors_empty_body else R.string.subcontractors_empty_add), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
@@ -530,7 +532,14 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
 // MARK: Firm details (iOS SubcontractorFirmDetailView)
 
 @Composable
-fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, id: String, onBack: () -> Unit) {
+fun FirmScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: SubcontractorsViewModel,
+    id: String,
+    onBack: () -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "firm.refresh"),
+) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.firm.collectAsStateWithLifecycle()
     val documents by viewModel.documents.collectAsStateWithLifecycle()
@@ -552,7 +561,7 @@ fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: Subcon
             onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
             onEditExpiry = viewModel.docs::editExpiry,
             onRemove = viewModel.docs::remove,
-            onRetry = viewModel::retryDocuments,
+            onRetry = { refresher.refresh(viewModel::retryDocuments) },
         ),
     )
     // The rulebook's expiry label, kept once known: the sheets stay open if the documents drop to "Couldn't load the

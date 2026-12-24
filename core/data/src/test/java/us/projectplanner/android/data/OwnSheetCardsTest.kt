@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.rulebook.StoredDocument
 
 /** The cards of the person's own sheet ([OwnSheetCardBuilder]), with stand-in rulebook answers; the real ones are `PayDataTest`'s. */
@@ -73,6 +74,10 @@ class OwnSheetCardsTest {
         "timesheetEarlierVersions" to Json.parseToJsonElement("""[{"documentId":"sheet0","revision":0,"exported":true,"data":{"exportedAt":"then"}}]"""),
         "documentInstantMs" to JsonPrimitive(1_000),
         "TIMESHEET_EARLIER_VERSIONS_LABEL" to JsonPrimitive("Earlier versions"),
+        "canCreateTimesheetRevision" to json("""{"allowed":false,"reason":"revision-open","nextRevision":null,"documentId":"","message":"Open already"}"""),
+        "timesheetOwnerCanAddLateExtras" to json("""{"allowed":false,"message":"No"}"""),
+        "timesheetLatestVersion" to json("""{"documentId":"sheet1"}"""),
+        "timesheetCorrectionOption" to json("""{"action":null,"label":"Correct this timesheet","help":null,"hasButton":false}"""),
         "TIMESHEET_ORIGINAL_VERSION_LABEL" to JsonPrimitive("Original"),
         *changed,
     ).mapValues { (name, answer) -> { args: JsonArray -> asked[name] = args; answer } } +
@@ -83,7 +88,7 @@ class OwnSheetCardsTest {
 
     @Test fun everyCardIsTheRulesAnswer() = runTest {
         val cards = build()!!
-        assertEquals(OwnSheetStatus("Your turn: sign again", "action", elsewhere = false), cards.status)
+        assertEquals(OwnSheetStatus("Your turn: sign again", "action", generatePrompt = null), cards.status)
         assertEquals(listOf(SheetChangeRow("Mon 16 Nov", "J-1 · Station Rd", "8h", "4h", "Changed", "amber", "x")), cards.changes!!.rows)
         assertEquals("Earlier versions" to listOf(EarlierVersion("sheet0", "Original", 1_000.0)), cards.earlierTitle to cards.earlier)
         assertEquals(listOf(SheetLeaveLine("h1|2026-11-18", "2026-11-18", "Annual leave (PM) · clock 705–clock 960")), cards.leave)
@@ -109,8 +114,34 @@ class OwnSheetCardsTest {
         assertNull(build(input = input(signed))!!.changes)
         val due = build(answers("timesheetRevisionDue" to json("""{"due":true,"label":"REV 1"}""")), input(signed))!!
         assertEquals(1, due.changes!!.rows.size)
-        assertEquals("signing an update to an exported sheet is not on Android", true, due.status!!.elsewhere)
-        assertEquals(true, build(answers("timesheetNextStep" to json("""{"text":"x","tone":"action","generateInvoice":true}""")))!!.status!!.elsewhere)
+    }
+
+    /** "Next: generate your timesheet" heads the card while the line asks for it; the words are the rulebook's. */
+    @Test fun theCardAsksThemToGenerateTheirTimesheet() = runTest {
+        val generate = "timesheetNextStep" to json("""{"text":"x","tone":"done","generateInvoice":true}""")
+        val cards = build(answers(generate, "TIMESHEET_GENERATE_INVOICE_PROMPT" to JsonPrimitive("Next: generate your timesheet")))!!
+        assertEquals(OwnSheetStatus("x", "done", "Next: generate your timesheet"), cards.status)
+        assertNull("no words: no answer, which the page says", build(answers(generate)))
+    }
+
+    /** "Correct this timesheet": what the rule is given, and the exported version an update is made from. */
+    @Test fun theCorrectionIsTheRulesFromWhatThePersonMayDo() = runTest {
+        assertNull("nothing to offer", build()!!.correction)
+        val sign = json("""{"action":"reviewAndSignAgain","label":"Correct this timesheet","help":"This creates REV 2","hasButton":true}""")
+        val may = json("""{"allowed":true,"reason":"ok","nextRevision":2,"documentId":"sheet2","message":""}""")
+        val cards = build(answers("timesheetCorrectionOption" to sign, "canCreateTimesheetRevision" to may, "timesheetRevisionDue" to json("""{"due":true,"label":"REV 1"}"""), "timesheetRevisionLabel" to JsonPrimitive("REV 2")))!!
+        assertEquals(OwnSheetCorrection(OwnTimesheetCorrection("reviewAndSignAgain", "Correct this timesheet", "This creates REV 2", true), "sheet1"), cards.correction)
+        val given = asked.getValue("timesheetCorrectionOption").single().jsonObject
+        assertEquals(
+            json("""{"viewerIsSubject":true,"viewerIsReviewer":false,"selfSigned":false,"change":{"reopened":true},"revisionAllowed":true,"nextRevisionLabel":"REV 2","revisionDue":true,
+                "lateExtrasAllowed":false,"lineManagerName":"Pat Lee","hasLineManager":true}"""),
+            JsonObject(given - "sheet"),
+        )
+        val check = asked.getValue("canCreateTimesheetRevision").single().jsonObject
+        assertEquals(JsonPrimitive(true) to Json.parseToJsonElement(chain), check["writerIsSubject"] to check["chain"])
+
+        val extras = build(answers("timesheetCorrectionOption" to json("""{"action":"addLateExtras","label":"Correct this timesheet","help":"Add","hasButton":true}""")))!!
+        assertNull("late extras go on this sheet", extras.correction!!.exportedDocumentId)
     }
 
     /** A refused or failed read of the other versions leaves the turn unsaid; the leave and the line manager's changes stand. */
@@ -123,7 +154,8 @@ class OwnSheetCardsTest {
     }
 
     @Test fun aMissingAnswerIsNeverGuessed() = runTest {
-        for (name in listOf("timesheetNextStep", "timesheetRevisionDue", "timesheetVersionsForPeriod", "timesheetLeaveLines", "hasActiveLineManager", "documentInstantMs")) {
+        for (name in listOf("timesheetNextStep", "timesheetRevisionDue", "timesheetVersionsForPeriod", "timesheetLeaveLines", "hasActiveLineManager", "documentInstantMs", "canCreateTimesheetRevision",
+            "timesheetOwnerCanAddLateExtras", "timesheetCorrectionOption")) {
             assertNull(name, build(answers() - name))
         }
     }

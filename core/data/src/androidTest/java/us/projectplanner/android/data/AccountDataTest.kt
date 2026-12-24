@@ -155,7 +155,18 @@ class AccountDataTest {
         assertEquals("Acme Build", settings.name)
         assertEquals("United Kingdom", settings.company.countryTitle)
         assertEquals("GBP", settings.currency.code)
-        assertTrue("paid hours are the rulebook's", settings.hours.paidHours > 0)
+        assertEquals("the default day, in the rulebook's words", "8", settings.hours.paidHours)
+    }
+
+    /** The owner's own day (`CanonicalParityFixture`, "derived weekday paid day 7.25h"): never rounded to "7.2". */
+    @Test fun aPaidDayOfAQuarterHourKeepsIt() = runTest(timeout = 120.seconds) {
+        val policy = mapOf(
+            "standardDayStart" to "06:30", "standardDayEnd" to "14:30", "unpaidBreakMinutes" to 45, "standardPaidHours" to 7.25,
+            "breakWindowStart" to "10:00", "breakWindowEnd" to "10:45", "weekdayOutsideStandardMultiplier" to 1.5,
+            "breakPaid" to false, "paidHoursDerived" to true,
+        )
+        val (data, session) = account("ada", withOrganisation("payrollTimePolicy" to policy))
+        assertEquals("7.25", ready(settingsOf(data, session)).hours.paidHours)
     }
 
     /** A company with no payment runs stored yet: the page opens to be filled in, from the rulebook's defaults. */

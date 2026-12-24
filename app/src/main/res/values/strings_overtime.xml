@@ -10,9 +10,13 @@
     <string name="ot_nothing_outside">Nothing on this booking is outside the working day.</string>
     <string name="ot_not_sent">%1$s (not sent)</string>
     <string name="ot_withdraw">Withdraw request (%1$s)</string>
-    <string name="ot_request_title">Overtime request · %1$s</string>
     <string name="ot_waiting_decider">Waiting for their line manager or an admin.</string>
-    <string name="ot_saved_reports">SAVED REPORTS FOR THIS RANGE</string>
+    <string name="ot_incomplete">Some overtime data could not be loaded.</string>
+    <string name="ot_waiting_line">%1$d line(s)</string>
+    <string name="ot_search_people">Search people</string>
+    <string name="ot_filter_everyone">Everyone</string>
+    <string name="ot_filter_paye">PAYE</string>
+    <string name="ot_filter_self_employed">Self-employed</string>
     <string name="ot_share_pdf">Share PDF</string>
     <string name="ot_report_hours">%1$s overtime</string>
     <string name="ot_cross_mine">I didn\'t work these overtime hours</string>

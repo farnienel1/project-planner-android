@@ -142,4 +142,21 @@ class PayrunSnapshotPresentTest {
         assertNull(PayrunSnapshotPresent.target(null, null))
         assertNull(PayrunSnapshotPresent.target(link("timesheet"), null))
     }
+
+    /** Try again: what could not be read or worked out is loading once more, and the answer (or the message again) follows. */
+    @Test fun whileTryAgainAsksThePageIsLoading() = runTest {
+        val stopped = PayrunSnapshotUiState.Stopped("Some pay records did not load.")
+        assertEquals(PayrunSnapshotUiState.Loading, stopped.whileAsking(true))
+        assertEquals(PayrunSnapshotUiState.Loading, PayrunSnapshotUiState.RulesUnavailable.whileAsking(true))
+        assertEquals(stopped, stopped.whileAsking(false))
+
+        val engine = Canned(emptyMap())
+        val ui = PayrunSnapshotPresent.present(engine, PayrunSnapshotBuilder(engine, "Europe/London"), snapshot(PayrunPeriods(null, PAYE_MESSAGE, null, RUN_MESSAGE)), "paye", null)!!
+        val rowsFailed = PayrunSnapshotUiState.Ready(ui.copy(rowsFailedMessage = "The rows could not be worked out."), offline = false)
+        val asking = (rowsFailed.whileAsking(true) as PayrunSnapshotUiState.Ready).ui
+        assertNull(asking.rowsFailedMessage)
+        assertTrue("the rows wait, the periods stay", asking.waitsForBookings)
+        val shown = PayrunSnapshotUiState.Ready(ui, offline = false)
+        assertEquals(shown, shown.whileAsking(true))
+    }
 }

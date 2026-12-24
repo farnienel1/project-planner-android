@@ -453,14 +453,15 @@ class PayContentTest {
         val claims = PayeClaims("Sam Self", true, false, emptyList(), null, "1 Nov – 30 Nov", timesheets = timesheetClaims)
         var shown by mutableStateOf(claims)
         rule.setContent {
-            PayeClaimsContent(PageState.Ready(shown), "priceWork", onBack = {}, words = PageState.Ready(claimWords()), actions = ClaimActions(onViewFile = { opened += it.ref }))
+            PayeClaimsContent(PageState.Ready(shown), "priceWork", onBack = {}, words = PageState.Ready(claimWords()), actions = ClaimActions(onViewFile = { opened += listOf(it.ref, it.title, it.noun) }))
         }
-        rule.onNodeWithTag("pay.claims.selfEmployed").assertIsDisplayed()
+        // iOS says who is self-employed on the ranges page only.
+        rule.onNodeWithTag("pay.claims.selfEmployed").assertDoesNotExist()
         rule.onNodeWithTag("pay.claims.timesheets.0.line", useUnmergedTree = true)
             .assertTextEquals("16 Nov – 18 Nov · J-1 · Agreed by Mia Manager · Timesheet: approved · 1 piece of evidence")
         rule.onNodeWithTag("pay.claims.timesheets.0.figure", useUnmergedTree = true).assertTextEquals("£200.00")
         rule.onNodeWithTag("pay.claims.timesheets.0.evidence.0").assertTextContains("Plant room", substring = true).performClick()
-        assertEquals(listOf("a/b.pdf"), opened)
+        assertEquals("under iOS's title, not the file's name", listOf("a/b.pdf", "Evidence", "evidence"), opened)
         rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.timesheets.1.receipt"))
         rule.onNodeWithTag("pay.claims.timesheets.1.receipt", useUnmergedTree = true).assertTextEquals("Receipt noted")
         rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.timesheets.total"))
@@ -471,6 +472,26 @@ class PayContentTest {
         shown = claims.copy(timesheets = TimesheetClaims(emptyList(), null, failed = true))
         rule.onNodeWithTag("pay.claims.timesheets.failed").assertIsDisplayed()
         rule.onNodeWithTag("pay.claims.timesheets.empty").assertDoesNotExist()
+    }
+
+    /** iOS `PayeClaimsSectionView`: the note is on the ranges page, not on Past payruns or Custom date range. */
+    @Test fun aSelfEmployedPersonsNoteIsOnTheRangesPageOnly() {
+        val self = PageState.Ready(payeRanges.copy(paye = false))
+        var page by mutableStateOf(0)
+        rule.setContent {
+            when (page) {
+                0 -> PayRangesContent(self, "priceWork", onBack = {}, onRange = { _, _ -> })
+                1 -> PastPayrunsContent(self, "priceWork", onBack = {}, onRange = { _, _ -> })
+                else -> PayCustomRangeContent(self, "priceWork", "2026-12-08", "2026-12-08", "8 Dec", "8 Dec", rulesMissing = false, onStart = {}, onEnd = {}, onView = {}, onBack = {})
+            }
+        }
+        rule.onNodeWithTag("pay.ranges.selfEmployed").assertIsDisplayed()
+        page = 1
+        rule.onNodeWithTag("pay.past.page").assertIsDisplayed()
+        rule.onNodeWithTag("pay.past.selfEmployed").assertDoesNotExist()
+        page = 2
+        rule.onNodeWithTag("pay.custom.page").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.selfEmployed").assertDoesNotExist()
     }
 
     /** The timesheet entries, the Add tile and the saved reports under the largest text, dark mode and a small phone. */

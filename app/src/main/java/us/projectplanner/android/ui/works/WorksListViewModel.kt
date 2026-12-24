@@ -81,6 +81,13 @@ sealed interface WorksUi {
          */
         val unmatched: WorksListUnmatchedWords? = null,
     ) : WorksUi
+
+    /**
+     * The list while a Retry or a pull is [asking] again: one that failed to load and holds no job is loading once more, not
+     * "Couldn’t load projects" (iOS `showsBlockingLoader`: `isLoading` with no jobs, and `loadData()` clears the error).
+     */
+    fun whileAsking(asking: Boolean): WorksUi =
+        if (asking && this is Ready && offline && (counts["all"] ?: 0) == 0) Loading else this
 }
 
 /**

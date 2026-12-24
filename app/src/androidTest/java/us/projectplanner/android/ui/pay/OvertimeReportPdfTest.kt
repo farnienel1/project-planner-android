@@ -7,6 +7,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.DocumentBrandBox
+import us.projectplanner.android.rulebook.DocumentBrandLine
+import us.projectplanner.android.rulebook.DocumentBrandRow
+import us.projectplanner.android.rulebook.PayeClaimReportCaptions
 
 /** [OvertimeReportPdf] shows every name, number and total whole: they wrap or are drawn smaller, never cut with "…". */
 @RunWith(AndroidJUnit4::class)
@@ -26,8 +30,29 @@ class OvertimeReportPdfTest {
         totalLabel = "Total overtime", totalValue = totalValue, emptyMessage = "No overtime.", footer = "Made by Pat Lee", outOfDateNote = outOfDate,
     )
 
-    private fun texts(content: OvertimeReportContent) = OvertimeReportPdf.drawPages(content) {
-        Canvas(Bitmap.createBitmap(OvertimeReportLayout.PAGE_WIDTH, OvertimeReportLayout.PAGE_HEIGHT, Bitmap.Config.ARGB_8888))
+    private val captions = PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by")
+
+    /** The company's row as `documentBrandRow` places it: a logo and the name on two lines, ending at the right margin. */
+    private val brand = (OvertimeReportLayout.PAGE_WIDTH - OvertimeReportLayout.MARGIN).let { right ->
+        PayReportBrand(
+            Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888),
+            DocumentBrandRow(
+                width = 170f, height = 44f, logo = DocumentBrandBox(right - 170, 2f, 60f, 40f), tile = null, nameX = right - 100, nameSize = 12f,
+                lines = listOf(DocumentBrandLine("Raccord", 18f), DocumentBrandLine("Electrical Limited", 34f)), nameRest = emptyList(),
+            ),
+        )
+    }
+
+    private fun texts(content: OvertimeReportContent, brand: PayReportBrand? = null): List<OvertimeReportPdfText> {
+        val count = OvertimeReportPdf.pageCount(content, brand)
+        var drawn = 0
+        val texts = OvertimeReportPdf.drawPages(content, OvertimeReportFrame(captions, brand, List(count) { "Page ${it + 1} of $count" })) {
+            drawn++
+            Canvas(Bitmap.createBitmap(OvertimeReportLayout.PAGE_WIDTH, OvertimeReportLayout.PAGE_HEIGHT, Bitmap.Config.ARGB_8888))
+        }
+        assertEquals("as many pages as were counted", count, drawn)
+        assertEquals("each page has its number", List(count) { "Page ${it + 1} of $count" }, texts.filter { it.shown.startsWith("Page ") }.map { it.shown })
+        return texts
     }
 
     private fun OvertimeReportPdfText.insidePage() =
@@ -45,8 +70,24 @@ class OvertimeReportPdfTest {
     @Test fun aLongCompanyPersonPeriodAndTotalAreWhole() {
         val texts = texts(content(company, person, period, total, outOfDate = "This report is out of date: the hours of two bookings changed after it was made."))
         assertTrue(texts.none { "…" in it.shown })
-        assertEquals("the company beside the title and under it", 2, texts.count { it.shown == company })
-        for (value in listOf(person, period, total)) assertTrue("\"$value\" is cut", texts.any { it.shown == value })
+        for (value in listOf(company, person, period, total)) assertTrue("\"$value\" is cut", texts.any { it.shown == value })
+        assertTrue(texts.all { it.insidePage() })
+        assertNothingOverlaps(texts)
+    }
+
+    /** iOS `drawTitleBlock`: "Project Planner" under the title, the company's logo and name beside it, the four values under their captions. */
+    @Test fun theHeadingHasTheCompanysRowTheProductAndTheCaptions() {
+        val texts = texts(content(outOfDate = "Out of date."), brand)
+        val shown = texts.map { it.shown }
+        assertTrue("$shown", shown.containsAll(listOf(
+            "Overtime report", "Project Planner", "Electrical Limited", "COMPANY", "Raccord", "NAME", "Ada Booked", "GENERATED", "26 Nov 2026, 09:07", "PERIOD", "26 Oct – 25 Nov", "Page 1 of 1",
+        )))
+        assertEquals("the company beside the title and under its caption", 2, texts.count { it.shown == "Raccord" })
+        fun at(words: String) = texts.last { it.shown == words }
+        for ((caption, value) in listOf("COMPANY" to "Raccord", "NAME" to "Ada Booked", "GENERATED" to "26 Nov 2026, 09:07", "PERIOD" to "26 Oct – 25 Nov")) {
+            assertEquals("$caption is over $value", at(caption).x, at(value).x)
+            assertTrue("$caption is over $value", at(caption).y + at(caption).height <= at(value).y + 0.5f)
+        }
         assertTrue(texts.all { it.insidePage() })
         assertNothingOverlaps(texts)
     }

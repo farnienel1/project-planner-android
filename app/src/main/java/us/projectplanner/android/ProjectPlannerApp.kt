@@ -18,6 +18,7 @@ import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LastSeenHeartbeat
 import us.projectplanner.android.data.OrganizationSwitcher
+import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UnfinishedExports
 import us.projectplanner.android.data.offline.OutboxSync
@@ -49,6 +50,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var unfinishedExports: UnfinishedExports
     @Inject lateinit var reminders: LocalReminderSchedule
     @Inject lateinit var switcher: dagger.Lazy<OrganizationSwitcher>
+    @Inject lateinit var ownNotes: dagger.Lazy<OwnTimesheetNotes>
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -109,6 +111,8 @@ class ProjectPlannerApp : Application() {
         // Exported timesheets' PDFs hold pay: they go with every sign-out, ours or Firebase's, and so does the note of an
         // export that did not finish (A66).
         appScope.launch { TimesheetExportFiles.clearWhenSignedOut(auth.user.map { it?.uid }, cacheDir, unfinishedExports) }
+        // A note to the line manager not saved yet goes with the account that typed it (A65).
+        appScope.launch { OwnTimesheetNotes.clearWithTheAccount(auth.user.map { it?.uid }) { ownNotes.get().clear() } }
         // The in-app viewers' temporary files left by a killed process or kept after Share, older than an hour (A24).
         appScope.launch(Dispatchers.IO) { storedFiles.sweepStale() }
         // A Weekly report's files hold everyone's pay: they go with every sign-out, ours or Firebase's (A35).

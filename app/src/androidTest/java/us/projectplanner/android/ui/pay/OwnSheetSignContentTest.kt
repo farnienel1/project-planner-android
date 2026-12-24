@@ -33,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.OwnLabourInputs
 import us.projectplanner.android.data.OwnSignRequest
+import us.projectplanner.android.data.PayInputFailed
 import us.projectplanner.android.data.SheetChangeRow
 import us.projectplanner.android.data.SheetChanges
 import us.projectplanner.android.data.SheetDetail
@@ -44,6 +45,7 @@ import us.projectplanner.android.data.SignPage
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -106,6 +108,70 @@ class OwnSheetSignContentTest {
         rule.setContent { SheetContent(PageState.Ready(sheet(held, labour = SheetLabour.Waiting("Loading bookings…", false))), onBack = {}) }
         onSheet("pay.sheet.signHeld").assertTextEquals("Loading bookings…")
         rule.onNodeWithTag("pay.sheet.sign").assertDoesNotExist()
+    }
+
+    private fun held(failed: Boolean, pay: PayInputFailed? = null, signed: Boolean = false) = sheet(
+        SheetSigning(true, if (signed) SignOffer.Signed else SignOffer.Held("The rulebook's words", failed)),
+        labour = SheetLabour.Waiting("The rulebook's words", failed, pay),
+    )
+
+    /** iOS `PayInputsFailureBanner`: why there are no figures, over Retry, which shows its wait. */
+    @Test fun aPayHistoryThatFailedHasARetry() {
+        var asking by mutableStateOf(false)
+        rule.setContent { SheetContent(PageState.Ready(held(failed = false, pay = PayInputFailed.HISTORY)), onBack = {}, refresh = PageRefresh(asking) { asking = true }) }
+        val words = "Pay history could not be loaded, so pay cannot be worked out. Check your connection and tap Retry."
+        onSheet("pay.sheet.labour.waiting").assertTextEquals(words)
+        onSheet("pay.sheet.signHeld").assertTextEquals(words)
+        onSheet("pay.sheet.retry").assertTextEquals("Retry").performClick()
+        assertTrue(asking)
+        onSheet("pay.sheet.retry").assertTextEquals("Loading…").assertIsNotEnabled()
+    }
+
+    /** iOS `SignedTimesheetCheckAvailability.unavailableMessage`; before it is signed, the rulebook's own words. */
+    @Test fun aSignedSheetWhoseBookingsCannotBeCheckedSaysSoWithRetry() {
+        var asked = 0
+        var shown by mutableStateOf(held(failed = true, signed = true))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}, refresh = PageRefresh(false) { asked++ }) }
+        onSheet("pay.sheet.labour.waiting").assertTextEquals("Can't check the bookings on this timesheet right now — you may be offline. Check your connection and tap Retry.")
+        onSheet("pay.sheet.retry").performClick()
+        assertEquals(1, asked)
+        shown = held(failed = true)
+        onSheet("pay.sheet.labour.waiting").assertTextEquals("The rulebook's words")
+        onSheet("pay.sheet.retry").assertIsEnabled()
+        // Still loading is not a failure: nothing to press.
+        shown = held(failed = false)
+        onSheet("pay.sheet.labour.waiting").assertTextEquals("The rulebook's words")
+        rule.onNodeWithTag("pay.sheet.retry").assertDoesNotExist()
+    }
+
+    /** iOS `TimesheetPeriodLoadFailedView`: only the words and Retry, no blank sheet to sign or add to. */
+    @Test fun aSheetThatCouldNotBeReadShowsOnlyRetry() {
+        var asking by mutableStateOf(false)
+        rule.setContent { SheetContent(PageState.Ready(sheet(open()).copy(unread = true)), onBack = {}, refresh = PageRefresh(asking) { asking = true }) }
+        onSheet("pay.sheet.unread.words").assertTextEquals("Couldn't check older timesheets — try again.")
+        for (tag in listOf("pay.sheet.status", "pay.sheet.awaitingOperative", "pay.sheet.labourCard", "pay.sheet.sign")) rule.onNodeWithTag(tag).assertDoesNotExist()
+        onSheet("pay.sheet.unread.retry").performClick()
+        assertTrue(asking)
+        onSheet("pay.sheet.unread.loading").assertExists()
+        rule.onNodeWithTag("pay.sheet.unread.retry").assertDoesNotExist()
+    }
+
+    @Test fun theFailedStatesStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var unread by mutableStateOf(false)
+        rule.showUnderEachCondition(content = {
+            SheetContent(PageState.Ready(held(failed = true, signed = true).copy(unread = unread)), onBack = {}, refresh = PageRefresh(false) {})
+        }) { condition ->
+            for ((page, words, button) in listOf(
+                Triple(false, "pay.sheet.labour.waiting", "pay.sheet.retry"), Triple(true, "pay.sheet.unread.words", "pay.sheet.unread.retry"),
+            )) {
+                rule.runOnIdle { unread = page }
+                onSheet(words).assertUsable()
+                rule.assertTextsNotCut(words)
+                if (condition.dark) rule.onNodeWithTag(words).assertStandsOutInDark()
+                onSheet(button).assertUsable()
+                rule.assertTextsNotCut(button)
+            }
+        }
     }
 
     @Test fun aSignedSheetShowsWhoSignedAndWhen() {

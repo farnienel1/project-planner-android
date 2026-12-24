@@ -20,9 +20,11 @@ import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
+import us.projectplanner.android.data.RevisionOutcome
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.SiteAuditSubmit
@@ -158,6 +160,7 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Offline("offline")))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.RulesUnavailable))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Invalid))
+        assertEquals(null, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.AlreadySigning))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Failed("x")))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.LateFailed(null)))
     }
@@ -225,6 +228,16 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Refused("no")))
     }
 
+    /** iOS `MyTimesheetView.createRevisionAndOpen`: an update that was made, one that was open already, and one that was not made. */
+    @Test fun startingAnUpdateToAnExportedTimesheet() {
+        assertEquals(savedHaptic, FeedbackOutcomes.ownRevision(OwnRevisionOutcome.Open("sheet_rev1", created = true)))
+        assertNull(FeedbackOutcomes.ownRevision(OwnRevisionOutcome.Open("sheet_rev1", created = false)))
+        assertNull(FeedbackOutcomes.ownRevision(OwnRevisionOutcome.AlreadyRunning))
+        listOf(OwnRevisionOutcome.Offline("offline"), OwnRevisionOutcome.RulesUnavailable, OwnRevisionOutcome.Refused("no"), OwnRevisionOutcome.Failed("x")).forEach {
+            assertEquals("$it", refused, FeedbackOutcomes.ownRevision(it))
+        }
+    }
+
     /** iOS `playTimesheetFeedback(_:success: .timesheetSigned)` for the person, the sign sheet's own call for the line manager. */
     @Test fun timesheetSigning() {
         assertEquals(FeedbackEvent.TIMESHEET_SIGNED, FeedbackOutcomes.timesheetSign(SignOutcome.Signed))
@@ -242,10 +255,45 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.Unconfirmed))
     }
 
+    /** ✕ on a labour line (iOS `confirmReviewRemoval`): saved once the booking is changed, refused when it was not. */
+    @Test fun aBookingRemovedFromATimesheet() {
+        assertEquals(savedHaptic, FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.BookingChanged("Booking updated.")))
+        for (kept in listOf(ManagerSaveOutcome.Refused("no"), ManagerSaveOutcome.NotNow, ManagerSaveOutcome.Failed("x"), ManagerSaveOutcome.Unconfirmed)) {
+            assertEquals("$kept", refused, FeedbackOutcomes.reviewBookings(kept))
+        }
+        assertNull("a second press", FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.Busy))
+    }
+
+    /** ⚙ on a labour line (iOS `saveReviewBookingEdit`): hours nobody changed write nothing and play nothing. */
+    @Test fun aBookingsHoursChangedOnATimesheet() {
+        assertEquals(savedHaptic, FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.BookingChanged("Booking updated.")))
+        assertNull(FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.Saved))
+        assertEquals(refused, FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.Refused("The booking was deleted.")))
+    }
+
+    /** iOS `cancelReviewerChanges`: `Feedback.saved(result.refused.isEmpty)`. */
+    @Test fun cancellingTheChangesOnATimesheet() {
+        assertEquals(savedHaptic, FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.BookingChanged("Changes cancelled.")))
+        assertEquals(refused, FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.BookingChanged("Changes cancelled. One was changed again.", complete = false)))
+        assertEquals(refused, FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.Failed("x")))
+    }
+
+    /** iOS `createRevisionForPerson`: one that was open already is simply opened. Sent and cancelled play as they went. */
+    @Test fun revisions() {
+        assertEquals(savedHaptic, FeedbackOutcomes.timesheetRevision(RevisionOutcome.Open("t_rev1")))
+        assertNull(FeedbackOutcomes.timesheetRevision(RevisionOutcome.Open("t_rev1", alreadyOpen = true)))
+        assertEquals(refused, FeedbackOutcomes.timesheetRevision(RevisionOutcome.Stopped(ManagerSaveOutcome.NotNow)))
+        assertNull(FeedbackOutcomes.timesheetRevision(RevisionOutcome.Stopped(ManagerSaveOutcome.Busy)))
+        assertEquals("sent", savedHaptic, FeedbackOutcomes.timesheetRevision(RevisionOutcome.Told("Sent.")))
+        assertEquals("cancelled", savedHaptic, FeedbackOutcomes.timesheetRevision(RevisionOutcome.Open("t", "Revision cancelled.")))
+        assertEquals("the draft stays", refused, FeedbackOutcomes.timesheetRevision(RevisionOutcome.Told("Kept.", kept = true)))
+    }
+
     /** iOS: saved when sheets were stamped and none failed, refused when one failed, nothing when every sheet was skipped. */
     @Test fun timesheetExports() {
         assertEquals(savedHaptic, FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 2", emptyList(), 2, allSent = true)))
-        assertEquals(refused, FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 1", listOf("Ann"), 1, allSent = false)))
+        assertEquals(refused, FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 1", listOf("Ann"), 1, allSent = false, stampFailed = true)))
+        assertEquals("only the email failed", savedHaptic, FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 2, not emailed", emptyList(), 2, allSent = false)))
         assertNull(FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 0", listOf("Ann"), 0, allSent = true)))
         assertNull(FeedbackOutcomes.timesheetExport(ExportOutcome.Stopped("why")))
         assertNull(FeedbackOutcomes.timesheetExport(ExportOutcome.AlreadyRunning))

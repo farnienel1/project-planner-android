@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -18,6 +20,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -28,6 +36,8 @@ import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationExportRows
 import us.projectplanner.android.rulebook.variationParentName
+import java.io.File
+import java.nio.file.Files
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -353,6 +363,7 @@ class SiteDataTest {
         assertEquals(ready(theirs.browse), choice.jobs)
         assertEquals(SiteAuditJob("p-now", "projects", "P1", "High Street", "1 High St, Leeds"), choice.jobs.first { it.id == "p-now" })
         assertTrue("p-now" in choice.tabs.getValue("active"))
+        assertEquals("the client on the audit's PDF", "Acme", choice.reportJobs.getValue("p-now").text("clientName"))
 
         val jobs = hub(world(audits + cancelledOnOff, uid = "op-uid"))
         assertTrue("the job of an audit they wrote", "p-off" in ready(jobs.browse).map { it.id })
@@ -361,6 +372,58 @@ class SiteDataTest {
         assertEquals("no audit of theirs", listOf("p-now"), ready(hub(world(cancelledOnOff, uid = "op-uid")).browse).map { it.id })
         val off = base.getValue("users").map { if (it.id == "op-uid") StoredDocument(it.id, JsonObject(it.data + ("siteAudit" to JsonPrimitive(false)))) else it }
         assertEquals("the toggle off", SiteAuditJobChoice(), ready(hub(world(audits + cancelledOnOff + ("users" to off), uid = "op-uid")).create))
+    }
+
+    /** Known issue #696 (1): an audit still waiting to upload reads, for its PDF, as the audit's own page would read it saved. */
+    @Test fun aWaitingAuditsPdfIsMadeOfThePhonesCopy() = runTest(timeout = 120.seconds) {
+        val session = world(audits).session
+        val folder = Files.createTempDirectory("waiting-audit").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val noReads = object : DocumentReader {
+                override suspend fun serverThenCache(path: String): DocumentRead = error("no read here")
+                override suspend fun serverOnly(path: String): DocumentRead = error("no read here")
+            }
+            val noStore = object : ObjectStore {
+                override suspend fun put(path: String, file: File, contentType: String) = error("nothing is sent offline")
+                override suspend fun delete(path: String) = error("nothing is sent offline")
+            }
+            val store = SiteAuditDraftStore({ File(folder, "drafts") })
+            val sender = SiteAuditSender(
+                engine, FirestoreWriter(engine, NoSink, PendingWrites()), noReads, StorageUploader(engine, noStore), { error("no link here") },
+                OfflineGate(engine), MutableStateFlow(false), store, scope, { session.uid }, nowMs = { 1_798_106_400_000 },
+            )
+            val picked = File(folder, "camera.jpg").apply { writeBytes(byteArrayOf(-1, -40, -1, -32, 0, 16, 74, 70, 73, 70, 0, 1)) }
+            val photo = store.addPhoto(SiteAuditDraftOwner(session), "A1", "I1", picked)!!
+            val draft = SiteAuditDraft(
+                "A1", "Snags", "2026-12-24", "Mia Tester", SiteAuditDraftJob("p-now", "projects", "P1", "High Street"), " Plant room ",
+                listOf(SiteAuditDraftItem("I1", photo, "camera.jpg", takenAtMs = 1_798_106_400_000, place = 0, title = "Loose hinge", location = "Door 3")), nextPlace = 1,
+            )
+            assertEquals(SiteAuditSubmit.Kept, sender.submit(session, draft))
+            val copy = File(folder, "copy.photo")
+            val ready = sender.forReport(session, "A1") { copy } as SiteAuditForReport.Ready
+            assertEquals("p-now", ready.job.id)
+            assertEquals(copy.path, (ready.audit["items"] as JsonArray).single().jsonObject.text("imageURL"))
+            assertEquals(12L, copy.length())
+            val seen = siteAuditViews(engine, listOf(ready.audit), session.timeZone)!!.single()
+            assertEquals(listOf("Plant room", "24 Dec 2026", "Mia Tester"), listOf(seen.customTitle, seen.dayText, seen.authorName))
+            assertEquals("24 Dec 2026", seen.items.single().takenText)
+            assertTrue(seen.reference, seen.reference.startsWith("SA-P1-"))
+        } finally {
+            scope.cancel()
+            folder.deleteRecursively()
+        }
+    }
+
+    private object NoSink : WriteSink {
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = epochMs
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun errorCode(error: Throwable): String? = null
     }
 
     @Test fun personalAuditsAreTheOwnersOnly() = runTest(timeout = 120.seconds) {

@@ -16,8 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.OvertimeReportItem
+import us.projectplanner.android.data.OvertimeWaiting
 import us.projectplanner.android.data.SavedReports
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.text
@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
@@ -63,6 +64,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -116,13 +118,17 @@ import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
@@ -130,9 +136,11 @@ import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.iosShrinksTo
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
@@ -194,6 +202,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         }
         Routes.TIMESHEET -> {
             val doc = page.arg("doc").orEmpty()
+            val refresher: ConnectionRefreshViewModel = hiltViewModel(key = "pay.sheet.refresh")
+            val asking by refresher.refreshing.collectAsStateWithLifecycle()
             val read by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
@@ -206,21 +216,26 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             val state = remember(read, makingOn) { read.making(makingOn) }
-            // Another version of this pay run takes this page's place, unless the reviewer has left the page meanwhile.
+            // Another version of this pay run takes this page's place, unless they have left the page meanwhile.
             val openVersion = { version: String ->
                 if (nav.top == page) {
                     nav.back()
                     nav.open(page.copy(args = page.args + ("doc" to version)))
                 }
             }
+            val correcting by vm.correcting.collectAsStateWithLifecycle()
+            val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
             OwnEntryFormRoute(vm, doc)
             SheetContent(
                 state,
                 onBack = nav::back,
+                refresh = PageRefresh(asking) { refresher.refresh() },
                 sign = SheetSignActions(
                     ui = signing.forSheet(doc),
                     open = signOpen,
                     onOpen = { signOpen = it },
+                    // Their own price work, expense or note save is answered first, so they sign the sheet with it on.
+                    waiting = changing.forSheet(doc).busy || note.unsaved,
                     onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },
                 ),
                 entries = OwnEntriesActions(
@@ -229,6 +244,11 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onEdit = { own, entry -> vm.openEntry(own, entry.kind, entry.late, entry) },
                     onDelete = vm::deleteEntry,
                 ),
+                correct = SheetCorrectionActions(correcting.forSheet(doc)) { exported ->
+                    // The update takes this page's place, as the iPhone's page becomes the new version.
+                    vm.startRevision(doc, exported, openVersion)
+                },
+                note = note,
                 review = SheetReviewActions(
                     ui = review.forSheet(doc),
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
@@ -282,20 +302,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                 nav.open(Routes.PAY_RANGES, "person" to person, "kind" to kind)
             })
         }
-        Routes.PAY_RANGES -> {
-            val kind = page.arg("kind") ?: "overtime"
-            val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
-            PayRangesContent(
-                state,
-                kind,
-                onBack = nav::back,
-                onRange = { start, end -> openRange(kind, start, end) },
-                onPast = { nav.open(Routes.PAYE_PAST_PAYRUNS, "person" to person, "kind" to kind) },
-                onCustom = { nav.open(Routes.PAYE_CUSTOM_RANGE, "person" to person, "kind" to kind) },
-                // iOS `PayeClaimsRangeView(openAdd: true)`: the current payrun's list with the form already open.
-                onAdd = { start, end -> nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end, "add" to "1") },
-            )
-        }
+        Routes.PAY_RANGES -> PayRangesPage(vm, person, page.arg("kind") ?: "overtime", openRange)
         Routes.PAYE_PAST_PAYRUNS -> {
             val kind = page.arg("kind") ?: "overtime"
             val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
@@ -315,6 +322,28 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         Routes.NOTICE_OVERTIME -> NoticeOvertimePage(page, person, vm.noticePages::overtime)
         Routes.PAYE_CLAIMS -> PayeClaimsRoute(vm, page, person, onBack = nav::back)
     }
+}
+
+/** One person's ranges of one [kind] ([PayRangesContent]) with, on overtime, the requests that wait for an answer. */
+@Composable
+private fun PayRangesPage(vm: PayViewModel, person: String, kind: String, openRange: (kind: String, start: String, end: String) -> Unit) {
+    val nav = LocalNavigator.current
+    val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
+    val waiting = if (kind != "overtime") emptyList() else {
+        val requests by vm.state("overtimeWaiting|$person") { it.overtimeWaiting(person) }.collectAsStateWithLifecycle()
+        (requests as? PageState.Ready)?.value.orEmpty()
+    }
+    PayRangesContent(
+        state,
+        kind,
+        onBack = nav::back,
+        onRange = { start, end -> openRange(kind, start, end) },
+        onPast = { nav.open(Routes.PAYE_PAST_PAYRUNS, "person" to person, "kind" to kind) },
+        onCustom = { nav.open(Routes.PAYE_CUSTOM_RANGE, "person" to person, "kind" to kind) },
+        // iOS `PayeClaimsRangeView(openAdd: true)`: the current payrun's list with the form already open.
+        onAdd = { start, end -> nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end, "add" to "1") },
+        waiting = waiting,
+    )
 }
 
 // MARK: - Shared bits
@@ -769,9 +798,9 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
  */
 @Composable
 internal fun SheetContent(
-    state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
+    state: PageState<SheetDetail>, onBack: () -> Unit, refresh: PageRefresh? = null, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
     manager: ManagerReviewActions = ManagerReviewActions(),
-    entries: OwnEntriesActions = OwnEntriesActions(),
+    entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(), note: OwnNoteActions = OwnNoteActions(),
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
     var viewing by rememberFileViewerRequest()
@@ -789,7 +818,7 @@ internal fun SheetContent(
         onBack = onBack,
         subtitle = ready?.personName,
         header = {
-            if (ready != null) {
+            if (ready != null && !ready.unread) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // On the page (iOS has the system bar here, InvoicingView.swift:3850–3851), not the navy.
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
@@ -809,17 +838,26 @@ internal fun SheetContent(
         },
     ) {
         stateItems(state, "pay.sheet") { sheet ->
+            if (sheet.unread) {
+                item { SheetUnread(refresh) }
+                return@stateItems
+            }
             sheet.manager?.let { managed ->
-                managerReviewItems(sheet, managed, reviewing, manager)
+                managerReviewItems(sheet, managed, reviewing, manager, refresh)
                 return@stateItems
             }
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
             val labour = sheet.labour
             if (labour != null) {
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
-                ownSheetTopCards(sheet)
+                ownSheetTopCards(sheet, correct) { kind -> ask = EntryAsk.Add(kind, late = true) }
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
-                item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true) }
+                item {
+                    SheetLabourCard(
+                        labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true,
+                        failure = sheetFailure(sheet)?.words(sheet), refresh = refresh,
+                    )
+                }
                 sheet.payRuns?.let { runs -> item { SheetPayRunsCard(runs) } }
             } else {
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
@@ -857,7 +895,9 @@ internal fun SheetContent(
                     sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
                 )
             }
-            sheet.managerNote?.let { note ->
+            val own = sheet.note
+            if (own != null) item(key = "note") { OwnNoteCard(own, note) }
+            else sheet.managerNote?.let { note ->
                 item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
                 item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
             }
@@ -916,17 +956,17 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
  * iOS `MyTimesheetView` "This period" card (InvoicingView.swift:3318–3455): each labour line (day, title, times, hours
  * and rate, overlap chip, amount), then Hours subtotal, extras and Total. A line manager's change shows the new amount in
  * the decision's colour under the old one, struck through ([AdjustedAmount]). While the
- * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
+ * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead; [failure]: their
+ * read failed, and [refresh] asks again.
  */
 @Composable
-internal fun SheetLabourCard(labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false) {
+internal fun SheetLabourCard(
+    labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false, failure: String? = null, refresh: PageRefresh? = null,
+) {
     PPCard(tag = "pay.sheet.labourCard") {
         when (labour) {
-            is SheetLabour.Waiting -> Text(
-                labour.message,
-                color = if (labour.failed) PPInk.RedText else PPInk.Ink2,
-                modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"),
-            )
+            is SheetLabour.Waiting -> if (failure != null) SheetFailureBanner(failure, "pay.sheet.labour.waiting", refresh)
+            else Text(labour.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"))
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
                 if (labour.lines.isEmpty() && leave.isEmpty()) {
@@ -1202,10 +1242,34 @@ internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Uni
     }
 }
 
+/** Everyone, PAYE, Self-employed (iOS `OvertimeUsersListView`'s filter). */
+private val OvertimePeopleFilters = listOf(R.string.ot_filter_everyone, R.string.ot_filter_paye, R.string.ot_filter_self_employed)
+
+/** iOS `OvertimeUsersListView`: search by name, a PAYE / self-employed filter, and each person with their pay type. */
 @Composable
 internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    var search by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
     PPPage(plainBar = true, title = title, tag = "pay.overtimePeople", onBack = onBack) {
-        stateItems(state, "pay.overtimePeople") { people ->
+        stateItems(state, "pay.overtimePeople") { everyone ->
+            item { SearchField(search, stringResource(R.string.ot_search_people), "overtime.users.search") { search = it } }
+            item {
+                PPSegmentedControl(
+                    segments = OvertimePeopleFilters.indices.map { PPSegment("overtime.users.filter.$it") },
+                    selectedIndex = filter,
+                    onSelect = { filter = it },
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp).fillMaxWidth(),
+                ) { i, selected ->
+                    Text(
+                        stringResource(OvertimePeopleFilters[i]),
+                        fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = PPInk.Ink, textAlign = TextAlign.Center,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
+                    )
+                }
+            }
+            val query = search.trim()
+            // Somebody whose pay type is not known is in neither list (web `UsersList`).
+            val people = everyone.filter { (filter == 0 || it.paye == (filter == 1)) && it.name.contains(query, ignoreCase = true) }
             if (people.isEmpty()) item { EmptyCard(stringResource(R.string.pay_nobody_to_show), "pay.overtimePeople.empty") }
             else item {
                 PPCard(tag = "pay.overtimePeople.list") {
@@ -1217,7 +1281,15 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
                         ) {
                             Avatar(person.name, size = 40.dp)
                             Spacer(Modifier.width(12.dp))
-                            Text(person.name, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                            Column(Modifier.weight(1f)) {
+                                Text(person.name, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                                person.paye?.let {
+                                    Text(
+                                        stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed),
+                                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.overtimePeople.row.${person.id}.pay"),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1270,9 +1342,9 @@ private fun kindTitle(kind: String): String = stringResource(when (kind) {
 /**
  * Nothing but a note when the viewer may not see the person, or the person is self-employed and this is overtime (iOS
  * `OvertimeRangesView`). A self-employed person's price work and expenses are the entries on their timesheets: the note says
- * so and the page goes on (iOS `PayeClaimsSectionView`). True when the page goes on.
+ * so on the ranges page ([claimsNote]) and the page goes on (iOS `PayeClaimsSectionView`). True when the page goes on.
  */
-private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: String): Boolean {
+private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: String, claimsNote: Boolean = false): Boolean {
     if (!ranges.visible) {
         item { Note(stringResource(R.string.pay_person_not_visible), "$tag.notVisible") }
         return false
@@ -1282,7 +1354,7 @@ private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: Stri
         return false
     }
     if (!ranges.paye) {
-        item {
+        if (kind == "overtime" || claimsNote) item {
             Note(
                 stringResource(if (kind == "overtime") R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName),
                 "$tag.selfEmployed",
@@ -1308,10 +1380,12 @@ internal fun PayRangesContent(
     onPast: () -> Unit = {},
     onCustom: () -> Unit = {},
     onAdd: (start: String, end: String) -> Unit = { _, _ -> },
+    /** Overtime only: the requests that wait for an answer, each opening its own days. */
+    waiting: List<OvertimeWaiting> = emptyList(),
 ) {
     PPPage(plainBar = true, title = kindTitle(kind), tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
-            if (!rangesShown(ranges, kind, "pay.ranges")) return@stateItems
+            if (!rangesShown(ranges, kind, "pay.ranges", claimsNote = true)) return@stateItems
             item { Note(ranges.current?.label ?: ranges.notSetMessage, "pay.ranges.current.label") }
             val add = ranges.addLabels[kind]?.takeIf { ranges.mine && ranges.paye }
             item {
@@ -1353,6 +1427,21 @@ internal fun PayRangesContent(
             }
             if (add != null && ranges.current == null) {
                 item { Note(stringResource(if (kind == "expense") R.string.pay_claims_no_payday_expense else R.string.pay_claims_no_payday_price_work), "pay.ranges.add.noPayday") }
+            }
+            if (waiting.isNotEmpty()) {
+                item { GroupTitle(ranges.words.waitingForApproval) }
+                item {
+                    PPCard(tag = "overtime.waiting") {
+                        waiting.forEachIndexed { i, request ->
+                            if (i > 0) RowDivider()
+                            MenuRow(
+                                request.title, Icons.Rounded.HourglassEmpty, "overtime.waiting.${request.id}", { onRange(request.start, request.end) },
+                                subtitle = stringResource(R.string.ot_waiting_line, request.lines),
+                                family = null, titleWeight = OvertimeTileWeight, tint = PPInk.Amber, tile = PPInk.AmberTint,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1415,20 +1504,17 @@ internal fun PastPayrunsContent(
 internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): LazyListScope.(PayePagesCopy) -> Unit {
     val state by vm.state("overtimeReports|$person") { it.overtimeReports(person) }.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var sharing by remember { mutableStateOf<JsonObject?>(null) }
+    var sharing by remember { mutableStateOf<OvertimeReportShare?>(null) }
     var shareFailed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
     LaunchedEffect(sharing) {
-        val rows = sharing ?: return@LaunchedEffect
-        val content = OvertimeReportContent.from(rows)
-        val name = "overtime-report-${System.currentTimeMillis()}.pdf"
-        val file = content?.let { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.write(context, it, name) }.getOrNull() } }
+        val file = vm.overtimeReportPdf(sharing ?: return@LaunchedEffect)
         shareFailed = file == null
         if (file != null) OvertimeReportPdf.share(context, file)
         sharing = null
     }
     val busy = sharing != null
-    return { words -> overtimeReportItems(state, words, busy, shareFailed) { if (!busy) sharing = it } }
+    return { words -> overtimeReportItems(state, words, busy, shareFailed) { if (!busy) sharing = OvertimeReportShare(it.rows, it.start, it.end) } }
 }
 
 /** What [rememberOvertimeReportItems] draws. Separate so the page tests can draw it from a made-up state. */
@@ -1437,7 +1523,7 @@ internal fun LazyListScope.overtimeReportItems(
     words: PayePagesCopy,
     busy: Boolean,
     shareFailed: Boolean,
-    onShare: (JsonObject) -> Unit,
+    onShare: (OvertimeReportItem) -> Unit,
 ) {
     when (state) {
         PageState.Loading -> Unit
@@ -1455,7 +1541,7 @@ internal fun LazyListScope.overtimeReportItems(
                                 report.rangeTitle,
                                 Icons.Rounded.Description,
                                 "pay.past.reports.${report.id}",
-                                { if (!busy) onShare(report.rows) },
+                                { if (!busy) onShare(report) },
                                 subtitle = listOf(stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), report.generated, stringResource(R.string.ot_share_pdf))
                                     .filter(String::isNotBlank).joinToString(" · "),
                                 family = null, titleWeight = OvertimeTileWeight,

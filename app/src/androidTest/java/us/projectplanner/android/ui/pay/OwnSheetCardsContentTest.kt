@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.EarlierVersion
 import us.projectplanner.android.data.OwnSheetCards
+import us.projectplanner.android.data.OwnSheetCorrection
 import us.projectplanner.android.data.OwnSheetStatus
 import us.projectplanner.android.data.SheetChangeRow
 import us.projectplanner.android.data.SheetChanges
@@ -31,6 +33,8 @@ import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLeaveLine
 import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetPayRuns
+import us.projectplanner.android.data.TimesheetEntryKinds
+import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -110,10 +114,11 @@ class OwnSheetCardsContentTest {
         none("pay.sheet.statusCard")
         to("pay.sheet.labour.empty").assertExists()
         none("pay.sheet.payRuns.note")
-        shown = sheet(OwnSheetCards(status = OwnSheetStatus("Your turn: generate your timesheet", "action", elsewhere = true)))
+        shown = sheet(OwnSheetCards(status = OwnSheetStatus("Signed off", "done", generatePrompt = "Next: generate your timesheet")))
         rule.waitForIdle()
-        // The card reads as one, so the page is scrolled to the card and its line found inside.
+        // The card reads as one, so the page is scrolled to the card and its lines found inside.
         to("pay.sheet.statusCard").assertExists()
+        rule.onNodeWithTag("pay.sheet.statusCard.kicker", useUnmergedTree = true).assertTextEquals("NEXT: GENERATE YOUR TIMESHEET")
         rule.onNodeWithTag("pay.sheet.statusCard.elsewhere", useUnmergedTree = true).assertTextEquals("Use the iPhone or web app for this.")
         shown = sheet(OwnSheetCards(rulesUnavailable = true))
         rule.waitForIdle()
@@ -121,10 +126,49 @@ class OwnSheetCardsContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
     }
 
+    private fun correcting(action: String, button: Boolean = true) = cards.copy(
+        correction = OwnSheetCorrection(OwnTimesheetCorrection(action, "Correct this timesheet", "This creates REV 2 — you sign it, then Mia Manager signs it off.", button), "sheet0".takeIf { action == "reviewAndSignAgain" }),
+    )
+
+    @Test fun correctThisTimesheetMakesTheUpdateOrSaysWhomToAsk() {
+        var shown by mutableStateOf(correcting("reviewAndSignAgain"))
+        var ui by mutableStateOf(SheetCorrectionUi())
+        val made = mutableListOf<String>()
+        rule.setContent { SheetContent(PageState.Ready(sheet(shown)), onBack = {}, correct = SheetCorrectionActions(ui) { made += it }) }
+        to("pay.sheet.correct.help").assertTextEquals("This creates REV 2 — you sign it, then Mia Manager signs it off.")
+        to("pay.sheet.correct").performClick()
+        assertEquals("the exported version, not the page's own", listOf("sheet0"), made)
+        ui = SheetCorrectionUi("sheet1", busy = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.sheet.correct").assertIsNotEnabled()
+        rule.onNodeWithText("Working…", useUnmergedTree = true).assertExists()
+        ui = SheetCorrectionUi("sheet1", message = "Connect to the internet to change this")
+        rule.waitForIdle()
+        to("pay.sheet.correct.message").assertTextEquals("Connect to the internet to change this")
+        shown = correcting("askLineManager", button = false)
+        rule.waitForIdle()
+        none("pay.sheet.correct")
+        to("pay.sheet.correct.label").assertTextEquals("Correct this timesheet")
+    }
+
+    /** iOS's choice: price work or an expense, each then going the way "Add" goes. */
+    @Test fun lateExtrasAskWhichKindFirst() {
+        val chosen = mutableListOf<String>()
+        rule.setContent { OwnCorrectionEntry(correcting("addLateExtras").correction!!, SheetCorrectionActions()) { chosen += it } }
+        rule.onNodeWithTag("pay.sheet.correct").performClick()
+        rule.onNodeWithTag("pay.sheet.correct.cancel").performClick()
+        none("pay.sheet.correct.expense")
+        for (kind in listOf("priceWork", "expense")) {
+            rule.onNodeWithTag("pay.sheet.correct").performClick()
+            rule.onNodeWithTag("pay.sheet.correct.$kind").performClick()
+        }
+        assertEquals(listOf(TimesheetEntryKinds.PRICE_WORK, TimesheetEntryKinds.EXPENSE), chosen)
+    }
+
     @Test fun theCardsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {
-        SheetContent(PageState.Ready(sheet(cards.copy(leaveNotLoaded = true))), onBack = {})
+        SheetContent(PageState.Ready(sheet(correcting("reviewAndSignAgain").copy(leaveNotLoaded = true))), onBack = {})
     }) {
-        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
+        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
             to(tag).assertExists()
             rule.assertTextsNotCut(tag)
         }

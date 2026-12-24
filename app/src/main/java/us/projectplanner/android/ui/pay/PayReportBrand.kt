@@ -9,6 +9,9 @@ import android.text.TextPaint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import us.projectplanner.android.data.PlannedListener
+import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DocumentBrandRow
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -17,6 +20,7 @@ import us.projectplanner.android.ui.site.PictureLoad
 import us.projectplanner.android.ui.site.ReportPictureLoader
 import us.projectplanner.android.ui.site.SiteAuditPdfFiles
 import us.projectplanner.android.ui.site.SiteAuditReportController
+import us.projectplanner.android.ui.site.SiteAuditReportImages
 
 /**
  * The company logo and name at the top right of a pay report's A4 page (RULEBOOK §29.1), as `documentBrandRow` places
@@ -74,6 +78,17 @@ class PayReportBrands(
             return PayReportBrand(logo, row)
         } finally {
             picture?.file?.delete()
+        }
+    }
+
+    companion object {
+        /** The logo and name of [organizationId] on an overtime report, at most half the page wide (iOS `drawTitleBlock`). */
+        fun overtime(engine: RulebookEngine, fetcher: StoredFileFetcher, listener: PlannedListener, organizationId: String): suspend (String) -> PayReportBrand? {
+            val brands = PayReportBrands(engine, SiteAuditReportImages(engine, fetcher)) {
+                organizationLogoUrl(engine, listener, organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS)
+            }
+            val width = OvertimeReportLayout.contentWidth
+            return { name -> brands.load(name, right = OvertimeReportLayout.MARGIN + width, maxWidth = width / 2) }
         }
     }
 }

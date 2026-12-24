@@ -9,23 +9,21 @@ import org.junit.Test
 
 /**
  * Parity A79: failed live listeners are attached again at once on new claims and on each return to the app (iOS
- * `ReloadOnForeground.swift`, `LiveListenerClock.resetFailures`), through [FirestorePlannedListener]'s `reattachNow`;
- * so does Retry on a page whose read failed, or Refresh on Warnings ([ReadRetries]).
+ * `ReloadOnForeground.swift`, `LiveListenerClock.resetFailures`), through [FirestorePlannedListener]'s `reattachNow`.
+ * Retry, pull to refresh and Warnings' Refresh are [ReadRetries]' own ([ReadRetriesTest]).
  */
 class ListenerReattachTriggersTest {
-    @Test fun aReturnToTheAppNewClaimsAndRetryEachAskForAReattach() = runTest(UnconfinedTestDispatcher()) {
+    @Test fun aReturnToTheAppAndNewClaimsEachAskForAReattach() = runTest(UnconfinedTestDispatcher()) {
         val claims = AuthClaimsRefreshes()
         val foregrounds = AppForegrounds()
-        val retries = ReadRetries()
         val seen = mutableListOf<Any?>()
-        backgroundScope.launch { listenerReattachTriggers(claims, foregrounds, retries).collect { seen += it } }
+        backgroundScope.launch { listenerReattachTriggers(claims, foregrounds).collect { seen += it } }
 
         foregrounds.post()
         claims.post(AuthClaimsRefresh("u1", JsonPrimitive(2)))
         foregrounds.post()
-        retries.ask()
 
-        assertEquals(listOf(Unit, AuthClaimsRefresh("u1", JsonPrimitive(2)), Unit, Unit), seen)
+        assertEquals(listOf(Unit, AuthClaimsRefresh("u1", JsonPrimitive(2)), Unit), seen)
     }
 
     /** Every open listener hears the same return (one per screen's plan), and none is told before it listens. */
