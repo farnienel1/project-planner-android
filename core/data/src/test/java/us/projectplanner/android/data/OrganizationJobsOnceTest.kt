@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.cannedWorkDocuments
@@ -56,12 +58,13 @@ class OrganizationJobsOnceTest {
     private fun job(id: String, name: String) = StoredDocument(id, json("""{"siteName":"$name"}"""))
     private fun rows(vararg docs: StoredDocument, fromCache: Boolean = false) = PlannedRows(docs.toList(), fromCache, failedSources = 0)
 
-    private class Listener(private val retries: ReadRetries, val projects: MutableStateFlow<PlannedRows>, val smallWorks: MutableStateFlow<PlannedRows>) : PlannedListener {
+    private class Listener(private val retries: ReadRetries, val projects: MutableStateFlow<PlannedRows?>, val smallWorks: MutableStateFlow<PlannedRows?>) : PlannedListener {
         private val none = flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
         override val retryAsks: Flow<Unit> get() = retries.asked
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = when (queries.single().collection) {
-            "projects" -> projects
-            "smallWorks" -> smallWorks
+            // Null: this list has not answered yet.
+            "projects" -> projects.filterNotNull()
+            "smallWorks" -> smallWorks.filterNotNull()
             else -> none
         }
         override fun listenUsers(organizationId: String) = none
@@ -69,11 +72,13 @@ class OrganizationJobsOnceTest {
         override fun listenDocument(path: String) = none
     }
 
-    private inner class Rig(scope: TestScope, silent: () -> Boolean = { false }) {
+    private val storedProjects = rows(job("job-1", "One"), job("job-2", "Two"))
+    private val storedSmallWorks = rows(job("job-1", "One, small"), job("small-2", "Two, small"))
+    private val refused = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+
+    private inner class Rig(scope: TestScope, projects: PlannedRows? = storedProjects, smallWorks: PlannedRows? = storedSmallWorks, silent: () -> Boolean = { false }) {
         val retries = ReadRetries()
-        val listener = Listener(
-            retries, MutableStateFlow(rows(job("job-1", "One"), job("job-2", "Two"))), MutableStateFlow(rows(job("job-1", "One, small"), job("small-2", "Two, small"))),
-        )
+        val listener = Listener(retries, MutableStateFlow(projects), MutableStateFlow(smallWorks))
         val engine = CannedEngine(rules)
         private val asked = object : us.projectplanner.android.rulebook.RulebookEngine by engine {
             override suspend fun call(function: String, args: JsonArray, memo: Boolean) =
@@ -131,5 +136,35 @@ class OrganizationJobsOnceTest {
         rig.retries.askAndWait()
         runCurrent()
         assertEquals(3, rig.last().items.size)
+    }
+
+    /** Whichever list answers first: nothing is shown on half the jobs, and no moment has a job twice. */
+    @Test fun oneListBeforeTheOtherShowsNothingUntilBothAreIn() = runTest {
+        for (projectsFirst in listOf(true, false)) {
+            val rig = Rig(this, projects = storedProjects.takeIf { projectsFirst }, smallWorks = storedSmallWorks.takeIf { !projectsFirst })
+            assertEquals("projects first: $projectsFirst", emptyList<Live>(), rig.seen.filterIsInstance<Live.Rows>())
+            assertEquals("not a rules problem either", false, Live.RulesUnavailable in rig.seen)
+            if (projectsFirst) rig.listener.smallWorks.value = storedSmallWorks else rig.listener.projects.value = storedProjects
+            runCurrent()
+            val shown = rig.seen.filterIsInstance<Live.Rows>()
+            assertEquals(listOf("projects/job-1 One", "projects/job-2 Two", "smallWorks/small-2 Two, small"), told(rig.last().items))
+            assertTrue(shown.all { live -> live.items.map { it.text("id") }.let { it == it.distinct() } })
+        }
+    }
+
+    /** A list that cannot be read is counted as failed and the other's jobs stay; back again, a job stored twice is still one. */
+    @Test fun oneListFailingKeepsTheOthersJobsAndSaysSo() = runTest {
+        val noProjects = Rig(this, projects = refused)
+        assertEquals(1, noProjects.last().failedSources)
+        assertEquals("the small work stands for the job meanwhile", listOf("smallWorks/job-1 One, small", "smallWorks/small-2 Two, small"), told(noProjects.last().items))
+        assertEquals(emptyList<JsonObject>(), noProjects.last().twinSmallWorks)
+        noProjects.listener.projects.value = storedProjects
+        runCurrent()
+        assertEquals(0, noProjects.last().failedSources)
+        assertEquals(listOf("projects/job-1 One", "projects/job-2 Two", "smallWorks/small-2 Two, small"), told(noProjects.last().items))
+
+        val noSmallWorks = Rig(this, smallWorks = refused)
+        assertEquals(1, noSmallWorks.last().failedSources)
+        assertEquals(listOf("projects/job-1 One", "projects/job-2 Two"), told(noSmallWorks.last().items))
     }
 }

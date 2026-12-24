@@ -169,6 +169,8 @@ class TaskEditController(
     private val latestTasks: () -> List<JsonObject>? = { null },
     /** Null: no files here (tests of the rest of the page). */
     attaching: TaskAttaching? = null,
+    /** The collection of the job whose Tasks page this is, `projects` or `smallWorks`, for its line on the form; null on a task's page. */
+    private val jobKind: String? = null,
 ) {
     private val _form = MutableStateFlow<TaskFormUi?>(null)
     val form: StateFlow<TaskFormUi?> = _form
@@ -281,7 +283,7 @@ class TaskEditController(
             editingId = id,
             draft = draft,
             opened = before?.form?.opened ?: draft,
-            jobLine = jobLine(board.jobs[jobId]) ?: jobId,
+            jobLine = jobLine(board.job(jobId, jobKind)) ?: jobId,
             managers = people.first,
             operatives = people.second,
             priorities = priorities,

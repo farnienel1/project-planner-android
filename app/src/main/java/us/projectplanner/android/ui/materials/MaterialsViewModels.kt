@@ -180,12 +180,13 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         .map { state -> present(state) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String) {
+    /** [kind]: the job's collection, `projects` or `smallWorks`. */
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String? = null) {
         if (data.value != null) return openOnNearestDay()
         val lines = JobMaterialsData(shared.engine, shared.organization(session), shared.listener, session, jobId, viewModelScope)
         data.value = lines
         val suggestions = MaterialSuggestions(shared.engine)
-        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId, onSaved = ::show)
+        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId, onSaved = ::show, jobKind = kind)
         _controller.value = controller
         openOnNearestDay()
         // The predictions (iOS reads the catalogue and the job's lines when the sheet opens): read only while the sheet

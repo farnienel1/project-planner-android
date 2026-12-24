@@ -192,6 +192,19 @@ class ScheduleDataTest {
         assertTrue(weekCalendar(engine, whole, "Acme Build", zone, nowMs) is WeekCalendar.File)
     }
 
+    /** One id as a project and as a small work: each one's Schedule page is its own (iOS opens the document it was given). */
+    @Test fun aSmallWorkStoredAsAProjectTooHasItsOwnSchedulePage() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("smallWorks" to listOf(doc("job-1", "jobNumber" to "S1", "siteName" to "One, small")))
+        suspend fun number(collection: String?): String? {
+            val state = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08", collection).first { it !is JobScheduleState.Loading }
+            assertTrue("got $state", state is JobScheduleState.Ready)
+            return (state as JobScheduleState.Ready).job.text("jobNumber")
+        }
+        assertEquals("S1", number("smallWorks"))
+        assertEquals("C1", number("projects"))
+        assertEquals("C1", number(null))
+    }
+
     @Test fun theJobGridHasOneRowPerPerson() = runTest(timeout = 120.seconds) {
         val state = JobScheduleData(engine, sources("ada"), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
         assertTrue("got $state", state is JobScheduleState.Ready)

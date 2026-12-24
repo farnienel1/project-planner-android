@@ -26,6 +26,7 @@ import us.projectplanner.android.data.FirestoreJson
 import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.HealthSafetyJobDocuments
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -66,19 +67,26 @@ internal class NoticeJobFinder(
     /** The jobs this person's reads returned; null without a rulebook answer. */
     private val jobs: suspend () -> List<JsonObject>?,
 ) {
-    /** [talk]: a toolbox talk notice, whose id is the talk's when it was written before RULEBOOK 1.79.0. */
-    suspend fun find(organizationId: String, jobId: String?, variationId: String?, kind: String?, talk: Boolean = false): NoticeJob {
-        val id = jobId ?: variationId?.takeIf { '/' !in it }?.let { variation ->
-            when (val parent = parentOf(organizationId, variation)) {
-                null -> return NoticeJob.RulesUnavailable
-                "" -> return NoticeJob.None(kind)
-                else -> parent
-            }
-        } ?: return NoticeJob.None(kind)
+    /**
+     * [kind]: the collection the notice names, or null. [talk]: a toolbox talk notice, whose id is the talk's when it was
+     * written before RULEBOOK 1.79.0. [variations]: a notice that opens Variations.
+     *
+     * A job stored in both collections has two rows: the one the variation (`parentType`) or the notice names, as iOS
+     * `openVariations` / `openJob`. With neither, a variation notice opens the small work (`ContentView`
+     * `openWorkCatalogueDetail`: `smallWorks.contains`) and any other the project (`openJob`: `isSmallWorks` false).
+     */
+    suspend fun find(
+        organizationId: String, jobId: String?, variationId: String?, kind: String?, talk: Boolean = false, variations: Boolean = variationId != null,
+    ): NoticeJob {
+        val parent = if (jobId != null) null else variationId?.takeIf { '/' !in it }?.let { (parentOf(organizationId, it) ?: return NoticeJob.RulesUnavailable).value }
+        val id = jobId ?: parent?.id ?: return NoticeJob.None(kind)
+        val named = parent?.collection ?: kind
         val rows = jobs() ?: return NoticeJob.RulesUnavailable
-        val row = rows.firstOrNull { it.text("id").equals(id, ignoreCase = true) }
-            ?: return if (talk) jobOfTalk(organizationId, id, rows, kind) else NoticeJob.None(kind)
-        val collection = row.text("collection") ?: return NoticeJob.None(kind)
+        val same = rows.filter { it.text("id").equals(id, ignoreCase = true) }
+        if (same.isEmpty()) return if (talk) jobOfTalk(organizationId, id, rows, kind) else NoticeJob.None(named)
+        val wanted = named ?: if (variations) SMALL_WORKS else PROJECTS
+        val row = same.firstOrNull { it.text("collection") == wanted } ?: same.first()
+        val collection = row.text("collection") ?: return NoticeJob.None(named)
         return NoticeJob.Found(row.text("id") ?: id, collection)
     }
 
@@ -109,19 +117,27 @@ internal class NoticeJobFinder(
     private suspend fun issuesOf(path: String): JsonObject? =
         (reader.serverThenCache(path) as? DocumentRead.Found)?.let { read -> JsonObject(FirestoreJson.document(read.data).filterKeys { it == "issues" }) }
 
-    /** The job id stored on the variation; "" when no copy of it names one (or none can be read), null without a rulebook answer. */
-    private suspend fun parentOf(organizationId: String, variationId: String): String? {
+    /** The job stored on a variation: its id, and its collection when the reader gives one (`parentType`). */
+    private class Parent(val id: String, val collection: String?)
+
+    /** The job stored on the variation; none when no copy of it names one (or none can be read), null without a rulebook answer. */
+    private suspend fun parentOf(organizationId: String, variationId: String): Answered<Parent>? {
         for (path in listOf("variations/$variationId", "settings/variationItem_$variationId")) {
             val read = reader.serverThenCache("organizations/$organizationId/$path") as? DocumentRead.Found ?: continue
             val rows = engine.parseVariationDocuments(listOf(StoredDocument(variationId, FirestoreJson.document(read.data)))) ?: return null
-            rows.firstOrNull()?.text("parentId")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            val row = rows.firstOrNull() ?: continue
+            val id = row.text("parentId")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            return Answered(Parent(id, row.text("parentType")?.let { if (it == SMALL_WORK_PARENT) SMALL_WORKS else PROJECTS }))
         }
-        return ""
+        return Answered(null)
     }
 
     private companion object {
         const val JOBS_AT_ONCE = 10
         const val MOST_JOBS = 300
+        const val PROJECTS = "projects"
+        const val SMALL_WORKS = "smallWorks"
+        const val SMALL_WORK_PARENT = "smallWork"
     }
 }
 
@@ -135,8 +151,13 @@ class NoticeJobViewModel @Inject constructor(private val engine: RulebookEngine,
         if (asking != null) return
         val org = shared.organization(session)
         val finder = NoticeJobFinder(engine, reader) { (org.jobs.filterNotNull().first() as? Live.Rows)?.everyJob }
-        val talk = page.arg("section") == JobTile.HealthSafety.name
-        asking = viewModelScope.launch { result.value = finder.find(session.organizationId, page.arg("id"), page.arg("variation"), page.arg("kind"), talk) }
+        val section = page.arg("section")
+        asking = viewModelScope.launch {
+            result.value = finder.find(
+                session.organizationId, page.arg("id"), page.arg("variation"), page.arg("kind"),
+                talk = section == JobTile.HealthSafety.name, variations = section == JobTile.Variations.name,
+            )
+        }
     }
 }
 

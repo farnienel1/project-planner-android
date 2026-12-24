@@ -272,6 +272,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, listModel(page, shared), page.arg("id").orEmpty(), onBack = nav::back,
             onHistory = { nav.open(Routes.JOB_MATERIAL_HISTORY, "id" to page.arg("id"), "kind" to page.arg("kind")) },
             onSend = { day -> nav.open(Routes.JOB_MATERIAL_SEND_LIST, "id" to page.arg("id"), "kind" to page.arg("kind"), "day" to day) },
+            kind = page.arg("kind"),
         )
         Routes.JOB_MATERIAL_SEND_LIST -> {
             val id = page.arg("id")
@@ -426,6 +427,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, listModel(page, shared) { it == page || (it.route == Routes.JOB && it.arg("id") == page.arg("id")) }, page.arg("id").orEmpty(),
             onBack = nav::back,
             onOpenTask = { nav.open(Routes.TASK, "id" to it) },
+            kind = page.arg("kind"),
         )
         Routes.TASKS -> TasksHubScreen(session, shared, listModel(page, shared), onBack = nav::back, onOpenTask = { nav.open(Routes.TASK, "id" to it) })
         Routes.TASK -> TaskDetailScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)

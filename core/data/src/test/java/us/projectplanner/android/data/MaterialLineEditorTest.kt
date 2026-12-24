@@ -120,7 +120,7 @@ class MaterialLineEditorTest {
         FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
         reader,
         MutableStateFlow(online),
-        notices = { _, jobId, name, by -> told += listOf(jobId, name, by) },
+        notices = { _, jobId, name, by, _ -> told += listOf(jobId, name, by) },
         newId = { "line1" },
         scope = CoroutineScope(Dispatchers.Unconfined),
         nowMs = { 1_797_811_200_000 },

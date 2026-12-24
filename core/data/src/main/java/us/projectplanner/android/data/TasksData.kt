@@ -185,7 +185,15 @@ sealed interface TaskBoardState {
         val tasksFailed: Boolean = false,
         /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): the filters' locations (iOS `allJobs`). */
         val everyJob: List<JsonObject> = jobs.values.toList(),
-    ) : TaskBoardState
+    ) : TaskBoardState {
+        /**
+         * The job with this [id], of [kind] (`projects` or `smallWorks`) when the page knows it: a small work whose id a
+         * project has too is that small work. Null: not loaded.
+         */
+        fun job(id: String, kind: String? = null): JsonObject? =
+            (if (kind == null) null else everyJob.firstOrNull { it.text("id") == id && it.text("collection") == kind })
+                ?: jobs[id] ?: everyJob.firstOrNull { it.text("id") == id }
+    }
 }
 
 /** The Tasks hub: the scope shown (`taskScopeFor`) and its tasks by tab. */
@@ -398,26 +406,26 @@ class TasksData(
     }
 
     /**
-     * A job's visible tasks: `filterTasks` with the job as its project or small works filter, over every loaded job
-     * (`locations`), as iOS `ProjectDetailView.myProjectTasksAfterFilters` with no other filter on.
+     * A job's visible tasks: `filterTasks` with the job as its project or small works filter, as iOS
+     * `ProjectDetailView.myProjectTasksAfterFilters` with no other filter on. The job is the only location passed: the rule
+     * keeps one kind for an id, so a small work whose id a project has too would have no tasks beside that project.
      */
-    suspend fun jobTasks(board: TaskBoardState.Ready, jobId: String): List<JsonObject>? {
-        val job = board.jobs[jobId] ?: return emptyList()
-        val filterKey = if (job.text("collection") == "smallWorks") "smallWorksId" else "projectId"
+    suspend fun jobTasks(board: TaskBoardState.Ready, jobId: String, kind: String? = null): List<JsonObject>? {
+        val job = board.job(jobId, kind) ?: return emptyList()
+        val smallWorks = job.text("collection") == "smallWorks"
+        val filterKey = if (smallWorks) "smallWorksId" else "projectId"
         // iOS `TaskViewingRulebook.locations`: `smallWorks` for a small works document, else `project`.
-        val locations = board.jobs.values.map { row ->
-            JsonObject(mapOf(
-                "id" to (row["id"] ?: JsonNull),
-                "kind" to JsonPrimitive(if (row.text("collection") == "smallWorks") "smallWorks" else "project"),
-                "code" to (row["jobNumber"] ?: JsonNull),
-                "name" to (row["siteName"] ?: JsonNull),
-            ))
-        }
+        val location = JsonObject(mapOf(
+            "id" to (job["id"] ?: JsonNull),
+            "kind" to JsonPrimitive(if (smallWorks) "smallWorks" else "project"),
+            "code" to (job["jobNumber"] ?: JsonNull),
+            "name" to (job["siteName"] ?: JsonNull),
+        ))
         return engine.filterTasks(
             board.visible,
             JsonObject(mapOf(filterKey to JsonPrimitive(jobId))),
             JsonObject(mapOf(
-                "locations" to JsonArray(locations),
+                "locations" to JsonArray(listOf(location)),
                 "personKeys" to JsonObject(emptyMap()),
                 "nowMs" to JsonPrimitive(board.nowMs.toDouble()),
                 "timeZone" to JsonPrimitive(session.timeZone),
@@ -445,14 +453,14 @@ class TasksData(
         }
         .distinctUntilChanged()
 
-    /** A job's Tasks page. */
-    fun job(jobId: String): Flow<JobTasksState> = board
+    /** A job's Tasks page. [kind]: its collection, `projects` or `smallWorks`; null when not known. */
+    fun job(jobId: String, kind: String? = null): Flow<JobTasksState> = board
         .mapLatestAgain(org.asked, { it == JobTasksState.RulesUnavailable }) { b ->
             when (b) {
                 TaskBoardState.Loading -> JobTasksState.Loading
                 TaskBoardState.RulesUnavailable -> JobTasksState.RulesUnavailable
-                is TaskBoardState.Ready -> if (b.jobs[jobId] == null) JobTasksState.NotFound else {
-                    val tasks = jobTasks(b, jobId)
+                is TaskBoardState.Ready -> if (b.job(jobId, kind) == null) JobTasksState.NotFound else {
+                    val tasks = jobTasks(b, jobId, kind)
                     val slice = tasks?.let { slice(b, it) }
                     // iOS "Assigned to me": the job's tasks under Active that are assigned to the viewer, Active order.
                     val mine = slice?.tabs?.get("active")?.filter { it.text("id") in b.mineIds }

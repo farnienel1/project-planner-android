@@ -231,7 +231,10 @@ class JobTasksViewModel @Inject constructor(
     private val editing: TaskEditor,
     private val attaching: TaskAttachingFactory,
 ) : ViewModel(), StartsAgain {
-    private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
+    /** The tasks, and the job: its id and its collection. */
+    private class Source(val tasks: TasksData, val jobId: String, val kind: String?)
+
+    private val source = MutableStateFlow<Source?>(null)
 
     private val _controller = MutableStateFlow<TaskEditController?>(null)
     /** New task (parity A42); null until [open]. */
@@ -239,7 +242,7 @@ class JobTasksViewModel @Inject constructor(
 
     /** The board as last read, for the New task form's people and job. */
     private val board: StateFlow<TaskBoardState> = source
-        .flatMapLatest { it?.first?.board ?: flowOf(TaskBoardState.Loading) }
+        .flatMapLatest { it?.tasks?.board ?: flowOf(TaskBoardState.Loading) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, TaskBoardState.Loading)
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     /** iOS default: Active. */
@@ -247,21 +250,23 @@ class JobTasksViewModel @Inject constructor(
     private val choices = TaskFilterChoices(TaskFilterPreference.LOCATION)
 
     val ui: StateFlow<JobTasksUi> = source
-        .flatMapLatest { it?.first?.job(it.second) ?: flowOf(JobTasksState.Loading) }
+        .flatMapLatest { it?.tasks?.job(it.jobId, it.kind) ?: flowOf(JobTasksState.Loading) }
         .let { job -> combine(job, choices.state, pill, filtering) { j, r, p, f -> Inputs(j, r, p, f) } }
         .mapLatest { build(it.job, it.remembered, it.pill, it.filtering) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobTasksUi.Loading)
 
     private data class Inputs(val job: JobTasksState, val remembered: RememberedTaskFilters, val pill: String, val filtering: TaskListFilters?)
 
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String) {
+    /** [kind]: the job's collection, `projects` or `smallWorks`. */
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String? = null) {
         if (source.value != null) return
-        source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to jobId
+        source.value = Source(TasksData(shared.engine, shared.organization(session), session, viewModelScope), jobId, kind)
         filtering.value = TaskListFilters(shared.engine, session.timeZone)
         _controller.value = TaskEditController(
             shared.engine, editing, viewModelScope, session,
             latestTasks = { (board.value as? TaskBoardState.Ready)?.allTasks },
             attaching = attaching.of(shared.engine, shared.listener, session, shared.organization(session).viewer),
+            jobKind = kind,
         )
         viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
     }
@@ -269,7 +274,7 @@ class JobTasksViewModel @Inject constructor(
     /** "New task": the form on this job, once the board is read. */
     fun newTask() {
         val ready = board.value as? TaskBoardState.Ready ?: return
-        val jobId = source.value?.second ?: return
+        val jobId = source.value?.jobId ?: return
         _controller.value?.openNew(ready, jobId)
     }
 
