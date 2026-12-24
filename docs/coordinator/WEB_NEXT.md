@@ -4,7 +4,20 @@ For planning only. Never call or build on a function until its version is in And
 `Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
-**Merged on web `main`:** up to **1.167.0** (c6b7e82c, checked there 24 Dec). Android has it from branch `sync-rulebook-1.167`. Next on web: 1.168.0 (Replace with no signal, a variation's number and its copy in one save) and 1.169.0 (leave notices, payment run lines, deadline history, task search, qualification saves).
+**Merged on web `main`:** up to **1.167.0** (c6b7e82c, checked there 24 Dec). Android has it from branch `sync-rulebook-1.167`. Next on web, not merged at 18:00 UTC on 24 Dec:
+
+- **1.168.0:** Replace with no signal, a variation's number and its copy in one save.
+- **1.169.0 and 1.170.0:** leave notices to the other line managers (`leaveDecisionPeerNotices`: A62, A63), payment run lines
+  (`paymentRunGlanceLines`: A76; `paymentRunScheduleRows`: A35), task search (`taskSearch`: A42), deadline history (A43), the catalogue's
+  figures (`materialCatalogueCounts`: A50), qualification saves (A59), the leave allowance (`annualLeaveBalance.allowance`: A61), bookings
+  waiting to be sent (`offlinePendingBookingOverlay`: A28 to A30, A81).
+- **1.171.0:** making your own timesheet (P763 `timesheetSavePlan`: A65) and a reviewer's decisions in the figures before the person signs (P764
+  `timesheetDecisionsApply(sheet)`: A67). A reviewer's save made from an older signed copy is refused, so the page must read it again; pass
+  `loaded` as the sheet was opened, and send the saves of one sheet one after the other.
+- **1.172.0:** P61 and P263 (A18), P78 and P80 (A24), P23 item 24 (A70), P679 (A77), P688, P748 (A54), P769 (A68), P775.
+- **The version after that:** P785, the £0 after "Cancel changes".
+
+The names come from the web chat: check each against web's manifest once it is on `main`.
 
 | Release, in merge order | What | Android work it unblocks |
 |---|---|---|
