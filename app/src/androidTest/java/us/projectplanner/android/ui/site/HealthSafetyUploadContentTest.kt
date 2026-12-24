@@ -121,7 +121,7 @@ class HealthSafetyUploadContentTest {
         rule.onNodeWithText("Roof RAMS.pdf").assertExists()
         rule.onNodeWithText("Ready to publish").assertExists()
         reach("hsUpload.save").assertIsNotEnabled()
-        reach("hsUpload.title").performTextInput("Roof RAMS")
+        reach("hsUpload.name").performTextInput("Roof RAMS")
         rule.onNodeWithContentDescription("Trade / area, Select trade (optional), change").assertExists()
         reach("hsUpload.trade").performClick()
         rule.onNodeWithTag("hsUpload.trade.none").assertIsDisplayed()
@@ -136,7 +136,7 @@ class HealthSafetyUploadContentTest {
     @Test fun anotherDocumentHasATypedTradeACategoryAndASwitch() {
         form = HsUploadForm(HsUploadKind.Other, "N1")
         rule.setContent { Page() }
-        reach("hsUpload.title").performTextInput("COSHH")
+        reach("hsUpload.name").performTextInput("COSHH")
         reach("hsUpload.trade").performTextInput("Electrical")
         reach("hsUpload.category").performClick()
         rule.onNodeWithTag("hsUpload.category.site_wide").performClick()
@@ -150,7 +150,7 @@ class HealthSafetyUploadContentTest {
         form = HsUploadForm(HsUploadKind.Talk, "N1")
         rule.setContent { Page() }
         rule.onNodeWithText("PDF required — this is the file people will sign against").assertExists()
-        reach("hsUpload.title").performTextInput("Site rules")
+        reach("hsUpload.name").performTextInput("Site rules")
         reach("hsUpload.hint").assertTextEquals("Add the PDF, talk title, trade and a short description to enable Save.")
         reach("hsUpload.purpose").performTextInput("What to know")
         reach("hsUpload.save").assertIsNotEnabled()

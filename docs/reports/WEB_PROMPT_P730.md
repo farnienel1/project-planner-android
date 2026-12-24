@@ -29,3 +29,8 @@ Android asks `organizationLineManagerFields` (source `users`), the only export t
 "whose document is this here" for the roster, the level and the line manager.
 
 **Contract samples:** at home; away with an admin of this company only; away with an admin of both; no home company stored.
+
+**A question about the level (found in review).** RULEBOOK §1 gives somebody with no company stored the level in the
+company's `members` list. Web, the iPhone and Android all keep the flags on their own account instead. Please say which one
+is meant, and make the one export above give it. `firestore.rules` (`userUpdateAllowed`) also refuses an admin's save on an
+account with no `organizationId`: should an admin be able to save it?
