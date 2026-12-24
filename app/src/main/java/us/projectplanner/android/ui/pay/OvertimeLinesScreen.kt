@@ -2,23 +2,33 @@ package us.projectplanner.android.ui.pay
 
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,7 +52,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -68,12 +82,17 @@ import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 import java.util.Locale
 
 /**
@@ -90,11 +109,8 @@ fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: St
     val context = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
     LaunchedEffect(ui.share) {
-        val rows = ui.share ?: return@LaunchedEffect
-        val content = OvertimeReportContent.from(rows) ?: return@LaunchedEffect controller.shareFailed()
-        val name = "overtime-report-${System.currentTimeMillis()}.pdf"
-        val file = withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.write(context, content, name) }.getOrNull() }
-            ?: return@LaunchedEffect controller.shareFailed()
+        val report = ui.share ?: return@LaunchedEffect
+        val file = vm.reportPdf(report) ?: return@LaunchedEffect controller.shareFailed()
         OvertimeReportPdf.share(context, file)
         controller.shared()
     }
@@ -156,6 +172,7 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
     }
     val view = ui.view ?: return
     val labels = ui.labels ?: return
+    if (page.incomplete) item { Note(stringResource(R.string.ot_incomplete), "overtime.lines.incomplete", PPInk.RedText) }
     ui.offlineMessage?.let { item { Note(it, "overtime.lines.offline", PPInk.Ink2) } }
     if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
     items(view.lines.size) { i -> LineCard(view.lines[i], ui, c) }
@@ -188,7 +205,7 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
     }
     ui.message?.let { message -> item { MessageText(message, c) } }
     if (page.reports.isNotEmpty()) {
-        item { GroupTitle(stringResource(R.string.ot_saved_reports)) }
+        item { GroupTitle(page.reportsTitle) }
         items(page.reports.size) { i ->
             val report = page.reports[i]
             PPCard(tag = "overtime.report.${report.id}", onClick = { c.share(report.rows) }) {
@@ -196,9 +213,9 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
                     Icon(Icons.Rounded.Description, contentDescription = null, tint = PPInk.Blue)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(report.rows.text("total").orEmpty(), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        Text(stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         Text(
-                            listOf(report.rows.text("generated").orEmpty(), stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
+                            listOf(report.generated, stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = PPInk.Ink2,
                         )
@@ -275,7 +292,7 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimePageActi
     }
 }
 
-/** iOS `lineDetail` without its Swift-worded "(asked …)" and "day …" parts (known issue #72, P97). */
+/** iOS `lineDetail` without its Swift-worded "(asked …)" and "day …" parts (known issue #72, P769). */
 private fun lineDetail(line: JsonObject): String {
     val start = line.text("start").orEmpty()
     val end = line.text("end").orEmpty()
@@ -304,7 +321,7 @@ private fun FigureStack(current: String, struck: Boolean, replacement: String?, 
     }
 }
 
-/** ✓ ✕ ⚙ as the rulebook's look draws them (`overtimeChoiceView`: each "filled" or not). iOS `OvertimeLineDecisionButtons`. */
+/** ✕ ✓ ⚙ as circles drawn from the rulebook's look (`overtimeChoiceView`: "filled", "grey" or "idle"). iOS `OvertimeLineDecisionButtons`. */
 @Composable
 private fun DecisionButtons(
     look: OvertimeChoiceLook,
@@ -317,18 +334,35 @@ private fun DecisionButtons(
     onCog: () -> Unit,
 ) {
     Row {
-        Mark(Icons.Rounded.Close, look.cross == FILLED, PPInk.Red, cross, enabled, "$tag.cross", onCross)
-        Mark(Icons.Rounded.Check, look.tick == FILLED, PPInk.Green, tick, enabled, "$tag.tick", onTick)
-        Mark(Icons.Rounded.Settings, look.cog == FILLED, PPInk.Blue, stringResource(R.string.ot_cog), enabled, "$tag.cog", onCog)
+        Mark(Icons.Rounded.Close, look.cross, PPColor.Danger, cross, enabled, "$tag.cross", onCross)
+        // iOS `OvertimeLineDecisionStyle.tickGreen`: the deep green of the jobs family.
+        Mark(Icons.Rounded.Check, look.tick, PPFamily.Sites.bottom, tick, enabled, "$tag.tick", onTick)
+        Mark(Icons.Rounded.Settings, look.cog, PPColor.Brand, stringResource(R.string.ot_cog), enabled, "$tag.cog", onCog)
     }
 }
 
 private const val FILLED = "filled"
+private const val GREY = "grey"
 
+/**
+ * One circle, 34 across in a 48 dp touch area: filled with a white symbol when it is the choice, outlined in its colour
+ * while nothing is chosen, grey when another one is (still to be tapped). The whole circle fades while it cannot be used.
+ */
 @Composable
-private fun Mark(icon: androidx.compose.ui.graphics.vector.ImageVector, filled: Boolean, colour: Color, label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).semantics { contentDescription = label }) {
-        Icon(icon, contentDescription = null, tint = if (filled) colour else PPInk.Ink3.copy(alpha = if (enabled) 1f else 0.4f))
+private fun Mark(icon: ImageVector, look: String, colour: Color, label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    val filled = look == FILLED
+    val (line, symbol) = when (look) {
+        FILLED -> colour to Color.White
+        GREY -> PPInk.Ink2.copy(alpha = 0.35f) to PPInk.Ink2.copy(alpha = 0.55f)
+        else -> colour.copy(alpha = 0.85f) to colour
+    }
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).semantics { contentDescription = label; if (filled) selected = true }) {
+        Box(
+            Modifier.size(34.dp).alpha(if (enabled) 1f else 0.4f).clip(CircleShape).background(if (filled) colour else Color.Transparent).border(1.5.dp, line, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = symbol, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
@@ -338,7 +372,7 @@ private fun Mark(icon: androidx.compose.ui.graphics.vector.ImageVector, filled: 
 private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions, labels: OvertimeLabels) {
     PPCard(tag = "overtime.request.${card.card.id}") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.ot_request_title, card.card.rangeTitle), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(card.card.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             card.lines.forEach { line ->
                 val id = line.item.bookingId
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("overtime.review.$id")) {
@@ -420,9 +454,9 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
         val stored = target.start.multiplier
         if (stored != null && steps.none { kotlin.math.abs(it - stored) < 0.0001 }) steps + stored else steps
     }
-    ModalBottomSheet(onDismissRequest = c::cancelCog, modifier = Modifier.testTag("overtime.cog")) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    ModalBottomSheet(onDismissRequest = c::cancelCog, containerColor = PPInk.Page, modifier = Modifier.testTag("overtime.cog")) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = c::cancelCog, modifier = Modifier.testTag("overtime.cog.cancel")) { Text(stringResource(R.string.ot_cancel)) }
                 Text(stringResource(R.string.ot_cog_title), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 TextButton(
@@ -431,30 +465,72 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
                     modifier = Modifier.testTag("overtime.cog.save"),
                 ) { Text(stringResource(R.string.ot_save), fontWeight = FontWeight.Bold) }
             }
-            Text(stringResource(R.string.ot_cog_hours_and_rate).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-            Picker(stringResource(R.string.ot_cog_start), start, clockChoices(start), { it }, "overtime.cog.start") { start = it }
-            Picker(stringResource(R.string.ot_cog_finish), end, clockChoices(end, target.start.midnightFinish), { it }, "overtime.cog.finish") { end = it }
-            val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
-            Picker(
-                stringResource(R.string.ot_cog_rate),
-                multiplier,
-                listOf<Double?>(null) + rates,
-                { rate -> if (rate == null) target.start.organizationLabel else customLabels[rate].orEmpty() },
-                "overtime.cog.rate",
-            ) { multiplier = it }
-            Text(stringResource(R.string.ot_cog_hours).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-            error?.let { Text(it, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error")) }
-            Text(stringResource(if (changed) R.string.ot_cog_before else R.string.ot_cog_now), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
-            Text(
-                preview?.text("beforeText").orEmpty(),
-                textDecoration = if (changed) TextDecoration.LineThrough else null,
-                color = if (changed) PPInk.Ink2 else PPInk.Ink,
-                modifier = Modifier.testTag("overtime.cog.before"),
-            )
+            if (target.day.isNotBlank()) CogBookingCard(target.day, target.job)
+            GroupTitle(stringResource(R.string.ot_cog_hours_and_rate))
+            PPCard(tag = "overtime.cog.values") {
+                Picker(stringResource(R.string.ot_cog_start), start, clockChoices(start), { it }, "overtime.cog.start", Icons.Rounded.PlayArrow, PPFamily.Plan) { start = it }
+                RowDivider()
+                Picker(
+                    stringResource(R.string.ot_cog_finish), end, clockChoices(end, target.start.midnightFinish), { it }, "overtime.cog.finish",
+                    Icons.Rounded.Stop, PPFamily.Plan,
+                ) { end = it }
+                RowDivider()
+                val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
+                Picker(
+                    stringResource(R.string.ot_cog_rate),
+                    multiplier,
+                    listOf<Double?>(null) + rates,
+                    { rate -> if (rate == null) target.start.organizationLabel else customLabels[rate].orEmpty() },
+                    "overtime.cog.rate",
+                    Icons.Rounded.Bolt, PPFamily.Trade,
+                ) { multiplier = it }
+            }
+            GroupTitle(stringResource(R.string.ot_cog_hours))
+            CogHours(preview, changed, error)
+        }
+    }
+}
+
+/** The booking as a heading card: the day, then the job (iOS `bookingCard`). */
+@Composable
+private fun CogBookingCard(day: String, job: String) {
+    PPCard(tag = "overtime.cog.booking") {
+        Row(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconTile(Icons.Rounded.AccessTime, PPFamily.Trade, size = 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(day, fontFamily = PPFont.Rounded, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                if (job.isNotBlank()) Text(job, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), color = PPInk.Ink2)
+            }
+        }
+    }
+}
+
+/** The hours before and after: old struck through, new in bold; unchanged shows the hours now only (iOS `hoursBlock`). */
+@Composable
+private fun CogHours(preview: JsonObject?, changed: Boolean, error: String?) {
+    PPCard(tag = "overtime.cog.hours") {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            error?.let {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.RedText, modifier = Modifier.size(16.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error"))
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(stringResource(if (changed) R.string.ot_cog_before else R.string.ot_cog_now), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+                Text(
+                    preview?.text("beforeText").orEmpty(),
+                    textDecoration = if (changed) TextDecoration.LineThrough else null,
+                    color = if (changed) PPInk.Ink2 else PPInk.Ink,
+                    modifier = Modifier.testTag("overtime.cog.before"),
+                )
+            }
             if (changed) {
-                HorizontalDivider()
-                Text(stringResource(R.string.ot_cog_after), style = MaterialTheme.typography.labelSmall, color = PPInk.Blue)
-                Text(preview?.text("afterText").orEmpty(), fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("overtime.cog.after"))
+                HorizontalDivider(color = PPInk.Line)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(stringResource(R.string.ot_cog_after), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Blue)
+                    Text(preview?.text("afterText").orEmpty(), fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("overtime.cog.after"))
+                }
             }
         }
     }
@@ -482,12 +558,14 @@ private fun rateText(rate: Double): String = String.format(Locale.UK, "%.2f", ra
  * iOS's does. Before, only the value was a (role-less) button and it never said which picker it was.
  */
 @Composable
-private fun <T> Picker(title: String, value: T, options: List<T>, label: (T) -> String, tag: String, onPick: (T) -> Unit) {
+private fun <T> Picker(title: String, value: T, options: List<T>, label: (T) -> String, tag: String, icon: ImageVector, family: PPFamily, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.DropdownList) { open = true }.testTag(tag),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.DropdownList) { open = true }.padding(horizontal = 14.dp, vertical = 4.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
+        IconTile(icon, family, size = 31.dp)
         Text(title, color = PPInk.Ink, modifier = Modifier.weight(1f))
         Column {
             Text(

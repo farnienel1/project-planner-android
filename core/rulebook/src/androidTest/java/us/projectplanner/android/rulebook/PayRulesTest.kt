@@ -36,6 +36,7 @@ class PayRulesTest {
         assertEquals(false, engine.seesEveryUserTimesheet(objOf("""{"isSuperAdmin":false,"isAdmin":false,"isManager":true,"isOperativeMode":false}""")))
         assertEquals(true, engine.isPayeAccount(objOf("""{"employmentType":" PAYE "}""")))
         assertEquals(false, engine.isPayeAccount(objOf("""{"employmentType":"cis"}""")))
+        assertEquals(listOf(true, false), engine.arePayeAccounts(listOf(objOf("""{"employmentType":" PAYE "}"""), objOf("""{"employmentType":"cis"}"""))))
     }
 
     @Test fun dayTextsAreTheRulebooks() = runTest {

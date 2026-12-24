@@ -52,10 +52,10 @@ class OvertimeReportLayoutTest {
         assertEquals(listOf(0), p.pages[0])
     }
 
+    /** iOS `OvertimeReportPDFBuilder.makeFile`. */
     @Test
-    fun pageNumbersCountFromOne() {
-        assertEquals("2 / 3", OvertimeReportLayout.pageLabel(1, 3))
-        assertEquals("1 / 1", OvertimeReportLayout.pageLabel(0, 0))
+    fun theFileIsNamedAfterItsDays() {
+        assertEquals("overtime-2026-10-26-2026-11-25.pdf", OvertimeReportShare(rows, "2026-10-26", "2026-11-25").fileName)
     }
 
     private val rows: JsonObject = Json.parseToJsonElement(

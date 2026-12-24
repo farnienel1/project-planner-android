@@ -245,6 +245,12 @@ suspend fun RulebookEngine.formatPayePayrunDay(dayKey: String): String? =
 suspend fun RulebookEngine.isPayeAccount(user: JsonObject): Boolean? =
     call("isPayeAccount", args(user)).valueOrNull().boolValue()
 
+/** [isPayeAccount] of each of [users], in order. Null when any had no answer. */
+suspend fun RulebookEngine.arePayeAccounts(users: List<JsonObject>): List<Boolean>? {
+    if (users.isEmpty()) return emptyList()
+    return batchInTrips(users.map { RuleCall("isPayeAccount", args(it)) }).map { it.valueOrNull().boolValue() ?: return null }
+}
+
 /** `overtimePersonIds({ person, roster, operatives })`: every id the person's bookings and claims are filed under. */
 suspend fun RulebookEngine.overtimePersonIds(person: JsonObject, roster: List<JsonObject>, operatives: List<JsonObject>): List<String>? =
     call("overtimePersonIds", args(options("person" to person, "roster" to JsonArray(roster), "operatives" to JsonArray(operatives))))
