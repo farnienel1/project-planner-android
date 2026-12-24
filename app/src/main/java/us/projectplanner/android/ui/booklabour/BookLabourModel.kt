@@ -363,7 +363,7 @@ class BookLabourModel(
     private var started: Job? = null
     private var booked = false
 
-    /** The booking is saved and the page is closing: a tap before it has gone books nothing more. */
+    /** The save is over and the page is closing (at once, or from its message's OK): a tap before it has gone books nothing more. */
     @Volatile private var finished = false
 
     fun start() {
@@ -1131,8 +1131,14 @@ class BookLabourModel(
         val done = _alert.value
         _alert.value = alerts.removeFirstOrNull()
         if (_alert.value != null) return
-        if (done is BookLabourAlert.Outcome && closes) onClose(booked)
-        if (done is BookLabourAlert.ReplaceWarning && booked) onClose(true)
+        if (done is BookLabourAlert.Outcome && closes) finish(booked)
+        if (done is BookLabourAlert.ReplaceWarning && booked) finish(true)
+    }
+
+    /** Closes the page after a save's message: from here on Save books nothing more, however long the page takes to go. */
+    private fun finish(booked: Boolean) {
+        finished = true
+        onClose(booked)
     }
 
     private fun post(alert: BookLabourAlert) {
