@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.payrollMultipliedHoursEach
 import us.projectplanner.android.rulebook.saveHoursLabel
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
+import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.clock
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.minutesOf
 import us.projectplanner.android.ui.booking.BookingEditorUi
