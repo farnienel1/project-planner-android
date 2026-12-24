@@ -132,6 +132,11 @@ val robolectricAndroid: Configuration by configurations.creating {
     isTransitive = false
     isCanBeConsumed = false
 }
+
+/** Robolectric reads Android 16 from the file Gradle fetched (its version is in libs.versions.toml), and fetches nothing itself. */
+class PinnedAndroid(@get:Classpath val file: FileCollection) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Drobolectric.offline=true", "-Drobolectric.dependency.dir=${file.singleFile.parent}")
+}
 val recordPictures = providers.gradleProperty("recordPictures").isPresent
 if (recordPictures && System.getenv("CI") == "true") throw GradleException("Pictures are stored on your own computer, never by CI (docs/PICTURE_TESTS.md).")
 tasks.withType<Test>().configureEach {
@@ -146,12 +151,7 @@ tasks.withType<Test>().configureEach {
     // Only this run's differences, never an earlier one's.
     val differences = layout.buildDirectory.dir("reports/pictures").get().asFile
     doFirst { differences.deleteRecursively() }
-    // Robolectric reads Android 16 from the file Gradle fetched (pinned below), and fetches nothing itself.
-    val android = robolectricAndroid.incoming.files
-    inputs.files(android).withPropertyName("robolectricAndroid").withNormalizer(ClasspathNormalizer::class)
-    jvmArgumentProviders.add(
-        CommandLineArgumentProvider { listOf("-Drobolectric.offline=true", "-Drobolectric.dependency.dir=${android.singleFile.parent}") },
-    )
+    jvmArgumentProviders.add(PinnedAndroid(robolectricAndroid))
     // Nothing in a picture may come from a server: a proxy that isn't there.
     listOf("http", "https").forEach { systemProperty("$it.proxyHost", "127.0.0.1"); systemProperty("$it.proxyPort", "9") }
     maxHeapSize = "2g"
