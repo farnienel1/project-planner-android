@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -373,12 +372,17 @@ internal fun WholesalerContent(
                     NavyPageTitle(w.name, "wholesaler", subtitle = subtitle.ifEmpty { stringResource(R.string.wholesaler_title) })
                 }
                 val sent = activity as? WholesalerActivityUi.Shown
-                Row(Modifier.padding(top = 16.dp).height(IntrinsicSize.Min)) {
-                    // "—" until the server's sends are read, or without a rulebook answer (the page then says so).
-                    if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.totalOrders?.toString() ?: "—", stringResource(R.string.wholesaler_total_orders), "wholesaler.totalOrders")
-                    WholesalerStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts", divided = activity != WholesalerActivityUi.Hidden)
-                    if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.lastOrder?.let { sentText(it) } ?: "—", stringResource(R.string.wholesaler_last_order), "wholesaler.lastOrder", divided = true)
-                }
+                // iOS `statTile` (WholesalersRevampViews.swift:469–485). "—" until the server's sends are read, or without a
+                // rulebook answer (the page then says so).
+                val hidden = activity == WholesalerActivityUi.Hidden
+                NavyStats(
+                    listOfNotNull(
+                        if (hidden) null else NavyStat(sent?.totalOrders?.toString() ?: "—", stringResource(R.string.wholesaler_total_orders), "wholesaler.totalOrders"),
+                        NavyStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts"),
+                        if (hidden) null else NavyStat(sent?.lastOrder?.let { sentText(it) } ?: "—", stringResource(R.string.wholesaler_last_order), "wholesaler.lastOrder"),
+                    ),
+                    Modifier.padding(top = 16.dp), compact = true, shrinkTo = 0.55f,
+                )
             }
         },
     ) {

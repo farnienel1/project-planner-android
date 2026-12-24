@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.OverviewTitle
 import androidx.compose.ui.unit.dp
@@ -495,22 +498,26 @@ internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack:
         onBack = onBack,
         subtitle = stringResource(R.string.materials_history_subtitle),
     ) {
+        // The read failed and nothing is held, so it is not known that nothing was sent (iOS `loadErrorMessage`).
+        if (ui is PageState.Ready && ui.offline && ui.value.allowed && ui.value.sends.isEmpty()) {
+            item {
+                HistoryNotice(
+                    Icons.Rounded.Warning, PPFamily.Alert, stringResource(R.string.materials_history_failed_title), stringResource(R.string.materials_history_failed_detail),
+                    "materialsHistory.failed", 20.dp, 20.dp,
+                )
+            }
+            return@PPPage
+        }
         stateItems(ui, "materialsHistory") { history ->
             val sends = history.sends
             if (!history.allowed) {
                 item { EmptyCard(stringResource(R.string.materials_history_not_available), "materialsHistory.notAvailable") }
             } else if (sends.isEmpty()) {
                 item {
-                    PPCard(tag = "materialsHistory.empty") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.History, PPFamily.Plan, size = 58.dp, lifted = true)
-                            Spacer(Modifier.height(8.dp))
-                            // iOS: `.headline` rounded bold (MaterialsProjectListUI.swift:453–455).
-                            Text(stringResource(R.string.materials_history_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.materials_history_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
-                        }
-                    }
+                    HistoryNotice(
+                        Icons.Rounded.History, PPFamily.Plan, stringResource(R.string.materials_history_empty_title), stringResource(R.string.materials_history_empty_detail),
+                        "materialsHistory.empty", 16.dp, 28.dp,
+                    )
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -519,6 +526,18 @@ internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack:
                     SendCard(send, open) { expanded = if (open) expanded - send.id else expanded + send.id }
                 }
             }
+        }
+    }
+}
+
+/** iOS `MaterialsOrderHistorySheet`'s card with nothing to list (MaterialsProjectListUI.swift:436–467): the big lifted icon over a rounded bold title and its detail. */
+@Composable
+private fun HistoryNotice(icon: ImageVector, family: PPFamily, title: String, detail: String, tag: String, horizontal: Dp, vertical: Dp) {
+    PPCard(tag = tag) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = vertical), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconTile(icon, family, size = 58.dp, lifted = true)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
         }
     }
 }

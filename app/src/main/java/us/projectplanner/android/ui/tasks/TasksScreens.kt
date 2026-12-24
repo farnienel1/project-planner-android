@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -82,6 +81,7 @@ import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.IconTile
@@ -290,10 +290,10 @@ private fun EmptyTasks(title: String, body: String, tag: String, icon: Boolean =
 
 /** iOS `projectStatChip` (ProjectDetailView.swift:2819–2834): the count in 18 medium over its name in 10, centred on a small card. */
 @Composable
-private fun RowScope.JobTaskCount(key: String, label: String, count: Int) {
+private fun JobTaskCount(key: String, label: String, count: Int) {
     val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier.weight(1f).clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape).padding(horizontal = 6.dp, vertical = 10.dp).testTag("jobTasks.stat.$key"),
+        Modifier.fillMaxWidth().clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape).padding(horizontal = 6.dp, vertical = 10.dp).testTag("jobTasks.stat.$key"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val colour = when (key) {
@@ -513,7 +513,7 @@ internal fun JobTasksContent(
         actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
         header = {
             if (ready != null) {
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EqualOrStacked(8.dp, Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     ready.counts.forEach { (key, label, count) -> JobTaskCount(key, label, count) }
                 }
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
