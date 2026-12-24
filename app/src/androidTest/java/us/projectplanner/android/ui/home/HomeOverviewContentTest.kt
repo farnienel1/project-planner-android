@@ -39,7 +39,6 @@ class HomeOverviewContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private var schedule = 0
-    private var map = 0
     private var retries = 0
 
     private val days = listOf(
@@ -58,7 +57,7 @@ class HomeOverviewContentTest {
     private fun show(state: HomeOverviewState) = rule.setContent {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             HomeOverviewTitle(state)
-            HomeSheetSections(state, onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = { map++ })
+            HomeSheetSections(state, onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = {})
         }
     }
 
@@ -79,7 +78,7 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.overview.count").assertDoesNotExist()
         rule.onNodeWithTag("home.overview.label").assertDoesNotExist()
         rule.onNodeWithTag("home.upNext").assertExists()
-        rule.onNodeWithTag("home.siteMap").assertExists()
+        rule.onNodeWithTag("home.siteMap").assertDoesNotExist()
         rule.onNodeWithTag("home.maintenance").assertExists()
         rule.onNodeWithTag("home.overview.rulesUnavailable").assertDoesNotExist()
     }
@@ -103,11 +102,10 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.upNext.empty").assertTextEquals("No upcoming bookings on your schedule.")
     }
 
-    @Test fun adminsGetTheSiteMapCardAndTheMaintenanceTeaser() {
+    /** "Open full map" stays away until there is a map: Android has only the list (known issue #25). */
+    @Test fun adminsGetTheMaintenanceTeaserAndNoMapCardYet() {
         show(ready())
-        rule.onNodeWithTag("home.siteMap.card").performClick()
-        rule.onNodeWithTag("home.siteMap.open").performClick()
-        assertEquals(2, map)
+        rule.onNodeWithTag("home.siteMap").assertDoesNotExist()
         rule.onNodeWithTag("home.maintenance").assertExists()
         rule.onNodeWithTag("home.maintenance.badge", useUnmergedTree = true).assertTextEquals("SOON")
     }
@@ -154,7 +152,7 @@ class HomeOverviewContentTest {
                     HomeStatusChips(HomeFiguresContentTest.adminChips, onWarnings = {}, onTasks = {}, modifier = Modifier.padding(top = 18.dp))
                 }
                 Column(Modifier.padding(horizontal = 16.dp)) {
-                    HomeSheetSections(ready(), onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = { map++ })
+                    HomeSheetSections(ready(), onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = {})
                 }
             }
         }) { condition ->
@@ -173,10 +171,9 @@ class HomeOverviewContentTest {
             rule.onNodeWithTag("home.row.b1").assertUsable().performClick()
             rule.textOf("home.row.b1.title").assertUsable()
             if (condition.dark) rule.textOf("home.row.b1.title").assertStandsOutInDark()
-            rule.onNodeWithTag("home.seeAll").assertUsable()
-            rule.onNodeWithTag("home.siteMap.open").assertUsable().performClick()
+            rule.onNodeWithTag("home.seeAll").assertUsable().performClick()
         }
         val times = PhoneCondition.entries.size
-        assertEquals(listOf(times, times, times, times, times), listOf(refreshes, bells, avatars, schedule, map))
+        assertEquals(listOf(times, times, times, 2 * times), listOf(refreshes, bells, avatars, schedule))
     }
 }

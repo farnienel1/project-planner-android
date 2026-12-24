@@ -11,6 +11,7 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -80,6 +81,20 @@ internal class WriterRulesRig(private val tag: String) {
             if (!up) Log.w("WriterRulesRig", "$SKIPPED. Every writer rules test is skipped; nothing was checked against the rules.")
             up
         }
+
+        /** Every database a rig of this run opened and has not closed yet. */
+        private val open = mutableListOf<FirebaseFirestore>()
+
+        /**
+         * Closes what the classes before this one opened. Android lets one app hold 100 network listeners and every open
+         * Firestore holds some, so with a rig per class kept to the end the run crashed at the 101st
+         * (`ConnectivityManager$TooManyRequestsException`, 24 Dec). Classes run one after another, so nothing uses these.
+         * The [FirebaseApp] itself stays: deleting it breaks every later test (see `DataParityEmulatorTest.closeApp`).
+         */
+        private suspend fun closeEarlier() {
+            for (db in open) withTimeoutOrNull(10_000) { db.terminate().await(); true } ?: Log.w("WriterRulesRig", "An earlier test's Firestore did not close in time")
+            open.clear()
+        }
     }
 
     class Person(
@@ -107,6 +122,7 @@ internal class WriterRulesRig(private val tag: String) {
      * Firebase app and Firestore (memory cache only, so every read is the server's).
      */
     suspend fun person(key: String, role: String, organizationId: String = org): Person {
+        if (people.isEmpty()) closeEarlier()
         val uid = "$key-$run"
         val email = "$key-$run@example.test"
         val document = JsonObject(buildMap {
@@ -141,6 +157,7 @@ internal class WriterRulesRig(private val tag: String) {
             useEmulator(HOST, 8080)
             firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
         }
+        open += db
         auth.signInWithEmailAndPassword(email, password).await()
         return Person(key, uid, email, organizationId, document, db).also { people += it }
     }

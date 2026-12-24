@@ -199,6 +199,7 @@
 
     <!-- Annual leave defaults (iOS OrganisationAnnualLeaveDefaultsView, read only) -->
     <string name="org_leave_applies">Applies to new users only</string>
+    <string name="org_leave_elsewhere">These are changed on the iPhone or web app.</string>
     <string name="org_leave_allowance">Allowance</string>
     <string name="org_leave_days_per_year">Days per year</string>
     <string name="org_leave_days_value">%1$s days</string>
@@ -233,8 +234,8 @@
     <string name="org_cut_off_toggle_subtitle">Email all managers</string>
     <string name="org_cut_off_section">Daily cut-off</string>
     <string name="org_cut_off_time">Cut-off time</string>
-    <string name="org_cut_off_footer_on">Managers are reminded daily at %1$s</string>
-    <string name="org_cut_off_footer_off">Turn on the notification to choose a time</string>
+    <string name="org_cut_off_footer_on">The iPhone app reminds managers daily at %1$s; Android does not yet. The time is changed on the iPhone or web app.</string>
+    <string name="org_cut_off_footer_off">Turn on the notification here, then set its time on the iPhone or web app.</string>
     <string name="org_cut_off_saturday">Include Saturday</string>
     <string name="org_cut_off_sunday">Include Sunday</string>
 
@@ -302,7 +303,7 @@
         <item>Tap \'Small Works\' in the bottom menu bar to view all small works jobs.</item>
         <item>Tap the + button to create a new small works job. These are separate from regular projects and have their own collection.</item>
         <item>Choose a job type for display (e.g., \'CAT A\', \'CAT B\'). If no job type is selected, \'N/A\' will be shown on the card.</item>
-        <item>View, edit, and delete small works jobs just like regular projects. They appear in their own separate list.</item>
+        <item>View and edit small works jobs just like regular projects. They appear in their own separate list.</item>
     </string-array>
     <string-array name="help_topic_small_works_tips">
         <item>Small works are kept separate from regular projects</item>
@@ -324,13 +325,13 @@
         <item>Go to the \'More\' menu (tap the three dots at bottom right), then tap \'Operatives\' to see all your operatives.</item>
         <item>Use the \'Active\' and \'Inactive\' toggle at the top to filter operatives by their status.</item>
         <item>Tap the + button in the top right, then fill in first name, last name, email, phone, start date, and trade type.</item>
-        <item>Tap on an operative card, then tap the settings cog icon to edit their information, qualifications, and day rate.</item>
-        <item>Use Qualifications in the main menu (or Manage Users → Qualifications) to assign templates, expiry dates, and certificates.</item>
-        <item>Tap \'Manage Qualifications\' to add qualifications with issue dates and expiry dates. The app tracks which qualifications are expired.</item>
+        <item>Tap on an operative card, then tap the settings cog icon to edit their information and day rate.</item>
+        <item>See them under Qualifications in the main menu (or Manage Users → Qualifications). Templates, expiry dates and certificates are changed on the iPhone or web app.</item>
+        <item>Qualifications are added on the iPhone or web app, with issue dates and expiry dates. The app tracks which qualifications are expired.</item>
         <item>From the edit view, tap the delete button to remove an operative. This action cannot be undone.</item>
     </string-array>
     <string-array name="help_topic_operatives_tips">
-        <item>Keep qualification templates up to date so staff can assign them on My Qualifications</item>
+        <item>Keep qualification templates up to date on the iPhone or web app, so staff can assign them there</item>
         <item>Track qualification expiry dates to ensure compliance</item>
         <item>Set hourly rates for accurate cost tracking</item>
         <item>Deactivate operatives instead of deleting them to preserve history</item>
@@ -387,7 +388,7 @@
         <item>Client Information</item>
     </string-array>
     <string-array name="help_topic_clients_step_descriptions">
-        <item>When creating a project or small works, tap \'Create Client\' if the client doesn\'t exist yet. Fill in client name, email, and phone.</item>
+        <item>A new client is added on the iPhone or web app. It can then be chosen here when you create a project or small works.</item>
         <item>Choose from the dropdown list of existing clients when creating projects.</item>
         <item>Client details (name, email, phone) are stored and reused across all projects for that client.</item>
     </string-array>
@@ -401,24 +402,16 @@
     <string-array name="help_topic_settings_step_titles">
         <item>Access Settings</item>
         <item>View Account Info</item>
-        <item>Diagnose Missing Data</item>
-        <item>Force Reload Data</item>
-        <item>Manually Link Organization</item>
         <item>Sign Out</item>
     </string-array>
     <string-array name="help_topic_settings_step_descriptions">
         <item>Go to the \'More\' menu (three dots), then tap \'Settings\'.</item>
         <item>See your email and organization information at the top of the Settings page.</item>
-        <item>If data is missing, tap \'Diagnose Missing Data\' to get a detailed report of what\'s wrong and how to fix it.</item>
-        <item>Tap \'Force Reload Data\' to manually reload all data from Firebase if something seems out of sync.</item>
-        <item>If automatic organization linking fails, use \'Manually Link Organization\' and enter your Organization ID to link your account.</item>
         <item>Tap \'Sign Out\' at the bottom of the Account section to log out of your account.</item>
     </string-array>
     <string-array name="help_topic_settings_tips">
-        <item>Run diagnostics if you notice missing data</item>
-        <item>Force reload data after major changes</item>
-        <item>Keep your organization ID handy for troubleshooting</item>
-        <item>Contact support if manual linking doesn\'t work</item>
+        <item>Close and open the app again if something looks out of date</item>
+        <item>Contact support if data is still missing</item>
     </string-array>
     <string-array name="help_faq_questions">
         <item>How do I create a new project?</item>
@@ -436,13 +429,13 @@
         <item>Navigate to Projects tab, tap the + button in the top right, fill in all required fields (job number, site name, address, dates, client), select a job type if desired, assign a manager if needed, then tap Create.</item>
         <item>Projects and Small Works are separate collections. Small Works are typically smaller jobs that you want to track separately. Both function similarly but are stored in different Firebase collections for better organization.</item>
         <item>Open the project details page, tap \'Schedule Operative\' (located below the week navigation), select one or more operatives, choose dates, and select time slots (AM, PM, or Full Day).</item>
-        <item>First, check that you\'re logged in and your organization is linked. If data is missing, go to Settings &gt; Diagnose Missing Data. You can also try Settings &gt; Force Reload Data. If issues persist, use Settings &gt; Manually Link Organization with your Organization ID.</item>
-        <item>From Manage Users open the person and tap Qualifications, or use Qualifications → My Qualifications for your own. Assign organisation templates, then set expiry dates and upload certificates. Organisation templates are managed under Qualifications → Organisation Qualifications (admins, or managers with Manage Qualifications on).</item>
-        <item>Yes, but be careful as deletion is permanent. For projects, use the delete option in edit mode. For operatives, use the delete button in the edit view. Consider deactivating instead of deleting to preserve history.</item>
+        <item>First, check that you\'re logged in and online. Then close the app and open it again. If something is still missing, ask your admin whether you should see it, or contact support.</item>
+        <item>Qualifications, expiry dates, certificates and the organisation\'s templates are added on the iPhone or web app. To see them here, open the person from Manage Users and tap Qualifications, or use Qualifications → My Qualifications for your own.</item>
+        <item>Projects and small works can\'t be deleted on Android. For operatives, use the delete button in the edit view, but be careful as deletion is permanent. Consider deactivating instead of deleting to preserve history.</item>
         <item>Job types are optional. When creating or editing a project/small works, select a job type from the dropdown, or leave it empty to show \'N/A\'. Changing job type does not move the item between Projects and Small Works - those are determined by which collection it was created in.</item>
         <item>This usually means the manager ID wasn\'t properly linked. Edit the project and select a manager from the dropdown. The manager\'s name should then appear correctly on the card.</item>
         <item>Use the blue chevron back arrow in the top left corner. This will take you back to the Home tab. The grey default back button should be hidden.</item>
-        <item>Check your internet connection first. If online, go to Settings &gt; Diagnose Missing Data to check for organization linking issues. Try Settings &gt; Force Reload Data. If problems persist, ensure your account is properly linked to an organization using the Manual Link option.</item>
+        <item>Check your internet connection first. If you\'re online, close the app, open it again and retry. If it still doesn\'t save, contact support.</item>
     </string-array>
 
     <!-- Wave 1 slice 6: the Android channel pushes arrive on (iOS has no channels). -->

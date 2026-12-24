@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An exported timesheet PDF (cache/timesheets), shared read-only through FileProvider (parity A66). -->
+<paths>
+    <cache-path name="timesheets" path="timesheets/" />
+</paths>

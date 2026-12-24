@@ -1,0 +1,1894 @@
+{
+ "_about": "The packed canonical-business.js 1.164.0 asked with node for these deadlines (Europe/London, 24 Dec 2026 09:00), read by DeadlinesPresentTest.kt and DeadlineEditControllerTest.kt.",
+ "nowMs": 1798102800000,
+ "raws": [
+  {
+   "id": "D-1",
+   "title": "First fix",
+   "locations": [
+    "Ground Floor",
+    "Plant deck",
+    "Lift 2"
+   ],
+   "location": "Ground Floor",
+   "trade": "Joinery",
+   "assignees": [
+    "Olly Operative",
+    "Gone Person"
+   ],
+   "assigneeUserIds": [
+    "u-olly",
+    "u-gone"
+   ],
+   "status": "inProgress",
+   "progress": 0.5,
+   "isCritical": false,
+   "reminderDaysBefore": 2,
+   "history": [
+    {
+     "id": "P-1",
+     "at": {
+      "seconds": 1796202000,
+      "nanoseconds": 0
+     },
+     "author": "Mia Manager",
+     "type": "rescheduled",
+     "from": {
+      "seconds": 1799107200,
+      "nanoseconds": 0
+     },
+     "to": {
+      "seconds": 1799366400,
+      "nanoseconds": 0
+     },
+     "reason": "Weather"
+    }
+   ],
+   "start": {
+    "seconds": 1796083200,
+    "nanoseconds": 0
+   },
+   "due": {
+    "seconds": 1799366400,
+    "nanoseconds": 0
+   },
+   "originalDue": {
+    "seconds": 1799107200,
+    "nanoseconds": 0
+   },
+   "detail": "Sockets",
+   "siteAuditId": "A-1",
+   "siteAuditTitle": "Snagging"
+  },
+  {
+   "id": "D-2",
+   "title": "Undated",
+   "locations": [
+    "Ground Floor"
+   ],
+   "location": "Ground Floor",
+   "trade": "",
+   "assignees": [],
+   "assigneeUserIds": [],
+   "status": "notStarted",
+   "progress": 0,
+   "isCritical": false,
+   "reminderDaysBefore": null,
+   "history": []
+  },
+  {
+   "id": "D-3",
+   "title": "Steels",
+   "locations": [
+    "Ground Floor"
+   ],
+   "location": "Ground Floor",
+   "trade": "General",
+   "assignees": [],
+   "assigneeUserIds": [],
+   "status": "blocked",
+   "progress": 0,
+   "isCritical": true,
+   "reminderDaysBefore": 2,
+   "history": [],
+   "due": {
+    "seconds": 1797724800,
+    "nanoseconds": 0
+   },
+   "blockedReason": "Crane not booked"
+  },
+  {
+   "id": "D-4",
+   "title": "Strip out",
+   "locations": [
+    "Ground Floor"
+   ],
+   "location": "Ground Floor",
+   "trade": "General",
+   "assignees": [],
+   "assigneeUserIds": [],
+   "status": "complete",
+   "progress": 1,
+   "isCritical": false,
+   "reminderDaysBefore": 2,
+   "history": [],
+   "due": {
+    "seconds": 1796860800,
+    "nanoseconds": 0
+   },
+   "completedAt": {
+    "seconds": 1796828400,
+    "nanoseconds": 0
+   }
+  },
+  {
+   "id": "D-5",
+   "title": "Far off",
+   "locations": [
+    "Ground Floor"
+   ],
+   "location": "Ground Floor",
+   "trade": "General",
+   "assignees": [],
+   "assigneeUserIds": [],
+   "status": "notStarted",
+   "progress": 0,
+   "isCritical": false,
+   "reminderDaysBefore": 2,
+   "history": [],
+   "due": {
+    "seconds": 1811808000,
+    "nanoseconds": 0
+   }
+  }
+ ],
+ "items": [
+  {
+   "id": "D-1",
+   "title": "First fix",
+   "location": "Ground Floor",
+   "locations": [
+    "Ground Floor",
+    "Plant deck",
+    "Lift 2"
+   ],
+   "trade": "Joinery",
+   "detail": "Sockets",
+   "startMs": 1796083200000,
+   "startDayKey": "2026-12-01",
+   "dueMs": 1799366400000,
+   "dueDayKey": "2027-01-08",
+   "completedAtMs": null,
+   "assignees": [
+    "Olly Operative",
+    "Gone Person"
+   ],
+   "assigneeUserIds": [
+    "u-olly",
+    "u-gone"
+   ],
+   "company": null,
+   "status": "inProgress",
+   "progress": 0.5,
+   "isCritical": false,
+   "dependsOn": [],
+   "blockedReason": null,
+   "reminderDaysBefore": 2,
+   "originalDueMs": 1799107200000,
+   "history": [
+    {
+     "id": "P-1",
+     "atMs": 1796202000000,
+     "author": "Mia Manager",
+     "type": "rescheduled",
+     "dueMs": null,
+     "fromMs": 1799107200000,
+     "toMs": 1799366400000,
+     "reason": "Weather",
+     "progress": null,
+     "status": null,
+     "note": null,
+     "completedOnMs": null,
+     "assignedTo": null,
+     "name": null
+    }
+   ],
+   "contextKind": "Project",
+   "projectId": "job-1",
+   "createdByUserId": "",
+   "fileURL": null,
+   "fileName": null,
+   "siteAuditId": "A-1",
+   "siteAuditTitle": "Snagging"
+  },
+  {
+   "id": "D-2",
+   "title": "Undated",
+   "location": "Ground Floor",
+   "locations": [
+    "Ground Floor"
+   ],
+   "trade": null,
+   "detail": null,
+   "startMs": null,
+   "startDayKey": null,
+   "dueMs": null,
+   "dueDayKey": null,
+   "completedAtMs": null,
+   "assignees": [],
+   "assigneeUserIds": [],
+   "company": null,
+   "status": "notStarted",
+   "progress": 0,
+   "isCritical": false,
+   "dependsOn": [],
+   "blockedReason": null,
+   "reminderDaysBefore": null,
+   "originalDueMs": null,
+   "history": [],
+   "contextKind": "Project",
+   "projectId": "job-1",
+   "createdByUserId": "",
+   "fileURL": null,
+   "fileName": null,
+   "siteAuditId": null,
+   "siteAuditTitle": null
+  },
+  {
+   "id": "D-3",
+   "title": "Steels",
+   "location": "Ground Floor",
+   "locations": [
+    "Ground Floor"
+   ],
+   "trade": "General",
+   "detail": null,
+   "startMs": null,
+   "startDayKey": null,
+   "dueMs": 1797724800000,
+   "dueDayKey": "2026-12-20",
+   "completedAtMs": null,
+   "assignees": [],
+   "assigneeUserIds": [],
+   "company": null,
+   "status": "blocked",
+   "progress": 0,
+   "isCritical": true,
+   "dependsOn": [],
+   "blockedReason": "Crane not booked",
+   "reminderDaysBefore": 2,
+   "originalDueMs": null,
+   "history": [],
+   "contextKind": "Project",
+   "projectId": "job-1",
+   "createdByUserId": "",
+   "fileURL": null,
+   "fileName": null,
+   "siteAuditId": null,
+   "siteAuditTitle": null
+  },
+  {
+   "id": "D-4",
+   "title": "Strip out",
+   "location": "Ground Floor",
+   "locations": [
+    "Ground Floor"
+   ],
+   "trade": "General",
+   "detail": null,
+   "startMs": null,
+   "startDayKey": null,
+   "dueMs": 1796860800000,
+   "dueDayKey": "2026-12-10",
+   "completedAtMs": 1796828400000,
+   "assignees": [],
+   "assigneeUserIds": [],
+   "company": null,
+   "status": "complete",
+   "progress": 1,
+   "isCritical": false,
+   "dependsOn": [],
+   "blockedReason": null,
+   "reminderDaysBefore": 2,
+   "originalDueMs": null,
+   "history": [],
+   "contextKind": "Project",
+   "projectId": "job-1",
+   "createdByUserId": "",
+   "fileURL": null,
+   "fileName": null,
+   "siteAuditId": null,
+   "siteAuditTitle": null
+  },
+  {
+   "id": "D-5",
+   "title": "Far off",
+   "location": "Ground Floor",
+   "locations": [
+    "Ground Floor"
+   ],
+   "trade": "General",
+   "detail": null,
+   "startMs": null,
+   "startDayKey": null,
+   "dueMs": 1811808000000,
+   "dueDayKey": "2027-06-01",
+   "completedAtMs": null,
+   "assignees": [],
+   "assigneeUserIds": [],
+   "company": null,
+   "status": "notStarted",
+   "progress": 0,
+   "isCritical": false,
+   "dependsOn": [],
+   "blockedReason": null,
+   "reminderDaysBefore": 2,
+   "originalDueMs": null,
+   "history": [],
+   "contextKind": "Project",
+   "projectId": "job-1",
+   "createdByUserId": "",
+   "fileURL": null,
+   "fileName": null,
+   "siteAuditId": null,
+   "siteAuditTitle": null
+  }
+ ],
+ "displays": [
+  {
+   "status": "behindPace",
+   "statusLabel": "Behind pace",
+   "tone": "amber",
+   "group": "later",
+   "tabs": [
+    "all",
+    "behindPace"
+   ],
+   "daysRemaining": 15,
+   "dueText": "Due in 15 days",
+   "pill": "15d",
+   "progressPercent": 50,
+   "expectedPercent": 61,
+   "paceText": "50% · expected 61%"
+  },
+  {
+   "status": "onTrack",
+   "statusLabel": "On track",
+   "tone": "primary",
+   "group": "later",
+   "tabs": [
+    "all"
+   ],
+   "daysRemaining": null,
+   "dueText": "No due date",
+   "pill": "—",
+   "progressPercent": 0,
+   "expectedPercent": null,
+   "paceText": null
+  },
+  {
+   "status": "overdue",
+   "statusLabel": "Overdue",
+   "tone": "red",
+   "group": "overdue",
+   "tabs": [
+    "all",
+    "overdue"
+   ],
+   "daysRemaining": -4,
+   "dueText": "4 days overdue",
+   "pill": "+4d",
+   "progressPercent": 0,
+   "expectedPercent": null,
+   "paceText": null
+  },
+  {
+   "status": "met",
+   "statusLabel": "Met on time",
+   "tone": "green",
+   "group": "completed",
+   "tabs": [
+    "all",
+    "completed"
+   ],
+   "daysRemaining": -14,
+   "dueText": "Met on time",
+   "pill": "Done",
+   "progressPercent": 100,
+   "expectedPercent": null,
+   "paceText": null
+  },
+  {
+   "status": "onTrack",
+   "statusLabel": "On track",
+   "tone": "primary",
+   "group": "later",
+   "tabs": [
+    "all"
+   ],
+   "daysRemaining": 159,
+   "dueText": "Due in 159 days",
+   "pill": "159d",
+   "progressPercent": 0,
+   "expectedPercent": null,
+   "paceText": null
+  }
+ ],
+ "words": {
+  "copy": {
+   "searchPlaceholder": "Search deadlines, floors, trades",
+   "criticalOnly": "Critical path only",
+   "criticalPath": "Critical path",
+   "addDeadline": "Add deadline",
+   "clearFilters": "Clear filters",
+   "moved": "Moved",
+   "noMatchTitle": "No deadlines match these filters",
+   "noMatchMessage": "Change or clear the filters to see more.",
+   "hideCompleted": "Hide",
+   "showCompleted": "Show",
+   "noFloor": "Unassigned area",
+   "noTrade": "No trade",
+   "nobodyResponsible": "Unassigned",
+   "timelineEmptyTitle": "Nothing to plot",
+   "timelineEmptyMessage": "Deadlines with a due date appear here as bars.",
+   "timelineToday": "Today",
+   "timelineNote": "Bars run start to due: the solid part is progress, the pale part is still to do, and ◆ is the due date. The teal line is today."
+  },
+  "groupings": [
+   {
+    "key": "date",
+    "label": "Due date"
+   },
+   {
+    "key": "location",
+    "label": "Floor / area"
+   },
+   {
+    "key": "trade",
+    "label": "Trade"
+   },
+   {
+    "key": "assignee",
+    "label": "Who"
+   }
+  ],
+  "sorts": [
+   {
+    "key": "due",
+    "label": "Due date"
+   },
+   {
+    "key": "critical",
+    "label": "Critical first"
+   },
+   {
+    "key": "leastProgress",
+    "label": "Least progress first"
+   },
+   {
+    "key": "trade",
+    "label": "Trade"
+   },
+   {
+    "key": "responsible",
+    "label": "Responsible"
+   }
+  ],
+  "noFilters": {
+   "search": "",
+   "trade": "All trades",
+   "location": "All locations",
+   "responsible": "Everyone",
+   "criticalOnly": false
+  }
+ },
+ "reopenLabel": "Reopen",
+ "lists": {
+  "all": {
+   "tabs": [
+    {
+     "key": "all",
+     "label": "All",
+     "count": 5
+    },
+    {
+     "key": "overdue",
+     "label": "Overdue",
+     "count": 1
+    },
+    {
+     "key": "thisWeek",
+     "label": "This week",
+     "count": 0
+    },
+    {
+     "key": "behindPace",
+     "label": "Behind pace",
+     "count": 1
+    },
+    {
+     "key": "completed",
+     "label": "Completed",
+     "count": 1
+    }
+   ],
+   "summary": "1 of 5 complete · 1 on time · Next: Steels, Sun 20 Dec",
+   "tradeOptions": [
+    "All trades",
+    "General",
+    "Joinery"
+   ],
+   "locationOptions": [
+    "All locations",
+    "Ground Floor",
+    "Lift 2",
+    "Plant deck"
+   ],
+   "responsibleOptions": [
+    {
+     "value": "Everyone",
+     "label": "Everyone"
+    },
+    {
+     "value": "id:u-gone",
+     "label": "Gone Person"
+    },
+    {
+     "value": "id:u-olly",
+     "label": "Olly Operative"
+    }
+   ],
+   "responsibleValue": "Everyone",
+   "filtersActive": false,
+   "groups": [
+    {
+     "id": "overdue",
+     "title": "Overdue",
+     "tone": "red",
+     "showFloors": true,
+     "canCollapse": false,
+     "rows": [
+      {
+       "id": "D-3",
+       "title": "Steels",
+       "view": {
+        "status": "overdue",
+        "statusLabel": "Overdue",
+        "tone": "red",
+        "group": "overdue",
+        "tabs": [
+         "all",
+         "overdue"
+        ],
+        "daysRemaining": -4,
+        "dueText": "4 days overdue",
+        "pill": "+4d",
+        "progressPercent": 0,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": "red",
+       "done": false,
+       "critical": true,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "dayText": "Sun 20 Dec 2026",
+       "movedText": null,
+       "blockedReason": "Crane not booked",
+       "initials": []
+      }
+     ]
+    },
+    {
+     "id": "later",
+     "title": "Later",
+     "tone": null,
+     "showFloors": true,
+     "canCollapse": false,
+     "rows": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "view": {
+        "status": "behindPace",
+        "statusLabel": "Behind pace",
+        "tone": "amber",
+        "group": "later",
+        "tabs": [
+         "all",
+         "behindPace"
+        ],
+        "daysRemaining": 15,
+        "dueText": "Due in 15 days",
+        "pill": "15d",
+        "progressPercent": 50,
+        "expectedPercent": 61,
+        "paceText": "50% · expected 61%"
+       },
+       "edge": "amber",
+       "done": false,
+       "critical": false,
+       "floors": [
+        "Ground Floor",
+        "Plant deck",
+        "Lift 2"
+       ],
+       "trade": "Joinery",
+       "dayText": "Fri 8 Jan 2027",
+       "movedText": "Moved 3 days from 5 Jan",
+       "blockedReason": null,
+       "initials": [
+        "OO",
+        "GP"
+       ]
+      },
+      {
+       "id": "D-5",
+       "title": "Far off",
+       "view": {
+        "status": "onTrack",
+        "statusLabel": "On track",
+        "tone": "primary",
+        "group": "later",
+        "tabs": [
+         "all"
+        ],
+        "daysRemaining": 159,
+        "dueText": "Due in 159 days",
+        "pill": "159d",
+        "progressPercent": 0,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": null,
+       "done": false,
+       "critical": false,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "dayText": "Tue 1 Jun 2027",
+       "movedText": null,
+       "blockedReason": null,
+       "initials": []
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "view": {
+        "status": "onTrack",
+        "statusLabel": "On track",
+        "tone": "primary",
+        "group": "later",
+        "tabs": [
+         "all"
+        ],
+        "daysRemaining": null,
+        "dueText": "No due date",
+        "pill": "—",
+        "progressPercent": 0,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": null,
+       "done": false,
+       "critical": false,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": null,
+       "dayText": "",
+       "movedText": null,
+       "blockedReason": null,
+       "initials": []
+      }
+     ]
+    },
+    {
+     "id": "completed",
+     "title": "Completed",
+     "tone": "green",
+     "showFloors": true,
+     "canCollapse": true,
+     "rows": [
+      {
+       "id": "D-4",
+       "title": "Strip out",
+       "view": {
+        "status": "met",
+        "statusLabel": "Met on time",
+        "tone": "green",
+        "group": "completed",
+        "tabs": [
+         "all",
+         "completed"
+        ],
+        "daysRemaining": -14,
+        "dueText": "Met on time",
+        "pill": "Done",
+        "progressPercent": 100,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": null,
+       "done": true,
+       "critical": false,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "dayText": "Wed 9 Dec",
+       "movedText": null,
+       "blockedReason": null,
+       "initials": []
+      }
+     ]
+    }
+   ],
+   "timeline": {
+    "days": 42,
+    "startDayKey": "2026-12-17",
+    "todayAt": 7.5,
+    "weeks": [
+     "w/c 17 Dec",
+     "w/c 24 Dec",
+     "w/c 31 Dec",
+     "w/c 7 Jan",
+     "w/c 14 Jan",
+     "w/c 21 Jan"
+    ],
+    "rows": [
+     {
+      "id": "D-1",
+      "title": "First fix",
+      "view": {
+       "status": "behindPace",
+       "statusLabel": "Behind pace",
+       "tone": "amber",
+       "group": "later",
+       "tabs": [
+        "all",
+        "behindPace"
+       ],
+       "daysRemaining": 15,
+       "dueText": "Due in 15 days",
+       "pill": "15d",
+       "progressPercent": 50,
+       "expectedPercent": 61,
+       "paceText": "50% · expected 61%"
+      },
+      "critical": false,
+      "whenText": "Fri 8 Jan",
+      "dueDayText": "Fri 8 Jan",
+      "bar": {
+       "from": 0,
+       "days": 23
+      },
+      "dueAt": 22.5
+     },
+     {
+      "id": "D-4",
+      "title": "Strip out",
+      "view": {
+       "status": "met",
+       "statusLabel": "Met on time",
+       "tone": "green",
+       "group": "completed",
+       "tabs": [
+        "all",
+        "completed"
+       ],
+       "daysRemaining": -14,
+       "dueText": "Met on time",
+       "pill": "Done",
+       "progressPercent": 100,
+       "expectedPercent": null,
+       "paceText": null
+      },
+      "critical": false,
+      "whenText": "Met on time",
+      "dueDayText": "Thu 10 Dec",
+      "bar": null,
+      "dueAt": null
+     },
+     {
+      "id": "D-3",
+      "title": "Steels",
+      "view": {
+       "status": "overdue",
+       "statusLabel": "Overdue",
+       "tone": "red",
+       "group": "overdue",
+       "tabs": [
+        "all",
+        "overdue"
+       ],
+       "daysRemaining": -4,
+       "dueText": "4 days overdue",
+       "pill": "+4d",
+       "progressPercent": 0,
+       "expectedPercent": null,
+       "paceText": null
+      },
+      "critical": true,
+      "whenText": "4 days overdue",
+      "dueDayText": "Sun 20 Dec",
+      "bar": {
+       "from": 3,
+       "days": 1
+      },
+      "dueAt": 3.5
+     },
+     {
+      "id": "D-5",
+      "title": "Far off",
+      "view": {
+       "status": "onTrack",
+       "statusLabel": "On track",
+       "tone": "primary",
+       "group": "later",
+       "tabs": [
+        "all"
+       ],
+       "daysRemaining": 159,
+       "dueText": "Due in 159 days",
+       "pill": "159d",
+       "progressPercent": 0,
+       "expectedPercent": null,
+       "paceText": null
+      },
+      "critical": false,
+      "whenText": "Tue 1 Jun",
+      "dueDayText": "Tue 1 Jun",
+      "bar": null,
+      "dueAt": null
+     }
+    ],
+    "empty": null
+   },
+   "empty": null
+  },
+  "search": {
+   "tabs": [
+    {
+     "key": "all",
+     "label": "All",
+     "count": 5
+    },
+    {
+     "key": "overdue",
+     "label": "Overdue",
+     "count": 1
+    },
+    {
+     "key": "thisWeek",
+     "label": "This week",
+     "count": 0
+    },
+    {
+     "key": "behindPace",
+     "label": "Behind pace",
+     "count": 1
+    },
+    {
+     "key": "completed",
+     "label": "Completed",
+     "count": 1
+    }
+   ],
+   "summary": "1 of 5 complete · 1 on time · Next: Steels, Sun 20 Dec",
+   "tradeOptions": [
+    "All trades",
+    "General",
+    "Joinery"
+   ],
+   "locationOptions": [
+    "All locations",
+    "Ground Floor",
+    "Lift 2",
+    "Plant deck"
+   ],
+   "responsibleOptions": [
+    {
+     "value": "Everyone",
+     "label": "Everyone"
+    },
+    {
+     "value": "id:u-gone",
+     "label": "Gone Person"
+    },
+    {
+     "value": "id:u-olly",
+     "label": "Olly Operative"
+    }
+   ],
+   "responsibleValue": "Everyone",
+   "filtersActive": true,
+   "groups": [],
+   "timeline": {
+    "days": 42,
+    "startDayKey": "2026-12-17",
+    "todayAt": 7.5,
+    "weeks": [
+     "w/c 17 Dec",
+     "w/c 24 Dec",
+     "w/c 31 Dec",
+     "w/c 7 Jan",
+     "w/c 14 Jan",
+     "w/c 21 Jan"
+    ],
+    "rows": [],
+    "empty": {
+     "title": "Nothing to plot",
+     "message": "Deadlines with a due date appear here as bars."
+    }
+   },
+   "empty": {
+    "title": "No deadlines match these filters",
+    "message": "Change or clear the filters to see more.",
+    "action": "clearFilters",
+    "actionLabel": "Clear filters"
+   }
+  },
+  "overdueNone": {
+   "tabs": [
+    {
+     "key": "all",
+     "label": "All",
+     "count": 1
+    },
+    {
+     "key": "overdue",
+     "label": "Overdue",
+     "count": 0
+    },
+    {
+     "key": "thisWeek",
+     "label": "This week",
+     "count": 0
+    },
+    {
+     "key": "behindPace",
+     "label": "Behind pace",
+     "count": 0
+    },
+    {
+     "key": "completed",
+     "label": "Completed",
+     "count": 0
+    }
+   ],
+   "summary": "0 of 1 complete · 0 on time",
+   "tradeOptions": [
+    "All trades"
+   ],
+   "locationOptions": [
+    "All locations",
+    "Ground Floor"
+   ],
+   "responsibleOptions": [
+    {
+     "value": "Everyone",
+     "label": "Everyone"
+    }
+   ],
+   "responsibleValue": "Everyone",
+   "filtersActive": false,
+   "groups": [],
+   "timeline": {
+    "days": 42,
+    "startDayKey": "2026-12-17",
+    "todayAt": 7.5,
+    "weeks": [
+     "w/c 17 Dec",
+     "w/c 24 Dec",
+     "w/c 31 Dec",
+     "w/c 7 Jan",
+     "w/c 14 Jan",
+     "w/c 21 Jan"
+    ],
+    "rows": [],
+    "empty": {
+     "title": "Nothing to plot",
+     "message": "Deadlines with a due date appear here as bars."
+    }
+   },
+   "empty": {
+    "title": "Nothing overdue",
+    "message": "Nothing matches this filter right now. Switch back to All to see the full programme.",
+    "action": null,
+    "actionLabel": null
+   }
+  },
+  "none": {
+   "tabs": [
+    {
+     "key": "all",
+     "label": "All",
+     "count": 0
+    },
+    {
+     "key": "overdue",
+     "label": "Overdue",
+     "count": 0
+    },
+    {
+     "key": "thisWeek",
+     "label": "This week",
+     "count": 0
+    },
+    {
+     "key": "behindPace",
+     "label": "Behind pace",
+     "count": 0
+    },
+    {
+     "key": "completed",
+     "label": "Completed",
+     "count": 0
+    }
+   ],
+   "summary": "0 of 0 complete · 0 on time",
+   "tradeOptions": [
+    "All trades"
+   ],
+   "locationOptions": [
+    "All locations"
+   ],
+   "responsibleOptions": [
+    {
+     "value": "Everyone",
+     "label": "Everyone"
+    }
+   ],
+   "responsibleValue": "Everyone",
+   "filtersActive": false,
+   "groups": [],
+   "timeline": {
+    "days": 42,
+    "startDayKey": "2026-12-17",
+    "todayAt": 7.5,
+    "weeks": [
+     "w/c 17 Dec",
+     "w/c 24 Dec",
+     "w/c 31 Dec",
+     "w/c 7 Jan",
+     "w/c 14 Jan",
+     "w/c 21 Jan"
+    ],
+    "rows": [],
+    "empty": {
+     "title": "Nothing to plot",
+     "message": "Deadlines with a due date appear here as bars."
+    }
+   },
+   "empty": {
+    "title": "No deadlines yet",
+    "message": "Add the key dates for this project — first fix, sign-offs, handovers — and they will show here in order of urgency.",
+    "action": "add",
+    "actionLabel": "Add deadline"
+   }
+  },
+  "noneForOperative": {
+   "tabs": [
+    {
+     "key": "all",
+     "label": "All",
+     "count": 0
+    },
+    {
+     "key": "overdue",
+     "label": "Overdue",
+     "count": 0
+    },
+    {
+     "key": "thisWeek",
+     "label": "This week",
+     "count": 0
+    },
+    {
+     "key": "behindPace",
+     "label": "Behind pace",
+     "count": 0
+    },
+    {
+     "key": "completed",
+     "label": "Completed",
+     "count": 0
+    }
+   ],
+   "summary": "0 of 0 complete · 0 on time",
+   "tradeOptions": [
+    "All trades"
+   ],
+   "locationOptions": [
+    "All locations"
+   ],
+   "responsibleOptions": [
+    {
+     "value": "Everyone",
+     "label": "Everyone"
+    }
+   ],
+   "responsibleValue": "Everyone",
+   "filtersActive": false,
+   "groups": [],
+   "timeline": {
+    "days": 42,
+    "startDayKey": "2026-12-17",
+    "todayAt": 7.5,
+    "weeks": [
+     "w/c 17 Dec",
+     "w/c 24 Dec",
+     "w/c 31 Dec",
+     "w/c 7 Jan",
+     "w/c 14 Jan",
+     "w/c 21 Jan"
+    ],
+    "rows": [],
+    "empty": {
+     "title": "Nothing to plot",
+     "message": "Deadlines with a due date appear here as bars."
+    }
+   },
+   "empty": {
+    "title": "No deadlines yet",
+    "message": "Deadlines assigned to you on this project will show here.",
+    "action": null,
+    "actionLabel": null
+   }
+  },
+  "byFloor": {
+   "tabs": [
+    {
+     "key": "all",
+     "label": "All",
+     "count": 5
+    },
+    {
+     "key": "overdue",
+     "label": "Overdue",
+     "count": 1
+    },
+    {
+     "key": "thisWeek",
+     "label": "This week",
+     "count": 0
+    },
+    {
+     "key": "behindPace",
+     "label": "Behind pace",
+     "count": 1
+    },
+    {
+     "key": "completed",
+     "label": "Completed",
+     "count": 1
+    }
+   ],
+   "summary": "1 of 5 complete · 1 on time · Next: Steels, Sun 20 Dec",
+   "tradeOptions": [
+    "All trades",
+    "General",
+    "Joinery"
+   ],
+   "locationOptions": [
+    "All locations",
+    "Ground Floor",
+    "Lift 2",
+    "Plant deck"
+   ],
+   "responsibleOptions": [
+    {
+     "value": "Everyone",
+     "label": "Everyone"
+    },
+    {
+     "value": "id:u-gone",
+     "label": "Gone Person"
+    },
+    {
+     "value": "id:u-olly",
+     "label": "Olly Operative"
+    }
+   ],
+   "responsibleValue": "Everyone",
+   "filtersActive": false,
+   "groups": [
+    {
+     "id": "Ground Floor",
+     "title": "Ground Floor",
+     "tone": null,
+     "showFloors": false,
+     "canCollapse": false,
+     "rows": [
+      {
+       "id": "D-3",
+       "title": "Steels",
+       "view": {
+        "status": "overdue",
+        "statusLabel": "Overdue",
+        "tone": "red",
+        "group": "overdue",
+        "tabs": [
+         "all",
+         "overdue"
+        ],
+        "daysRemaining": -4,
+        "dueText": "4 days overdue",
+        "pill": "+4d",
+        "progressPercent": 0,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": "red",
+       "done": false,
+       "critical": true,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "dayText": "Sun 20 Dec 2026",
+       "movedText": null,
+       "blockedReason": "Crane not booked",
+       "initials": []
+      },
+      {
+       "id": "D-5",
+       "title": "Far off",
+       "view": {
+        "status": "onTrack",
+        "statusLabel": "On track",
+        "tone": "primary",
+        "group": "later",
+        "tabs": [
+         "all"
+        ],
+        "daysRemaining": 159,
+        "dueText": "Due in 159 days",
+        "pill": "159d",
+        "progressPercent": 0,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": null,
+       "done": false,
+       "critical": false,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "dayText": "Tue 1 Jun 2027",
+       "movedText": null,
+       "blockedReason": null,
+       "initials": []
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "view": {
+        "status": "onTrack",
+        "statusLabel": "On track",
+        "tone": "primary",
+        "group": "later",
+        "tabs": [
+         "all"
+        ],
+        "daysRemaining": null,
+        "dueText": "No due date",
+        "pill": "—",
+        "progressPercent": 0,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": null,
+       "done": false,
+       "critical": false,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": null,
+       "dayText": "",
+       "movedText": null,
+       "blockedReason": null,
+       "initials": []
+      },
+      {
+       "id": "D-4",
+       "title": "Strip out",
+       "view": {
+        "status": "met",
+        "statusLabel": "Met on time",
+        "tone": "green",
+        "group": "completed",
+        "tabs": [
+         "all",
+         "completed"
+        ],
+        "daysRemaining": -14,
+        "dueText": "Met on time",
+        "pill": "Done",
+        "progressPercent": 100,
+        "expectedPercent": null,
+        "paceText": null
+       },
+       "edge": null,
+       "done": true,
+       "critical": false,
+       "floors": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "dayText": "Wed 9 Dec",
+       "movedText": null,
+       "blockedReason": null,
+       "initials": []
+      }
+     ]
+    },
+    {
+     "id": "Multiple floors",
+     "title": "Multiple floors",
+     "tone": null,
+     "showFloors": true,
+     "canCollapse": false,
+     "rows": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "view": {
+        "status": "behindPace",
+        "statusLabel": "Behind pace",
+        "tone": "amber",
+        "group": "later",
+        "tabs": [
+         "all",
+         "behindPace"
+        ],
+        "daysRemaining": 15,
+        "dueText": "Due in 15 days",
+        "pill": "15d",
+        "progressPercent": 50,
+        "expectedPercent": 61,
+        "paceText": "50% · expected 61%"
+       },
+       "edge": "amber",
+       "done": false,
+       "critical": false,
+       "floors": [
+        "Ground Floor",
+        "Plant deck",
+        "Lift 2"
+       ],
+       "trade": "Joinery",
+       "dayText": "Fri 8 Jan 2027",
+       "movedText": "Moved 3 days from 5 Jan",
+       "blockedReason": null,
+       "initials": [
+        "OO",
+        "GP"
+       ]
+      }
+     ]
+    }
+   ],
+   "timeline": {
+    "days": 42,
+    "startDayKey": "2026-12-17",
+    "todayAt": 7.5,
+    "weeks": [
+     "w/c 17 Dec",
+     "w/c 24 Dec",
+     "w/c 31 Dec",
+     "w/c 7 Jan",
+     "w/c 14 Jan",
+     "w/c 21 Jan"
+    ],
+    "rows": [
+     {
+      "id": "D-1",
+      "title": "First fix",
+      "view": {
+       "status": "behindPace",
+       "statusLabel": "Behind pace",
+       "tone": "amber",
+       "group": "later",
+       "tabs": [
+        "all",
+        "behindPace"
+       ],
+       "daysRemaining": 15,
+       "dueText": "Due in 15 days",
+       "pill": "15d",
+       "progressPercent": 50,
+       "expectedPercent": 61,
+       "paceText": "50% · expected 61%"
+      },
+      "critical": false,
+      "whenText": "Fri 8 Jan",
+      "dueDayText": "Fri 8 Jan",
+      "bar": {
+       "from": 0,
+       "days": 23
+      },
+      "dueAt": 22.5
+     },
+     {
+      "id": "D-4",
+      "title": "Strip out",
+      "view": {
+       "status": "met",
+       "statusLabel": "Met on time",
+       "tone": "green",
+       "group": "completed",
+       "tabs": [
+        "all",
+        "completed"
+       ],
+       "daysRemaining": -14,
+       "dueText": "Met on time",
+       "pill": "Done",
+       "progressPercent": 100,
+       "expectedPercent": null,
+       "paceText": null
+      },
+      "critical": false,
+      "whenText": "Met on time",
+      "dueDayText": "Thu 10 Dec",
+      "bar": null,
+      "dueAt": null
+     },
+     {
+      "id": "D-3",
+      "title": "Steels",
+      "view": {
+       "status": "overdue",
+       "statusLabel": "Overdue",
+       "tone": "red",
+       "group": "overdue",
+       "tabs": [
+        "all",
+        "overdue"
+       ],
+       "daysRemaining": -4,
+       "dueText": "4 days overdue",
+       "pill": "+4d",
+       "progressPercent": 0,
+       "expectedPercent": null,
+       "paceText": null
+      },
+      "critical": true,
+      "whenText": "4 days overdue",
+      "dueDayText": "Sun 20 Dec",
+      "bar": {
+       "from": 3,
+       "days": 1
+      },
+      "dueAt": 3.5
+     },
+     {
+      "id": "D-5",
+      "title": "Far off",
+      "view": {
+       "status": "onTrack",
+       "statusLabel": "On track",
+       "tone": "primary",
+       "group": "later",
+       "tabs": [
+        "all"
+       ],
+       "daysRemaining": 159,
+       "dueText": "Due in 159 days",
+       "pill": "159d",
+       "progressPercent": 0,
+       "expectedPercent": null,
+       "paceText": null
+      },
+      "critical": false,
+      "whenText": "Tue 1 Jun",
+      "dueDayText": "Tue 1 Jun",
+      "bar": null,
+      "dueAt": null
+     }
+    ],
+    "empty": null
+   },
+   "empty": null
+  }
+ },
+ "calls": [
+  {
+   "function": "dayKeyInOrganizationZone",
+   "args": [
+    "2026-12-24T09:00:00.123Z",
+    "Europe/London"
+   ],
+   "answer": "2026-12-24"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2026-12-24",
+    true
+   ],
+   "answer": "Thu 24 Dec 2026"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2026-12-24",
+    false
+   ],
+   "answer": "Thu 24 Dec"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-08",
+    true
+   ],
+   "answer": "Fri 8 Jan 2027"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-08",
+    false
+   ],
+   "answer": "Fri 8 Jan"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2026-12-01",
+    true
+   ],
+   "answer": "Tue 1 Dec 2026"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2026-12-01",
+    false
+   ],
+   "answer": "Tue 1 Dec"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-15",
+    true
+   ],
+   "answer": "Fri 15 Jan 2027"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-15",
+    false
+   ],
+   "answer": "Fri 15 Jan"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-04",
+    true
+   ],
+   "answer": "Mon 4 Jan 2027"
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-04",
+    false
+   ],
+   "answer": "Mon 4 Jan"
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-08",
+    "Europe/London"
+   ],
+   "answer": 1799366400000
+  },
+  {
+   "function": "deadlineMovedNote",
+   "args": [
+    1799366400000,
+    1799366400000,
+    "Europe/London"
+   ],
+   "answer": ""
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": 1799971200000
+  },
+  {
+   "function": "deadlineMovedNote",
+   "args": [
+    1799366400000,
+    1799971200000,
+    "Europe/London"
+   ],
+   "answer": "Moved 7 days from 8 Jan"
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-04",
+    "Europe/London"
+   ],
+   "answer": 1799020800000
+  },
+  {
+   "function": "deadlineMovedNote",
+   "args": [
+    1799366400000,
+    1799020800000,
+    "Europe/London"
+   ],
+   "answer": "Brought forward 4 days from 8 Jan"
+  },
+  {
+   "function": "organizationWeekDayKeys",
+   "args": [
+    "2027-01-08",
+    "Europe/London"
+   ],
+   "answer": {
+    "startDayKey": "2027-01-04",
+    "endDayKey": "2027-01-10",
+    "dayKeys": [
+     "2027-01-04",
+     "2027-01-05",
+     "2027-01-06",
+     "2027-01-07",
+     "2027-01-08",
+     "2027-01-09",
+     "2027-01-10"
+    ]
+   }
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-04",
+    false
+   ],
+   "answer": "Mon 4 Jan"
+  },
+  {
+   "function": "organizationWeekDayKeys",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": {
+    "startDayKey": "2027-01-11",
+    "endDayKey": "2027-01-17",
+    "dayKeys": [
+     "2027-01-11",
+     "2027-01-12",
+     "2027-01-13",
+     "2027-01-14",
+     "2027-01-15",
+     "2027-01-16",
+     "2027-01-17"
+    ]
+   }
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-11",
+    false
+   ],
+   "answer": "Mon 11 Jan"
+  },
+  {
+   "function": "organizationWeekDayKeys",
+   "args": [
+    "2027-01-04",
+    "Europe/London"
+   ],
+   "answer": {
+    "startDayKey": "2027-01-04",
+    "endDayKey": "2027-01-10",
+    "dayKeys": [
+     "2027-01-04",
+     "2027-01-05",
+     "2027-01-06",
+     "2027-01-07",
+     "2027-01-08",
+     "2027-01-09",
+     "2027-01-10"
+    ]
+   }
+  },
+  {
+   "function": "deadlineDayText",
+   "args": [
+    "2027-01-04",
+    false
+   ],
+   "answer": "Mon 4 Jan"
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": 1799971200000
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-04",
+    "Europe/London"
+   ],
+   "answer": 1799020800000
+  },
+  {
+   "function": "deadlineMovedNote",
+   "args": [
+    1799971200000,
+    1799020800000,
+    "Europe/London"
+   ],
+   "answer": "Brought forward 11 days from 15 Jan"
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": 1799971200000
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2027-01-15",
+    "Europe/London"
+   ],
+   "answer": 1799971200000
+  },
+  {
+   "function": "deadlineMovedNote",
+   "args": [
+    1799971200000,
+    1799971200000,
+    "Europe/London"
+   ],
+   "answer": ""
+  },
+  {
+   "function": "deadlineDisplay",
+   "args": [
+    {
+     "status": "notStarted",
+     "progress": 0,
+     "due": null,
+     "start": null,
+     "createdAt": null,
+     "completedAt": null,
+     "title": "Undated"
+    },
+    1798102800123,
+    "Europe/London"
+   ],
+   "answer": {
+    "status": "onTrack",
+    "statusLabel": "On track",
+    "tone": "primary",
+    "group": "later",
+    "tabs": [
+     "all"
+    ],
+    "daysRemaining": null,
+    "dueText": "No due date",
+    "pill": "—",
+    "progressPercent": 0,
+    "expectedPercent": null,
+    "paceText": null
+   }
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Materials",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Preceding trade",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Access",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Weather",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Labour",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Client change",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Design change",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Inspection",
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "deadlineRescheduleReasonError",
+   "args": [
+    "Other",
+    ""
+   ],
+   "answer": "Add a note to say why."
+  },
+  {
+   "function": "DEADLINE_RESCHEDULE_REASONS",
+   "args": [],
+   "answer": [
+    "Materials",
+    "Preceding trade",
+    "Access",
+    "Weather",
+    "Labour",
+    "Client change",
+    "Design change",
+    "Inspection",
+    "Other"
+   ]
+  }
+ ]
+}

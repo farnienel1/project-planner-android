@@ -93,16 +93,7 @@
 
     <!-- Deadlines (DLScreens) -->
     <string name="deadlines_title">Deadlines</string>
-    <string name="deadlines_loading">Loading deadlines…</string>
     <string name="deadlines_pick_job">Open a project or small work to see its deadlines.</string>
-    <string name="deadlines_empty_all">No deadlines yet</string>
-    <string name="deadlines_empty_all_body_project">Add the key dates for this project — first fix, sign-offs, handovers — and they will show here in order of urgency.</string>
-    <string name="deadlines_empty_all_body_small_work">Add the key dates for this small work — first fix, sign-offs, handovers — and they will show here in order of urgency.</string>
-    <string name="deadlines_empty_overdue">Nothing overdue</string>
-    <string name="deadlines_empty_behind">Everything on pace</string>
-    <string name="deadlines_empty_week">Nothing due this week</string>
-    <string name="deadlines_empty_completed">Nothing completed yet</string>
-    <string name="deadlines_empty_other_body">Nothing matches this filter right now. Switch back to All to see the full programme.</string>
     <string name="deadline_title">Deadline</string>
     <string name="deadline_progress_caps">PROGRESS</string>
     <string name="deadline_pace">%1$s: %2$s by today.</string>
@@ -118,7 +109,6 @@
     <string name="deadline_unassigned">Unassigned</string>
     <string name="deadline_none">None</string>
     <string name="deadline_scope">Scope</string>
-    <string name="deadline_critical">On the critical path</string>
     <string name="deadline_not_found">This deadline is no longer available.</string>
     <!-- iOS DLDeadlineDetailScreen.attachmentCard -->
     <string name="deadline_attached_caps">ATTACHED</string>

@@ -141,6 +141,10 @@ private fun LazyListScope.rulesMissing(c: OvertimePageActions) {
 }
 
 private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions) {
+    if (page.payFailed) {
+        item { Note(stringResource(R.string.pay_own_details_failed), "overtime.lines.payFailed") }
+        return
+    }
     if (page.visible && (ui.rulesMissing || ui.view == null || ui.labels == null)) {
         if (ui.rulesMissing) rulesMissing(c) else item { LoadingRow("overtime.lines") }
         return

@@ -1,0 +1,364 @@
+package us.projectplanner.android.ui.deadlines
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.R
+import us.projectplanner.android.data.DeadlineSave
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.OnNavyCircleButton
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.materials.SearchField
+
+// New / Edit deadline and Reschedule (parity A43): iOS `DLEditDeadlineScreen` and `DLRescheduleSheet`, each a page over the
+// deadlines. The refusals and the reasons are the rulebook's words; the rest the iPhone's.
+
+/** What Save waits for, in words; null when it can be saved. */
+@Composable
+private fun DeadlineSave.words(): String = when (this) {
+    is DeadlineSave.Refused -> message
+    is DeadlineSave.OnlineOnly -> message
+    DeadlineSave.NotAllowed -> stringResource(R.string.deadline_not_allowed)
+    is DeadlineSave.Failed -> stringResource(R.string.deadline_not_saved)
+    is DeadlineSave.Unconfirmed -> stringResource(if (newer == null) R.string.deadline_not_confirmed else R.string.server_wait_not_confirmed)
+    else -> stringResource(R.string.engine_failed)
+}
+
+/** The page with its button held at the foot (iOS `HSBottomBar`), above the keyboard. */
+@Composable
+private fun DeadlinePage(title: String, subtitle: String, tag: String, busy: Boolean, onClose: () -> Unit, bar: @Composable ColumnScope.() -> Unit, body: LazyListScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
+        Box(Modifier.weight(1f)) {
+            PPPage(
+                title = title, tag = tag, onBack = null, subtitle = subtitle.takeIf { it.isNotBlank() }, roundedTitle = true,
+                leading = { OnNavyCircleButton(36.dp, "$tag.close", { if (!busy) onClose() }, stringResource(R.string.deadline_form_close), Icons.Rounded.Close) },
+                body = body,
+            )
+        }
+        DeadlineBottomBar(content = bar)
+    }
+}
+
+/** The bar at the foot of a deadline page. */
+@Composable
+internal fun DeadlineBottomBar(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().background(PPInk.Card)) {
+        Box(Modifier.fillMaxWidth().background(PPInk.Line).padding(top = 1.dp))
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    }
+}
+
+@Composable
+private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: () -> Unit, onClick: () -> Unit) {
+    val stop = overtaken ?: hold
+    stop?.let { Text(it.words(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("$tag.hold")) }
+    // Somebody else saved it since: opened again on what is stored now.
+    if (overtaken != null) TextButton(onClick = onRefresh, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("$tag.refresh")) { Text(stringResource(R.string.home_refresh), fontWeight = FontWeight.SemiBold) }
+    Button(onClick = onClick, enabled = stop == null && !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+        Text(if (busy) stringResource(R.string.deadline_form_saving) else text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
+}
+
+// MARK: - New / Edit
+
+private enum class PickingDay { Start, Due }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DeadlineFormContent(ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onRefresh: () -> Unit, onSave: () -> Unit) {
+    val f = ui.fields
+    var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    DeadlinePage(
+        title = stringResource(if (ui.opened == null) R.string.deadline_form_new else R.string.deadline_form_edit),
+        subtitle = ui.job.name, tag = "deadlineForm", busy = ui.busy, onClose = onClose,
+        bar = { SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, ui.overtaken, ui.busy, "deadlineForm.save", onRefresh, onSave) },
+    ) {
+        item { GroupTitle(stringResource(R.string.deadline_form_what)) }
+        item {
+            PPCard {
+                Field(f.title, stringResource(R.string.deadline_form_title_hint), "deadlineForm.name") { onChange(f.copy(title = it)) }
+                Field(f.detail, stringResource(R.string.deadline_form_detail_hint), "deadlineForm.detail", lines = 2) { onChange(f.copy(detail = it)) }
+            }
+        }
+        item { GroupTitle(stringResource(R.string.deadline_form_where)) }
+        item {
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PickChip(stringResource(R.string.deadline_form_custom), f.customFloor, "deadlineForm.floor.custom") { onChange(f.copy(customFloor = !f.customFloor)) }
+                DEADLINE_FLOORS.forEach { floor ->
+                    PickChip(floor, floor in f.floors, "deadlineForm.floor.$floor") { onChange(f.copy(floors = if (floor in f.floors) f.floors - floor else f.floors + floor)) }
+                }
+            }
+        }
+        if (f.customFloor) item {
+            PPCard { Field(f.customFloors, stringResource(R.string.deadline_form_custom_hint), "deadlineForm.customFloors") { onChange(f.copy(customFloors = it)) } }
+        }
+        item { GroupTitle(stringResource(R.string.deadline_form_when)) }
+        item {
+            PPCard {
+                ToggleLine(stringResource(R.string.deadline_form_has_start), stringResource(R.string.deadline_form_has_start_why), f.hasStart, "deadlineForm.hasStart", onStart)
+                if (f.hasStart) {
+                    RowDivider(start = 14.dp)
+                    DayLine(stringResource(R.string.deadline_form_starts), ui.startText, "deadlineForm.start") { picking = PickingDay.Start }
+                }
+                RowDivider(start = 14.dp)
+                DayLine(stringResource(R.string.deadline_form_due), ui.dueText, "deadlineForm.due") { picking = PickingDay.Due }
+            }
+        }
+        item { GroupTitle(stringResource(R.string.deadline_form_who)) }
+        item {
+            if (ui.people.isEmpty()) {
+                PPCard { Text(stringResource(R.string.deadline_form_no_people), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("deadlineForm.noPeople")) }
+            } else Column {
+                SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople") { search = it }
+                val shown = ui.people.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
+                if (shown.isNotEmpty()) PPCard(tag = "deadlineForm.people") {
+                    shown.forEachIndexed { index, person ->
+                        if (index > 0) RowDivider(start = 48.dp)
+                        val on = person.id in f.people
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onChange(f.copy(people = if (on) f.people - person.id else f.people + person.id)) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.person.${person.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null, tint = if (on) PPInk.Blue else PPInk.Ink3, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                                if (person.line.isNotEmpty()) Text(person.line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item { PPCard { TradeLine(f.trade.orEmpty(), ui.trades) { onChange(f.copy(trade = it)) } } }
+        item { GroupTitle(stringResource(R.string.deadline_form_flags)) }
+        item {
+            PPCard {
+                ToggleLine(stringResource(R.string.deadline_form_critical), stringResource(R.string.deadline_form_critical_why), f.critical, "deadlineForm.critical") { onChange(f.copy(critical = it)) }
+                RowDivider(start = 14.dp)
+                ToggleLine(stringResource(R.string.deadline_form_remind), stringResource(R.string.deadline_form_remind_why), f.reminder, "deadlineForm.reminder") { onChange(f.copy(reminder = it)) }
+            }
+        }
+    }
+    picking?.let { day ->
+        DayPicker(if (day == PickingDay.Start) f.startDayKey else f.dueDayKey, "deadlineForm.day", onDismiss = { picking = null }) {
+            picking = null
+            onChange(if (day == PickingDay.Start) f.copy(startDayKey = it) else f.copy(dueDayKey = it))
+        }
+    }
+}
+
+@Composable
+private fun DayPicker(key: String?, tag: String, onDismiss: () -> Unit, onPicked: (String) -> Unit) = OrganizationDayPickerDialog(
+    initialKey = key, okText = stringResource(R.string.deadline_form_ok), cancelText = stringResource(R.string.deadline_form_cancel),
+    onDismiss = onDismiss, onPicked = onPicked, okTag = "$tag.ok", cancelTag = "$tag.cancel", tag = "$tag.picker",
+)
+
+@Composable
+private fun DayLine(label: String, day: String, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+            Text(day.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (day.isEmpty()) PPInk.Ink2 else PPInk.Ink, modifier = Modifier.testTag("$tag.value"))
+        }
+    }
+}
+
+@Composable
+private fun ToggleLine(title: String, why: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(why, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = on, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun TradeLine(trade: String, trades: List<String>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = true }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.trade"), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.deadline_form_trade), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+                Text(trade, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("deadlineForm.trade.value"))
+            }
+            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = PPInk.Ink3)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            trades.forEach { name ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = { open = false; onPick(name) },
+                    trailingIcon = { if (name == trade) Icon(Icons.Rounded.Check, contentDescription = null) },
+                    modifier = Modifier.testTag("deadlineForm.trade.$name"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Field(value: String, hint: String, tag: String, lines: Int = 1, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, placeholder = { Text(hint) }, singleLine = lines == 1, minLines = lines,
+        shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+    )
+}
+
+/** A chip to pick (iOS `locationChip`, the reason chips and the progress steps). */
+@Composable
+internal fun PickChip(text: String, on: Boolean, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val style = MaterialTheme.typography.labelLarge
+    Text(
+        text, style = style, autoSize = WholeWordsAutoSize(style.fontSize, minScale = 0.8f, lines = 2), fontWeight = FontWeight.SemiBold,
+        color = if (on) Color.White else PPInk.Ink2,
+        modifier = Modifier.clip(CircleShape).background(if (on) PPInk.BrandFill else PPInk.Card).border(0.5.dp, if (on) PPInk.BrandFill else PPInk.Line, CircleShape)
+            .toggleable(on, enabled = enabled, role = Role.Checkbox) { onClick() }.padding(horizontal = 14.dp, vertical = 9.dp).testTag(tag),
+    )
+}
+
+// MARK: - Reschedule
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> Unit, onDay: (String) -> Unit, onReason: (String) -> Unit, onNote: (String) -> Unit, onRefresh: () -> Unit, onConfirm: () -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val moving = if (ui.movedNote.isEmpty()) PPInk.Ink else if (ui.later) PPInk.RedText else PPInk.GreenText
+    DeadlinePage(
+        title = stringResource(R.string.deadline_reschedule), subtitle = ui.title, tag = "deadlineMove", busy = ui.busy, onClose = onClose,
+        bar = { SaveButton(stringResource(R.string.deadline_move_confirm), ui.hold, ui.overtaken, ui.busy, "deadlineMove.confirm", onRefresh, onConfirm) },
+    ) {
+        item {
+            PPCard(modifier = Modifier.padding(top = 12.dp), onClick = { picking = true }, tag = "deadlineMove.day") {
+                FlowRow(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    DayBlock(stringResource(R.string.deadline_move_currently), ui.currentText, ui.currentWeek, PPInk.Ink2, "deadlineMove.from")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
+                    DayBlock(stringResource(R.string.deadline_move_to), ui.dayText.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, ui.dayWeek, moving, "deadlineMove.to")
+                }
+                RowDivider(start = 0.dp)
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.deadline_move_pick), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
+                }
+            }
+        }
+        if (ui.movedNote.isNotEmpty()) item {
+            Text(ui.movedNote, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = moving, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deadlineMove.note"))
+        }
+        item { GroupTitle(stringResource(R.string.deadline_move_reason)) }
+        item {
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ui.reasons.forEach { reason -> PickChip(reason, reason == ui.reason, "deadlineMove.reason.$reason") { onReason(reason) } }
+            }
+        }
+        item {
+            PPCard(modifier = Modifier.padding(top = 8.dp)) {
+                Field(ui.note, stringResource(if (ui.noteRequired) R.string.deadline_move_note else R.string.deadline_move_detail), "deadlineMove.detail", lines = 2, onChange = onNote)
+            }
+        }
+    }
+    if (picking) DayPicker(ui.dayKey, "deadlineMove.day", onDismiss = { picking = false }) { picking = false; onDay(it) }
+}
+
+@Composable
+private fun DayBlock(label: String, day: String, week: String, colour: Color, tag: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+        Text(day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colour, modifier = Modifier.testTag(tag))
+        if (week.isNotEmpty()) Text(stringResource(R.string.deadline_move_week, week), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.week"))
+    }
+}
+
+// MARK: - What went wrong
+
+/** iOS alert "Deadlines". Without a rulebook answer: "Couldn't load the rules — try again", which tries again. */
+@Composable
+internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+    val message = when (alert) {
+        is DeadlineAlert.Words -> alert.message
+        DeadlineAlert.NotAllowed -> stringResource(R.string.deadline_not_allowed)
+        DeadlineAlert.NotSaved -> stringResource(R.string.deadline_not_saved)
+        DeadlineAlert.NotConfirmed -> stringResource(R.string.deadline_not_confirmed)
+        DeadlineAlert.Overtaken -> stringResource(R.string.server_wait_not_confirmed)
+        is DeadlineAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.deadline_alert_title)) },
+        text = { Text(message, modifier = Modifier.testTag("deadline.alert.message")) },
+        confirmButton = {
+            if (alert is DeadlineAlert.RulesUnavailable) TextButton(onClick = onRetry, modifier = Modifier.testTag("deadline.alert.retry")) { Text(stringResource(R.string.try_again)) }
+            else TextButton(onClick = onDismiss, modifier = Modifier.testTag("deadline.alert.ok")) { Text(stringResource(R.string.deadline_form_ok)) }
+        },
+        dismissButton = if (alert is DeadlineAlert.RulesUnavailable) ({ TextButton(onClick = onDismiss) { Text(stringResource(R.string.deadline_form_cancel)) } }) else null,
+    )
+}

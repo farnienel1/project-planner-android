@@ -7,6 +7,10 @@
     <string name="pay_current_payment_run">CURRENT PAYMENT RUN</string>
     <string name="pay_unavailable_title">Timesheets unavailable</string>
     <string name="pay_unavailable_body">No timesheet section is available for this account.</string>
+    <!-- The person's private pay type could not be read (iPhone `PrivatePayOverlayReadiness`). -->
+    <string name="pay_details_unavailable_title">Pay details unavailable</string>
+    <string name="pay_own_details_failed">Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.</string>
+    <string name="pay_person_details_failed">Pay details for %1$s could not be loaded, so their pay cannot be worked out. Check your connection and try again.</string>
     <string name="pay_disabled_title">Timesheets follow employment type</string>
     <string name="pay_disabled_body">My Timesheets is for self-employed pay. PAYE accounts keep the current pay run until it is paid, then schedule hours no longer fill the next timesheet. Switch the person back to self-employed if they need timesheets again.</string>
     <string name="pay_my_timesheets">My Timesheets</string>
@@ -17,8 +21,8 @@
     <string name="pay_overtime_team">Your team\'s overtime, expenses and price work</string>
     <string name="pay_user_timesheets">User Timesheets</string>
     <string name="pay_operative_timesheets">Operative Timesheets</string>
-    <string name="pay_user_timesheets_subtitle_admin">Review company timesheets and change amounts</string>
-    <string name="pay_user_timesheets_subtitle_manager">Review your team\'s sheets and change amounts</string>
+    <string name="pay_user_timesheets_subtitle_admin">Review and export company timesheets</string>
+    <string name="pay_user_timesheets_subtitle_manager">Review and export your team\'s sheets</string>
     <string name="pay_new_count" tools:ignore="PluralsCandidate">%1$d new</string>
     <string name="pay_awaiting_sign_off">Awaiting sign-off</string>
     <string name="pay_signed_off">Signed off</string>
@@ -29,7 +33,7 @@
     <string name="pay_current_pay_run_period">Current pay run period</string>
     <string name="pay_pending_manager_signature">Pending manager signature</string>
     <string name="pay_past_timesheets">Past timesheets</string>
-    <string name="pay_current_period_detail">Review bookings, add extras, and sign your timesheet.</string>
+    <string name="pay_current_period_detail">Review your bookings and sign your timesheet. Add extras on the iPhone or web app before you sign.</string>
     <string name="pay_pending_timesheets">Pending timesheets</string>
     <string name="pay_timesheet_pending_manager_signature">Timesheet pending manager signature</string>
     <string name="pay_you_signed_waiting">You signed — waiting for your line manager to counter-sign.</string>
@@ -38,9 +42,9 @@
     <string name="pay_no_past_timesheets">No past timesheets yet.</string>
 
     <!-- User / Operative Timesheets -->
-    <string name="pay_help_awaiting">Operative signed — yellow pending clock until you counter-sign.</string>
-    <string name="pay_help_signed">Counter-signed and ready to export on the iPhone app or the website. Once exported a timesheet never changes; a correction is made as a revision.</string>
-    <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …); earlier versions are listed under the latest.</string>
+    <string name="pay_help_awaiting">Signed by the operative and waiting for the line manager, who signs on the iPhone or web app.</string>
+    <string name="pay_help_signed">Counter-signed and ready. Email and export sends timesheet PDFs to your email for filing. Once exported a timesheet never changes; a correction is made as a revision.</string>
+    <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …).</string>
     <string name="pay_empty_awaiting_title">No timesheets awaiting sign-off</string>
     <string name="pay_empty_awaiting_body">When someone signs a timesheet that needs your counter-signature, it appears here.</string>
     <string name="pay_empty_signed">No timesheets are signed off and waiting to be exported.</string>
@@ -102,8 +106,7 @@
     <string name="pay_review_manager_signature">Manager signature</string>
     <string name="pay_review_operative_signature_image">Operative signature</string>
     <string name="pay_review_pending_lines">Approve, decline or edit every expense and price-work line before signing off.</string>
-    <string name="pay_review_sign_off">Sign off &amp; finalise</string>
-    <string name="pay_review_sign_off_not_ready">Signing off is not on Android yet: it needs the week\'s hours, which Android cannot work out yet. Sign off from the iPhone or the web app.</string>
+    <string name="pay_review_sign_off_not_ready">Signing off is not on Android yet. Sign off from the iPhone or the web app.</string>
     <string name="pay_review_signed_off">Signed off</string>
     <string name="pay_review_signed_off_note">Signed off. Once exported it never changes; a later correction is made as a revision.</string>
     <string name="pay_review_exported_note">Exported timesheets never change. A correction is made as a revision (REV 1, REV 2 …), signed again by the person and you.</string>

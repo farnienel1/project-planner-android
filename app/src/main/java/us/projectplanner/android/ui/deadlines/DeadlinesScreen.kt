@@ -1,16 +1,19 @@
 package us.projectplanner.android.ui.deadlines
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -18,30 +21,38 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.EventBusy
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ViewTimeline
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.filereport.FileReportDialog
@@ -57,28 +68,39 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
-import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.session.SessionDataViewModel
-
-/** `deadlineDisplay.tone` as colours: red, amber, primary (brand), green, grey. Display only. */
-private fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
-    "red" -> PPInk.Red to PPInk.RedTint
-    "amber" -> PPInk.Amber to PPInk.AmberTint
-    "green" -> PPInk.Green to PPInk.GreenTint
-    "primary" -> PPColor.Brand to PPInk.BlueTint
-    else -> PPInk.Slate to PPInk.SlateTint
-}
 
 private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) {
     DeadlinesUi.Loading -> PageState.Loading
     DeadlinesUi.RulesUnavailable, DeadlinesUi.NotFound -> PageState.RulesUnavailable
     is DeadlinesUi.Ready -> PageState.Ready(this, offline)
+}
+
+/** [c]'s form, Reschedule page and alert over the page they were opened from; [page] is drawn when neither is open. */
+@Composable
+private fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -> Unit) {
+    val form = c?.form?.collectAsStateWithLifecycle()?.value
+    val move = c?.reschedule?.collectAsStateWithLifecycle()?.value
+    val alert = c?.alert?.collectAsStateWithLifecycle()?.value
+    when {
+        c != null && form != null -> {
+            BackHandler(onBack = c::closeForm)
+            DeadlineFormContent(form, c::closeForm, c::change, c::toggleStart, c::refreshForm, c::saveForm)
+        }
+        c != null && move != null -> {
+            BackHandler(onBack = c::closeReschedule)
+            DeadlineRescheduleContent(move, c::closeReschedule, c::pickDay, c::pickReason, c::changeNote, c::refreshReschedule, c::confirmReschedule)
+        }
+        else -> page()
+    }
+    if (c != null && alert != null) DeadlineAlertDialog(alert, c::dismissAlert, c::retryAlert)
 }
 
 @Composable
@@ -93,24 +115,49 @@ fun DeadlinesScreen(
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    DeadlinesContent(ui, onBack, viewModel::choose, onOpen)
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    DeadlineEditHost(controller) { DeadlinesContent(ui, onBack, viewModel::choose, onOpen, onAdd = { controller?.openNew() }) }
 }
 
+/**
+ * A job's Deadlines (iOS `DLDeadlinesScreen`): the summary and tabs, the search, Filter and grouping, then the sections or
+ * the six week view. All of it is `deadlineList`'s answer to what the person chose.
+ */
 @Composable
-internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onTab: (String) -> Unit, onOpen: (String) -> Unit) {
+internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (DeadlineListChoices) -> Unit, onOpen: (String) -> Unit, onAdd: () -> Unit = {}) {
     val ready = ui as? DeadlinesUi.Ready
+    var timeline by rememberSaveable { mutableStateOf(false) }
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    var closed by rememberSaveable { mutableStateOf(false) }
+    // What is typed shows at once; the list follows when the rulebook has answered.
+    var search by rememberSaveable { mutableStateOf("") }
+    val choose: (DeadlineListChoices) -> Unit = { next -> search = next.search; onChoose(next) }
     PPPage(
         title = stringResource(R.string.deadlines_title),
         tag = "deadlines",
         roundedTitle = true,
         onBack = onBack,
         subtitle = ready?.subtitle?.takeIf { it.isNotBlank() },
+        actions = {
+            if (ready != null) {
+                OnNavyCircleButton(
+                    36.dp, "deadlines.mode", { timeline = !timeline }, stringResource(if (timeline) R.string.deadlines_show_list else R.string.deadlines_show_timeline),
+                    if (timeline) Icons.AutoMirrored.Rounded.List else Icons.Rounded.ViewTimeline, 20.dp,
+                )
+                if (ready.canManage) {
+                    Spacer(Modifier.width(8.dp))
+                    OnNavyCircleButton(36.dp, "deadlines.add", onAdd, ready.words["addDeadline"].orEmpty(), Icons.Rounded.Add, 22.dp)
+                }
+            }
+        },
         header = {
             if (ready != null) {
-                Text(ready.summary, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 8.dp).testTag("deadlines.summary"))
+                val list = ready.list
+                val tab = list.filters.choices.tab ?: list.tabs.firstOrNull()?.first
+                Text(list.summary, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 8.dp).testTag("deadlines.summary"))
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ready.tabs.forEach { (key, label, count) ->
-                        HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), ready.tab == key, "deadlines.tab.$key") { onTab(key) }
+                    list.tabs.forEach { (key, label, count) ->
+                        HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), tab == key, "deadlines.tab.$key") { choose(list.filters.choices.copy(tab = key, search = search)) }
                     }
                 }
             }
@@ -120,97 +167,31 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onTab: (Strin
             item { EmptyCard(stringResource(R.string.deadlines_job_not_found), "deadlines.notShown") }
             return@PPPage
         }
-        stateItems(ui.pageState(), "deadlines") { list ->
-            if (list.groups.isEmpty()) {
+        stateItems(ui.pageState(), "deadlines") { shown ->
+            val list = shown.list
+            val clear = { choose(list.filters.cleared()) }
+            item(key = "toolbar") { DeadlineToolbar(list.filters, search, shown.words, choose) { filtering = true } }
+            if (timeline) {
+                item { GroupTitle(stringResource(R.string.deadlines_six_weeks)) }
+                val empty = list.timeline.empty
                 item {
-                    val title = when (list.tab) {
-                        "all" -> R.string.deadlines_empty_all
-                        "overdue" -> R.string.deadlines_empty_overdue
-                        "behindPace" -> R.string.deadlines_empty_behind
-                        "thisWeek" -> R.string.deadlines_empty_week
-                        "completed" -> R.string.deadlines_empty_completed
-                        else -> R.string.deadlines_empty_all
-                    }
-                    val body = when {
-                        list.tab != "all" -> R.string.deadlines_empty_other_body
-                        list.smallWorks -> R.string.deadlines_empty_all_body_small_work
-                        else -> R.string.deadlines_empty_all_body_project
-                    }
-                    PPCard(tag = "deadlines.empty", modifier = Modifier.padding(top = 12.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
-                            Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-                        }
-                    }
+                    if (empty != null) DeadlineEmptyCard(empty, "deadlines.timeline.empty", onAdd, clear)
+                    else DeadlineTimeline(list.timeline, shown.words, onOpen)
                 }
-            } else {
-                list.groups.forEach { (label, cards) ->
-                    item(key = "group.$label") { GroupTitle(label) }
-                    items(cards, key = { it.id }) { card -> DeadlineCard(card) { onOpen(card.id) } }
-                }
+                return@stateItems
+            }
+            list.empty?.let { empty -> item { DeadlineEmptyCard(empty, "deadlines.empty", onAdd, clear) } }
+            list.groups.forEach { group ->
+                val hidden = closed && group.canCollapse
+                item(key = "group.${group.id}") { DeadlineGroupHeader(group, hidden, shown.words) { closed = !closed } }
+                if (!hidden) items(group.cards, key = { "${group.id}.${it.id}" }) { card -> DeadlineListCard(card, group.showFloors, shown.words, shown.canManage) { onOpen(card.id) } }
             }
         }
     }
+    if (filtering && ready != null) DeadlineFilterSheet(ready.list.filters, ready.words, choose) { filtering = false }
 }
 
-@Composable
-private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
-    val (ink, tint) = toneColour(card.tone)
-    StripeCard(ink, tag = "deadlines.row.${card.id}", onClick = onClick) {
-        // iOS `DLDeadlineCard` row 1: the moved chip (`DLMetaChip`, slate) when `movedNote` is not empty.
-        if (card.movedNote.isNotEmpty()) {
-            Row(
-                Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp)).background(PPInk.SlateTint).padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.EventBusy, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    card.movedNote,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PPInk.Ink2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("deadlines.row.${card.id}.moved"),
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Text(card.pill, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(ink), modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(tint).padding(horizontal = 8.dp, vertical = 3.dp))
-        }
-        Text(
-            listOf(card.dueText, card.dueDay).filter(String::isNotBlank).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = PPInk.textFor(ink),
-            modifier = Modifier.padding(top = 4.dp).testTag("deadlines.row.${card.id}.due"),
-        )
-        listOfNotNull(card.location, card.trade).joinToString(" · ").takeIf { it.isNotBlank() }?.let {
-            // iOS `DLMetaChip` is one line (`lineLimit(1)`, DLComponents.swift:83). iOS draws a chip each for place and
-            // trade at full width (`fixedSize()`, :88); Android one line with "…": a follow-up, as listed in #191.
-            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp).testTag("deadlines.row.${card.id}.place"))
-        }
-        ProgressBar(card.progressPercent, ink, Modifier.padding(top = 10.dp))
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(card.statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), modifier = Modifier.testTag("deadlines.row.${card.id}.status"))
-            Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-        }
-        if (card.critical) Text(stringResource(R.string.deadline_critical), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.RedText, modifier = Modifier.padding(top = 4.dp))
-    }
-}
-
-@Composable
-private fun ProgressBar(percent: Int, colour: Color, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(PPInk.Line)) {
-        Box(Modifier.fillMaxWidth(percent.coerceIn(0, 100) / 100f).height(6.dp).clip(CircleShape).background(colour))
-    }
-}
-
-// MARK: - One deadline (iOS detail sheet), read only
+// MARK: - One deadline (iOS `DLDeadlineDetailSheet`)
 
 @Composable
 fun DeadlineDetailScreen(
@@ -221,7 +202,7 @@ fun DeadlineDetailScreen(
     kind: String,
     deadlineId: String,
     onBack: () -> Unit,
-    onOpenAudit: (auditId: String) -> Unit = {},
+    onOpenAudit: ((auditId: String) -> Unit)? = {},
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -230,13 +211,41 @@ fun DeadlineDetailScreen(
     var viewing by rememberFileViewerRequest()
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
-    CompositionLocalProvider(LocalFileReports provides reports) {
-        DeadlineDetailContent(ui, deadlineId, onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it }, onOpenAudit = onOpenAudit)
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val actions = controller?.let { c ->
+        val gate by c.gate.collectAsStateWithLifecycle()
+        val busy by c.busy.collectAsStateWithLifecycle()
+        DeadlineDetailActions(
+            gate, busy, onEdit = { c.openEdit(deadlineId) }, onReschedule = { c.openReschedule(deadlineId) },
+            onProgress = { c.progress(deadlineId, it) }, onComplete = { c.complete(deadlineId) }, onReopen = { c.reopen(deadlineId) },
+        )
+    }
+    DeadlineEditHost(controller) {
+        CompositionLocalProvider(LocalFileReports provides reports) {
+            DeadlineDetailContent(ui, deadlineId, onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it }, onOpenAudit = onOpenAudit, actions = actions)
+        }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
+/** What an admin or manager may do on a deadline's page. [gate]: null until the rulebook has said whether changes can be made now. */
+internal class DeadlineDetailActions(
+    val gate: DeadlineGate?,
+    val busy: Boolean,
+    val onEdit: () -> Unit,
+    val onReschedule: () -> Unit,
+    val onProgress: (Int) -> Unit,
+    val onComplete: () -> Unit,
+    val onReopen: () -> Unit,
+) {
+    val enabled: Boolean get() = gate != null && gate.blocked == null && !busy
+}
+
+/** The steps the iPhone's progress picker offers (`DLProgressPicker`). */
+private val PROGRESS_STEPS = listOf(0, 25, 50, 75, 100)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeadlineDetailContent(
     ui: DeadlinesUi,
@@ -244,75 +253,131 @@ internal fun DeadlineDetailContent(
     onBack: () -> Unit,
     onOpenFile: (FileViewerRequest) -> Unit = {},
     onReportFile: (FileReportTarget) -> Unit = {},
-    onOpenAudit: (auditId: String) -> Unit = {},
+    onOpenAudit: ((auditId: String) -> Unit)? = {},
+    actions: DeadlineDetailActions? = null,
 ) {
     val card = (ui as? DeadlinesUi.Ready)?.all?.firstOrNull { it.id == deadlineId }
-    PPPage(
-        title = card?.title ?: stringResource(R.string.deadline_title),
-        tag = "deadline",
-        onBack = onBack,
-        subtitle = card?.let { listOf(it.dueText, it.dueDay).filter(String::isNotBlank).joinToString(" · ") },
-        header = {
-            // iOS `DLDetailHero`: the moved note under the due line when `movedNote` is not empty.
-            card?.movedNote?.takeIf { it.isNotEmpty() }?.let { moved ->
-                Text(moved, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 6.dp).testTag("deadline.moved"))
-            }
-        },
-    ) {
-        stateItems(ui.pageState(), "deadline") {
-            if (card == null) {
-                item { EmptyCard(stringResource(R.string.deadline_not_found), "deadline.notFound") }
-                return@stateItems
-            }
-            val (ink, tint) = toneColour(card.tone)
-            item { GroupTitle(stringResource(R.string.deadline_progress_caps)) }
-            item {
-                PPCard(tag = "deadline.progress") {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink)
-                            Spacer(Modifier.weight(1f))
-                            Text(card.statusLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 10.dp, vertical = 4.dp).testTag("deadline.status"))
+    val can = actions?.takeIf { card != null && (ui as? DeadlinesUi.Ready)?.canManage == true }
+    Column(Modifier.fillMaxSize().background(PPInk.Page)) {
+        Box(Modifier.weight(1f)) {
+            PPPage(
+                title = card?.title ?: stringResource(R.string.deadline_title),
+                tag = "deadline",
+                onBack = onBack,
+                subtitle = card?.let { listOf(it.dueText, it.dueDay).filter(String::isNotBlank).joinToString(" · ") },
+                actions = {
+                    if (can != null) OnNavyCircleButton(36.dp, "deadline.edit", { if (can.enabled) can.onEdit() }, stringResource(R.string.deadline_edit), Icons.Rounded.Edit, 18.dp)
+                },
+                header = {
+                    // iOS `DLDetailHero`: the critical path flag, white on the header.
+                    if (card?.critical == true) {
+                        CriticalFlag(ui.words["criticalPath"].orEmpty(), "deadline.critical", Modifier.padding(top = 6.dp), ink = Color.White, ground = Color.White.copy(alpha = 0.22f))
+                    }
+                    // iOS `DLDetailHero`: the moved note under the due line when `movedNote` is not empty.
+                    card?.movedNote?.takeIf { it.isNotEmpty() }?.let { moved ->
+                        Text(moved, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 6.dp).testTag("deadline.moved"))
+                    }
+                },
+            ) {
+                stateItems(ui.pageState(), "deadline") {
+                    if (card == null) {
+                        item { EmptyCard(stringResource(R.string.deadline_not_found), "deadline.notFound") }
+                        return@stateItems
+                    }
+                    val (ink, tint) = toneColour(card.tone)
+                    item { GroupTitle(stringResource(R.string.deadline_progress_caps)) }
+                    item {
+                        PPCard(tag = "deadline.progress") {
+                            Column(Modifier.padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink)
+                                    Spacer(Modifier.weight(1f))
+                                    Text(card.statusLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 10.dp, vertical = 4.dp).testTag("deadline.status"))
+                                }
+                                DeadlineBar(card.progressPercent, card.expectedPercent.takeUnless { card.done }, ink, Modifier.padding(top = 10.dp))
+                                // iOS `progressCard`: the picker, and Save progress once another step is picked; neither on a completed one.
+                                if (can != null && !card.done) {
+                                    var percent by rememberSaveable(card.id, card.progressPercent) { mutableIntStateOf(card.progressPercent) }
+                                    FlowRow(Modifier.padding(top = 12.dp).testTag("deadline.progress.picker"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        PROGRESS_STEPS.forEach { step -> PickChip(stringResource(R.string.deadline_progress, step), step == percent, "deadline.progress.$step", can.enabled) { percent = step } }
+                                    }
+                                    if (percent != card.progressPercent) {
+                                        Button(onClick = { can.onProgress(percent) }, enabled = can.enabled, shape = CircleShape, modifier = Modifier.padding(top = 10.dp).fillMaxWidth().testTag("deadline.saveProgress")) {
+                                            Text(stringResource(R.string.deadline_save_progress), fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                                card.paceText?.let { pace ->
+                                    Text(
+                                        stringResource(R.string.deadline_pace, card.statusLabel, pace),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PPInk.Ink2,
+                                        modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(PPInk.AmberTint).padding(11.dp).testTag("deadline.pace"),
+                                    )
+                                }
+                            }
                         }
-                        ProgressBar(card.progressPercent, ink, Modifier.padding(top = 10.dp))
-                        card.paceText?.let { pace ->
-                            Text(
-                                stringResource(R.string.deadline_pace, card.statusLabel, pace),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PPInk.Ink2,
-                                modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(PPInk.AmberTint).padding(11.dp).testTag("deadline.pace"),
+                    }
+                    item {
+                        PPCard(tag = "deadline.fields") {
+                            InfoRow(stringResource(R.string.deadline_due), card.dueDay.ifBlank { null }, tag = "deadline.due")
+                            if (card.startDay.isNotBlank()) InfoRow(stringResource(R.string.deadline_starts), card.startDay)
+                            InfoRow(stringResource(R.string.deadline_location), card.location ?: stringResource(R.string.deadline_not_set), tag = "deadline.location")
+                            InfoRow(stringResource(R.string.deadline_trade), card.trade ?: stringResource(R.string.deadline_not_set), tag = "deadline.trade")
+                            InfoRow(
+                                stringResource(R.string.deadline_responsible),
+                                if (card.responsible.isEmpty()) stringResource(R.string.deadline_unassigned)
+                                else card.responsible.joinToString(", ") + (card.company?.let { " · $it" } ?: ""),
+                                tag = "deadline.responsible",
+                            )
+                            InfoRow(
+                                stringResource(R.string.deadline_reminder),
+                                card.reminderDays?.let { stringResource(R.string.deadline_reminder_days, it) } ?: stringResource(R.string.deadline_none),
+                                tag = "deadline.reminder",
                             )
                         }
                     }
+                    if (card.hasAttachment) {
+                        item { GroupTitle(stringResource(R.string.deadline_attached_caps)) }
+                        item { AttachedCard(card, onOpenFile, onReportFile, onOpenAudit) }
+                    }
+                    card.scope?.let { scope ->
+                        item { GroupTitle(stringResource(R.string.deadline_scope)) }
+                        item { EmptyCard(scope, "deadline.scope") }
+                    }
                 }
             }
-            item {
-                PPCard(tag = "deadline.fields") {
-                    InfoRow(stringResource(R.string.deadline_due), card.dueDay.ifBlank { null }, tag = "deadline.due")
-                    if (card.startDay.isNotBlank()) InfoRow(stringResource(R.string.deadline_starts), card.startDay)
-                    InfoRow(stringResource(R.string.deadline_location), card.location ?: stringResource(R.string.deadline_not_set), tag = "deadline.location")
-                    InfoRow(stringResource(R.string.deadline_trade), card.trade ?: stringResource(R.string.deadline_not_set), tag = "deadline.trade")
-                    InfoRow(
-                        stringResource(R.string.deadline_responsible),
-                        if (card.responsible.isEmpty()) stringResource(R.string.deadline_unassigned)
-                        else card.responsible.joinToString(", ") + (card.company?.let { " · $it" } ?: ""),
-                        tag = "deadline.responsible",
-                    )
-                    InfoRow(
-                        stringResource(R.string.deadline_reminder),
-                        card.reminderDays?.let { stringResource(R.string.deadline_reminder_days, it) } ?: stringResource(R.string.deadline_none),
-                        tag = "deadline.reminder",
-                    )
-                }
+        }
+        if (can != null && card != null) DetailBar(can, card.done, ui.reopenLabel)
+    }
+}
+
+/** iOS `HSBottomBar`: Reschedule, also on a completed deadline, beside Mark complete or Reopen; greyed out with the reason while nothing can be saved. */
+@Composable
+private fun DetailBar(can: DeadlineDetailActions, done: Boolean, reopenLabel: String) {
+    DeadlineBottomBar(Modifier.testTag("deadline.actions")) {
+        when (val blocked = can.gate?.blocked) {
+            is DeadlineSave.OnlineOnly -> blocked.message
+            DeadlineSave.RulesUnavailable -> stringResource(R.string.engine_failed)
+            else -> null
+        }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("deadline.actions.blocked")) }
+        // Side by side as the iPhone's; one under the other when the phone's text is large, so neither word is cut.
+        val move: @Composable (Modifier) -> Unit = { width ->
+            OutlinedButton(onClick = can.onReschedule, enabled = can.enabled, shape = CircleShape, modifier = width.testTag("deadline.reschedule")) {
+                Text(stringResource(R.string.deadline_reschedule), fontWeight = FontWeight.SemiBold)
             }
-            if (card.hasAttachment) {
-                item { GroupTitle(stringResource(R.string.deadline_attached_caps)) }
-                item { AttachedCard(card, onOpenFile, onReportFile, onOpenAudit) }
+        }
+        val finish: @Composable (Modifier) -> Unit = { width ->
+            Button(onClick = if (done) can.onReopen else can.onComplete, enabled = can.enabled, shape = CircleShape, modifier = width.testTag(if (done) "deadline.reopen" else "deadline.complete")) {
+                Text(if (done) reopenLabel else stringResource(R.string.deadline_mark_complete), fontWeight = FontWeight.SemiBold)
             }
-            card.scope?.let { scope ->
-                item { GroupTitle(stringResource(R.string.deadline_scope)) }
-                item { EmptyCard(scope, "deadline.scope") }
-            }
+        }
+        if (LocalDensity.current.fontScale > 1.3f) {
+            move(Modifier.fillMaxWidth())
+            finish(Modifier.fillMaxWidth())
+        } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            move(Modifier.weight(1f))
+            finish(Modifier.weight(1f))
         }
     }
 }
@@ -328,7 +393,7 @@ private fun AttachedCard(
     card: DeadlineCardUi,
     onOpenFile: (FileViewerRequest) -> Unit,
     onReportFile: (FileReportTarget) -> Unit,
-    onOpenAudit: (String) -> Unit,
+    onOpenAudit: ((String) -> Unit)?,
 ) {
     PPCard(tag = "deadline.attached") {
         if (card.hasFile) {
@@ -352,8 +417,8 @@ private fun AttachedCard(
             AttachedRow(
                 Icons.AutoMirrored.Rounded.Assignment, PPColor.Brand, stringResource(R.string.deadline_site_audit),
                 card.siteAuditTitle ?: stringResource(R.string.deadline_attached_site_audit),
-                chevron = true, tag = "deadline.siteAudit", menu = null,
-                onClick = { onOpenAudit(auditId) },
+                chevron = onOpenAudit != null, tag = "deadline.siteAudit", menu = null,
+                onClick = onOpenAudit?.let { open -> { open(auditId) } },
             )
         }
     }

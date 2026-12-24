@@ -36,7 +36,7 @@
     <string name="variation_no_materials">No materials</string>
     <string name="variation_costs">Costs · %1$s</string>
     <string name="variation_evidence">Evidence</string>
-    <string name="variation_no_evidence">Please upload any supporting evidence here</string>
+    <string name="variation_no_evidence">No supporting evidence yet. Photos and files are added on the iPhone or web app.</string>
     <string name="variation_file_unavailable">This file can\'t be opened.</string>
     <string name="variation_history">History</string>
     <string name="variation_history_raised">Raised by %1$s on %2$s</string>

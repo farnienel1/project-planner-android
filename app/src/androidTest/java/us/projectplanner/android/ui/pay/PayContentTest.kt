@@ -39,6 +39,8 @@ import us.projectplanner.android.data.ClaimRow
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.PayRange
+import us.projectplanner.android.data.OwnPayWait
+import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PayRun
 import us.projectplanner.android.data.PayeClaimActions
@@ -79,13 +81,13 @@ class PayContentTest {
 
     private val ollie = SheetRow("ollie|2026-11-30|2026-12-06", "timesheet_ollie_1", "ollie", "Ollie Op", "2026-11-30", "2026-12-06", "awaiting", "REV 1")
 
-    /** The people tile promises only what Android does today: review and a new amount, never sign-off or export (#410). */
+    /** The people tile promises only what Android does today: review and export, never the counter-signature (#410). */
     @Test fun thePeopleTileSaysOnlyWhatAndroidDoes() {
         var every by mutableStateOf(false)
         rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(seesEvery = every)), onBack = {}, onMine = {}, onOvertime = {}, onUsers = {}) }
-        rule.onNodeWithText("Review your team's sheets and change amounts").assertIsDisplayed()
+        rule.onNodeWithText("Review and export your team's sheets").assertIsDisplayed()
         every = true
-        rule.onNodeWithText("Review company timesheets and change amounts").assertIsDisplayed()
+        rule.onNodeWithText("Review and export company timesheets").assertIsDisplayed()
         assertEquals(0, rule.onAllNodesWithText("sign off and export", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
     }
 
@@ -115,6 +117,55 @@ class PayContentTest {
         rule.onNodeWithText("Timesheets unavailable").assertIsDisplayed()
     }
 
+    // MARK: Pay details not known (#625): the iPhone's `ownPayWaitingCard` and its words
+
+    private val ownFailed = "Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again."
+    private val patFailed = "Pay details for Pat Paye could not be loaded, so their pay cannot be worked out. Check your connection and try again."
+
+    @Test fun untilTheirOwnPayIsKnownTheLandingShowsOnlyThatCard() {
+        var failed by mutableStateOf(false)
+        rule.setContent {
+            TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false).copy(ownPay = OwnPayWait(failed, "Loading pay details…"))), {}, {}, {}, {})
+        }
+        rule.onNodeWithText("Loading pay details…").assertIsDisplayed()
+        failed = true
+        rule.onNodeWithText("Pay details unavailable").assertIsDisplayed()
+        rule.onNodeWithText(ownFailed).assertIsDisplayed()
+        listOf("mine", "overtime", "users").forEach { rule.onNodeWithTag("pay.landing.$it").assertDoesNotExist() }
+        rule.onNodeWithText("Timesheets unavailable").assertDoesNotExist()
+    }
+
+    @Test fun aManagerWhoseOwnPayIsNotKnownKeepsTheirTeamsTiles() {
+        rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(ownPay = OwnPayWait(true, "Loading pay details…"))), {}, {}, {}, {}) }
+        rule.onNodeWithText(ownFailed).assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.users"))
+        rule.onNodeWithTag("pay.landing.users").assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.mine").assertDoesNotExist()
+    }
+
+    @Test fun payDetailsThatCannotBeReadAreSaidOnThePayPages() {
+        var page by mutableStateOf(0)
+        val none = PayRanges("Pat Paye", visible = true, paye = false, current = null, past = emptyList(), notSetMessage = "", todayKey = "2026-12-08")
+        rule.setContent {
+            when (page) {
+                0 -> PayRangesContent(PageState.Ready(none.copy(payFailed = PayFailed.OWN)), "overtime", onBack = {}, onRange = { _, _ -> }, onPast = {}, onCustom = {})
+                1 -> PayRangesContent(PageState.Ready(none.copy(payFailed = PayFailed.THEIRS)), "overtime", onBack = {}, onRange = { _, _ -> }, onPast = {}, onCustom = {})
+                else -> PayeClaimsContent(PageState.Ready(PayeClaims("Pat Paye", true, false, emptyList(), "", "", payFailed = PayFailed.THEIRS)), "priceWork", onBack = {})
+            }
+        }
+        listOf(ownFailed, patFailed, patFailed).forEachIndexed { i, words ->
+            page = i
+            rule.onNodeWithText(words).assertIsDisplayed()
+            rule.onNodeWithTag("overtime.range.custom").assertDoesNotExist()
+        }
+    }
+
+    @Test fun thePayDetailsCardStaysReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false).copy(ownPay = OwnPayWait(true, "Loading pay details…"))), {}, {}, {}, {})
+        }) { rule.assertTextsNotCut("pay.landing.ownPay.failed") }
+    }
+
     @Test fun theRulesUnavailableStateNeverGuesses() {
         rule.setContent { TimesheetsLandingContent(PageState.RulesUnavailable, {}, {}, {}, {}) }
         rule.onNodeWithTag("pay.landing.rulesUnavailable").assertIsDisplayed()
@@ -140,7 +191,7 @@ class PayContentTest {
         assertEquals(UserTimesheetsTab.Exported, tab)
     }
 
-    /** The Signed tab's and Review Timesheet's notes promise no sign-off or export on Android either (#410). */
+    /** The Signed tab's note is the iPhone's; Review Timesheet's still promises no counter-signature on Android (#410). */
     @Test fun theSignedAndReviewNotesSayOnlyWhatAndroidDoes() {
         var review by mutableStateOf(false)
         rule.setContent {
@@ -150,8 +201,8 @@ class PayContentTest {
                 UserTimesheetsTab.Signed, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
             )
         }
-        rule.onNodeWithText("ready to export on the iPhone app or the website", substring = true).assertIsDisplayed()
-        assertEquals(0, rule.onAllNodesWithText("Email and export", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+        rule.onNodeWithText("Email and export sends timesheet PDFs to your email for filing.", substring = true).assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("iPhone app or the website", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
         review = true
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.help"))
         rule.onNodeWithTag("pay.review.help").assertTextContains("when the timesheet is signed off", substring = true)
@@ -214,9 +265,11 @@ class PayContentTest {
         rule.onNodeWithText("Agreed with: Mia · 4 Dec 2026 · J-2").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.priceWork.p1.decline").performClick()
         assertEquals(listOf("e1" to "approved", "p1" to "declined"), decided)
-        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOffNotReady"))
         rule.onNodeWithTag("pay.review.pending").assertIsDisplayed()
-        rule.onNodeWithTag("pay.review.signOff").assertIsNotEnabled()
+        // Signing off is not on Android yet: no button, only where to do it.
+        rule.onNodeWithTag("pay.review.signOff").assertDoesNotExist()
+        rule.onNodeWithTag("pay.review.signOffNotReady").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.managerSignatureBox"))
         rule.onNodeWithTag("pay.review.managerSignatureBox").assertIsDisplayed()
     }
@@ -506,8 +559,6 @@ class PayContentTest {
             rule.onNodeWithTag("pay.review.priceWork.p1").assertUsable()
             rule.assertTextsNotCut("pay.review.priceWork.p1")
             if (condition.dark) rule.onNodeWithTag("pay.review.priceWork.p1.amount").assertStandsOutInDark()
-            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
-            rule.onNodeWithTag("pay.review.signOff").assertUsable()
             rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOffNotReady"))
             rule.onNodeWithTag("pay.review.signOffNotReady").assertUsable().assertTextNotCut()
         }

@@ -195,6 +195,8 @@ class TasksDataTest {
         assertTrue(JobTile.Scheduling !in state.tiles)
         assertTrue(JobTile.ActiveUsers !in state.tiles)
         assertTrue(JobTile.Deadlines in state.tiles)
+        // Which site audits an operative may see has no rulebook function yet (known issue #25): no tile that could only fail.
+        assertTrue(JobTile.SiteAudit !in state.tiles)
     }
 
     /** P32: the tile's page from the stored documents, over the whole booking history (`bookingLoadStart` with `fullHistory`). */
@@ -218,16 +220,38 @@ class TasksDataTest {
         assertEquals(null, refused.value.users)
     }
 
+    private fun deadlines(w: World, jobId: String) = DeadlinesData(engine, w.org, w.listener, w.session, jobId, "projects", w.scope, nowMs = now)
+    private suspend fun DeadlinesData.ready() = state.first { it !is DeadlinesState.Loading }.also { assertTrue("got $it", it is DeadlinesState.Ready) } as DeadlinesState.Ready
+    private fun JsonObject.rows(name: String) = (getValue(name) as JsonArray).map { it as JsonObject }
+    private fun JsonObject.counts() = rows("tabs").associate { it.text("key") to it.getValue("count").toString().toDouble().toInt() }
+    private fun JsonObject.listed() = rows("groups").flatMap { it.rows("rows") }.map { it.text("id") }
+
+    /** The rows are held in stored order; `deadlineList` puts them in theirs. */
     @Test fun aJobsDeadlines() = runTest(timeout = 120.seconds) {
-        val w = world("admin-uid", "admin")
-        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
-        assertTrue("got $state", state is DeadlinesState.Ready)
-        state as DeadlinesState.Ready
-        assertEquals(listOf("d2", "d1"), state.rows.map { it.item.text("id") })
-        assertEquals(mapOf("all" to 2, "overdue" to 0, "thisWeek" to 1, "behindPace" to 1, "completed" to 1), state.counts)
-        assertEquals("Behind pace", state.rows[1].display.text("statusLabel"))
-        assertEquals("Thu 10 Dec 2026", state.rows[1].dueDay)
-        assertEquals("1 of 2 complete · 1 on time · Next: 1st fix, Thu 10 Dec", state.summary)
+        val data = deadlines(world("admin-uid", "admin"), "p-booked")
+        val state = data.ready()
+        assertEquals(listOf("d1", "d2"), state.rows.map { it.item.text("id") })
+        assertEquals("Behind pace", state.rows[0].display.text("statusLabel"))
+        assertEquals("Thu 10 Dec 2026", state.rows[0].dueDay)
+        val list = data.list(state, state.words.noFilters)!!
+        assertEquals(mapOf("all" to 2, "overdue" to 0, "thisWeek" to 1, "behindPace" to 1, "completed" to 1), list.counts())
+        assertEquals("1 of 2 complete · 1 on time · Next: 1st fix, Thu 10 Dec", list.text("summary"))
+        assertEquals(setOf("d1", "d2"), list.listed().toSet())
+        assertEquals(listOf("d1"), data.list(state, state.words.noFilters.copy(tab = "thisWeek"))!!.listed())
+    }
+
+    /** What the New deadline form offers: "General" and the rulebook's trades, and the active people by name. */
+    @Test fun theDeadlineFormsChoices() = runTest(timeout = 120.seconds) {
+        val data = deadlines(world("admin-uid", "admin"), "p-booked")
+        val state = data.ready()
+        val choices = data.formChoices(state)!!
+        assertEquals("General", choices.trades.first())
+        assertTrue("Electrician" in choices.trades)
+        // By name, with the email under it for somebody with no trade.
+        assertEquals(listOf(DeadlinePerson("op-uid", "Al Op", "op@example.test"), DeadlinePerson("admin-uid", "Bo Boss", "boss@example.test")), choices.people)
+        // Their trade when they have one.
+        val trained = state.copy(roster = state.roster.map { if (it.text("id") == "op-uid") JsonObject(it + ("tradeTypeCustom" to JsonPrimitive("Asbestos survey"))) else it })
+        assertEquals(listOf("Asbestos survey", "boss@example.test"), data.formChoices(trained)!!.people.map { it.line })
     }
 
     /**
@@ -251,7 +275,7 @@ class TasksDataTest {
     }
 
     /**
-     * A deadline's attachment as `parseDeadlineDocument` reads it (`fileURL`, `fileName`, `siteAuditId`, `siteAuditTitle`)
+     * A deadline's attachment as `parseDeadlineItem` reads it (`fileURL`, `fileName`, `siteAuditId`, `siteAuditTitle`)
      * and the link the viewer may open (`openableStoredFileRefs`: `safeExternalUrl`, then `storedFileKind`): an https link
      * opens; a plain http link is refused; no file gives no link.
      */
@@ -276,21 +300,20 @@ class TasksDataTest {
      * Android showed operatives no list ("Your deadlines aren't on Android yet").
      */
     @Test fun anOperativeSeesTheDeadlinesAssignedToThem() = runTest(timeout = 120.seconds) {
-        val w = world("op-uid", "operative")
-        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-task", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
-        assertTrue("got $state", state is DeadlinesState.Ready)
-        state as DeadlinesState.Ready
-        assertEquals(listOf("d4", "d3"), state.rows.map { it.item.text("id") })
-        assertEquals(mapOf("all" to 2, "overdue" to 0, "thisWeek" to 0, "behindPace" to 2, "completed" to 0), state.counts)
-        assertEquals("0 of 2 complete · 0 on time · Next: Test circuits, Wed 16 Dec", state.summary)
+        val data = deadlines(world("op-uid", "operative"), "p-task")
+        val state = data.ready()
+        val list = data.list(state, state.words.noFilters)!!
+        assertEquals(listOf("d4", "d3"), list.listed())
+        assertEquals(mapOf("all" to 2, "overdue" to 0, "thisWeek" to 0, "behindPace" to 2, "completed" to 0), list.counts())
+        assertEquals("0 of 2 complete · 0 on time · Next: Test circuits, Wed 16 Dec", list.text("summary"))
     }
 
     /** Staff see every deadline of the job, whoever it is assigned to (`scopedDeadlines`). */
     @Test fun anAdminSeesEveryDeadlineOfTheJob() = runTest(timeout = 120.seconds) {
-        val w = world("admin-uid", "admin")
-        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-task", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
-        state as DeadlinesState.Ready
-        assertEquals(listOf("d4", "d3", "d5"), state.rows.map { it.item.text("id") })
+        val data = deadlines(world("admin-uid", "admin"), "p-task")
+        val state = data.ready()
+        assertEquals(listOf("d3", "d4", "d5"), state.rows.map { it.item.text("id") })
+        assertEquals(listOf("d4", "d3", "d5"), data.list(state, state.words.noFilters)!!.listed())
     }
 
     /**
@@ -298,13 +321,12 @@ class TasksDataTest {
      * entry, so at 10% with two thirds of the time gone it is "Behind pace". Without `createdAt` it read "On track".
      */
     @Test fun aDeadlineWithNoStartPacesFromWhenItWasAdded() = runTest(timeout = 120.seconds) {
-        val w = world("admin-uid", "admin")
-        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-task", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
-        state as DeadlinesState.Ready
+        val data = deadlines(world("admin-uid", "admin"), "p-task")
+        val state = data.ready()
         val d3 = state.rows.single { it.item.text("id") == "d3" }
         assertEquals("Behind pace", d3.display.text("statusLabel"))
         assertEquals("On track", state.rows.single { it.item.text("id") == "d5" }.display.text("statusLabel"))
-        assertEquals(2, state.counts["behindPace"])
+        assertEquals(2, data.list(state, state.words.noFilters)!!.counts()["behindPace"])
     }
 
     /** Known issue #11: an operative's list holds the jobs of their bookings, tasks and deadlines (`visibleJobs`). */
