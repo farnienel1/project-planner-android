@@ -279,7 +279,8 @@ class WeeklyReportContentTest {
 
     @Test fun noRulesSaysSo() {
         rule.setContent { WeeklyReportContent(WeeklyReportUi.RulesUnavailable, onClose = {}, onPick = {}, onCustom = { _, _ -> }) }
-        rule.onNodeWithTag("report.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("report.rulesUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("report.invoicingCard").assertDoesNotExist()
     }
 
     @Test fun whileItOpensItSaysSoAsTheIphone() {
