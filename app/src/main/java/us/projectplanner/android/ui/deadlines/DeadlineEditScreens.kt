@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.deadlines
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +34,12 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Handyman
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SportsScore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -64,6 +71,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -74,6 +82,7 @@ import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.SearchField
+import us.projectplanner.android.ui.site.HS
 
 // New / Edit deadline and Reschedule (parity A43): iOS `DLEditDeadlineScreen` and `DLRescheduleSheet`, each a page over the
 // deadlines. The refusals and the reasons are the rulebook's words; the rest the iPhone's.
@@ -128,7 +137,6 @@ private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken:
 
 private enum class PickingDay { Start, Due }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeadlineFormContent(
     ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
@@ -162,7 +170,8 @@ internal fun DeadlineFormContent(
         }
         item { GroupTitle(stringResource(R.string.deadline_form_where)) }
         item {
-            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // iOS `whereSection`: one line that slides sideways, from edge to edge.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("deadlineForm.floors"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PickChip(stringResource(R.string.deadline_form_custom), f.customFloor, "deadlineForm.floor.custom") { onChange(f.copy(customFloor = !f.customFloor)) }
                 DEADLINE_FLOORS.forEach { floor ->
                     PickChip(floor, floor in f.floors, "deadlineForm.floor.$floor") { onChange(f.copy(floors = if (floor in f.floors) f.floors - floor else f.floors + floor)) }
@@ -175,13 +184,13 @@ internal fun DeadlineFormContent(
         item { GroupTitle(stringResource(R.string.deadline_form_when)) }
         item {
             PPCard {
-                ToggleLine(stringResource(R.string.deadline_form_has_start), stringResource(R.string.deadline_form_has_start_why), f.hasStart, "deadlineForm.hasStart", onStart)
+                ToggleLine(RowTile(Icons.Rounded.PlayCircle, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_form_has_start), stringResource(R.string.deadline_form_has_start_why), f.hasStart, "deadlineForm.hasStart", onStart)
                 if (f.hasStart) {
-                    RowDivider(start = 14.dp)
-                    DayLine(stringResource(R.string.deadline_form_starts), ui.startText, "deadlineForm.start") { picking = PickingDay.Start }
+                    RowDivider(start = 62.dp)
+                    DayLine(RowTile(Icons.Rounded.CalendarToday, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_form_starts), ui.startText, "deadlineForm.start") { picking = PickingDay.Start }
                 }
-                RowDivider(start = 14.dp)
-                DayLine(stringResource(R.string.deadline_form_due), ui.dueText, "deadlineForm.due") { picking = PickingDay.Due }
+                RowDivider(start = 62.dp)
+                DayLine(RowTile(Icons.Rounded.SportsScore, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_form_due), ui.dueText, "deadlineForm.due") { picking = PickingDay.Due }
             }
         }
         item { GroupTitle(stringResource(R.string.deadline_form_who)) }
@@ -193,14 +202,14 @@ internal fun DeadlineFormContent(
                 val shown = ui.people.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
                 if (shown.isNotEmpty()) PPCard(tag = "deadlineForm.people") {
                     shown.forEachIndexed { index, person ->
-                        if (index > 0) RowDivider(start = 48.dp)
+                        if (index > 0) RowDivider(start = 58.dp)
                         val on = person.id in f.people
                         Row(
                             Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onChange(f.copy(people = if (on) f.people - person.id else f.people + person.id)) }
                                 .padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.person.${person.id}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null, tint = if (on) PPInk.Blue else PPInk.Ink3, modifier = Modifier.size(22.dp))
+                            if (on) IconTile(Icons.Rounded.CheckCircle, PPInk.Blue, PPInk.BlueTint, size = 32.dp) else IconTile(Icons.Rounded.RadioButtonUnchecked, PPInk.Ink3, PPInk.SlateTint, size = 32.dp)
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -216,18 +225,18 @@ internal fun DeadlineFormContent(
             item { GroupTitle(stringResource(R.string.deadline_form_attach)) }
             item {
                 PPCard {
-                    onFile?.let { AttachLine(Icons.Rounded.AttachFile, stringResource(R.string.deadline_file), ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", !ui.busy, it) }
-                    if (onFile != null && onAudit != null) RowDivider(start = 44.dp)
-                    onAudit?.let { AttachLine(Icons.AutoMirrored.Rounded.Assignment, stringResource(R.string.deadline_site_audit), ui.siteAudit?.title ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", !ui.busy, it) }
+                    onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
+                    if (onFile != null && onAudit != null) RowDivider(start = 62.dp)
+                    onAudit?.let { FieldLine(RowTile(Icons.AutoMirrored.Rounded.Assignment, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_site_audit), ui.siteAudit?.title ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", enabled = !ui.busy, onClick = it) }
                 }
             }
         }
         item { GroupTitle(stringResource(R.string.deadline_form_flags)) }
         item {
             PPCard {
-                ToggleLine(stringResource(R.string.deadline_form_critical), stringResource(R.string.deadline_form_critical_why), f.critical, "deadlineForm.critical") { onChange(f.copy(critical = it)) }
-                RowDivider(start = 14.dp)
-                ToggleLine(stringResource(R.string.deadline_form_remind), stringResource(R.string.deadline_form_remind_why), f.reminder, "deadlineForm.reminder") { onChange(f.copy(reminder = it)) }
+                ToggleLine(RowTile(Icons.Rounded.Flag, PPInk.Red, PPInk.RedTint), stringResource(R.string.deadline_form_critical), stringResource(R.string.deadline_form_critical_why), f.critical, "deadlineForm.critical") { onChange(f.copy(critical = it)) }
+                RowDivider(start = 62.dp)
+                ToggleLine(RowTile(Icons.Rounded.Notifications, HS.Amber, HS.AmberBg), stringResource(R.string.deadline_form_remind), stringResource(R.string.deadline_form_remind_why), f.reminder, "deadlineForm.reminder") { onChange(f.copy(reminder = it)) }
             }
         }
     }
@@ -245,40 +254,42 @@ private fun DayPicker(key: String?, tag: String, onDismiss: () -> Unit, onPicked
     onDismiss = onDismiss, onPicked = onPicked, okTag = "$tag.ok", cancelTag = "$tag.cancel", tag = "$tag.picker",
 )
 
+/** The coloured square before a row's words (iOS `HSIconTile`, 36): the glyph in [tint] on a pale square of its colour. */
+private class RowTile(val icon: ImageVector, val tint: Color, val background: Color)
+
 @Composable
-private fun DayLine(label: String, day: String, tag: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(12.dp))
+private fun RowTile.Draw(tag: String) {
+    Box(Modifier.testTag("$tag.icon")) { IconTile(icon, tint, background, size = 36.dp) }
+    Spacer(Modifier.width(12.dp))
+}
+
+@Composable
+private fun DayLine(tile: RowTile, label: String, day: String, tag: String, onClick: () -> Unit) =
+    FieldLine(tile, label, day.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, tag, chosen = day.isNotEmpty(), onClick = onClick)
+
+/** A label over what is chosen, tapped to change it (iOS `DLFieldRow`): the days, "File" and "Site audit". */
+@Composable
+private fun FieldLine(tile: RowTile, label: String, value: String, tag: String, enabled: Boolean = true, chosen: Boolean = true, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        tile.Draw(tag)
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
-            Text(day.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (day.isEmpty()) PPInk.Ink2 else PPInk.Ink, modifier = Modifier.testTag("$tag.value"))
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (chosen) PPInk.Ink else PPInk.Ink2, modifier = Modifier.testTag("$tag.value"))
         }
     }
 }
 
-/** "File" and "Site audit", with what is attached (iOS `DLFieldRow`). */
+/** iOS `DLToggleRow`: the switch is the tile's colour while it is on. */
 @Composable
-private fun AttachLine(icon: ImageVector, label: String, value: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
-            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.value"))
-        }
-    }
-}
-
-@Composable
-private fun ToggleLine(title: String, why: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+private fun ToggleLine(tile: RowTile, title: String, why: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        tile.Draw(tag)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Text(why, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
-        PPSwitch(checked = on, onCheckedChange = null)
+        PPSwitch(checked = on, onCheckedChange = null, onColour = tile.tint)
     }
 }
 
@@ -286,7 +297,8 @@ private fun ToggleLine(title: String, why: String, on: Boolean, tag: String, onC
 private fun TradeLine(trade: String, trades: List<String>, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = true }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.trade"), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = true }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("deadlineForm.trade"), verticalAlignment = Alignment.CenterVertically) {
+            RowTile(Icons.Rounded.Handyman, HS.Blue, HS.BlueBg).Draw("deadlineForm.trade")
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.deadline_form_trade), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
                 Text(trade, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("deadlineForm.trade.value"))
