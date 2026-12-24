@@ -62,6 +62,8 @@ import us.projectplanner.android.ui.feedback.person
 import us.projectplanner.android.ui.feedback.personDelete
 import us.projectplanner.android.ui.profile.SensitiveDraft
 import java.time.Instant
+import java.time.LocalDate
+import java.util.Locale
 
 /*
  * Edit user (parity A56, A60; iOS `EditUserView` in ManageUsersView.swift, `LineManagersMultiSelectSheet`, the Change
@@ -103,14 +105,21 @@ sealed interface PayQuestion {
     data class ConfirmEmployment(val type: String) : PayQuestion
 
     /** "When should … start?": Today, Tomorrow or a day picked, the organisation's [today] first. */
-    data class EmploymentStart(val type: String, val today: String) : PayQuestion
+    data class EmploymentStart(val type: String, val today: String) : PayQuestion {
+        val tomorrow: String get() = dayAfter(today)
+    }
 
     /** "Day rate change": Today or Tomorrow, from the organisation's [today]. */
-    data class RateStart(val today: String) : PayQuestion
+    data class RateStart(val today: String) : PayQuestion {
+        val tomorrow: String get() = dayAfter(today)
+    }
 
     /** "PAYE day rate": a rate was typed for someone who is PAYE. */
     data object PayeRate : PayQuestion
 }
+
+/** The calendar day after [dayKey] (an organisation day, `YYYY-MM-DD`). */
+private fun dayAfter(dayKey: String): String = LocalDate.parse(dayKey).plusDays(1).toString()
 
 /** The pay rows as shown (iOS `ManageUserDayRateEditRow`, "Employment type", "Employment date", "Previous day rates"). */
 data class EditPayUi(
@@ -121,10 +130,14 @@ data class EditPayUi(
     val rateText: String,
     val currencySymbol: String,
     val canChange: Boolean,
+    /** iOS offers the type's menu only where the permissions may be edited as well. */
+    val canChangeType: Boolean,
     val saveNote: String,
     /** Red under the rate: `payRateRequiredError` from the last Save. */
     val rateError: String?,
     val previousRates: List<PreviousRate>,
+    /** A rate is typed and not saved yet: the field keeps it; else it follows the stored one. */
+    val rateEdited: Boolean = false,
 )
 
 /** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
@@ -453,22 +466,24 @@ class EditUserController(
             tradeLabel = tradeLabel,
             tradeCustomShown = tradeCustomShown,
             entitlement = entitlement,
-            pay = loaded.pay?.let { payUi(it, d, c.pay.rateError) },
+            pay = loaded.pay?.let { payUi(it, d, c.pay.rateError, mayType = loaded.sections.permissions) },
             name = if (loaded.canEdit && loaded.canWriteName) name(loaded, d) else null,
             question = c.pay.question,
         )
     }
 
-    private fun payUi(pay: EditPay, d: EditUserDraft, rateError: String?) = EditPayUi(
+    private fun payUi(pay: EditPay, d: EditUserDraft, rateError: String?, mayType: Boolean) = EditPayUi(
         employmentType = d.employmentType ?: pay.terms.type,
         employmentDate = pay.employmentDate,
         hourly = pay.amount.basis == HOURLY,
         rateText = d.rateText ?: rateField(pay.amount.amount),
         currencySymbol = pay.currencySymbol,
         canChange = pay.canChange,
+        canChangeType = pay.canChange && mayType,
         saveNote = pay.saveNote,
         rateError = rateError,
         previousRates = pay.previousRates,
+        rateEdited = d.rateText != null,
     )
 
     private fun name(loaded: EditUserState.Ready, d: EditUserDraft): NameEdit =
@@ -518,14 +533,19 @@ class EditUserController(
             retryRow = d.rowLeft != null,
             pay = loaded.pay?.takeIf { it.canChange }?.let { pay ->
                 EditPayChange(
-                    employmentType = d.employmentType?.takeIf { it != pay.terms.type },
-                    rate = d.rateText?.let(AddUserController::rate).takeIf { d.rateText != null && it != pay.amount.amount }?.let { Answered(it) }
-                        ?: Answered<Double>(null).takeIf { d.rateText != null && AddUserController.rate(d.rateText) == null && pay.amount.amount != null },
+                    employmentType = d.employmentType?.takeIf { sections.permissions && it != pay.terms.type },
+                    rate = rateChange(pay, d.rateText),
                 ).takeIf { it.any }
             },
             name = name(loaded, d).takeIf { loaded.canEdit && loaded.canWriteName && (d.firstName != null || d.surname != null) && !sameName(it, name(loaded, EditUserDraft())) },
             checksRate = loaded.pay?.canChange == true,
         )
+    }
+
+    /** The amount [typed], or `Answered(null)` when it was cleared; null when it is the stored one or untouched. */
+    private fun rateChange(pay: EditPay, typed: String?): Answered<Double>? {
+        val amount = AddUserController.rate(typed ?: return null)
+        return if (amount == pay.amount.amount) null else Answered(amount)
     }
 
     private fun sameName(a: NameEdit, b: NameEdit) = a.firstName.trim() == b.firstName.trim() && a.surname.trim() == b.surname.trim()
@@ -611,16 +631,18 @@ class EditUserController(
         if (!edit.checksRate) return run(edit, closeOnSave = true)
         // iOS `saveChanges`: the rate check, then what the change starts from, then the save.
         saving.value = true
+        val change = edit.pay
+        val newType = change?.employmentType
         scope.launch {
-            val required = rules.rateRequired(loaded.pay, edit.pay)
-            val asks = edit.pay != null
-            val today = if (asks) rules.todayKey(session.timeZone) else null
+            val required = rules.rateRequired(loaded.pay, change)
+            val refused = required?.value
+            val today = if (change != null) rules.todayKey(session.timeZone) else null
             saving.value = false
             when {
-                required == null || (asks && today == null) -> refusal.value = RULES_UNAVAILABLE
-                required.value != null -> refuseRate(required.value.orEmpty())
-                edit.pay?.employmentType != null -> asking.update { it.copy(question = PayQuestion.ConfirmEmployment(edit.pay.employmentType.orEmpty())) }
-                asks -> asking.update { it.copy(question = PayQuestion.RateStart(today.orEmpty())) }
+                required == null || (change != null && today == null) -> refusal.value = RULES_UNAVAILABLE
+                refused != null -> refuseRate(refused)
+                newType != null -> asking.update { it.copy(question = PayQuestion.ConfirmEmployment(newType)) }
+                today != null -> asking.update { it.copy(question = PayQuestion.RateStart(today)) }
                 else -> run(edit, closeOnSave = true)
             }
         }
@@ -808,6 +830,11 @@ class EditUserController(
     companion object {
         /** The app's `engine_failed` words, for a save the rules could not answer. */
         const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
+        private const val PAYE = AddUserForm.PAYE
+        private const val HOURLY = AddUserForm.HOURLY
+
+        /** iOS `formatPayrollRateText`: two decimals, blank for no rate. */
+        internal fun rateField(amount: Double?): String = amount?.let { String.format(Locale.UK, "%.2f", it) }.orEmpty()
     }
 }
 

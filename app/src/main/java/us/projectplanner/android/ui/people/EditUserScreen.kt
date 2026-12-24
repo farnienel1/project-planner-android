@@ -94,8 +94,8 @@ import us.projectplanner.android.ui.settings.RemotePhoto
 
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
-// the rulebook's. Left off for now, as known issue #150 lists: photo, name / email / mobile edits, pay edits, resending an
-// invitation email, Change Super Admin.
+// the rulebook's. The name, employment type and day rate are in EditUserPayRows.kt. Left off for now, as known issue #150
+// lists: photo, email / mobile edits, Change Super Admin.
 
 @Composable
 fun EditUserScreen(
@@ -193,7 +193,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     }
     item { HeaderCard(ui, tag) }
     item { SectionTitle(stringResource(R.string.edit_user_details)) }
-    item { DetailsCard(ui, tag) }
+    item { DetailsCard(ui, actions, tag) }
     if (loaded.canEdit) {
         item {
             SectionTitle(stringResource(when {
@@ -323,11 +323,13 @@ private fun Chip(text: String, fg: Color, bg: Color) {
 }
 
 @Composable
-private fun DetailsCard(ui: EditUserUi, tag: String) {
+private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
     val loaded = ui.loaded
     val person = loaded.summary.person
     Card {
-        StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_name), nameOf(person), "$tag.detail.name")
+        val name = ui.name
+        if (name != null) NameRows(name, ui.draft, loaded.organizationName, enabled = !ui.saving, actions, tag)
+        else StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_name), nameOf(person), "$tag.detail.name")
         if (!loaded.canWriteName && loaded.canEdit) {
             // RULEBOOK §11 `canWriteMemberName`: the name is locked for writers the rules refuse.
             Text(loaded.nameRefusedMessage, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp).testTag("$tag.nameRefused"))
@@ -346,7 +348,11 @@ private fun DetailsCard(ui: EditUserUi, tag: String) {
             ?.let { PersonViewModel.lastActive(it.toLong(), ui.zone) } ?: "—"
         StaticRow(Icons.Rounded.CalendarMonth, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_last_active), lastActive, "$tag.detail.lastActive")
         val pay = loaded.summary.pay
-        if (!loaded.ghost && pay is ProfilePay.Shown) {
+        val shown = ui.pay
+        if (!loaded.ghost && shown != null) {
+            RowDivider(start = 60.dp)
+            EmploymentRows(shown, enabled = !ui.saving, actions, tag)
+        } else if (!loaded.ghost && pay is ProfilePay.Shown) {
             RowDivider(start = 60.dp)
             val employment = stringResource(if (pay.employmentType == "paye") R.string.person_employment_paye else R.string.person_employment_self_employed)
             StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employment, "$tag.detail.employment")
@@ -372,7 +378,11 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
             RowDivider(start = 60.dp)
         }
         val pay = loaded.summary.pay
-        if (pay is ProfilePay.Shown) {
+        val editable = ui.pay?.takeIf { it.canChange }
+        if (editable != null) {
+            RateField(editable, enabled = !ui.saving, actions, tag)
+            RowDivider(start = 60.dp)
+        } else if (pay is ProfilePay.Shown) {
             val rate = pay.rate?.let {
                 if (pay.basis == "hourly") stringResource(R.string.person_rate_per_hour, it) else stringResource(R.string.person_rate_per_day, it)
             } ?: "—"
@@ -384,6 +394,10 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         if (loaded.canEdit && loaded.sections.trade) TradePicker(ui, actions, tag)
         else StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
         RowDivider(start = 60.dp)
+        ui.pay?.previousRates?.takeIf { it.isNotEmpty() }?.let { rates ->
+            PreviousRates(rates, tag)
+            RowDivider(start = 60.dp)
+        }
         ChevronRow(
             Icons.Rounded.School, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.qualifications_title),
             stringResource(R.string.person_qualifications_row_subtitle), enabled = true, tag = "$tag.qualifications", onClick = onQualifications,
@@ -574,6 +588,7 @@ private fun EditUserDialogs(ui: EditUserUi, actions: EditUserActions, tag: Strin
             modifier = Modifier.testTag("$tag.deleteDialog"),
         )
     }
+    ui.question?.let { PayQuestionDialog(it, actions, tag) }
     ui.typeSheet?.let { ChangeUserTypeSheet(it, nameOf(ui.loaded.summary.person), actions) }
 }
 
@@ -803,7 +818,7 @@ internal fun IconChip(icon: ImageVector, tint: Color, background: Color) {
 }
 
 @Composable
-private fun StaticRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, tag: String) {
+internal fun StaticRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         IconChip(icon, tint, background)
         Spacer(Modifier.width(12.dp))

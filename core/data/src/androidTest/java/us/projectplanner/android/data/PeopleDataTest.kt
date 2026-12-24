@@ -172,6 +172,34 @@ class PeopleDataTest {
         assertEquals(Triple(false, false, false), ready("mia").answers())
     }
 
+    /**
+     * Parity A56: Edit user's pay rows. Their type and rate as stored, what a change starts from, and the previous rates
+     * newest first, kept to this person's rows; a history the server refused is never taken for an empty one.
+     */
+    @Test fun editUsersPayRowsAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        fun rate(id: String, user: String, amount: Int, at: String) =
+            doc(id, "userId" to user, "operativeId" to "", "dayRate" to amount, "payBasis" to "day", "effectiveAt" to Timestamp(Instant.parse(at).epochSecond, 0))
+        val rows = listOf(rate("r1", "ollie", 150, "2026-09-01T00:00:00Z"), rate("r0", "ollie", 140, "2026-05-11T00:00:00Z"), rate("r9", "gus", 999, "2026-06-01T00:00:00Z"))
+        val docs = stored() + ("operativeDayRateHistory" to rows)
+        suspend fun pay(viewer: String, docs: Map<String, List<StoredDocument>>, failing: Set<String> = emptySet(), until: (EditPay) -> Boolean): EditPay {
+            val state = pages(viewer, docs, failing = failing).second.state("ollie").first { s -> s is EditUserState.Ready && s.pay?.let(until) == true }
+            return (state as EditUserState.Ready).pay!!
+        }
+        val ada = pay("ada", docs) { it.history != null }
+        assertEquals("self_employed", ada.terms.type)
+        assertEquals("Effective immediately", ada.employmentDate)
+        assertEquals(150.0, ada.amount.amount!!, 0.0)
+        assertEquals("£", ada.currencySymbol)
+        assertTrue(ada.canChange)
+        assertEquals(listOf("£150.00", "£140.00"), ada.previousRates.map { it.amount })
+        assertEquals(listOf("r0", "r1"), ada.history!!.map { it.text("id") })
+        assertTrue("a manager who looks after operatives sets an operative's pay", pay("mia", docs) { true }.canChange)
+        val refused = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(3_000) { pay("ada", docs, failing = setOf("operativeDayRateHistory")) { it.history != null } }
+        }
+        assertNull("a refused read is never an empty history", refused)
+    }
+
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
     @Test fun aMemberWithNoCompanyStoredIsAtHomeHere() = runTest(timeout = 120.seconds) {
         val nico = doc("nico", "role" to "manager", "firstName" to "Nico", "surname" to "Nocompany", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "materials" to true))

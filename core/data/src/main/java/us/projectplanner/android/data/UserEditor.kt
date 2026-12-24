@@ -204,7 +204,7 @@ class UserEditor(
             val error = engine.memberNameValidationError(name.firstName, name.surname) ?: return UserEditSave.RulesUnavailable
             error.value?.let { return UserEditSave.Refused(it) }
         }
-        val payFields = edit.pay?.let { change ->
+        val payWrite = edit.pay?.let { change ->
             when (val fields = payFields(engine, writer, session, loaded, loaded.pay ?: return UserEditSave.RulesUnavailable, change, Instant.ofEpochMilli(nowMs()).toString())) {
                 null -> return UserEditSave.RulesUnavailable
                 is PayFields.Refused -> return UserEditSave.Refused(fields.message)
@@ -212,7 +212,7 @@ class UserEditor(
             }
         }
         // The whole record as this save leaves it, for the roster row copy (§11): the checks' draft and what else changed.
-        val saved = savedPerson(draft, edit, payFields)
+        val saved = savedPerson(draft, edit, payWrite)
         edit.trade?.let { trade ->
             // 1.146.0 (P303): only a trade the viewer changed is judged.
             val error = engine.editUserTradeError(
@@ -251,7 +251,7 @@ class UserEditor(
         }
 
         // 3. The profile batch.
-        val profile = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payFields) ?: return stopped(failedRules(partly))
+        val profile = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payWrite) ?: return stopped(failedRules(partly))
         when (profile) {
             is ProfileOps.Refused -> return stopped(if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message))
             is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {

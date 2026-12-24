@@ -187,6 +187,6 @@ suspend fun RulebookEngine.memberNameWriteFields(firstName: String, surname: Str
         )),
     ) as? JsonObject
 
-/** `memberNamePath(organizationId, userId)`. iOS: `CanonicalBusinessEngine.memberNamePath`. */
+/** `memberNamePath(organizationId, userId)`: where this company's entry is kept. iOS names the same path in `FirebaseBackend`. */
 suspend fun RulebookEngine.memberNamePath(organizationId: String, userId: String): String? =
     answer("memberNamePath", JsonPrimitive(organizationId), JsonPrimitive(userId)).asText()?.takeIf { it.isNotBlank() }
