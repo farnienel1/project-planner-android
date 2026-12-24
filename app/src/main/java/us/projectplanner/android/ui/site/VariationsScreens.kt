@@ -508,7 +508,7 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
         "closed" -> 0.54f
         else -> 1f
     }
-    PPCard(Modifier.alpha(opacity), tag = "variations.row.${variation.id}", onClick = onClick) {
+    PPCard(Modifier.alpha(opacity), tag = "variations.row.${variation.id}", onClick = onClick, radius = 20.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SitePill(variation.voNumber, VariationColors.Blue, VariationColors.Blue.copy(alpha = 0.12f))
@@ -665,7 +665,7 @@ internal fun VariationDetailContent(
                         stringResource(R.string.variation_evidence_none),
                         style = MaterialTheme.typography.bodyMedium,
                         color = PPColor.Danger,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(16.dp).testTag("variation.noEvidence"),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(PPInk.Card).padding(16.dp).testTag("variation.noEvidence"),
                     )
                 }
             } else {

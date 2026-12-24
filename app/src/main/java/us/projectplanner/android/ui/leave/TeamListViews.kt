@@ -143,8 +143,8 @@ private fun PickerPill(title: String, options: List<Pair<String, String>>, chose
 private fun TeamPerson(person: TeamPersonRow, onClick: () -> Unit) {
     val tag = "leave.person.${person.id}"
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
-            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = onClick)
             .padding(14.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {

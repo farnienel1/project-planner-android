@@ -83,7 +83,7 @@ internal fun DismissQuestionContent(question: DismissQuestion, onConfirm: () -> 
             modifier = Modifier.padding(top = 10.dp).testTag("$TAG.body"),
         )
         Column(
-            Modifier.padding(top = 20.dp).fillMaxWidth().background(PPInk.Card, RoundedCornerShape(18.dp)).padding(16.dp).testTag("$TAG.warning"),
+            Modifier.padding(top = 20.dp).fillMaxWidth().background(PPInk.Card, RoundedCornerShape(22.dp)).padding(16.dp).testTag("$TAG.warning"),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(question.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$TAG.warning.title"))

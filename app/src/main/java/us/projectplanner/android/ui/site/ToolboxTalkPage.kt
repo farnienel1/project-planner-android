@@ -76,7 +76,7 @@ internal fun PreviewTalkButton(issue: HsIssueView) {
 internal fun ToolboxTalkPageContent(issue: HsIssueView, onClose: () -> Unit) {
     PPPage(title = stringResource(R.string.hsu_talk_page), tag = "hsTalkPage", onBack = onClose, inlineTitle = true, plainBar = true) {
         item {
-            PPCard(tag = "hsTalkPage.header") {
+            PPCard(radius = HS.CardRadius, tag = "hsTalkPage.header") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(issue.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                     issue.weekText?.let { Text(stringResource(R.string.hs_week, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
@@ -94,7 +94,7 @@ internal fun ToolboxTalkPageContent(issue: HsIssueView, onClose: () -> Unit) {
         }
         if (issue.purpose.isNotBlank()) {
             item {
-                PPCard(tag = "hsTalkPage.purpose") {
+                PPCard(radius = HS.CardRadius, tag = "hsTalkPage.purpose") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SmallHeading(stringResource(R.string.hs_purpose))
                         Text(issue.purpose, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
@@ -104,7 +104,7 @@ internal fun ToolboxTalkPageContent(issue: HsIssueView, onClose: () -> Unit) {
         }
         if (issue.keyPoints.isNotEmpty()) {
             item {
-                PPCard(tag = "hsTalkPage.keyPoints") {
+                PPCard(radius = HS.CardRadius, tag = "hsTalkPage.keyPoints") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SmallHeading(stringResource(R.string.hs_key_points))
                         KeyPoints(issue.keyPoints)

@@ -799,7 +799,7 @@ private fun CardError(ui: ClaimFormUi, words: ClaimWords, card: ClaimCard?) {
  */
 @Composable
 internal fun FormCard(title: String? = null, icon: ImageVector? = null, family: PPFamily = PPFamily.Plan, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    PPCard(tag = tag, radius = 18.dp) {
+    PPCard(tag = tag, radius = if (title == null) 16.dp else 18.dp) {
         Spacer(Modifier.height(10.dp))
         title?.let {
             Row(

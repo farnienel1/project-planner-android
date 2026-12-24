@@ -291,7 +291,7 @@ internal fun SignTimesheetContent(
     val density = LocalDensity.current.density
     PPPage(title = stringResource(R.string.pay_sign_title), tag = "pay.sign", onBack = onBack, systemBar = true) {
         item {
-            PPCard(tag = "pay.sign.approving") {
+            PPCard(radius = 14.dp, tag = "pay.sign.approving") {
                 Text(
                     stringResource(R.string.pay_sign_approving), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     color = PPInk.Ink, modifier = Modifier.padding(14.dp),
@@ -311,7 +311,7 @@ internal fun SignTimesheetContent(
         }
         page.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sign.changes") } }
         item {
-            PPCard(tag = "pay.sign.signature") {
+            PPCard(radius = 14.dp, tag = "pay.sign.signature") {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.pay_sign_your_signature), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                     Text(
@@ -420,7 +420,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInk(points: Lis
 @Composable
 internal fun SheetChangesCard(changes: SheetChanges, tag: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    PPCard(tag = tag) {
+    PPCard(radius = 14.dp, tag = tag) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(changes.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)

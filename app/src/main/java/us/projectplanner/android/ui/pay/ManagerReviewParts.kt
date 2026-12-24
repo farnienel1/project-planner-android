@@ -248,7 +248,7 @@ private fun CorrectionButton(label: String, enabled: Boolean, tag: String, destr
 /** iOS `reviewBreakdownCard`: the labour lines, the approved leave among them, then the figures, then the note to the manager. */
 @Composable
 private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions, refresh: PageRefresh?) {
-    PPCard(tag = "pay.manager.breakdown") {
+    PPCard(radius = 14.dp, tag = "pay.manager.breakdown") {
         if (managed.canReview) {
             Text(
                 stringResource(R.string.pay_review_help), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
@@ -404,7 +404,7 @@ private fun SavingText(tag: String) {
 /** iOS `reviewLateExtrasCard`: price work and expenses the person added after sign-off, each decided and saved by itself. */
 @Composable
 private fun LateExtrasCard(managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
-    PPCard(tag = "pay.manager.late") {
+    PPCard(radius = 14.dp, tag = "pay.manager.late") {
         managed.lateExtrasNote?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.late.note"))
             RowDivider()

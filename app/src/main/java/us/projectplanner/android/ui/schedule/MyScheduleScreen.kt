@@ -508,7 +508,7 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
     }
     item { SectionTitle(stringResource(R.string.schedule_bookings_section)) }
     if (!day.hasBookings) {
-        item { EmptyCard(stringResource(R.string.schedule_no_bookings_day), "schedule.empty") }
+        item { EmptyCard(stringResource(R.string.schedule_no_bookings_day), "schedule.empty", radius = 20.dp) }
     } else {
         for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
@@ -549,7 +549,7 @@ private fun AddToCalendarButton(ui: MyScheduleUi.Ready, modifier: Modifier, onCl
         return
     }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (ui.bookingsLoading) PPInk.Card else PPColor.Brand)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (ui.bookingsLoading) PPInk.Card else PPColor.Brand)
             .clickable(enabled = !ui.bookingsLoading, role = Role.Button) { onClick(ui.weekStartKey) }
             .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp).testTag("schedule.addToCalendar"),
         horizontalArrangement = Arrangement.Center,
@@ -573,7 +573,7 @@ private fun AddToCalendarButton(ui: MyScheduleUi.Ready, modifier: Modifier, onCl
 @Composable
 private fun AddBookingButton(onClick: () -> Unit) {
     val brand = PPColor.Brand
-    val radius = 16.dp
+    val radius = 20.dp
     Text(
         stringResource(R.string.schedule_add_booking),
         style = MaterialTheme.typography.bodyLarge,
@@ -647,7 +647,7 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
             }
         }
         if (day.leaveSlot != null) item(key = "leave-${day.dayKey}") {
-            PPCard(tag = "schedule.leave.${day.dayKey}") {
+            PPCard(radius = 20.dp, tag = "schedule.leave.${day.dayKey}") {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
                     Spacer(Modifier.width(12.dp))
@@ -659,7 +659,7 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
             }
         }
         if (!day.hasBookings && day.leaveSlot == null) {
-            item(key = "none-${day.dayKey}") { EmptyCard(stringResource(R.string.schedule_no_bookings), "schedule.none.${day.dayKey}") }
+            item(key = "none-${day.dayKey}") { EmptyCard(stringResource(R.string.schedule_no_bookings), "schedule.none.${day.dayKey}", radius = 20.dp) }
         }
         // iOS shows the hours only on a day with bookings (:3189).
         if (day.hasBookings) day.hours?.let { hours -> item(key = "hours-${day.dayKey}") { ScheduleHoursCard(day, hours) } }
@@ -695,7 +695,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
     val (icon, family) = iconFor(b.kind)
     val canEdit = actions != null && b.canEdit
     val canDelete = actions != null && b.canDelete
-    PPCard(tag = "schedule.booking.${b.id}") {
+    PPCard(radius = 20.dp, tag = "schedule.booking.${b.id}") {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, family)
             Spacer(Modifier.width(12.dp))

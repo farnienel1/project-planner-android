@@ -80,7 +80,7 @@ internal fun HsSectionHeader(title: String, tag: String, trailing: String? = nul
 /** iOS `HSActionRow`: an icon tile, a title and a line under it, an optional count ([badge]); the whole row is a button. */
 @Composable
 internal fun HsActionRow(icon: ImageVector, tint: Color, tile: Color, title: String, detail: String, tag: String, badge: Int = 0, onClick: () -> Unit) {
-    PPCard(tag = tag, onClick = onClick) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = onClick) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, tint, tile, size = 40.dp)
             Spacer(Modifier.width(12.dp))

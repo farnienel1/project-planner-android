@@ -227,7 +227,7 @@ private fun RowScope.FilterMenu(title: String, all: String, picked: String?, cho
 @Composable
 private fun HistoryCard(send: WholesalerSendUi, open: Boolean, onToggle: () -> Unit) {
     val tag = "wholesalerHistory.send.${send.id}"
-    PPCard(tag = tag, onClick = onToggle) {
+    PPCard(radius = 20.dp, tag = tag, onClick = onToggle) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

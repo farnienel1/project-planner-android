@@ -383,6 +383,8 @@ class HealthSafetyViewModel @Inject constructor(
 
 /** iOS `HS` tokens used here (`HSTheme.swift`), light and dark (Settings → Appearance). */
 internal object HS {
+    /** iOS `HSMetric.cardRadius`: every card of Health & Safety. */
+    val CardRadius = 20.dp
     val Teal: Color get() = ppDynamic(Color(0xFF0FAE9E), Color(0xFF2BD3C1))
     /**
      * iOS `HSPillButton(tone: .teal)`'s label on its pale tint ("Open" on Tracking): the light teal darkened to 4.5:1 on
@@ -858,7 +860,7 @@ internal fun statusText(status: String): String = status.replaceFirstChar { it.t
 
 @Composable
 internal fun Empty(title: String, message: String, tag: String, action: String? = null, onAction: () -> Unit = {}) {
-    PPCard(tag = tag) {
+    PPCard(radius = HS.CardRadius, tag = tag) {
         Column(Modifier.padding(18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
@@ -893,7 +895,7 @@ private fun IssueCard(issue: HsIssueView, onOpen: () -> Unit) {
         else -> Icons.Rounded.Description
     }
     val tag = "healthSafety.issue.${issue.id}"
-    PPCard(tag = tag, onClick = onOpen) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = onOpen) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 IconTile(icon, colour, tint, size = 40.dp)
@@ -941,7 +943,7 @@ private fun DocumentRow(
     onReportFile: (FileReportTarget) -> Unit,
 ) {
     val menu = rememberFileReportMenu(report)
-    PPCard(tag = tag, onClick = onDetails) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = onDetails) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, tint, tile, size = 42.dp)
             Spacer(Modifier.width(12.dp))

@@ -855,7 +855,7 @@ internal fun TaskDetailContent(
             }
             item { GroupTitle(stringResource(R.string.task_details_caps)) }
             item {
-                PPCard(tag = "task.details") {
+                PPCard(radius = 16.dp, tag = "task.details") {
                     InfoRow(stringResource(R.string.task_created_by_label), listOfNotNull(card.createdBy, task.createdDay).joinToString(" · "), tag = "task.createdBy")
                     InfoRow(stringResource(R.string.task_due), listOfNotNull(card.dueLabel, card.dueSecondary).joinToString(" · "), tag = "task.due")
                     val people = card.managers + card.operatives
@@ -873,7 +873,7 @@ internal fun TaskDetailContent(
             if (task.checklist.isNotEmpty()) {
                 item { GroupTitle(stringResource(R.string.task_checklist_caps) + " · " + stringResource(R.string.task_checklist_done, card.checklistDone, card.checklistTotal)) }
                 item {
-                    PPCard(tag = "task.checklist") {
+                    PPCard(radius = 16.dp, tag = "task.checklist") {
                         task.checklist.forEachIndexed { index, (title, ticked) ->
                             if (index > 0) RowDivider(start = 44.dp)
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("task.checklist.$index"), verticalAlignment = Alignment.CenterVertically) {
@@ -894,7 +894,7 @@ internal fun TaskDetailContent(
             if (files > 0) {
                 item { GroupTitle(stringResource(R.string.task_attachments_caps, files)) }
                 item {
-                    PPCard(tag = "task.attachments") {
+                    PPCard(radius = 16.dp, tag = "task.attachments") {
                         (1..task.photos).forEach { number ->
                             val label = stringResource(R.string.task_photo, number)
                             val url = task.imageUrls.getOrNull(number - 1)
@@ -914,7 +914,7 @@ internal fun TaskDetailContent(
             if (task.completedBy != null || task.completedDay != null || task.completionNotes != null || proof) {
                 item { GroupTitle(stringResource(R.string.task_completion_caps)) }
                 item {
-                    PPCard(tag = "task.completion") {
+                    PPCard(radius = 16.dp, tag = "task.completion") {
                         // iOS draws "Completed by <name>" only when there is a name, and the completion date as its own line
                         // only when there is one; neither shows an empty placeholder.
                         task.completedBy?.let { InfoRow(stringResource(R.string.task_completed_by), it, tag = "task.completedBy") }

@@ -70,7 +70,7 @@ internal fun OwnNoteCard(note: OwnNote, actions: OwnNoteActions) {
         if (now != field.text) field = TextFieldValue(now, TextRange(now.length))
     }
     val label = stringResource(R.string.pay_note_to_manager)
-    PPCard(tag = "pay.sheet.note") {
+    PPCard(radius = 14.dp, tag = "pay.sheet.note") {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             OutlinedTextField(

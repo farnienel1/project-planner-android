@@ -166,7 +166,7 @@ private fun LazyListScope.ownEntriesCard(title: String, entries: List<SheetEntry
     if (entries.isEmpty()) return
     item { GroupTitle(title) }
     item {
-        PPCard(tag = tag) {
+        PPCard(radius = 16.dp, tag = tag) {
             entries.forEachIndexed { i, entry ->
                 if (i > 0) RowDivider()
                 row(entry, "$tag.${entry.id}")
@@ -183,7 +183,7 @@ internal fun LazyListScope.ownEntriesAdding(entries: OwnSheetEntries, ui: OwnEnt
     if (entries.late.isNotEmpty()) {
         item { GroupTitle(stringResource(R.string.pay_entry_late_title)) }
         item {
-            PPCard(tag = "pay.sheet.late") {
+            PPCard(radius = 16.dp, tag = "pay.sheet.late") {
                 entries.late.forEachIndexed { i, row ->
                     if (i > 0) RowDivider()
                     LateExtraLine(row, entries, ui.busy, onOpen, onAsk)

@@ -307,7 +307,7 @@ private fun InitialsStack(initials: List<String>, tag: String) {
 /** What the list or the timeline says when it is empty, with the rulebook's button when it names one. */
 @Composable
 internal fun DeadlineEmptyCard(empty: DeadlineEmptyUi, tag: String, onAdd: () -> Unit, onClear: () -> Unit) {
-    PPCard(tag = tag, modifier = Modifier.padding(top = 12.dp)) {
+    PPCard(radius = 20.dp, tag = tag, modifier = Modifier.padding(top = 12.dp)) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(empty.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.title"))
             Text(empty.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).testTag("$tag.message"))
@@ -417,7 +417,7 @@ private val TodayLine: Color get() = Color(0xFF14A3A0)
 @Composable
 internal fun DeadlineTimeline(timeline: DeadlineTimelineUi, words: Map<String, String>, onOpen: (String) -> Unit) {
     Column {
-        PPCard(tag = "deadlines.timeline", modifier = Modifier.padding(top = 4.dp)) {
+        PPCard(radius = 20.dp, tag = "deadlines.timeline", modifier = Modifier.padding(top = 4.dp)) {
             val today = words["timelineToday"].orEmpty()
             Column(
                 Modifier.fillMaxWidth().semantics { contentDescription = today }.drawBehind {

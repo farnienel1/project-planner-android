@@ -213,7 +213,7 @@ private fun PersonRow(
 ) {
     val person = row.person
     val state = stringResource(if (row.selected) R.string.select_people_selected else R.string.select_people_not_selected)
-    PPCard(tag = "selectOperatives.row.${person.key}") {
+    PPCard(radius = 20.dp, tag = "selectOperatives.row.${person.key}") {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { onToggle(person.key) }
                 .semantics { selected = row.selected; stateDescription = state }

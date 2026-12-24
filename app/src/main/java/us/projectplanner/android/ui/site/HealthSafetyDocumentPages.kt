@@ -149,7 +149,7 @@ private fun DocumentPage(
         item {
             val stacked = LocalDensity.current.fontScale > 1.3f
             val status = @Composable { if (badge != null) HsBadge(badge, Icons.Rounded.CheckCircle, HS.Green, HS.GreenBg, tag = "hsDocument.status") }
-            PPCard(tag = "hsDocument.header") {
+            PPCard(radius = HS.CardRadius, tag = "hsDocument.header") {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
                     IconTile(icon, tint, tile, size = 44.dp)
                     Spacer(Modifier.width(12.dp))
@@ -166,7 +166,7 @@ private fun DocumentPage(
             }
         }
         item {
-            PPCard(tag = "hsDocument.details") {
+            PPCard(radius = HS.CardRadius, tag = "hsDocument.details") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         stringResource(R.string.hsd_form_details), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink,

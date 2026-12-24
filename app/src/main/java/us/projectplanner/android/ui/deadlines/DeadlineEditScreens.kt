@@ -157,7 +157,7 @@ internal fun DeadlineFormContent(
     ) {
         // What was typed was kept over somebody else's change: what to check before saving again, still there once the alert is closed.
         if (ui.said != null && ui.overtaken == null) item {
-            PPCard(modifier = Modifier.padding(top = 12.dp)) {
+            PPCard(radius = 20.dp, modifier = Modifier.padding(top = 12.dp)) {
                 Text(ui.said, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(16.dp).testTag("deadlineForm.said"))
             }
         }
@@ -200,7 +200,7 @@ internal fun DeadlineFormContent(
             } else Column {
                 SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople") { search = it }
                 val shown = ui.people.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
-                if (shown.isNotEmpty()) PPCard(tag = "deadlineForm.people") {
+                if (shown.isNotEmpty()) PPCard(radius = 20.dp, tag = "deadlineForm.people") {
                     shown.forEachIndexed { index, person ->
                         if (index > 0) RowDivider(start = 58.dp)
                         val on = person.id in f.people
@@ -352,7 +352,7 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
         bar = { SaveButton(stringResource(R.string.deadline_move_confirm), ui.hold, ui.overtaken, ui.busy, "deadlineMove.confirm", onRefresh, onConfirm) },
     ) {
         item {
-            PPCard(modifier = Modifier.padding(top = 12.dp), onClick = { picking = true }, tag = "deadlineMove.day") {
+            PPCard(radius = 20.dp, modifier = Modifier.padding(top = 12.dp), onClick = { picking = true }, tag = "deadlineMove.day") {
                 FlowRow(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     DayBlock(stringResource(R.string.deadline_move_currently), ui.currentText, ui.currentWeek, PPInk.Ink2, "deadlineMove.from")
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
@@ -377,7 +377,7 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
             }
         }
         item {
-            PPCard(modifier = Modifier.padding(top = 8.dp)) {
+            PPCard(radius = 20.dp, modifier = Modifier.padding(top = 8.dp)) {
                 Field(ui.note, stringResource(if (ui.noteRequired) R.string.deadline_move_note else R.string.deadline_move_detail), "deadlineMove.detail", lines = 2, onChange = onNote)
             }
         }

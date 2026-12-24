@@ -98,7 +98,7 @@ import kotlin.math.ceil
 /** iOS `operativeContent`'s card: "N toolbox talk(s) to sign". */
 @Composable
 internal fun ToSignBanner(count: Int) {
-    PPCard(tag = "healthSafety.toSign") {
+    PPCard(radius = HS.CardRadius, tag = "healthSafety.toSign") {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = HS.Amber)
             Spacer(Modifier.width(10.dp))
@@ -139,7 +139,7 @@ internal fun MyTalkCard(
         overdue != null -> Triple(Icons.Rounded.Warning, PPInk.Red, PPInk.RedTint)
         else -> Triple(Icons.Rounded.Description, HS.Amber, HS.AmberBg)
     }
-    PPCard(tag = tag, onClick = open) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = open) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 IconTile(icon, tone, tile, size = 40.dp)
@@ -228,7 +228,7 @@ internal fun SignTalkDialog(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PPPage(title = stringResource(R.string.hs_sign_title), tag = "hsSignTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
             item {
-                PPCard(tag = "hsSignTalk.header") {
+                PPCard(radius = HS.CardRadius, tag = "hsSignTalk.header") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             issue.title.ifBlank { stringResource(R.string.hs_sign_off) },
@@ -243,7 +243,7 @@ internal fun SignTalkDialog(
             }
             if (issue.purpose.isNotEmpty()) {
                 item {
-                    PPCard(tag = "hsSignTalk.purpose") {
+                    PPCard(radius = HS.CardRadius, tag = "hsSignTalk.purpose") {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SmallHeading(stringResource(if (issue.customTalk) R.string.hs_about_talk else R.string.hs_purpose))
                             Text(issue.purpose, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
@@ -253,7 +253,7 @@ internal fun SignTalkDialog(
             }
             if (!issue.customTalk && issue.keyPoints.isNotEmpty()) {
                 item {
-                    PPCard(tag = "hsSignTalk.keyPoints") {
+                    PPCard(radius = HS.CardRadius, tag = "hsSignTalk.keyPoints") {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SmallHeading(stringResource(R.string.hs_key_points))
                             KeyPoints(issue.keyPoints)
@@ -266,7 +266,7 @@ internal fun SignTalkDialog(
             }
             if (hasTalkPage(issue)) item { PreviewTalkButton(issue) }
             item {
-                PPCard(tag = "hsSignTalk.declaration") {
+                PPCard(radius = HS.CardRadius, tag = "hsSignTalk.declaration") {
                     Row(
                         Modifier.fillMaxWidth()
                             .toggleable(value = readConfirmed, role = Role.Checkbox, onValueChange = { readConfirmed = it })
@@ -412,7 +412,7 @@ internal fun SignaturePad(state: SignaturePadState) {
     val inkOnScreen = ppDynamic(SignaturePng.INK, Color(0xFFF2F5F9))
     val padFill = PPInk.SlateTint
     val edge = if (state.hasDrawing) HS.Teal.copy(alpha = 0.5f) else PPInk.Ink2.copy(alpha = 0.45f)
-    PPCard(tag = "hsSignaturePad") {
+    PPCard(radius = HS.CardRadius, tag = "hsSignaturePad") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SmallHeading(stringResource(R.string.hs_signature))
@@ -551,7 +551,7 @@ internal fun SignedTalkDialog(issue: HsIssueView, signerName: String?, offlineLa
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PPPage(title = stringResource(R.string.hs_signed_title), tag = "hsSignedTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
             item {
-                PPCard(tag = "hsSignedTalk.card") {
+                PPCard(radius = HS.CardRadius, tag = "hsSignedTalk.card") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(issue.title.ifBlank { stringResource(R.string.hs_sign_off) }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                         issueDateLine(issue)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }

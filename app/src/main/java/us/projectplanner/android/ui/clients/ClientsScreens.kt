@@ -378,7 +378,7 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
 
 @Composable
 private fun ClientCard(client: ClientUi, tag: String, onClick: () -> Unit) {
-    PPCard(tag = "$tag.row.${client.id}", onClick = onClick, radius = 18.dp) {
+    PPCard(tag = "$tag.row.${client.id}", onClick = onClick, radius = 20.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.Top) {
             IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 38.dp)
             Spacer(Modifier.width(13.dp))

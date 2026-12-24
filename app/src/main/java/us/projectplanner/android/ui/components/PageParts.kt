@@ -722,11 +722,12 @@ fun PPCard(
 /**
  * A card with a coloured stripe down its left edge (job, leave and booking cards). Launch checklist 6.7: the stripe is
  * drawn behind the content rather than sized from the content's intrinsic height, because a wrapping row inside
- * (FlowRow) under-reports that height at the largest text and its second line was clipped off the card.
+ * (FlowRow) under-reports that height at the largest text and its second line was clipped off the card. [radius] is
+ * iOS's row card (`PPMetrics.rowCardRadius`) where the caller's twin has no other.
  */
 @Composable
-fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(radius)
     Column(
         modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .drawBehind { drawRect(stripe, size = Size(5.dp.toPx(), size.height)) }
@@ -944,14 +945,14 @@ fun StatusPill(text: String, colour: Color, tint: Color, modifier: Modifier = Mo
     }
 }
 
-/** An empty-state card ("Nothing is waiting for you…"). */
+/** An empty-state card ("Nothing is waiting for you…"), with iOS's card corners (`PPMetrics.cardRadius`) where [radius] says no other. */
 @Composable
-fun EmptyCard(text: String, tag: String) {
+fun EmptyCard(text: String, tag: String, radius: Dp = 22.dp) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = PPInk.Ink2,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(18.dp).testTag(tag),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(radius)).background(PPInk.Card).padding(18.dp).testTag(tag),
     )
 }
 

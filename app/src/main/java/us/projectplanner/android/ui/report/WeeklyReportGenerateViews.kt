@@ -86,7 +86,7 @@ internal fun GenerateReportSection(range: ReportRange, step: ReportGenerate, onG
             )
         }
         Button(
-            onClick = onGenerate, enabled = !working, shape = RoundedCornerShape(16.dp),
+            onClick = onGenerate, enabled = !working, shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("report.generate"),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

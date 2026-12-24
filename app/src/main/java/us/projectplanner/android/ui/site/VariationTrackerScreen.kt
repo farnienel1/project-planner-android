@@ -358,7 +358,7 @@ private fun InfoCard(tracker: VariationTracker, gate: ActionGate?, busy: Boolean
         gate is ActionGate.Disabled -> gate.message
         else -> stringResource(R.string.variation_tracker_info_drag)
     }
-    PPCard(tag = "variationTracker.infoCard", radius = 16.dp) {
+    PPCard(tag = "variationTracker.infoCard") {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             IconTile(if (canMove) Icons.Rounded.SwapVert else Icons.Rounded.Lock, PPFamily.Trade)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -410,7 +410,7 @@ private fun MessageBanner(message: TrackerMessage, reopenLabel: String, canReope
         TrackerMessage.Tone.Locked -> Icons.Rounded.Lock to PPInk.Ink2
         TrackerMessage.Tone.Warn -> Icons.Rounded.Warning to PPInk.Amber
     }
-    PPCard(tag = "variationTracker.message", radius = 16.dp) {
+    PPCard(tag = "variationTracker.message") {
         Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))

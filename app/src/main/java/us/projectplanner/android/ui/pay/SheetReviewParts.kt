@@ -103,7 +103,7 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
     if (sheet.expenses.isNotEmpty()) {
         item { GroupTitle(stringResource(if (expensesDecided) R.string.pay_review_expenses_required else R.string.pay_expenses)) }
         item {
-            PPCard(tag = "pay.review.expenses") {
+            PPCard(radius = 14.dp, tag = "pay.review.expenses") {
                 sheet.expenses.forEachIndexed { i, entry ->
                     if (i > 0) RowDivider()
                     val base = stringResource(R.string.pay_review_expense_subtitle, PayFormat.day(entry.dayKey), entry.jobNumber)
@@ -115,7 +115,7 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
     if (sheet.priceWork.isNotEmpty()) {
         item { GroupTitle(stringResource(if (priceWorkDecided) R.string.pay_review_price_work_required else R.string.pay_price_work_tile)) }
         item {
-            PPCard(tag = "pay.review.priceWork") {
+            PPCard(radius = 14.dp, tag = "pay.review.priceWork") {
                 sheet.priceWork.forEachIndexed { i, entry ->
                     if (i > 0) RowDivider()
                     val base = stringResource(R.string.pay_review_agreed_with, entry.agreedManagerName, PayFormat.day(entry.dayKey), entry.jobNumber)
@@ -329,7 +329,7 @@ private fun ReviewDecisionLabel(decision: String, tag: String) {
 internal fun LazyListScope.reviewSignatures(sheet: SheetDetail) {
     item { GroupTitle(stringResource(R.string.pay_signatures)) }
     item {
-        PPCard(tag = "pay.review.signatures") {
+        PPCard(radius = 14.dp, tag = "pay.review.signatures") {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (sheet.operativeSigned) {
                     Text(
