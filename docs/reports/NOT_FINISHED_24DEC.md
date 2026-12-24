@@ -22,8 +22,8 @@ The app lets you carry on here and doesn't warn you.
    - the person's other line managers, when leave is approved or declined (203) or a timesheet is signed off (152)
    - the admins, when an operative is deleted (381), or when a manager comes off their jobs because they were deactivated, deleted or made
      an operative (150)
-10. Before deleting somebody, Android doesn't say how many bookings they have, or that a manager's bookings go to the super admin
-    (384, 460). A staff record kept under another email stays on the Operatives or Managers list (380).
+10. Before deleting somebody, Android doesn't say how many of their bookings go with them: the ones from today on are deleted, the
+    earlier ones stay (384, 460). A staff record kept under another email stays on the Operatives or Managers list (380).
 
 ## Timesheets and pay
 - Signing a timesheet that was corrected after it was exported, and making your own timesheet document: use the iPhone or web app; the
@@ -97,7 +97,6 @@ The app lets you carry on here and doesn't warn you.
 - Reminders start once each person has opened the app there. They may come a few minutes late, go by what the app knew when it was last
   opened, and a deadline's is not listed in Notifications (665, 666, 667, 668).
 - The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
-- The sound when a timesheet is signed or counter-signed (127).
 
 ## The same on the iPhone
 - Home's "Maintenance" card says "Soon" and can't be pressed (798).

@@ -114,7 +114,7 @@ class UserDeleter(
         val actorRole = engine.taskViewerRole(session.userDocument) ?: return UserDeleteResult.RulesUnavailable
         val targetRole = engine.taskViewerRole(loaded.stored) ?: return UserDeleteResult.RulesUnavailable
         val managesOperatives = actorManagesOperatives(engine, session, actorRole) ?: return UserDeleteResult.RulesUnavailable
-        when (val refusal = refusalMessage(engine, session, loaded.person, loaded.roster, loaded.creatorUserId, actorRole, targetRole, managesOperatives)) {
+        when (val refusal = refusalMessage(engine, session, loaded.person, loaded.roster, loaded.creatorUserId, actorRole, targetRole, managesOperatives, loaded.canEdit)) {
             null -> return UserDeleteResult.RulesUnavailable
             else -> refusal.value?.let { return UserDeleteResult.Refused(it) }
         }
@@ -378,6 +378,9 @@ class UserDeleter(
         /** Firestore's `in` limit (30 values). Not a business rule. */
         private const val IN_LIMIT = 30
 
+        /** `userDeleteRefusal`'s code for an Operatives manager and somebody who is not only an operative. */
+        private const val OPERATIVES_ONLY = "operatives_only"
+
         /** iOS `UserStore.userDeleteRefusalMessage`'s words when the code has none in `USER_DELETE_REFUSAL_MESSAGES`. */
         private const val REFUSED_FALLBACK = "You do not have permission to delete this user."
 
@@ -394,6 +397,11 @@ class UserDeleter(
         /**
          * `userDeleteRefusal` with its words: `Answered(message)` when the viewer may not delete [person] (the reader's person),
          * `Answered(null)` when they may (`canDeleteUser`). Null without an answer. iOS: `UserStore.userDeleteRefusalMessage`.
+         *
+         * [canEdit] is `editUserAccess(...).canEdit`. The rule asks each person's role: web and iOS pass `staffAccountRole`,
+         * which the rulebook does not export (proposal P775), and `taskViewerRole` calls a manager who works as an operative
+         * an operative only. So an Operatives manager is told `operatives_only` for anybody whose profile is not theirs to
+         * change, as web, iOS and `firestore.rules` (`manageableOperative`) refuse it (known issue #462).
          */
         internal suspend fun refusalMessage(
             engine: RulebookEngine,
@@ -404,11 +412,12 @@ class UserDeleter(
             actorRole: JsonObject,
             targetRole: JsonObject,
             managesOperatives: Boolean,
+            canEdit: Boolean,
         ): Answered<String>? {
             val actor = userDeletePerson(JsonObject(session.user + ("id" to JsonPrimitive(session.uid))), actorRole)
             val target = userDeletePerson(person, targetRole)
             val code = engine.userDeleteRefusal(actor, target, roster, creatorUserId, managesOperatives) ?: return null
-            val refused = code.value ?: return Answered(null)
+            val refused = code.value ?: if (canEdit) return Answered(null) else OPERATIVES_ONLY
             val messages = engine.userDeleteRefusalMessages() ?: return null
             return Answered(messages[refused] ?: REFUSED_FALLBACK)
         }

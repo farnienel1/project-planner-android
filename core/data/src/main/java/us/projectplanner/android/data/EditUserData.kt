@@ -150,12 +150,12 @@ sealed interface EditUserState {
         val creatorUserId: String? = null,
         /**
          * iOS Edit user's "Delete user" button: the person is not the Super Admin (`editUserAccess(...).targetIsSuperAdmin`)
-         * and `userDeleteRefusal` is null (`canDeleteUser`). Somebody the viewer may not edit can still be theirs to delete.
+         * and `userDeleteRefusal` is null (`canDeleteUser`; [UserDeleter.refusalMessage]).
          */
         val canDelete: Boolean = false,
         /**
          * Manage users' row "Delete" (iOS `ManageUsersView` `.contextMenu`, `userStore.canDeleteUser(user)`): the rulebook's
-         * `userDeleteRefusal` is null, and nothing else.
+         * `userDeleteRefusal` is null ([UserDeleter.refusalMessage]), on the Super Admin's row too.
          */
         val deleteAllowed: Boolean = false,
         /** The stored `tradeTypePreset` and `tradeTypeCustom` as `parseUserDocument` reads them ("" for none). */
@@ -342,10 +342,9 @@ class EditUserData(
             val actorRole = engine.taskViewerRole(session.userDocument) ?: return unavailable
             val targetRole = engine.taskViewerRole(stored) ?: return unavailable
             val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
-            UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives) ?: return unavailable
+            UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives, access.canEdit) ?: return unavailable
         }
-        // As the iPhone's button (`canDeleteUser`, never on the Super Admin's page): whoever the rule lets delete has it on
-        // the read only page too, as on their row in Manage users (known issue #462).
+        // As the iPhone's button (`canDeleteUser`, never on the Super Admin's page; known issue #462).
         val canDelete = !superAdmin && deleteRefusal.value == null
 
         // The trade (1.146.0, P303): the picker's list only where `sections.trade` lets the viewer change it.

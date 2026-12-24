@@ -249,6 +249,21 @@ class ScheduleContentTest {
         rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
         rule.onNodeWithTag("projectDetail.building2Fill").assertIsDisplayed().performClick()
         assertEquals(listOf("people", "sub"), pressed)
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertDoesNotExist()
+    }
+
+    /** With no rulebook answer about who may book, the page says so where the cards would be (they used to vanish without a word). */
+    @Test fun theJobGridSaysWhenItCouldNotAskWhoMayBook() {
+        var ui by mutableStateOf(grid().copy(bookingUnanswered = true))
+        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}) }
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        // One answered, the other not: its card and the sentence.
+        ui = grid().copy(mayBookPeople = true, bookingUnanswered = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("projectDetail.person2Fill").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertIsDisplayed()
     }
 
     @Test fun theJobGridIsForSchedulers() {
