@@ -45,7 +45,7 @@
     <!-- User / Operative Timesheets -->
     <string name="pay_help_awaiting">Operative signed — yellow pending clock until you counter-sign.</string>
     <string name="pay_help_signed">Counter-signed and ready. Email and export sends timesheet PDFs to your email for filing. Once exported a timesheet never changes; a correction is made as a revision.</string>
-    <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …).</string>
+    <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …); earlier versions are listed under the latest.</string>
     <string name="pay_empty_awaiting_title">No timesheets awaiting sign-off</string>
     <string name="pay_empty_awaiting_body">When someone signs a timesheet that needs your counter-signature, it appears here.</string>
     <string name="pay_empty_signed">No timesheets are signed off and waiting to be exported.</string>

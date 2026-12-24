@@ -352,6 +352,12 @@ data class SheetDetail(
     val cards: OwnSheetCards? = null,
     /** "Payment Runs and Payouts" on the person's own sheet. */
     val payRuns: SheetPayRuns? = null,
+    /**
+     * `SIGNED_TIMESHEET_CHANGED_STATUS` ("Bookings changed — sign again") while a signed sheet is back with the person since
+     * its bookings or pay changed (`signedTimesheetActions(…).personMaySignAgain`), shown in place of [bucket]'s "Pending" as
+     * iOS `statusPillCore` does; null otherwise, and while the bookings are not in.
+     */
+    val signAgain: String? = null,
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -1487,6 +1493,8 @@ class PayData(
                 ) ?: return unavailable,
             ) ?: return unavailable
         }
+        val waitsForPerson = (labour as? SheetLabour.Ready)?.mustSignAgain == true || manager?.waitingForPerson == true
+        val signAgain = if (waitsForPerson) engine.textConstant("SIGNED_TIMESHEET_CHANGED_STATUS") ?: return unavailable else null
         val labourOffline = ((labourRead ?: reviewRead) as? OwnLabourRead.Ready)?.offline == true
         return PayLoad.Ready(
             SheetDetail(
@@ -1526,6 +1534,7 @@ class PayData(
                 ownEntries = ownEntries,
                 cardsInput = cardsInput(data, documentId, revisionLabel, sheetStart, sheetEnd, who, signerIds, labourRead, labour, b),
                 payRuns = if (labourRead == null) null else SheetPayRuns(b.run.label, b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank)),
+                signAgain = signAgain,
             ),
             offline = b.offline || offline || labourOffline,
         )

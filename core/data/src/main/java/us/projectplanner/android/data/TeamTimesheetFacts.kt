@@ -130,9 +130,11 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
 
     /**
      * The figures line of each of [sheets] whose pay run the bookings hold ("Hrs 80 · OT 2 · PW £0.00 · Exp £0.00"), by
-     * document id. A sheet whose lines the rules could not work out has none.
+     * document id. A sheet whose lines the rules could not work out has none, and none has any until the server has answered
+     * for the bookings: the phone's own copy may hold only some of them.
      */
     suspend fun figures(b: PayData.Base, live: TeamBookings.Ready, sheets: List<TeamSheet>, currency: String): Map<String, String>? {
+        if (!live.answered) return emptyMap()
         val roster = (builder.withPay(live.people, live.profiles) ?: return null).associateBy { it.text("id") }
         val held = sheets.mapNotNull { sheet -> roster[sheet.personId]?.takeIf { live.from <= sheet.start }?.let { sheet to OwnTimesheetLabour.timesheetPerson(it) } }
         if (held.isEmpty()) return emptyMap()

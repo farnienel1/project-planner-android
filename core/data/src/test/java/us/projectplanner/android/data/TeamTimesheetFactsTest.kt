@@ -120,6 +120,12 @@ class TeamTimesheetFactsTest {
         assertTrue(asked.isEmpty())
     }
 
+    /** Offline, or before the server answers, the phone may hold only some of the bookings: no figure, never "Hrs 0". */
+    @Test fun noFiguresFromThePhonesOwnCopyOfTheBookings() = runTest(UnconfinedTestDispatcher()) {
+        assertEquals(emptyMap<String, String>(), facts().figures(base, live.copy(labour = emptyList(), answered = false), listOf(sheet("a", "2026-11-30")), "GBP"))
+        assertTrue("nothing is worked out from it", asked.isEmpty())
+    }
+
     @Test fun aRowsFiguresAreItsPersonsBookingsDecided() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf(sheet("a", "2026-11-30"), sheet("not-loaded", "2026-11-23"), sheet("gone", "2026-12-07", "nobody"), sheet("failed", "2026-12-07", "bad"))
         assertEquals("a run the bookings do not reach, somebody unknown and a failed sum have none", mapOf("a" to "Hrs 16 in GBP"), facts().figures(base, live, sheets, "GBP"))

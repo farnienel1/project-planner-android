@@ -282,6 +282,43 @@ class SiteAuditSenderTest {
         assertEquals(1, r.sender.waiting.value)
     }
 
+    /**
+     * Only the open person's audits in the open organisation are "waiting": they are the ones Sync now can send. One left in
+     * another organisation is still a draft the sign-out deletes, and is said there.
+     */
+    @Test fun afterAChangeOfOrganisationTheOthersAuditIsADraftNotAChangeWaiting() = runTest {
+        val r = Rig(this)
+        r.objects.failing = "5000.jpg"
+        r.link = { null }
+        r.sender.sendWaiting(session)
+        r.sender.submit(session, r.draft(r.item("I1", 0)))
+        assertEquals(1 to 0, r.sender.waiting.value to r.sender.draftCount())
+        r.sender.sendWaiting(session.copy(organizationId = "org2"))
+        assertEquals(0 to 1, r.sender.waiting.value to r.sender.draftCount())
+        r.sender.sendAll()
+        assertEquals("Sync now never sends it from here", 1, r.objects.puts.size)
+        r.sender.sendWaiting(session)
+        assertEquals("back there it is tried again", 2, r.objects.puts.size)
+        assertEquals(1 to 0, r.sender.waiting.value to r.sender.draftCount())
+    }
+
+    /** A sign-out the app makes itself clears nothing here: the next person's count is their own. */
+    @Test fun theNextPersonNeverInheritsTheCount() = runTest {
+        val r = Rig(this)
+        r.objects.failing = "5000.jpg"
+        r.link = { null }
+        r.sender.submit(session, r.draft(r.item("I1", 0)))
+        assertEquals(1, r.sender.waiting.value)
+        r.signedIn = "u2"
+        r.drafts.save(SiteAuditDraftOwner("u2", "org1"), r.draft().copy(id = "B1"))
+        assertEquals("before their pages open, too", 1, r.sender.draftCount())
+        r.sender.sendWaiting(session.copy(uid = "u2"))
+        assertEquals(0 to 1, r.sender.waiting.value to r.sender.draftCount())
+        r.signedIn = "u1"
+        r.sender.sendWaiting(session)
+        assertEquals("the first person's audit is still kept for them", 1 to 0, r.sender.waiting.value to r.sender.draftCount())
+    }
+
     /** Storage refuses a second photo at a name: when that very photo is there, the first answer was only lost. */
     @Test fun aPhotoThatIsAlreadyThereCountsAsSent() = runTest {
         val r = Rig(this)

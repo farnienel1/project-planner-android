@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -11,8 +12,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -157,20 +158,28 @@ class SiteAuditSender(
     /** Each audit's send in progress or waiting its turn. */
     private val sends = mutableMapOf<String, Job>()
 
-    /** Who [sendWaiting] was last called for: tried again when the connection returns. */
-    @Volatile private var session: Session? = null
+    /** Whose audit each of [states] is: a person's, in one organisation. Set before its first state is said. */
+    private val owners = ConcurrentHashMap<String, SiteAuditDraftOwner>()
 
-    /** Submitted and not saved yet, those being sent now included, so the timer's waits grow over failed tries. */
-    override val waiting: StateFlow<Int> = _states.map { states -> states.values.count { it != SiteAuditSendState.Saved } }
-        .stateIn(scope, SharingStarted.Eagerly, 0)
+    /** The person and organisation open now: who [sendWaiting] was last called for. Theirs are tried again when the connection returns. */
+    private val opened = MutableStateFlow<Session?>(null)
+
+    /**
+     * Submitted and not saved yet, those being sent now included, so the timer's waits grow over failed tries. Only those of
+     * [opened], the ones [sendAll] can send: never another organisation's, nor those of whoever was signed in before.
+     */
+    override val waiting: StateFlow<Int> = combine(_states, opened) { states, open ->
+        val owner = open?.let(::SiteAuditDraftOwner)
+        states.count { (id, state) -> state != SiteAuditSendState.Saved && owner != null && owners[id] == owner }
+    }.stateIn(scope, SharingStarted.Eagerly, 0)
 
     init {
-        scope.launch { online.collect { if (it) session?.let(::sendWaiting) } }
-        OutboxRetryTimer(waiting, online, retryDelayMs) { session?.let(::sendWaiting) }.start(scope)
+        scope.launch { online.collect { if (it) opened.value?.let(::sendWaiting) } }
+        OutboxRetryTimer(waiting, online, retryDelayMs) { opened.value?.let(::sendWaiting) }.start(scope)
     }
 
     override suspend fun sendAll() {
-        val open = session ?: return
+        val open = opened.value ?: return
         sendEach(open)
         synchronized(sends) { sends.values.toList() }.joinAll()
     }
@@ -237,7 +246,7 @@ class SiteAuditSender(
 
     /** Sends every audit [session]'s person has submitted here and not sent: when their session opens, and on reconnect. */
     fun sendWaiting(session: Session) {
-        this.session = session
+        opened.value = session
         scope.launch {
             store.sweep(SiteAuditDraftOwner(session), nowMs() - DAY_MS)
             sendEach(session)
@@ -250,7 +259,8 @@ class SiteAuditSender(
     private fun start(session: Session, id: String, trigger: String) {
         synchronized(sends) {
             if (sends[id]?.isActive == true) return
-            this.session = session
+            owners[id] = SiteAuditDraftOwner(session)
+            opened.compareAndSet(null, session)
             val job = scope.launch {
                 turn.withLock {
                     val state = try {
@@ -399,10 +409,15 @@ class SiteAuditSender(
     }
 
     /**
-     * How many drafts the person signed in has on this phone: what their sign-out deletes (`signOutConfirmationText`). A
-     * submitted audit in [waiting] is counted there, so it is not said twice.
+     * How many drafts the person signed in has on this phone, in every organisation: what their sign-out deletes
+     * (`signOutConfirmationText`). A submitted audit in [waiting] is counted there, so it is not said twice; one of another
+     * organisation is not in it, so it is counted here.
      */
-    suspend fun draftCount(): Int = signedIn()?.let { (store.count(it) - waiting.value).coerceAtLeast(0) } ?: 0
+    suspend fun draftCount(): Int {
+        val uid = signedIn() ?: return 0
+        val counted = if (opened.value?.uid == uid) waiting.value else 0
+        return (store.count(uid) - counted).coerceAtLeast(0)
+    }
 
     /**
      * A sign-out the person chose, before Firebase signs out (RULEBOOK §29 "Sign-out and old copies"): sends stop, and every
@@ -412,14 +427,15 @@ class SiteAuditSender(
     suspend fun clearOnSignOut() {
         val uid = signedIn() ?: return
         val stopping = synchronized(sends) { sends.values.toList() }.onEach { it.cancel() }
-        val open = session?.takeIf { it.uid == uid }
+        val open = opened.value?.takeIf { it.uid == uid }
         withTimeoutOrNull(SIGN_OUT_LIMIT_MS) {
             stopping.joinAll()
             if (open != null) store.drafts(SiteAuditDraftOwner(open)).first().filter { it.createdAtMs != null }.forEach { discard(open, it.id) }
         }
-        session = null
+        opened.value = null
         store.removeAll(uid)
         _states.value = emptyMap()
+        owners.clear()
     }
 
     companion object {

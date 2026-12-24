@@ -68,6 +68,15 @@ class TeamTimesheetRulesTest {
         )
     }
 
+    /** A signed sheet whose bookings changed is on neither list until the person signs again; its page says so in these words. */
+    @Test fun aSignedSheetWhoseBookingsChangedIsBackWithThePerson() = runTest {
+        val fields = engine.parseTimesheetStatusFields(objOf("""{"operativeSignedAt":"2026-12-07T08:00:00Z"}"""))!!
+        suspend fun bucket(change: String) = (engine.call("timesheetListBucket", JsonArray(listOf(fields, JsonPrimitive(true), objOf(change)))).valueOrNull() as JsonPrimitive).content
+        assertEquals("unsigned", bucket("""{"reopened":true,"waitingFor":"person"}"""))
+        assertEquals("awaiting", bucket("""{"reopened":true,"waitingFor":"lineManager"}"""))
+        assertEquals("Bookings changed — sign again", engine.textConstant("SIGNED_TIMESHEET_CHANGED_STATUS"))
+    }
+
     @Test fun anExportedSheetWhoseBookingsChangedHasAnUpdateDue() = runTest {
         val id = engine.timesheetDocumentId("ollie", "2026-11-30", zone)!!
         val versions = engine.timesheetVersionsForPeriod(listOf(id to objOf("""{"userId":"ollie","operativeSignedAt":"2026-12-07T08:00:00Z","managerSignedAt":"2026-12-07T09:00:00Z","exportedAt":"2026-12-07T10:00:00Z"}""")))!!.single()

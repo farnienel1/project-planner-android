@@ -212,13 +212,16 @@ class PayContentTest {
             rule.waitForIdle()
             rule.onNodeWithTag("pay.users.run").assertTextContains("7–13 Dec 2026")
             rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.list"))
-            rule.onNodeWithTag("pay.users.row.figures.meta", useUnmergedTree = true).performScrollTo().assertTextNotCut().assertTextContains("30 Nov – 6 Dec 2026 · Hrs 42.5 · OT 3 · PW £120.00 · Exp £0.00")
+            // iOS: no line limit (InvoicingView.swift:5194–5196), beside the status pill.
+            rule.onNodeWithTag("pay.users.row.figures.meta", useUnmergedTree = true).performScrollTo().assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true).assertTextContains("30 Nov – 6 Dec 2026 · Hrs 42.5 · OT 3 · PW £120.00 · Exp £0.00")
             // Not known yet: the pay run alone, never "Hrs 0".
             rule.onNodeWithTag("pay.users.row.${ollie.key}.meta", useUnmergedTree = true).performScrollTo().assertTextContains("30 Nov – 6 Dec 2026")
             tab = UserTimesheetsTab.Exported
             rule.waitForIdle()
             rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.due"))
             rule.onNodeWithText("Update to sign", useUnmergedTree = true).assertExists()
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.section.exported"))
+            rule.onNodeWithText("A correction is made as a revision (REV 1, REV 2 …); earlier versions are listed under the latest.", substring = true, useUnmergedTree = true).assertExists()
         }
     }
 
@@ -253,6 +256,24 @@ class PayContentTest {
         rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
         rule.onNodeWithText("Signed by Ollie Op on 7 Dec 2026").assertIsDisplayed()
+    }
+
+    /** Parity A66: signed, and its bookings changed since. "Pending" would say it waits for the line manager (iOS `statusPillCore`). */
+    @Test fun aSheetBackWithThePersonSaysSignAgainNotPending() {
+        val words = "Bookings changed — sign again"
+        var sheet by mutableStateOf(reviewSheet().copy(signAgain = words))
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) { condition ->
+            sheet = reviewSheet().copy(signAgain = words)
+            rule.waitForIdle()
+            rule.onNodeWithTag("pay.sheet.status").assertUsable()
+            rule.assertTextsMatchIosLimit("pay.sheet.status", lines = 1, ellipsis = true)
+            rule.onNode(hasText(words) and hasAnyAncestor(hasTestTag("pay.sheet.status")), useUnmergedTree = true).assertExists()
+            rule.onNodeWithText("Pending", useUnmergedTree = true).assertDoesNotExist()
+            if (condition.dark) rule.textOf("pay.sheet.status").assertStandsOutInDark()
+            sheet = reviewSheet()
+            rule.waitForIdle()
+            rule.onNode(hasText("Pending") and hasAnyAncestor(hasTestTag("pay.sheet.status")), useUnmergedTree = true).assertExists()
+        }
     }
 
     /** Known issue #575: their older login's sheet opened from User timesheets has no button to sign, and says where to sign it. */

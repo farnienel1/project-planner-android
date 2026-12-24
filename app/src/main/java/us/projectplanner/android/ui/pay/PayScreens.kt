@@ -362,10 +362,10 @@ private fun SignaturePill(text: String, colour: Color, tag: String) {
  * `fixedSize()`: in a row it gives up width down to its symbol and "…" ([iosShrinksTo]).
  */
 @Composable
-private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modifier, updateDue: String? = null) {
-    // iOS: `.systemYellow` with `exclamationmark.triangle.fill` on an exported sheet a booking changed since; the app's
-    // amber here, whose words read at 4.5:1.
-    val look = updateDue?.let { BucketLook(it, PPInk.Amber, PPInk.AmberTint, Icons.Rounded.Warning) } ?: bucketLook(bucket)
+private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modifier, changed: String? = null) {
+    // iOS: `.systemYellow` with `exclamationmark.triangle.fill` where a booking changed since: "Update to sign" on an
+    // exported sheet, "Bookings changed — sign again" on a signed one. The app's amber here, whose words read at 4.5:1.
+    val look = changed?.let { BucketLook(it, PPInk.Amber, PPInk.AmberTint, Icons.Rounded.Warning) } ?: bucketLook(bucket)
     val style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -721,7 +721,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
         // SignedTimesheetChangeViews.swift:77–82) and the status pill (:5557–5563), neither fixed: they share too.
         IosHStack(Modifier.iosShrinksTo().testTag("pay.users.row.${row.key}.group"), spacing = 4.dp) {
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
-            RowStatusPill(row.bucket, "pay.users.row.${row.key}.status", updateDue = row.updateDue)
+            RowStatusPill(row.bucket, "pay.users.row.${row.key}.status", changed = row.updateDue)
         }
         if (row.left == null) IosRowChevron()
     }
@@ -767,8 +767,11 @@ internal fun SheetContent(
                 IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
                     if (ready.operativeSigned) SignaturePill(stringResource(R.string.pay_operative_signed), PPSystem.Green, "pay.sheet.operativeSigned")
                     else SignaturePill(stringResource(R.string.pay_awaiting_operative_signature), PPSystem.Orange, "pay.sheet.awaitingOperative")
-                    BucketPill(ready.bucket, "pay.sheet.status")
+                    if (ready.signAgain == null) BucketPill(ready.bucket, "pay.sheet.status")
                 }
+                // Signed, and changed since: never "Pending", which says it waits for the line manager (iOS
+                // `statusPillCore`, InvoicingView.swift:5575). On its own line, so the words are whole.
+                ready.signAgain?.let { RowStatusPill(ready.bucket, "pay.sheet.status", Modifier.padding(top = 6.dp), changed = it) }
             }
         },
     ) {
