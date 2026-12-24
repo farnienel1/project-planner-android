@@ -120,6 +120,35 @@ class VariationSaveRulesTest {
         }
     }
 
+    @Test fun theJobsNameKeptOnAVariation() = runTest {
+        // What a job with neither is called is still being decided on web: that one is not held here.
+        val named = contract("variationParentName", 4).filter { c -> listOf("jobNumber", "siteName").any { !c.input!!.text(it).isNullOrBlank() } }
+        assertEquals(3, named.size)
+        for (c in named) assertEquals(c.name, c.expected.jsonPrimitive.content, engine.variationParentName(c.input!!.text("jobNumber").orEmpty(), c.input.text("siteName").orEmpty()))
+    }
+
+    @Test fun theCopiesTakeANewNumber() = runTest {
+        for (c in contract("variationRenumberCopyWrites", 2)) {
+            val input = c.input!!
+            val answer = engine.variationRenumberCopyWrites(
+                input.text("variationId")!!, input.getValue("stored").jsonObject, input.getValue("set").jsonObject, input["item"] as? JsonObject,
+                input.text("actorUserId")!!, input.getValue("atMs").jsonPrimitive.long, numberChange = null,
+            )!!
+            assertSame(c.name, c.expected, JsonObject(mapOf("item" to (answer.item?.json() ?: JsonNull), "log" to answer.log.json())))
+        }
+    }
+
+    @Test fun whoIsToldAboutChangedNumbers() = runTest {
+        for (c in contract("variationRenumberedNotices", 2)) {
+            val input = c.input!!
+            val answer = engine.variationRenumberedNotices(
+                input.text("organizationId")!!, input.text("parentId")!!, input.text("parentName")?.ifEmpty { null }, input.text("actorName")!!,
+                input.getValue("roster").jsonArray.map { it.jsonObject }, input.getValue("jobManagerUserIds").jsonArray.map { it.jsonPrimitive.content }, input.text("actorUserId")!!,
+            )
+            assertSame(c.name, c.expected, answer?.let(::JsonArray))
+        }
+    }
+
     // MARK: - The answers the JVM tests rest on
 
     @Test fun everyRecordedAnswerIsThePackedRulebooks() = runTest {

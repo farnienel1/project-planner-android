@@ -34,7 +34,12 @@ import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
+import us.projectplanner.android.data.ClientCreatedNotifier
+import us.projectplanner.android.data.ClientEditing
+import us.projectplanner.android.data.ClientEditor
 import us.projectplanner.android.data.DeadlineEditor
+import us.projectplanner.android.data.JobTypesEditing
+import us.projectplanner.android.data.JobTypesEditor
 import us.projectplanner.android.data.DeadlineNotifier
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
@@ -102,6 +107,7 @@ import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.ToolboxIssuer
+import us.projectplanner.android.data.ToolboxReminderSender
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
@@ -153,6 +159,7 @@ import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.data.VariationEditor
+import us.projectplanner.android.data.VariationNotices
 import us.projectplanner.android.data.VariationNotifier
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -369,9 +376,28 @@ object DataModule {
     )
 
     /**
+     * "New variation added" and "Variation numbers updated" (RULEBOOK §22 "Notices"), through the notice writer every
+     * other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideVariationNotices(
+        engine: RulebookEngine,
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): VariationNotices = VariationNotifier(
+        engine = engine,
+        context = replayContext,
+        rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+        reader = reader,
+        rows = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    /**
      * Adding, editing and changing the status of a variation (parity A52, RULEBOOK §22; iOS `FirebaseBackend.saveVariation`):
-     * the variation and its two settings copies in one transaction, online only, then "New variation added"
-     * ([VariationNotifier]) through the notice writer every other notice uses, from the app's scope.
+     * the variation and its two settings copies in one transaction, online only, then its notice ([VariationNotices]).
      */
     @Provides @Singleton
     fun provideVariationEditor(
@@ -380,20 +406,8 @@ object DataModule {
         reader: DocumentReader,
         gate: OfflineGate,
         connectivity: Connectivity,
-        replayContext: ReplaySessionContext,
-        auth: AuthRepository,
-        notices: BookingLeaveNotices,
-    ): VariationEditor = VariationEditor(
-        engine, writer, reader, gate, connectivity.isOnline,
-        VariationNotifier(
-            engine = engine,
-            context = replayContext,
-            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
-            reader = reader,
-            rows = notices,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        ),
-    )
+        notices: VariationNotices,
+    ): VariationEditor = VariationEditor(engine, writer, reader, gate, connectivity.isOnline, notices)
 
     /**
      * Changing a job's deadlines (parity A43, RULEBOOK §23; iOS `ProjectDeadlinesView.persistDeadlines`): one transaction
@@ -635,6 +649,18 @@ object DataModule {
     ): ToolboxIssuer = ToolboxIssuer(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
+     * "Remind pending" on an issued talk (parity A54, RULEBOOK §39): `toolboxTalkReminder` in one transaction, online
+     * only, then its notices ([BookingLeaveNotices]) from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideToolboxReminderSender(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+    ): ToolboxReminderSender = ToolboxReminderSender(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,
      * `wholesalerFields`, `wholesalerWriteFields` and the writer.
      */
@@ -753,6 +779,36 @@ object DataModule {
         notices = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
+
+    /**
+     * New, Edit and Delete Client (parity A45, rulebook 1.158.0), online only, then "New Client Created" to the admins
+     * ([ClientCreatedNotifier]) through the notice writer every other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideClientEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        gate: OfflineGate,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): ClientEditing = ClientEditor(
+        engine, writer, gate, connectivity.isOnline,
+        ClientCreatedNotifier(
+            engine = engine,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            log = { Log.w("ClientNotices", it) },
+        ),
+    )
+
+    /** Adding and removing job types (parity A45): one transaction on `settings/jobTypes`, online only. */
+    @Provides @Singleton
+    fun provideJobTypesEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobTypesEditing =
+        JobTypesEditor(engine, writer, gate, connectivity.isOnline)
 
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through

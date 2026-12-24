@@ -278,33 +278,30 @@ class VariationEditorContentTest {
         openCount = 1, hours = 8.0, cost = null, jobStoredName = jobStoredName,
     )
 
-    /** Until the rulebook has the job's name for a new variation (P596): no button, and nothing said about one. */
-    @Test fun addVariationIsNotOnTheList() {
+    @Test fun theListStillOpensAVariationWithAddUnderIt() {
         val opened = mutableListOf<String>()
         rule.setContent { VariationsListContent(PageState.Ready(page()), "all", onFilter = {}, onBack = {}, onOpen = { opened += it }) }
-        rule.onNodeWithTag("variations.add").assertDoesNotExist()
         rule.onNodeWithTag("variations.add.off").assertDoesNotExist()
-        rule.onNodeWithText("Add variation").assertDoesNotExist()
         rule.onNodeWithTag("variations.row.v1").performClick()
-        assertEquals("the list still opens a variation", listOf("v1"), opened)
+        assertEquals(listOf("v1"), opened)
     }
 
     @Test fun addVariationOpensTheForm() {
         var opened = 0
-        rule.setContent { VariationsListContent(PageState.Ready(page()), "all", onFilter = {}, onBack = {}, onOpen = {}, onAdd = { opened++ }, offerAdd = true) }
+        rule.setContent { VariationsListContent(PageState.Ready(page()), "all", onFilter = {}, onBack = {}, onOpen = {}, onAdd = { opened++ }) }
         rule.onNodeWithText("Add variation").assertIsDisplayed()
         rule.onNodeWithTag("variations.add").assertIsEnabled().performClick()
         assertEquals(1, opened)
     }
 
-    @Test fun aJobWithNoNumberAndNoNameSaysWhyAddIsOff() {
-        rule.setContent { VariationsListContent(PageState.Ready(page(jobStoredName = "")), "all", onFilter = {}, onBack = {}, onOpen = {}, offerAdd = true) }
+    @Test fun addSaysWhyItIsOffUntilTheJobIsLoaded() {
+        rule.setContent { VariationsListContent(PageState.Ready(page(jobStoredName = null)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("variations.add").assertIsNotEnabled()
         rule.onNodeWithTag("variations.add.off").assertIsDisplayed()
     }
 
     @Test fun whoeverMayNotSeeVariationsHasNoAdd() {
-        rule.setContent { VariationsListContent(PageState.Ready(page().copy(allowed = false)), "all", onFilter = {}, onBack = {}, onOpen = {}, offerAdd = true) }
+        rule.setContent { VariationsListContent(PageState.Ready(page().copy(allowed = false)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("variations.add").assertDoesNotExist()
     }
 
@@ -383,7 +380,7 @@ class VariationEditorContentTest {
     }
 
     @Test fun addVariationFitsUnderEachCondition() {
-        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page(jobStoredName = "")), "all", onFilter = {}, onBack = {}, onOpen = {}, offerAdd = true) }) {
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page(jobStoredName = null)), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
             rule.onNodeWithTag("variations.add").assertIsDisplayed()
             rule.onNodeWithText("Add variation", useUnmergedTree = true).assertTextNotCut()
             rule.onNodeWithTag("variations.add.off").assertUsable().assertTextNotCut()

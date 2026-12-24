@@ -30,6 +30,15 @@ private suspend fun RulebookEngine.each(function: String, calls: List<JsonArray>
     return answers.map { it.valueOrNull() ?: return null }
 }
 
+/**
+ * `variationParentIdForms(jobId)` (§1 "Job keys"): the job ids a variation may be stored under, the job's own first, then
+ * the capital form older iPhone builds wrote (a derived one for an id that is not a UUID). iOS: `variationParentIdForms`
+ * (`FirebaseBackend+Variations.swift`). Never empty: null when there is no answer.
+ */
+suspend fun RulebookEngine.variationParentIdForms(jobId: String): List<String>? =
+    (call("variationParentIdForms", args(JsonPrimitive(jobId)), memo = true).valueOrNull() as? JsonArray)
+        ?.map { it.textOrNull() ?: return null }?.takeIf { it.isNotEmpty() }
+
 /** `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`. */
 suspend fun RulebookEngine.parseVariationDocuments(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseVariationDocument", documents)
@@ -213,32 +222,47 @@ suspend fun RulebookEngine.canRenumberVariations(role: JsonObject, managesJob: B
 data class VariationPlanRow(val id: String, val from: String, val to: String, val changed: Boolean, val pinned: Boolean, val sequence: Int)
 
 /**
- * `variationRenumberPlan({ rows, order: [], prefix, padding, orderLocked })` with no new order: the tracker's rows in
- * their stored order with their numbers, pinned (Submitted and Closed) rows in their places. [rows] are every stored
- * variation, removed ones included (their numbers stay reserved). iOS: `CanonicalBusinessEngine.variationRenumberPlan`
- * (`VariationTrackerView.planRows`).
+ * `variationRenumberPlan`'s answer: every variation not removed ([rows]), the ones whose number or place changes
+ * ([changes]), and why nothing may be renumbered ([refused]: a pinned one would move, or the tracker's order is locked,
+ * which is said even when no new order was given). Only a save reads [refused]; a page shows the [rows].
  */
-suspend fun RulebookEngine.variationRenumberPlan(rows: List<JsonObject>, prefix: String?, padding: Int?, orderLocked: Boolean): List<VariationPlanRow>? {
+data class VariationRenumberPlan(val rows: List<VariationPlanRow>, val changes: List<VariationPlanRow>, val refused: String?)
+
+/**
+ * `variationRenumberPlan({ rows, order, prefix, padding, orderLocked })`: the tracker's rows with their numbers, pinned
+ * (Submitted and Closed) rows in their places and the open ones in [order]; with no [order], the stored one. [rows] are
+ * every stored variation, removed ones included (their numbers stay reserved). iOS:
+ * `CanonicalBusinessEngine.variationRenumberPlan` (`VariationTrackerView.planRows`), `variationRenumberPlanChanges` (the save).
+ */
+suspend fun RulebookEngine.variationRenumberPlan(
+    rows: List<JsonObject>,
+    prefix: String?,
+    padding: Int?,
+    orderLocked: Boolean,
+    order: List<String> = emptyList(),
+): VariationRenumberPlan? {
     val input = JsonObject(
         mapOf(
             "rows" to JsonArray(rows),
-            "order" to JsonArray(emptyList()),
+            "order" to JsonArray(order.map(::JsonPrimitive)),
             "prefix" to (prefix?.let(::JsonPrimitive) ?: JsonNull),
             "padding" to (padding?.let(::JsonPrimitive) ?: JsonNull),
             "orderLocked" to JsonPrimitive(orderLocked),
         ),
     )
     val plan = call("variationRenumberPlan", args(input)).valueOrNull() as? JsonObject ?: return null
-    return plan["rows"].objects()?.map { row ->
-        VariationPlanRow(
-            id = row["id"].textOrNull() ?: return null,
-            from = row["from"].textOrNull() ?: return null,
-            to = row["to"].textOrNull() ?: return null,
-            changed = row["changed"].boolOrNull() ?: return null,
-            pinned = row["pinned"].boolOrNull() ?: return null,
-            sequence = row["sequence"].numberOrNull()?.toInt() ?: return null,
-        )
-    }
+    return VariationRenumberPlan(planRows(plan["rows"]) ?: return null, planRows(plan["changes"]) ?: return null, plan["refused"].textOrNull())
+}
+
+private fun planRows(answer: JsonElement?): List<VariationPlanRow>? = answer.objects()?.map { row ->
+    VariationPlanRow(
+        id = row["id"].textOrNull() ?: return null,
+        from = row["from"].textOrNull() ?: return null,
+        to = row["to"].textOrNull() ?: return null,
+        changed = row["changed"].boolOrNull() ?: return null,
+        pinned = row["pinned"].boolOrNull() ?: return null,
+        sequence = row["sequence"].numberOrNull()?.toInt() ?: return null,
+    )
 }
 
 /**
@@ -252,13 +276,162 @@ suspend fun RulebookEngine.variationPinnedMoveTextEach(rows: List<JsonObject>, m
         ?.map { it.textOrNull() ?: return null }
 
 /**
+ * `variationRenumberConflict(base, live)`: the variations changed between the ones the screen showed ([base]) and the
+ * stored ones ([live]). iOS: same name.
+ */
+suspend fun RulebookEngine.variationRenumberConflict(base: List<JsonObject>, live: List<JsonObject>): Boolean? =
+    call("variationRenumberConflict", args(JsonArray(base), JsonArray(live))).valueOrNull().boolOrNull()
+
+/**
+ * `variationStaleNumberLocks(rows)`: the ids of Open variations that still store `voNumberLocked: true`; each is cleared
+ * on its own before a number changes, because the security rules read the stored lock. iOS: same name.
+ */
+suspend fun RulebookEngine.variationStaleNumberLocks(rows: List<JsonObject>): List<String>? =
+    (call("variationStaleNumberLocks", args(JsonArray(rows))).valueOrNull() as? JsonArray)?.map { it.textOrNull() ?: return null }
+
+/**
+ * `variationRenumberMissingRefusal(changes, storedIds)`: why a new order is refused when one it changes has no
+ * `variations/{id}` document; [Answered.value] null when they all have one. iOS: same name.
+ */
+suspend fun RulebookEngine.variationRenumberMissingRefusal(changes: List<VariationPlanRow>, storedIds: List<String>): Answered<String>? {
+    val rows = changes.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "from" to JsonPrimitive(it.from))) }
+    return when (val answer = call("variationRenumberMissingRefusal", args(JsonArray(rows), JsonArray(storedIds.map(::JsonPrimitive)))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> answer.textOrNull()?.let { Answered(it) }
+    }
+}
+
+/**
+ * `variationRenumberWriteFields({ stored, to, sequence, at, byUid })`: the `set` that gives a stored variation its new
+ * number and place, with one `numberHistory` entry. [at] is written as given. [Answered.value] null: nothing changes.
+ * iOS: same name.
+ */
+suspend fun RulebookEngine.variationRenumberWriteFields(stored: JsonObject, to: String, sequence: Int, at: JsonElement, byUid: String): Answered<JsonObject>? {
+    val input = JsonObject(mapOf("stored" to stored, "to" to JsonPrimitive(to), "sequence" to JsonPrimitive(sequence), "at" to at, "byUid" to JsonPrimitive(byUid)))
+    return when (val answer = call("variationRenumberWriteFields", args(input)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> ((answer as? JsonObject)?.get("set") as? JsonObject)?.let { Answered(it) }
+    }
+}
+
+/** `variationRenumberSavedMessage(changed, copiesFailed)`: "Saved: VO-004 → VO-003, …", or that no number changed. iOS: same name. */
+suspend fun RulebookEngine.variationRenumberSavedMessage(changed: List<Pair<String, String>>, copiesFailed: Boolean): String? {
+    val rows = changed.map { (from, to) -> JsonObject(mapOf("from" to JsonPrimitive(from), "to" to JsonPrimitive(to))) }
+    return call("variationRenumberSavedMessage", args(JsonArray(rows), JsonPrimitive(copiesFailed))).valueOrNull().textOrNull()
+}
+
+/** `variationRenumberFailedMessage(reason)`: "Nothing was renumbered: {reason}". iOS: same name. */
+suspend fun RulebookEngine.variationRenumberFailedMessage(reason: String): String? =
+    call("variationRenumberFailedMessage", args(JsonPrimitive(reason))).valueOrNull().textOrNull()
+
+/** `variationReopenedMessage(voNumber)`: after Reopen on a pinned variation. iOS: same name. */
+suspend fun RulebookEngine.variationReopenedMessage(voNumber: String): String? =
+    call("variationReopenedMessage", args(JsonPrimitive(voNumber))).valueOrNull().textOrNull()
+
+/** `variationNumberChangeChoice`'s answer. iOS: `RulebookVariationNumberChange`. */
+sealed interface VariationNumberChange {
+    /** [number] is what will be written; [question] must be answered yes first, null when there is none. */
+    data class Allowed(val number: String, val question: String?) : VariationNumberChange
+    data class Refused(val message: String) : VariationNumberChange
+}
+
+/**
+ * `variationNumberChangeChoice({ typed, variationId, variations, tracker, role, managesJob })`: whether [typed] may be
+ * the number of an open variation. It reads the typed number itself (`normalizeVariationNumberInput`) and asks
+ * `canRenumberVariations`. [variations] are every variation of the job, removed ones included. iOS: same name.
+ */
+suspend fun RulebookEngine.variationNumberChangeChoice(
+    typed: String,
+    variationId: String,
+    variations: List<JsonObject>,
+    prefix: String,
+    padding: Int,
+    orderLocked: Boolean,
+    role: JsonObject,
+    managesJob: Boolean,
+): VariationNumberChange? {
+    val input = JsonObject(
+        mapOf(
+            "typed" to JsonPrimitive(typed),
+            "variationId" to JsonPrimitive(variationId),
+            "variations" to JsonArray(variations),
+            "tracker" to JsonObject(mapOf("prefix" to JsonPrimitive(prefix), "padding" to JsonPrimitive(padding), "orderLocked" to JsonPrimitive(orderLocked))),
+            "role" to role,
+            "managesJob" to JsonPrimitive(managesJob),
+        ),
+    )
+    val answer = call("variationNumberChangeChoice", args(input)).valueOrNull() as? JsonObject ?: return null
+    return when (answer["ok"].boolOrNull()) {
+        true -> VariationNumberChange.Allowed(answer["number"].textOrNull() ?: return null, answer["needsConfirm"].textOrNull()?.ifEmpty { null })
+        false -> VariationNumberChange.Refused(answer["message"].textOrNull() ?: return null)
+        null -> null
+    }
+}
+
+/** `variationNumberChangeWriteFields`' answer: [set] on the variation; [clearStaleLockFirst] a stored number lock is cleared on its own first. */
+data class VariationNumberWrite(val set: JsonObject, val clearStaleLockFirst: Boolean)
+
+/**
+ * `variationNumberChangeWriteFields({ stored, variationId, variations, tracker, number, at, byUid, platform })`: the number,
+ * its history, the place it belongs and the stamps. [at] is written as given. [Answered.value] null: Submitted, Closed or
+ * unchanged. iOS: same name.
+ */
+suspend fun RulebookEngine.variationNumberChangeWriteFields(
+    stored: JsonObject,
+    variationId: String,
+    context: VariationNumberChangeContext,
+    number: String,
+    at: JsonElement,
+    byUid: String,
+): Answered<VariationNumberWrite>? {
+    val input = JsonObject(
+        mapOf(
+            "stored" to stored,
+            "variationId" to JsonPrimitive(variationId),
+            "variations" to JsonArray(context.variations),
+            "tracker" to context.tracker,
+            "number" to JsonPrimitive(number),
+            "at" to at,
+            "byUid" to JsonPrimitive(byUid),
+            "platform" to JsonPrimitive("android"),
+        ),
+    )
+    return when (val answer = call("variationNumberChangeWriteFields", args(input)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonObject -> Answered(VariationNumberWrite(answer["set"] as? JsonObject ?: return null, answer["clearStaleLockFirst"].boolOrNull() ?: return null))
+        else -> null
+    }
+}
+
+/**
+ * `variationNumberChangeTrackerWriteFields(stored, { parentId, parentType, actorUid, at })`: the tracker's write in the same
+ * transaction as a number change, always: `{ set, remove, create }`, [Answered.value]'s `create` true for a job with no
+ * tracker document. iOS: same name.
+ */
+suspend fun RulebookEngine.variationNumberChangeTrackerWriteFields(stored: JsonObject?, parentId: String, parentType: String, actorUid: String, at: JsonElement): JsonObject? {
+    val input = JsonObject(mapOf("parentId" to JsonPrimitive(parentId), "parentType" to JsonPrimitive(parentType), "actorUid" to JsonPrimitive(actorUid), "at" to at))
+    return call("variationNumberChangeTrackerWriteFields", args(stored ?: JsonNull, input)).valueOrNull() as? JsonObject
+}
+
+/**
+ * `variationTrackerWriteFields(stored, { kind: 'renumbered' })`: the tracker's stamp of a new order (its version goes up).
+ * iOS: `CanonicalBusinessEngine.variationTrackerRenumberedFields`.
+ */
+suspend fun RulebookEngine.variationTrackerRenumberedFields(stored: JsonObject): Answered<JsonObject>? = trackerAction(stored, "renumbered")
+
+/**
  * `variationTrackerWriteFields(stored, { kind: 'unlockOrder' })`: the `{ set, remove }` that clears the tracker's order
  * lock, read from the stored tracker document [stored]. [Answered.value] null: nothing to write (no tracker document,
  * or not locked). Null: no answer. iOS: `CanonicalBusinessEngine.variationTrackerUnlockOrderFields`
  * (`FirebaseBackend.runVariationTrackerUnlock`).
  */
-suspend fun RulebookEngine.variationTrackerUnlockOrderFields(stored: JsonObject?): Answered<JsonObject>? {
-    val action = JsonObject(mapOf("kind" to JsonPrimitive("unlockOrder")))
+suspend fun RulebookEngine.variationTrackerUnlockOrderFields(stored: JsonObject?): Answered<JsonObject>? = trackerAction(stored, "unlockOrder")
+
+private suspend fun RulebookEngine.trackerAction(stored: JsonObject?, kind: String): Answered<JsonObject>? {
+    val action = JsonObject(mapOf("kind" to JsonPrimitive(kind)))
     return when (val answer = call("variationTrackerWriteFields", args(stored ?: JsonNull, action)).valueOrNull()) {
         null -> null
         JsonNull -> Answered(null)
@@ -272,4 +445,10 @@ object VariationTrackerText {
     const val UNLOCK_ORDER_BUTTON_LABEL = "VARIATION_UNLOCK_ORDER_BUTTON_LABEL"
     const val ORDER_UNLOCKED_MESSAGE = "VARIATION_ORDER_UNLOCKED_MESSAGE"
     const val NUMBER_NOTE = "VARIATION_TRACKER_NUMBER_NOTE"
+    const val STALE_MESSAGE = "VARIATION_RENUMBER_STALE_MESSAGE"
+    const val PINNED_MESSAGE = "VARIATION_PINNED_MESSAGE"
+    const val REOPEN_BUTTON_LABEL = "VARIATION_REOPEN_BUTTON_LABEL"
+    const val CHANGE_NUMBER_BUTTON_LABEL = "VARIATION_NUMBER_CHANGE_BUTTON_LABEL"
+    const val USE_AGAIN_BUTTON_LABEL = "VARIATION_NUMBER_REUSE_CONFIRM_BUTTON_LABEL"
+    const val NUMBER_NOT_FOUND_MESSAGE = "VARIATION_NUMBER_CHANGE_NOT_FOUND_MESSAGE"
 }

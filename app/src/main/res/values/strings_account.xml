@@ -109,9 +109,6 @@
     <string name="inbox_title">Notifications</string>
     <string name="inbox_empty_title">No Notifications</string>
     <string name="inbox_empty_body">You\'re all caught up!</string>
-    <string name="inbox_clients_title">Clients</string>
-    <string name="inbox_clients_body">Clients aren\'t on Android yet. To see this client, use the iPhone or web app.</string>
-    <string name="inbox_clients_ok">OK</string>
     <string name="inbox_show_more">Show more</string>
     <string name="inbox_show_less">Show less</string>
 

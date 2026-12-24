@@ -20,6 +20,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.write.WriteResult
 
@@ -153,6 +154,17 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Invalid))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Failed("x")))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.LateFailed(null)))
+    }
+
+    @Test fun toolboxReminders() {
+        assertEquals(savedHaptic, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Sent(2)))
+        assertEquals(savedHaptic, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Sent(2, notTold = 1)))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Sent(2, notTold = 2)))
+        assertNull(FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.NobodyPending))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Gone))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Offline("offline")))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.RulesUnavailable))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Failed("x")))
     }
 
     @Test fun issueRemovals() {

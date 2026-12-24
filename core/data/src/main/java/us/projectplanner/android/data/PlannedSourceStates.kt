@@ -49,9 +49,22 @@ internal class PlannedSourceStates(private val size: Int) {
         failed[index] = true
     }
 
-    /** A single job document was refused or is gone: answered, simply not listed, never retried. */
+    /**
+     * The query [index] stopped with an error; true: attach it again later. [refused]: the security rules said no, which
+     * is an answer with no rows where the page works without this source ([refusalAnswers],
+     * [PlannedListener.listenUnlessRefused]).
+     */
+    fun queryStopped(index: Int, refused: Boolean, refusalAnswers: Boolean): Boolean {
+        val answered = refused && refusalAnswers
+        if (answered) refused(index) else failed(index)
+        return !answered
+    }
+
+    /** Refused, or a single job document that is gone: answered, simply not listed, never retried. */
     fun refused(index: Int) {
         latest[index] = emptyList()
+        failed[index] = false
+        pending[index] = false
         cached[index] = false
         server[index] = true
     }

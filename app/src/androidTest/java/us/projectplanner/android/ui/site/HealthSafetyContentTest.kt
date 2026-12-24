@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,15 +15,20 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.rulebook.ToolboxPickerGroup
+import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -39,7 +45,10 @@ import us.projectplanner.android.data.HsOtherView
 import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
+import us.projectplanner.android.data.HsTalkWeek
+import us.projectplanner.android.data.HsYourTalks
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
 
 @RunWith(AndroidJUnit4::class)
@@ -81,7 +90,7 @@ class HealthSafetyContentTest {
 
     @Test fun operativesHaveNoTrackingTab() {
         val picked = mutableListOf<String>()
-        rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(operativeMode = true)), "smallWorks", "tracking", onTab = { picked += it }, onBack = {}, onOpenFile = {}) }
+        rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(operativeMode = true, yourTalks = yourTalks(emptyList(), emptyList()))), "smallWorks", "tracking", onTab = { picked += it }, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithTag("healthSafety.tab.tracking").assertDoesNotExist()
         // iOS `HSOperativeTab`: Toolbox first, and this person is not a signer of anything here.
         rule.onNodeWithTag("healthSafety.toolbox.empty").assertIsDisplayed()
@@ -105,7 +114,65 @@ class HealthSafetyContentTest {
         pendingMine = 1,
         signerName = "Sam Site",
         signedOfflineLabel = "Signed — will sync when online",
+        yourTalks = yourTalks(first = listOf("I1", "I2")),
     )
+
+    private fun yourTalks(first: List<String>, weeks: List<HsTalkWeek> = listOf(HsTalkWeek("2026-12-07", "7 Dec 2026", first))) = HsYourTalks(
+        "Your talks", "No talks this week", "When a toolbox talk is issued to you, it will show here to preview, download and sign.",
+        weeks, weeks.firstOrNull()?.dayKey, first,
+    )
+
+    /** iOS `operativeToolboxList`: a chip a week, the newest first, and an unsigned talk whose week is over is Overdue. */
+    @Test fun aWeekChipShowsThatWeeksTalks() {
+        val signing = mutableListOf<String>()
+        val late = operativePage.issues[0].copy(id = "I4", title = "Hot works", mine = mineAwaiting.copy(id = "S4", overdueText = "Overdue"))
+        val weeks = listOf(HsTalkWeek("2026-12-07", "7 Dec 2026", listOf("I1")), HsTalkWeek("2026-11-30", "30 Nov 2026", listOf("I4")))
+        rule.setContent {
+            HealthSafetyContent(
+                PageState.Ready(operativePage.copy(issues = operativePage.issues + late, pendingMine = 2, yourTalks = yourTalks(listOf("I1"), weeks))), "projects", null,
+                onTab = {}, onBack = {}, onOpenFile = {}, onSign = { signing += it.id },
+            )
+        }
+        rule.onNodeWithTag("healthSafety.week.2026-12-07").assertIsSelected()
+        rule.onNodeWithTag("healthSafety.mine.I1").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.mine.I4").assertDoesNotExist()
+        rule.onNodeWithText("30 Nov 2026").performClick()
+        rule.onNodeWithTag("healthSafety.week.2026-11-30").assertIsSelected()
+        rule.onNodeWithTag("healthSafety.mine.I1").assertDoesNotExist()
+        rule.textOf("healthSafety.mine.I4.status").assertTextEquals("Overdue")
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.mine.I4"))
+        rule.onNodeWithTag("healthSafety.mine.I4.openToSign", useUnmergedTree = true).performClick()
+        assertEquals(listOf("I4"), signing)
+    }
+
+    @Test fun noTalksToSignSaysSo() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(operativePage.copy(issues = emptyList(), pendingMine = 0, yourTalks = yourTalks(emptyList(), emptyList()))), "projects", null, onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.onNodeWithTag("healthSafety.weeks").assertDoesNotExist()
+        rule.onNodeWithText("No talks this week").assertIsDisplayed()
+    }
+
+    @Test fun theWeekChipsStayUsableUnderEachCondition() {
+        val late = operativePage.issues[0].copy(mine = mineAwaiting.copy(overdueText = "Overdue"))
+        val weeks = listOf(HsTalkWeek("2026-12-07", "7 Dec 2026", listOf("I1")), HsTalkWeek("2026-11-30", "30 Nov 2026", emptyList()))
+        rule.showUnderEachCondition(content = {
+            HealthSafetyContent(PageState.Ready(operativePage.copy(issues = listOf(late), yourTalks = yourTalks(listOf("I1"), weeks))), "projects", null, onTab = {}, onBack = {}, onOpenFile = {})
+        }) { _ ->
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.weeks"))
+            rule.onNodeWithTag("healthSafety.week.2026-12-07").assertUsable()
+            rule.textOf("healthSafety.week.2026-12-07").assertTextNotCut()
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.mine.I1"))
+            rule.onNodeWithTag("healthSafety.mine.I1").assertUsable()
+            rule.textOf("healthSafety.mine.I1.status").assertTextNotCut()
+        }
+    }
+
+    @Test fun aTalkWhoseWeekIsOverIsOverdueOnTracking() {
+        rule.setContent {
+            HealthSafetyContent(PageState.Ready(page.copy(issues = listOf(tracked.copy(overdueText = "Overdue")))), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {})
+        }
+        rule.textOf("healthSafety.issue.I1.status").assertTextEquals("Overdue")
+        rule.onNodeWithText("Awaiting").assertDoesNotExist()
+    }
 
     @Test fun operativesSeeTheirTalksToSignFirst() {
         val signing = mutableListOf<String>()
@@ -280,6 +347,40 @@ class HealthSafetyContentTest {
         assertEquals(1, sent)
     }
 
+    @Test fun thePeopleStillToSignCanBeReminded() {
+        var reminded = 0
+        var sending by mutableStateOf(false)
+        rule.setContent { TrackIssueContent(tracked, onClose = {}, reminding = sending, onRemind = { reminded++; sending = true }) }
+        rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.remind"))
+        rule.onNodeWithText("Remind pending").assertIsDisplayed()
+        rule.onNodeWithText("Notify people who have not signed yet").assertIsDisplayed()
+        rule.onNodeWithTag("hsTrackIssue.remind").performClick()
+        // A second press while it is being sent does nothing.
+        rule.onNodeWithText("Sending…").assertIsDisplayed()
+        rule.onNodeWithTag("hsTrackIssue.remind").performClick()
+        assertEquals(1, reminded)
+    }
+
+    @Test fun everyReminderOutcomeIsSaid() {
+        val told = mapOf(
+            ToolboxRemindOutcome.Sent(2) to "Toolbox Reminder Sent.",
+            ToolboxRemindOutcome.Sent(3, notTold = 1) to "Toolbox Reminder Sent.\n\n1 person could not be notified. They still see the talk to sign in the app.",
+            ToolboxRemindOutcome.Sent(2, notTold = 2) to "The reminder was not sent. Try again.",
+            ToolboxRemindOutcome.NobodyPending to "No pending recipients to remind.",
+            ToolboxRemindOutcome.Gone to "This talk is no longer on the job, so nobody was reminded.",
+            ToolboxRemindOutcome.Offline("Connect to the internet to change this") to "Connect to the internet to change this",
+            ToolboxRemindOutcome.RulesUnavailable to "Couldn't load the rules — try again",
+            ToolboxRemindOutcome.Failed("") to "The reminder was not sent. Try again.",
+        )
+        var shown by mutableStateOf<ToolboxRemindOutcome>(ToolboxRemindOutcome.NobodyPending)
+        rule.setContent { RemindOutcomeAlert(shown, onClose = {}) }
+        told.forEach { (outcome, words) ->
+            shown = outcome
+            rule.waitForIdle()
+            rule.onNodeWithTag("healthSafety.remindOutcome", useUnmergedTree = true).assertTextEquals(words)
+        }
+    }
+
     @Test fun aRemovalThatWasNotSavedIsSaid() {
         rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.Failed("permission-denied"), onClose = {}) }
         rule.onNodeWithText("Your change was not saved. permission-denied Try again.").assertExists()
@@ -308,6 +409,9 @@ class HealthSafetyContentTest {
             rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.sendFurther"))
             rule.onNodeWithTag("hsTrackIssue.sendFurther").assertUsable()
             rule.assertTextsNotCut("hsTrackIssue.sendFurther")
+            rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.remind"))
+            rule.onNodeWithTag("hsTrackIssue.remind").assertUsable()
+            rule.assertTextsNotCut("hsTrackIssue.remind")
         }
     }
 
@@ -360,6 +464,100 @@ class HealthSafetyContentTest {
         rule.runOnIdle { tab = "hub" }
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hubMine.I5"))
         rule.onNodeWithTag("healthSafety.hubMine.I5").assertIsDisplayed()
+    }
+
+    // MARK: The Library tab
+
+    private val ladders = ToolboxPickerTalk("TBT-GEN-001", "TBT-GEN-001", "Ladders", "TBT-GEN-001 · library · General")
+    private val hotWorks = ToolboxPickerTalk("up-1", "", "Hot works on the roof", "uploaded · General")
+    private val picker = ToolboxTalkPicker(
+        "2 talks", listOf("All", "General", "Electrical"), listOf(ToolboxPickerGroup("General", listOf(ladders, hotWorks))), "Search toolbox talks", "No talks match this search.",
+    )
+    private var browse by mutableStateOf(ToolboxBrowse())
+    private val issuedFromLibrary = mutableListOf<String>()
+
+    @Composable
+    private fun Library(list: ToolboxTalkPicker = picker, incomplete: Boolean = false) = HealthSafetyContent(
+        PageState.Ready(managerPage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {},
+        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list, incomplete)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
+    )
+
+    /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
+    @Test fun managersReadAndIssueTalksFromTheLibrary() {
+        rule.setContent { Library() }
+        rule.onNodeWithTag("healthSafety.tab.library").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.library.count").assertTextEquals("2 talks")
+        rule.onNodeWithTag("healthSafety.library.trade.Electrical").performClick()
+        assertEquals("Electrical", browse.trade)
+        rule.onNodeWithTag("healthSafety.library.search").performTextInput("lad")
+        assertEquals("lad", browse.search)
+        reachRow("healthSafety.library.talk.up-1").performClick()
+        assertEquals("up-1", browse.openTalkId)
+        rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).performClick()
+        assertEquals(listOf("up-1"), issuedFromLibrary)
+    }
+
+    @Test fun aLibraryWithNoMatchOrNotAllReadSaysSo() {
+        rule.setContent { Library(picker.copy(countText = "0 talks", groups = emptyList()), incomplete = true) }
+        reachRow("healthSafety.library.incomplete").assertIsDisplayed()
+        reachRow("healthSafety.library.empty")
+        rule.onNodeWithText("No talks match this search.").assertIsDisplayed()
+    }
+
+    @Test fun operativesHaveNoLibraryTab() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(operativePage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.onNodeWithTag("healthSafety.tab.library").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.library.search").assertDoesNotExist()
+        rule.onNodeWithText("Your talks").assertIsDisplayed()
+    }
+
+    @Test fun theLibraryTabStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { Library() }) { _ ->
+            reachRow("healthSafety.library.search").assertUsable()
+            reachRow("healthSafety.library.talk.up-1").assertUsable()
+            rule.assertTextsNotCut("healthSafety.library.talk.up-1")
+            rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).assertUsable()
+        }
+    }
+
+    private val laddersPage = ToolboxTalkPage(ladders, "General", "Why ladders matter.", listOf("Check the feet", "Three points of contact"), uploaded = false, fileUrl = null)
+    private val uploadedPage = ToolboxTalkPage(hotWorks, "Roofing", "Our own rules.", listOf("Not shown"), uploaded = true, fileUrl = "https://files.test/hot.pdf")
+
+    /** iOS `HSToolboxTalkDetailView`: what a library talk says, and "Issue" from the page. */
+    @Test fun aLibraryTalksPageIsReadAndIssued() {
+        val issued = mutableListOf<ToolboxPickerTalk>()
+        rule.setContent { LibraryTalkContent(PageState.Ready(laddersPage), onClose = {}, onIssue = { issued += it }, onOpenFile = {}, onReportFile = {}) }
+        rule.onNodeWithText("Library · TBT-GEN-001").assertIsDisplayed()
+        rule.onNodeWithText("Purpose").assertIsDisplayed()
+        rule.onNodeWithText("Why ladders matter.").assertIsDisplayed()
+        rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag("toolboxTalk.keyPoints"))
+        rule.onNodeWithText("Three points of contact").assertIsDisplayed()
+        rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag("toolboxTalk.issue"))
+        rule.onNodeWithTag("toolboxTalk.issue").performClick()
+        rule.onNodeWithTag("toolboxTalk.preview").assertDoesNotExist()
+        assertEquals(listOf(ladders), issued)
+    }
+
+    /** iOS: an upload's file is the talk, so its key points are not drawn and the file can be opened or reported. */
+    @Test fun anUploadedTalksPageOpensItsFile() {
+        val opened = mutableListOf<String>()
+        rule.setContent { LibraryTalkContent(PageState.Ready(uploadedPage), onClose = {}, onIssue = {}, onOpenFile = { opened += "${it.ref}|${it.title}|${it.noun}" }, onReportFile = {}) }
+        rule.onNodeWithText("Your upload · up-1").assertIsDisplayed()
+        rule.onNodeWithText("About this talk").assertIsDisplayed()
+        rule.onNodeWithText("Not shown").assertDoesNotExist()
+        rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag("toolboxTalk.preview"))
+        rule.onNodeWithTag("toolboxTalk.preview").performClick()
+        assertEquals(listOf("https://files.test/hot.pdf|Hot works on the roof|toolbox talk"), opened)
+    }
+
+    @Test fun theTalksPageStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { LibraryTalkContent(PageState.Ready(uploadedPage), onClose = {}, onIssue = {}, onOpenFile = {}, onReportFile = {}) }) { _ ->
+            for (tag in listOf("toolboxTalk.header", "toolboxTalk.purpose", "toolboxTalk.issue", "toolboxTalk.preview")) {
+                rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
     }
 
     @Test fun aManagerWithNothingToSign() {
