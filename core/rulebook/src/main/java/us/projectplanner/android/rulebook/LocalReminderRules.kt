@@ -179,3 +179,43 @@ suspend fun RulebookEngine.notificationAlertAllowed(storedPreferences: JsonObjec
 /** `notificationDeliversDevicePush(type)`: whether the server pushes a notice of [type]; a phone never sets its own for one. */
 suspend fun RulebookEngine.notificationDeliversDevicePush(type: String): Boolean? =
     call("notificationDeliversDevicePush", args(JsonPrimitive(type)), memo = true).valueOrNull().asYesNo()
+
+/** One of `deadlineReminderRowPlan`'s rows, as a new document to write at [path] (`organizations/{orgId}/notifications/{id}`). */
+data class DeadlineReminderRow(val path: String, val document: CreateDocument)
+
+/**
+ * `deadlineReminderRowPlan({ organizationId, deadline, jobName, timeZone, roster, catalogue })` (1.172.0, P679) for each
+ * deadline, in trips: the inbox rows of its reminder and due morning, one per notice and signed-in person on it. Each is
+ * whole and written only where none is stored: `createdAt` is the notice's own time, and it names nobody as its cause
+ * (`actorUserId`), so it takes neither the server's time nor the write metadata. iOS:
+ * `NotificationService.syncDeadlineInboxNotifications`.
+ */
+suspend fun RulebookEngine.deadlineReminderRowPlan(
+    organizationId: String,
+    deadlines: List<JsonObject>,
+    jobName: String,
+    timeZone: String,
+    roster: List<JsonObject>,
+    catalogue: List<JsonObject>,
+): List<DeadlineReminderRow>? = batchInTrips(deadlines.map { deadline ->
+    RuleCall("deadlineReminderRowPlan", args(JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId), "deadline" to deadline, "jobName" to JsonPrimitive(jobName), "timeZone" to JsonPrimitive(timeZone),
+        "roster" to JsonArray(roster), "catalogue" to JsonArray(catalogue),
+    ))))
+}).flatMap { answer ->
+    (answer.valueOrNull() as? JsonArray ?: return null).map { element ->
+        val row = element as? JsonObject ?: return null
+        if (row["createOnly"].asYesNo() != true) return null
+        DeadlineReminderRow(
+            path = row["path"].asText() ?: return null,
+            document = CreateDocument(
+                builder = CreateDocumentBuilder.NOTIFICATION,
+                documentId = row["id"].asText() ?: return null,
+                set = row["set"] as? JsonObject ?: return null,
+                timestampFields = (row["timestampFields"] as? JsonArray ?: return null).map { it.asText() ?: return null },
+                serverTimeFields = emptyList(),
+                withWriteMetadata = false,
+            ),
+        )
+    }
+}
