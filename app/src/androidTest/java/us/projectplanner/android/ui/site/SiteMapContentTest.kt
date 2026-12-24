@@ -224,7 +224,7 @@ class SiteMapContentTest {
         // At rest again, with the card's name above the top of the page.
         openThen("j29") {
             down(bottomCenter - Offset(0f, 40f))
-            moveBy(Offset(0f, -700f))
+            moveBy(Offset(0f, -0.65f * height))
             moveBy(Offset.Zero, delayMillis = 100)
             up()
         }
