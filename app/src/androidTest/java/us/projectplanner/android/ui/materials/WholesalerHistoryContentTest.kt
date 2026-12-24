@@ -78,7 +78,8 @@ class WholesalerHistoryContentTest {
         rule.onNodeWithTag("wholesaler.history").assertDoesNotExist()
         rule.runOnIdle { shown = WholesalerActivityUi.RulesUnavailable }
         rule.onNodeWithTag("wholesaler.totalOrders").assertTextEquals("—")
-        rule.onNodeWithText("Couldn't load the rules — try again").performClick()
+        rule.onNodeWithTag("wholesaler.activity.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("wholesaler.activity.retry").performClick()
         assertEquals(1, retried)
     }
 
