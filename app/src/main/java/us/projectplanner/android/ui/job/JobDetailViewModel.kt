@@ -18,8 +18,12 @@ import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.JobDetailData
 import us.projectplanner.android.data.JobDetailState
 import us.projectplanner.android.data.JobTile
+import us.projectplanner.android.data.PostcodeLookup
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TasksData
+import us.projectplanner.android.data.jobPlace
+import us.projectplanner.android.rulebook.MapPoint
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.jobedit.JobEditFlags
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -70,7 +74,7 @@ sealed interface JobUi {
 /** A job's page (iOS `ProjectDetailView`), read only, for the job [open] names. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobDetailViewModel @Inject constructor() : ViewModel() {
+class JobDetailViewModel @Inject constructor(private val lookup: PostcodeLookup) : ViewModel() {
     private val data = MutableStateFlow<JobDetailData?>(null)
 
     val ui: StateFlow<JobUi> = data
@@ -78,8 +82,20 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
         .map(::present)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobUi.Loading)
 
+    private val engine = MutableStateFlow<RulebookEngine?>(null)
+
+    /** Where the job goes on the Location page's small map ([jobPlace]). Worked out only while that page shows. */
+    val place: StateFlow<MapPoint?> = engine
+        .flatMapLatest { engine ->
+            if (engine == null) return@flatMapLatest flowOf(null)
+            val job = data.flatMapLatest { it?.state ?: flowOf(JobDetailState.Loading) }.map { (it as? JobDetailState.Ready)?.job }
+            jobPlace(engine, lookup, job, viewModelScope)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
+        engine.value = shared.engine
         val org = shared.organization(session)
         val tasks = TasksData(shared.engine, org, session, viewModelScope)
         data.value = JobDetailData(shared.engine, org, tasks, session, jobId, kind, viewModelScope)

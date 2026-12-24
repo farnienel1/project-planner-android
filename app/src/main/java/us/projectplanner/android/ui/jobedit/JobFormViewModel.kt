@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,7 @@ import us.projectplanner.android.data.JobFormState
 import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
+import us.projectplanner.android.data.officePin
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
@@ -37,6 +39,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.jobDurationText
 import us.projectplanner.android.rulebook.jobFormDefaultEndDay
+import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -128,6 +131,11 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
     /** True once a save went through: the screen closes. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
+    private val officeSource = MutableStateFlow<Flow<MapPoint?>>(flowOf(null))
+
+    /** The office's pin (`parseCompanyDetails`): where "Set pin on map" opens for a job without one. */
+    val office: StateFlow<MapPoint?> = officeSource.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val duration: StateFlow<Int?> = input.filterNotNull()
         .map { it.startDayKey to it.endDayKey }
         .distinctUntilChanged()
@@ -171,6 +179,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
         this.session = session
         engine = shared.engine
         creating.value = jobId == null
+        officeSource.value = officePin(shared.engine, shared.listener, session)
         val org = shared.organization(session)
         val catalogue = WorkCatalogueData(shared.engine, org, shared.listener, session, viewModelScope)
         val data = JobFormData(shared.engine, org, catalogue, session, kind, jobId, viewModelScope)

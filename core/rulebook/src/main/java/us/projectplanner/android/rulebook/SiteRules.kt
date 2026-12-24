@@ -5,6 +5,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 // Site audits (RULEBOOK §1 readers, personal site audits), Health & Safety (§13) and the site map (§21). Web
 // `lib/canonical/operationsDocuments.ts`, `payeClaims.ts`, `healthSafety.ts`, `siteMap.ts`. iOS: the
@@ -162,6 +165,146 @@ suspend fun RulebookEngine.healthSafetySignedOfflineLabel(): String? =
  */
 suspend fun RulebookEngine.siteMapPins(input: JsonObject): List<JsonObject>? =
     call("siteMapPins", args(input)).valueOrNull().objects()
+
+/** A place on the map: `{ latitude, longitude }`, as the rulebook's `SiteMapPoint`. */
+data class MapPoint(val latitude: Double, val longitude: Double) {
+    fun json(): JsonObject = JsonObject(mapOf("latitude" to JsonPrimitive(latitude), "longitude" to JsonPrimitive(longitude)))
+
+    companion object {
+        /** The point in [value], or null when it is not one. */
+        fun of(value: JsonElement?): MapPoint? {
+            val point = value as? JsonObject ?: return null
+            val latitude = (point["latitude"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return null
+            val longitude = (point["longitude"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return null
+            return MapPoint(latitude, longitude)
+        }
+    }
+}
+
+/**
+ * Where a job goes on the map (`siteMapPlacement`'s answer): [kind] `stored`, `addressCoordinates`, `postcode`, `pending`,
+ * `postcodeNotFound`, `lookupFailed`, `noPostcode` or `noAddress`; the [point] when it is placed; the [postcode] looked up.
+ */
+data class SiteMapPlacement(val kind: String, val point: MapPoint?, val postcode: String?) {
+    internal fun json(): JsonObject = JsonObject(buildMap {
+        put("kind", JsonPrimitive(kind))
+        point?.let { put("coordinates", it.json()) }
+        postcode?.let { put("postcode", JsonPrimitive(it)) }
+    })
+}
+
+/** The fields `siteMapPlacement` and `siteMapPostcode` read of a job, as `parseJobDocument` gave them. */
+private fun siteMapSite(job: JsonObject) = JsonObject(
+    listOf("latitude", "longitude", "addressLine1", "addressLine2", "townCity", "postcode", "siteAddress", "usesMapPinForLocation")
+        .associateWith { job[it] ?: JsonNull },
+)
+
+/**
+ * `siteMapPostcode(job)` for many jobs, in order: the UK postcode to look up ("SW1X 9HR"), null inside [Answered] for a
+ * job without one. Null when any answer is missing. iOS: `SiteMapPlacementRules.postcode`.
+ */
+suspend fun RulebookEngine.siteMapPostcodeEach(jobs: List<JsonObject>): List<Answered<String>>? {
+    if (jobs.isEmpty()) return emptyList()
+    return batchInTrips(jobs.map { RuleCall("siteMapPostcode", args(siteMapSite(it))) }).map { answer ->
+        when (val value = answer.valueOrNull()) {
+            is JsonNull -> Answered(null)
+            else -> Answered(value.textOrNull() ?: return null)
+        }
+    }
+}
+
+/** One job to place: its row, the postcode [siteMapPostcodeEach] gave, and what the lookup knows of that postcode. */
+data class SiteMapSite(val job: JsonObject, val postcode: String?, val lookup: PostcodeAnswer?)
+
+/** What is known of a looked-up postcode. */
+sealed interface PostcodeAnswer {
+    data class Found(val point: MapPoint) : PostcodeAnswer
+
+    /** postcodes.io does not know it. */
+    data object NotFound : PostcodeAnswer
+
+    /** The lookup could not be reached. */
+    data object Failed : PostcodeAnswer
+}
+
+/**
+ * `siteMapPlacement(site, postcodes, failedPostcodes)` for many jobs, in order (each call carries only its own job's
+ * lookup, which is all the rule reads). Null when any answer is missing. iOS: `SiteMapPlacementRules.placement`.
+ */
+suspend fun RulebookEngine.siteMapPlacementEach(sites: List<SiteMapSite>): List<SiteMapPlacement>? {
+    if (sites.isEmpty()) return emptyList()
+    return batchInTrips(
+        sites.map { site ->
+            val known = when (val lookup = site.lookup.takeIf { site.postcode != null }) {
+                is PostcodeAnswer.Found -> mapOf(site.postcode.orEmpty() to lookup.point.json())
+                PostcodeAnswer.NotFound -> mapOf(site.postcode.orEmpty() to JsonNull)
+                PostcodeAnswer.Failed, null -> emptyMap()
+            }
+            val failed = listOfNotNull(site.postcode.takeIf { site.lookup is PostcodeAnswer.Failed }).map(::JsonPrimitive)
+            RuleCall("siteMapPlacement", args(siteMapSite(site.job), JsonObject(known), JsonArray(failed)))
+        },
+    ).map { answer ->
+        val placed = answer.valueOrNull() as? JsonObject ?: return null
+        SiteMapPlacement(placed["kind"].textOrNull() ?: return null, MapPoint.of(placed["coordinates"]), placed["postcode"].textOrNull())
+    }
+}
+
+/** `siteMapPlacementUnplaced(placement)` for many: true for a job listed for a pin set by hand. iOS: `SiteMapPlacementRules`. */
+suspend fun RulebookEngine.siteMapPlacementUnplacedEach(placements: List<SiteMapPlacement>): List<Boolean>? {
+    if (placements.isEmpty()) return emptyList()
+    return batchInTrips(placements.map { RuleCall("siteMapPlacementUnplaced", args(it.json())) })
+        .map { (it.valueOrNull() as? JsonPrimitive)?.booleanOrNull ?: return null }
+}
+
+/** `siteMapUnplacedReason(placement)` for many: "No postcode in the address". iOS: `SiteMapPlacementRules.unplacedReason`. */
+suspend fun RulebookEngine.siteMapUnplacedReasonEach(placements: List<SiteMapPlacement>): List<String>? {
+    if (placements.isEmpty()) return emptyList()
+    return batchInTrips(placements.map { RuleCall("siteMapUnplacedReason", args(it.json())) }).map { it.valueOrNull().textOrNull() ?: return null }
+}
+
+/**
+ * `siteMapJobShown(job, { includeCompleted, dayKey, timeZone, bookedThatDay })` for many jobs, each with whether someone is
+ * booked on it that day (`siteMapPins`). iOS: `SiteMapPlacementRules.jobShown`.
+ */
+suspend fun RulebookEngine.siteMapJobShownEach(jobs: List<Pair<JsonObject, Boolean>>, includeCompleted: Boolean, dayKey: String, timeZone: String): List<Boolean>? {
+    if (jobs.isEmpty()) return emptyList()
+    return batchInTrips(
+        jobs.map { (job, booked) ->
+            RuleCall("siteMapJobShown", args(job, JsonObject(mapOf(
+                "includeCompleted" to JsonPrimitive(includeCompleted),
+                "dayKey" to JsonPrimitive(dayKey),
+                "timeZone" to JsonPrimitive(timeZone),
+                "bookedThatDay" to JsonPrimitive(booked),
+            ))))
+        },
+    ).map { (it.valueOrNull() as? JsonPrimitive)?.booleanOrNull ?: return null }
+}
+
+/**
+ * `siteMapUnplacedText(count, lookupFailedCount)`: "2 jobs could not be placed on the map.", null inside [Answered] when
+ * every job is placed. iOS: `SiteMapPlacementRules.unplacedText`.
+ */
+suspend fun RulebookEngine.siteMapUnplacedText(count: Int, lookupFailedCount: Int): Answered<String>? =
+    when (val value = call("siteMapUnplacedText", args(JsonPrimitive(count), JsonPrimitive(lookupFailedCount))).valueOrNull()) {
+        is JsonNull -> Answered(null)
+        else -> value.textOrNull()?.let { Answered(it) }
+    }
+
+/**
+ * `parsePostcodesIoBulk(data)`: each postcode postcodes.io answered for, with its point or [PostcodeAnswer.NotFound].
+ * iOS: `PostcodeLookupService`.
+ */
+suspend fun RulebookEngine.parsePostcodesIoBulk(data: JsonElement): Map<String, PostcodeAnswer>? =
+    (call("parsePostcodesIoBulk", args(data)).valueOrNull() as? JsonObject)?.mapValues { (_, value) ->
+        if (value is JsonNull) PostcodeAnswer.NotFound else PostcodeAnswer.Found(MapPoint.of(value) ?: return null)
+    }
+
+/** `POSTCODES_IO_BULK_URL`: where postcodes are looked up. iOS: `PostcodeLookupService`. */
+suspend fun RulebookEngine.postcodesIoBulkUrl(): String? = constant("POSTCODES_IO_BULK_URL").valueOrNull().textOrNull()
+
+/** `POSTCODES_IO_BULK_LIMIT`: the most postcodes in one request. iOS: `PostcodeLookupService`. */
+suspend fun RulebookEngine.postcodesIoBulkLimit(): Int? =
+    (constant("POSTCODES_IO_BULK_LIMIT").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it > 0 }
 
 // MARK: - Day texts
 

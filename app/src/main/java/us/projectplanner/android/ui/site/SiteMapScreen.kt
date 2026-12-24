@@ -3,201 +3,431 @@ package us.projectplanner.android.ui.site
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.data.SiteMapData
+import us.projectplanner.android.data.SiteMapJobDay
 import us.projectplanner.android.data.SiteMapJobView
 import us.projectplanner.android.data.SiteMapPage
-import us.projectplanner.android.data.SiteState
-import us.projectplanner.android.rulebook.addCalendarDayKeys
-import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.data.SiteMapUnplacedJob
+import us.projectplanner.android.rulebook.MapPoint
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
-import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.map.JOB_SPAN
+import us.projectplanner.android.ui.map.London
+import us.projectplanner.android.ui.map.MapPin
+import us.projectplanner.android.ui.map.OsmMap
+import us.projectplanner.android.ui.map.OsmMapState
+import us.projectplanner.android.ui.map.PinPickerDialog
+import us.projectplanner.android.ui.map.WithMapTiles
+import us.projectplanner.android.ui.map.rememberOsmMapState
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
-import us.projectplanner.android.ui.theme.PPColor
-import java.time.Instant
-import javax.inject.Inject
+import kotlin.math.PI
+import kotlin.math.cos
 
-/**
- * The site map's jobs for a day ([SiteMapData]), starting on the organisation's today (`dayKeyInOrganizationZone`),
- * moved a day at a time by `addCalendarDayKeys`. The day's bookings are asked for through the shared data (`need`).
- */
-@OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class SiteMapViewModel @Inject constructor() : ViewModel() {
-    private val data = MutableStateFlow<SiteMapData?>(null)
-    private val day = MutableStateFlow<String?>(null)
-    private val noDay = MutableStateFlow(false)
-    private var shared: SessionDataViewModel? = null
-    private val days = Mutex()
+internal fun JsonObject.idText(): String? = text("id")
 
-    val state: StateFlow<SiteState<SiteMapPage>> = combine(data, noDay) { d, failed -> d to failed }
-        .flatMapLatest { (d, failed) -> if (failed) flowOf(SiteState.RulesUnavailable) else d?.page ?: flowOf(SiteState.Loading) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
-
-    fun open(session: Session, shared: SessionDataViewModel) {
-        if (data.value != null) return
-        this.shared = shared
-        data.value = SiteMapData(shared.engine, shared.organization(session), session, day, viewModelScope)
-        viewModelScope.launch {
-            days.withLock {
-                val today = shared.engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone)
-                if (today == null) noDay.value = true else show(today)
-            }
-        }
-    }
-
-    /** The day before (−1) or after (+1) the one shown. */
-    fun shift(by: Int) {
-        val engine = shared?.engine ?: return
-        viewModelScope.launch {
-            days.withLock {
-                val current = day.value ?: return@withLock
-                show(engine.addCalendarDayKeys(current, by) ?: return@withLock)
-            }
-        }
-    }
-
-    private fun show(key: String) {
-        day.value = key
-        shared?.need("siteMap", listOf(key))
-    }
-}
+/** What the site map's controls do. */
+data class SiteMapActions(
+    val onBack: () -> Unit = {},
+    val onShift: (Int) -> Unit = {},
+    val onCompleted: (Boolean) -> Unit = {},
+    val onSelect: (String?) -> Unit = {},
+    val onRetryLookups: () -> Unit = {},
+    val onAskPin: (SiteMapUnplacedJob) -> Unit = {},
+    val onClosePin: () -> Unit = {},
+    val onUsePin: (MapPoint) -> Unit = {},
+)
 
 @Composable
 fun SiteMapScreen(viewModel: SiteMapViewModel, session: Session, shared: SessionDataViewModel, onBack: () -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    SiteMapContent(state.asPage(), onBack, onShift = viewModel::shift)
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    WithMapTiles {
+        SiteMapContent(
+            ui,
+            SiteMapActions(
+                onBack, viewModel::shift, viewModel::showCompleted, viewModel::select, viewModel::retryLookups,
+                viewModel::askPin, viewModel::closePin, viewModel::usePin,
+            ),
+        )
+    }
 }
 
 /** iOS system `.blue` / `.red` (light or dark with the app). */
-private val ProjectBlue: Color get() = PPSystem.Blue
-private val SmallWorksRed: Color get() = PPSystem.Red
+private fun kindColour(kind: String): Color = if (kind == "smallWorks") PPSystem.Red else PPSystem.Blue
 
-/** The page for one state (tests drive this): the day, its jobs as the iPhone's info cards, and a note that the map comes later. */
+/** iOS opens the map about 10 miles each way around the office. */
+private const val OFFICE_RADIUS_METRES = 16_093.0
+private const val METRES_PER_DEGREE = 111_320.0
+
+/** Without an office pin: London, 0.12 degrees across (iOS `defaultMapSpan`). */
+private const val DEFAULT_SPAN = 0.12
+
+private fun openingArea(office: MapPoint?): OsmMapState.MapArea {
+    if (office == null) return OsmMapState.MapArea(London, DEFAULT_SPAN)
+    val span = 2 * OFFICE_RADIUS_METRES / METRES_PER_DEGREE
+    return OsmMapState.MapArea(office, span, span / cos(office.latitude * PI / 180).coerceAtLeast(0.01))
+}
+
+/**
+ * iOS `OrgSitesMapView` for one state (tests drive this): the key and "Show completed jobs", the jobs that could not be
+ * placed, the map with a pin for each job, and the tapped job's card. The map asks for no pictures unless the screen
+ * provides them ([us.projectplanner.android.ui.map.LocalMapTiles]).
+ */
 @Composable
-internal fun SiteMapContent(state: PageState<SiteMapPage>, onBack: () -> Unit, onShift: (Int) -> Unit) {
-    val page = (state as? PageState.Ready)?.value
-    PPPage(
-        plainBar = true,
-        title = stringResource(R.string.site_map_title),
-        tag = "siteMap",
-        onBack = onBack,
-        subtitle = page?.dayText,
-        header = {
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Legend(ProjectBlue, stringResource(R.string.site_map_project))
-                Legend(SmallWorksRed, stringResource(R.string.site_map_small_works))
+internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActions()) {
+    val page = (ui.page as? PageState.Ready)?.value
+    var listing by rememberSaveable { mutableStateOf(false) }
+    val chosen = page?.jobs?.firstOrNull { it.id == ui.selected && it.point != null }
+    if (page != null) {
+        // The chosen job left the map (another day, moved, finished): its card goes too, as iOS.
+        LaunchedEffect(ui.selected, chosen == null) { if (ui.selected != null && chosen == null) actions.onSelect(null) }
+    }
+    val map = if (page != null) rememberOsmMapState { openingArea(page.office) } else null
+    PPPage(plainBar = true, title = stringResource(R.string.site_map_title), tag = "siteMap", onBack = actions.onBack) {
+        stateItems(ui.page, "siteMap") { ready ->
+            item { Controls(ui.completed, actions.onCompleted) }
+            ready.unplacedText?.let { text -> item { UnplacedRow(text) { listing = true } } }
+            if (ready.locating) item { Note(stringResource(R.string.site_map_locating), "siteMap.locating") }
+            if (map != null) item(key = "map") {
+                OsmMap(
+                    map,
+                    pins = ready.jobs.mapNotNull { job ->
+                        job.point?.let { MapPin(job.id, it, stringResource(R.string.site_map_pin, job.siteName.ifEmpty { job.jobNumber }, kindText(job.kind)), kindColour(job.kind)) }
+                    },
+                    tag = "siteMap.map",
+                    // The rest of the page shows below it, so there is always somewhere to scroll from.
+                    modifier = Modifier.fillMaxWidth().fillParentMaxHeight(if (chosen != null) 0.45f else 0.62f),
+                    selectedPin = chosen?.id,
+                    onPin = { id ->
+                        ready.jobs.firstOrNull { it.id == id }?.point?.let { map.show(OsmMapState.MapArea(it, JOB_SPAN)) }
+                        actions.onSelect(id)
+                    },
+                    onTap = { actions.onSelect(null) },
+                )
             }
-            if (page != null) {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    TextButton(onClick = { onShift(-1) }, modifier = Modifier.testTag("siteMap.previous")) { Text(stringResource(R.string.site_map_previous), color = Color.White) }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { onShift(1) }, modifier = Modifier.testTag("siteMap.next")) { Text(stringResource(R.string.site_map_next), color = Color.White) }
-                }
+            when {
+                chosen != null -> item(key = "card") { JobCard(chosen, ready, ui.jobDay, actions.onShift) }
+                ready.jobs.isEmpty() -> item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }
+                else -> item { Hint() }
             }
-        },
-    ) {
-        item {
-            Text(stringResource(R.string.site_map_list_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("siteMap.note"))
+            item { Spacer(Modifier.height(24.dp)) }
         }
-        stateItems(state, "siteMap") { ready ->
-            if (ready.jobs.isEmpty()) item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }
-            else itemsIndexed(ready.jobs, key = { index, job -> "$index-${job.id}" }) { _, job -> JobCard(job) }
+    }
+    if (listing && page != null) UnplacedSheet(page.unplaced, actions, onClose = { listing = false })
+    ui.pin?.let { draft ->
+        PinPickerDialog(
+            pin = null,
+            start = page?.office,
+            onCancel = actions.onClosePin,
+            onUse = actions.onUsePin,
+            saving = draft.saving,
+            message = when (val error = draft.error) {
+                null -> null
+                is SiteMapPinError.Message -> error.text
+                SiteMapPinError.RulesUnavailable -> stringResource(R.string.engine_failed)
+                SiteMapPinError.NotUsable -> stringResource(R.string.site_map_pin_unusable)
+                SiteMapPinError.Failed -> stringResource(R.string.site_map_pin_failed)
+            },
+        )
+    }
+}
+
+@Composable
+private fun kindText(kind: String) = stringResource(if (kind == "smallWorks") R.string.site_map_small_works_kind else R.string.site_map_project)
+
+/** iOS `mapControlsBar`: the two pins' key and "Show completed jobs". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Controls(completed: Boolean, onCompleted: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(PPInk.Card).padding(horizontal = 16.dp, vertical = 6.dp)) {
+        val key = stringResource(R.string.site_map_key)
+        FlowRow(Modifier.clearAndSetSemantics { contentDescription = key }.testTag("siteMap.key"), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            KeyDot(PPSystem.Blue, stringResource(R.string.site_map_project))
+            KeyDot(PPSystem.Red, stringResource(R.string.site_map_small_works))
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(completed, role = Role.Switch, onValueChange = onCompleted).testTag("siteMap.completed"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.site_map_show_completed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f).padding(end = 12.dp))
+            Switch(checked = completed, onCheckedChange = null)
         }
     }
 }
 
 @Composable
-private fun Legend(colour: Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun KeyDot(colour: Color, text: String) {
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(9.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(5.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavySecondary)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
+    }
+}
+
+/** "2 jobs could not be placed on the map." and "See which". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UnplacedRow(text: String, onOpen: () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().background(PPInk.Card).padding(start = 16.dp, end = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.Center) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 14.dp, end = 6.dp).testTag("siteMap.unplacedText"))
+        TextButton(onClick = onOpen, modifier = Modifier.testTag("siteMap.seeWhich")) {
+            Text(stringResource(R.string.site_map_see_which), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
 @Composable
-private fun JobCard(job: SiteMapJobView) {
-    val smallWorks = job.kind == "smallWorks"
+private fun Note(text: String, tag: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.fillMaxWidth().background(PPInk.Card).padding(horizontal = 16.dp, vertical = 6.dp).testTag(tag))
+}
+
+@Composable
+private fun Hint() {
+    Row(Modifier.fillMaxWidth().padding(16.dp).testTag("siteMap.hint"), verticalAlignment = Alignment.CenterVertically) {
+        IconTile(Icons.Rounded.LocationOn, PPFamily.Sites, size = 31.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(stringResource(R.string.site_map_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+    }
+}
+
+/** iOS `infoCard`: the job, its figures for the day, who is on leave, the day's Previous / Next, and who is booked. */
+@Composable
+private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<SiteMapJobDay>, onShift: (Int) -> Unit) {
+    // Figures of the day before a move (or of the job tapped before) are never shown as this one's.
+    val day = (state as? PageState.Ready)?.value?.takeIf { it.jobId == job.id && it.dayKey == page.dayKey }
     val na = stringResource(R.string.site_map_na)
-    PPCard(tag = "siteMap.job.${job.id}") {
-        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(if (smallWorks) SmallWorksRed else ProjectBlue))
-            Spacer(Modifier.width(8.dp))
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp).testTag("siteMap.card")) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.LocationOn, PPFamily.Sites, size = 36.dp)
+            Spacer(Modifier.width(12.dp))
             // iOS `infoCard`: `.headline` rounded bold (OrgSitesMapView.swift:112–114).
-            Text(job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f))
-            val (label, colour, tint) = when (job.status) {
-                "active" -> Triple(stringResource(R.string.site_map_status_active), PPInk.Green, PPInk.GreenTint)
-                "upcoming" -> Triple(stringResource(R.string.site_map_status_upcoming), PPInk.Blue, PPInk.BlueTint)
-                "completed" -> Triple(stringResource(R.string.site_map_status_completed), PPInk.Slate, PPInk.SlateTint)
-                else -> Triple(stringResource(R.string.site_map_status_inactive), PPInk.Slate, PPInk.SlateTint)
+            Text(
+                job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
+                color = PPInk.Ink, modifier = Modifier.weight(1f).testTag("siteMap.card.name"),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                kindText(job.kind), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(kindColour(job.kind)),
+                modifier = Modifier.clip(CircleShape).background(kindColour(job.kind).copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        PPCard(Modifier.padding(top = 5.dp), radius = 16.dp) {
+            InfoRow(stringResource(R.string.site_map_job_number), job.jobNumber.ifEmpty { na })
+            RowDivider(14.dp)
+            InfoRow(stringResource(R.string.site_map_job_name), job.siteName.ifEmpty { na })
+            RowDivider(14.dp)
+            InfoRow(stringResource(R.string.site_map_client), job.client.ifEmpty { na })
+            if (!day?.manager.isNullOrEmpty()) {
+                RowDivider(14.dp)
+                InfoRow(stringResource(R.string.site_map_manager), day?.manager, tag = "siteMap.card.manager")
             }
-            StatusPill(label, colour, tint, Modifier.testTag("siteMap.job.${job.id}.status"))
+        }
+        Tiles(job, day)
+        if (state is PageState.RulesUnavailable) {
+            Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.card.rulesUnavailable"))
+        }
+        val unknown = stringResource(R.string.site_map_unknown_person)
+        day?.onLeave?.takeIf { it.isNotEmpty() }?.let { names ->
+            Text(
+                stringResource(R.string.site_map_leave_names, names.joinToString(", ") { it ?: unknown }),
+                style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.card.leave"),
+            )
         }
         Text(
-            stringResource(if (smallWorks) R.string.site_map_small_works else R.string.site_map_project),
-            style = MaterialTheme.typography.labelMedium,
-            color = PPInk.textFor(if (smallWorks) SmallWorksRed else ProjectBlue),
-            modifier = Modifier.padding(start = 32.dp, top = 2.dp),
+            page.dayText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).testTag("siteMap.day"),
         )
-        InfoRow(stringResource(R.string.site_map_job_number), job.jobNumber.ifEmpty { na })
-        RowDivider(14.dp)
-        InfoRow(stringResource(R.string.site_map_job_name), job.siteName.ifEmpty { na })
-        RowDivider(14.dp)
-        InfoRow(stringResource(R.string.site_map_client), job.client.ifEmpty { na })
-        RowDivider(14.dp)
-        InfoRow(stringResource(R.string.site_map_manager), job.manager.ifEmpty { na })
-        RowDivider(14.dp)
-        InfoRow(stringResource(R.string.site_map_address), job.address.ifEmpty { na })
-        RowDivider(14.dp)
-        InfoRow(stringResource(R.string.site_map_on_site), job.peopleOnSite.toString(), tag = "siteMap.job.${job.id}.onSite")
+        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { onShift(-1) }, modifier = Modifier.testTag("siteMap.previous")) { Text(stringResource(R.string.site_map_previous), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = { onShift(1) }, modifier = Modifier.testTag("siteMap.next")) { Text(stringResource(R.string.site_map_next), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
+        }
+        if (day != null) People(day)
     }
+}
+
+@Composable
+private fun People(day: SiteMapJobDay) {
+    if (day.people.isEmpty()) {
+        Text(
+            stringResource(R.string.site_map_no_bookings), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+            modifier = Modifier.padding(horizontal = 16.dp).testTag("siteMap.card.noBookings"),
+        )
+        return
+    }
+    Column(Modifier.padding(horizontal = 16.dp).testTag("siteMap.card.people"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        day.people.forEach { person ->
+            Column {
+                Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                if (person.times.isNotEmpty()) Text(person.times, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            }
+        }
+    }
+}
+
+/** iOS's four summary tiles: across the page, or two by two on a narrow phone or with large text. */
+@Composable
+private fun Tiles(job: SiteMapJobView, day: SiteMapJobDay?) {
+    val waiting = "…"
+    val overtime = when {
+        day == null -> waiting
+        day.overtimeRate != null -> stringResource(R.string.site_map_overtime_value, day.overtimeHours, day.overtimeRate.orEmpty())
+        else -> stringResource(R.string.site_map_hours_value, day.overtimeHours)
+    }
+    val tiles = listOf(
+        Tile(Icons.Rounded.People, job.peopleOnSite.toString(), stringResource(R.string.site_map_on_site), "onSite"),
+        Tile(Icons.Rounded.Schedule, day?.let { stringResource(R.string.site_map_hours_value, it.hours) } ?: waiting, stringResource(R.string.site_map_hours), "hours"),
+        Tile(Icons.Rounded.LocalFireDepartment, overtime, stringResource(R.string.site_map_overtime), "overtime"),
+        Tile(Icons.Rounded.WbSunny, day?.onLeave?.size?.toString() ?: waiting, stringResource(R.string.site_map_on_leave), "onLeave"),
+    )
+    val across = if (LocalConfiguration.current.screenWidthDp >= 380 && LocalDensity.current.fontScale <= 1.15f) 4 else 2
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tiles.chunked(across).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { tile ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(PPInk.Card).semantics(mergeDescendants = true) {}.padding(10.dp).testTag("siteMap.tile.${tile.tag}"),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(tile.icon, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(16.dp))
+                        Text(tile.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                        Text(tile.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class Tile(val icon: ImageVector, val value: String, val label: String, val tag: String)
+
+/** iOS `unplacedSheet` ("Jobs without an address"). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnplacedSheet(jobs: List<SiteMapUnplacedJob>, actions: SiteMapActions, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = PPInk.Page) { UnplacedList(jobs, actions, onClose) }
+}
+
+@Composable
+internal fun UnplacedList(jobs: List<SiteMapUnplacedJob>, actions: SiteMapActions, onClose: () -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp).testTag("siteMap.unplaced")) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.site_map_unplaced_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose, modifier = Modifier.testTag("siteMap.unplaced.done")) { Text(stringResource(R.string.site_map_unplaced_done), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
+        }
+        if (jobs.isEmpty()) {
+            EmptyCard(stringResource(R.string.site_map_unplaced_none), "siteMap.unplaced.none")
+            return@Column
+        }
+        PPCard(radius = 16.dp) {
+            jobs.forEachIndexed { index, job ->
+                if (index > 0) RowDivider(14.dp)
+                UnplacedJobRow(job, actions)
+            }
+        }
+        Text(
+            pluralStringResource(R.plurals.site_map_unplaced_footer, jobs.size, jobs.size),
+            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun UnplacedJobRow(job: SiteMapUnplacedJob, actions: SiteMapActions) {
+    val tag = "siteMap.unplaced.${job.id}"
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(kindColour(job.kind)))
+            Spacer(Modifier.width(8.dp))
+            Text(job.siteName.ifEmpty { stringResource(R.string.site_map_untitled) }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        }
+        Text(
+            listOf(
+                job.jobNumber.ifEmpty { "—" },
+                stringResource(if (job.kind == "smallWorks") R.string.site_map_small_works else R.string.site_map_project),
+                job.address.ifEmpty { stringResource(R.string.site_map_no_address) },
+                job.reason,
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 17.dp, top = 2.dp).testTag("$tag.detail"),
+        )
+        when {
+            job.lookupFailed -> RowButton(stringResource(R.string.site_map_retry), "$tag.retry", actions.onRetryLookups)
+            job.canSetPin -> RowButton(stringResource(R.string.site_map_set_pin), "$tag.setPin") { actions.onAskPin(job) }
+            else -> Text(
+                stringResource(R.string.site_map_ask_admin), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                modifier = Modifier.padding(start = 17.dp, top = 6.dp).testTag("$tag.askAdmin"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RowButton(text: String, tag: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.padding(start = 5.dp).testTag(tag)) { Text(text, color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
 }

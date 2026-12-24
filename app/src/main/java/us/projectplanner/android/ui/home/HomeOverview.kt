@@ -147,7 +147,7 @@ internal fun HomeSheetSections(
         }
         is HomeOverviewState.Ready -> {
             UpNextSection(state.upNext, onOpenSchedule)
-            if (state.siteMapCard && SITE_MAP_BUILT) SiteMapCard(onOpenSiteMap)
+            if (state.siteMapCard) SiteMapCard(onOpenSiteMap)
             if (state.maintenanceTeaser) MaintenanceTeaser()
         }
     }
@@ -260,11 +260,6 @@ private fun CalendarStub(weekday: String, day: String) {
     }
 }
 
-/**
- * The card says "Open full map" and Android has only a list of sites so far (known issue #25), so it is left out until the
- * map is built. Not a rule about who may see it. The list stays under "Site map" in the menu.
- */
-internal const val SITE_MAP_BUILT = false
 
 /** iOS `siteMapHomeCard`: "Site map" / "Open full map", then the card with the map tile and the two dot keys. */
 @Composable

@@ -87,6 +87,13 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.rulebook.MapPoint
+import us.projectplanner.android.ui.map.MapPin
+import us.projectplanner.android.ui.map.OsmMap
+import us.projectplanner.android.ui.map.OsmMapState
+import us.projectplanner.android.ui.map.WithMapTiles
+import us.projectplanner.android.ui.map.rememberOsmMapState
+import us.projectplanner.android.ui.theme.PPSystem
 
 /** A tile's label and icon (iOS `DetailTile`: SF Symbols stand-ins). */
 @StringRes
@@ -403,11 +410,11 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
  * The Site Location page (iOS `siteLocationSection`): the address (or the pin), and buttons that open the rulebook's
  * map link (`openMapsForProject`, P49: the pin when the job uses one, else the address) in the phone's maps app and in
  * Google Maps (iOS "Apple Maps" / "Google Maps"). With no link (nothing stored, or an address such as "TBC" that
- * `isMappableSiteAddress` refuses) the buttons are hidden. No map preview: it needs a maps SDK and an API key the owner
- * has not given (known issue #44).
+ * `isMappableSiteAddress` refuses) the buttons are hidden. Under them, a still map with the job's pin when it has a
+ * [place] on the map (iOS: 200 high, corners 12, `interactionModes: []`, span 0.01).
  */
 @Composable
-internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
+internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, place: MapPoint? = null, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
     // iOS's location page sits on `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark), not the page grey.
     PPPage(systemBar = true, systemBarPage = PPInk.WorksCanvas, title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
         stateItems(ui.pageState(), "jobLocation") { job ->
@@ -431,10 +438,20 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
                             MapsButton(stringResource(R.string.job_google_maps), Icons.Rounded.Public, filled = false, tag = "jobLocation.googleMaps") { onOpenMaps(url, true) }
                         }
                     }
+                    if (place != null) SmallMap(place, job.siteName.ifEmpty { job.jobNumber })
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SmallMap(place: MapPoint, name: String) {
+    val map = rememberOsmMapState(place) { OsmMapState.MapArea(place, 0.01) }
+    OsmMap(
+        map, pins = listOf(MapPin("site", place, name, PPSystem.Red)), tag = "jobLocation.map", interactive = false,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp).fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp)),
+    )
 }
 
 /** iOS's two map buttons: brand fill with white text ([PPInk.BrandFill], 4.6:1+), or a light grey fill with brand text; radius 8. */
@@ -473,7 +490,8 @@ fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel:
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    JobLocationContent(ui, onBack) { url, google -> openMaps(context, url, google) }
+    val place by viewModel.place.collectAsStateWithLifecycle()
+    WithMapTiles { JobLocationContent(ui, onBack, place) { url, google -> openMaps(context, url, google) } }
 }
 
 /** A Manage section Android has not built yet: its name and a line saying so, never a blank. */
