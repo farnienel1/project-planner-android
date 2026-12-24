@@ -322,11 +322,12 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals(ManagerSaveOutcome.Saved, saveFrom(pat, page.request, ManagerAction.RebuildSignedCopy))
         val saved = fields(sam, id)
         val copy = rig().stored(sam.db, path(id))!!.getValue("weeklyReportOverride").jsonObject
-        assertEquals(listOf<Double?>(255.0), copy.getValue("lines").jsonArray.map { (it.jsonObject.getValue("amount") as JsonPrimitive).doubleOrNull })
+        fun paid(list: String) = copy.getValue(list).jsonArray.map { (it.jsonObject.getValue("amount") as JsonPrimitive).doubleOrNull }
+        assertEquals("the labour, and the money as signed", listOf(listOf<Double?>(255.0), listOf<Double?>(12.5)), listOf(paid("lines"), paid("expenses")))
         for (kept in listOf("managerSignedAt", "managerSignatureImageBase64", "approvedAt", "operativeSignedAt", "operativeSignatureImageBase64", "operativeSignedBookings", "expenseEntries")) {
             assertEquals(kept, before[kept], saved[kept])
         }
-        for (kept in listOf("approvedAt", "approvedByName", "expenses")) assertEquals(kept, (before["weeklyReportOverride"] as Map<*, *>)[kept], (saved["weeklyReportOverride"] as Map<*, *>)[kept])
+        for (kept in listOf("approvedAt", "approvedByName")) assertEquals(kept, (before["weeklyReportOverride"] as Map<*, *>)[kept], (saved["weeklyReportOverride"] as Map<*, *>)[kept])
         assertEquals("once is enough", ManagerSaveOutcome.AlreadySaved, saveFrom(pat, page.request, ManagerAction.RebuildSignedCopy))
     }
 
