@@ -101,13 +101,15 @@ class OvertimeLinesContentTest {
         "bookingId" to "b1", "collection" to "bookings", "title" to "Evening works", "dayLabel" to "Tue 8 Dec",
         "start" to "17:00", "end" to "19:00", "state" to "draft", "stateLabel" to "Not sent",
     )
-    private val item = OvertimeLineItem(line, booking, "request")
+    /** As the rulebook words it (`overtimeLineDetailText`), with a change waiting and the working day. */
+    private val detail = "Tue 8 Dec · 17:00–19:00 (asked 17:00–18:30) · day 07:30–16:00"
+    private val item = OvertimeLineItem(line, booking, "request", detail)
     private val idle = OvertimeChoiceLook("idle", "idle", "idle", false, "2h", null, "", false)
     private val lineView = OvertimeLineView(item, idle, locked = false, gone = false, struck = false, figure = "2h", replacement = null, unsent = false)
     private val labels = OvertimeLabels("Send for approval", "Generate overtime report", "Return overtime", "Out of date", "Total")
     private val allEnabled = OvertimeOfflineAction.ALL.associateWith { ActionGate.Enabled as ActionGate }
 
-    private val pendingCard = OvertimeRequestCard(json("id" to "r1"), "26 Nov – 25 Dec", listOf(OvertimeRequestLineItem(line, booking, true, false)), emptyList(), title = "Overtime request · 26 Nov – 25 Dec")
+    private val pendingCard = OvertimeRequestCard(json("id" to "r1"), "26 Nov – 25 Dec", listOf(OvertimeRequestLineItem(line, booking, true, false, "Changed to 17:00–18:30 at ×1.75: 2h → 1.5h")), emptyList(), title = "Overtime request · 26 Nov – 25 Dec")
 
     private fun minePage(lines: List<OvertimeLineItem> = listOf(item), pending: List<OvertimeRequestCard> = emptyList(), reports: List<OvertimeSavedReport> = emptyList()) = OvertimePage(
         personId = "u1", personName = "Pat Paye", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25",
@@ -184,7 +186,7 @@ class OvertimeLinesContentTest {
         show(mine())
         rule.onNodeWithText("Pat Paye · 26 Nov – 25 Dec").assertIsDisplayed()
         rule.onNodeWithText("Evening works").assertIsDisplayed()
-        rule.onNodeWithText("Tue 8 Dec · 17:00–19:00").assertIsDisplayed()
+        rule.onNodeWithText(detail).assertIsDisplayed()
         rule.onNodeWithTag("overtime.line.b1.state", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Not sent").assertIsDisplayed()
         rule.onNodeWithText("2h").assertIsDisplayed()
@@ -305,12 +307,11 @@ class OvertimeLinesContentTest {
 
     // MARK: - A line manager's review
 
-    private fun review(canDecide: Boolean, ready: Boolean = true): OvertimeUi {
+    private fun review(canDecide: Boolean, ready: Boolean = true, note: String? = null): OvertimeUi {
         val page = minePage(pending = listOf(pendingCard)).copy(mine = false, canDecide = canDecide)
-        val sent = idle.copy(tick = "filled", label = "Confirmed")
         val card = OvertimeCardView(
             pendingCard,
-            listOf(OvertimeDeciderLineView(pendingCard.lines.single(), "Tue 8 Dec", sent, idle, null, null)),
+            listOf(OvertimeDeciderLineView(pendingCard.lines.single(), "Tue 8 Dec", idle, note, null)),
             ready = ready,
             message = if (ready) null else "Decide every line first.",
             decisions = JsonObject(emptyMap()),
@@ -323,13 +324,25 @@ class OvertimeLinesContentTest {
         scrollTo("overtime.request.r1")
         rule.onNodeWithText("Overtime request · 26 Nov – 25 Dec").assertIsDisplayed()
         scrollTo("overtime.review.b1.cog")
-        rule.onNodeWithText("Confirmed · 2h").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.review.b1.text").assertTextEquals("Tue 8 Dec · Changed to 17:00–18:30 at ×1.75: 2h → 1.5h")
         rule.onNodeWithTag("overtime.review.b1.tick").assertContentDescriptionEquals("Approve this line").performClick()
         rule.onNodeWithTag("overtime.review.b1.cross").assertContentDescriptionEquals("Decline this line").performClick()
         rule.onNodeWithTag("overtime.review.b1.cog").assertContentDescriptionEquals("Change start, finish or rate").performClick()
         scrollTo("overtime.returnRequest")
         rule.onNodeWithTag("overtime.returnRequest").assertTextEquals("Return overtime").assertIsEnabled().performClick()
         assertEquals(listOf("decide:b1:tick", "decide:b1:cross", "deciderCog:b1", "return:r1"), calls.calls)
+    }
+
+    /** iOS `describe` and `bookingNote`: what is asked, and why a line is left out, whole on every phone. */
+    @Test fun aRequestSaysWhatItAsksOnEveryPhone() = rule.showUnderEachCondition(content = {
+        OvertimeWorkContent(review(canDecide = true, note = "This booking is not theirs — it is left out."), Recorder(), onBack = {})
+    }) {
+        scrollTo("overtime.line.b1")
+        rule.assertTextsNotCut("overtime.line.b1")
+        scrollTo("overtime.review.b1.text")
+        rule.onNodeWithTag("overtime.review.b1.text").assertUsable()
+            .assertTextEquals("Tue 8 Dec · Changed to 17:00–18:30 at ×1.75: 2h → 1.5h · This booking is not theirs — it is left out.")
+        rule.assertTextsNotCut("overtime.review.b1.text")
     }
 
     @Test fun aReturnThatIsNotReadyIsOffAndSaysWhy() {

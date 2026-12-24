@@ -33,8 +33,23 @@ internal object OvertimeCanned {
 
     private fun answer(function: String, args: JsonArray, constant: Boolean, silent: Set<String>): RuleAnswer {
         if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+        words(function, args)?.let { return RuleAnswer.Value(JsonPrimitive(it)) }
         val hit = calls[key(function, constant, args)] ?: return RuleAnswer.NoAnswer("not canned: $function $args")
         return RuleAnswer.Value(hit["answer"]!!)
+    }
+
+    /**
+     * The words under a line (1.172.0, after the recording): stand-ins that only say which line and slot were asked about.
+     * The real words are checked against the packed rulebook in `PayePagesRulesTest`.
+     */
+    private fun words(function: String, args: JsonArray): String? {
+        val line = args.firstOrNull() as? JsonObject
+        val id = line?.get("bookingId")?.jsonPrimitive?.content
+        return when (function) {
+            "overtimeLineDetailText" -> "detail of $id, slot ${args[1].jsonPrimitive.content}"
+            "overtimeRequestLineText" -> "$id asks to ${line?.get("action")?.jsonPrimitive?.content}"
+            else -> null
+        }
     }
 
     fun engine(silent: Set<String> = emptySet()): RulebookEngine = object : RulebookEngine {
