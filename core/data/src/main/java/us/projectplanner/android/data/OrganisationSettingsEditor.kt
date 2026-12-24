@@ -24,7 +24,12 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.LeaveDefaultsWrite
 import us.projectplanner.android.rulebook.defaultTimesheetSubmissionFromPaymentDay
 import us.projectplanner.android.rulebook.defaultTimesheetSubmissionFromPaymentWeekday
+import us.projectplanner.android.rulebook.LineManagerReminderWords
+import us.projectplanner.android.rulebook.lineManagerReminderWords
 import us.projectplanner.android.rulebook.monthDayOrdinal
+import us.projectplanner.android.rulebook.monthDayOrdinals
+import us.projectplanner.android.rulebook.payePaydayControlLabel
+import us.projectplanner.android.rulebook.payePaydayDays
 import us.projectplanner.android.rulebook.parseTimesheetSubmissionList
 import us.projectplanner.android.rulebook.timesheetSubmissionNoticeCopy
 import us.projectplanner.android.rulebook.annualLeaveDefaultsWriteFields
@@ -507,8 +512,20 @@ data class HoursGlance(
     val sundayCountsAs: String? = null,
 )
 
-/** The Payment runs page's choices: the weekdays (`capitalizeTimesheetWeekday`) and `LINE_MANAGER_REMINDER_DAYS_OPTIONS`. */
-data class PayRunChoices(val weekdays: List<OrgChoice>, val reminderDays: List<Int>)
+/** The Payment runs page's choices and the rulebook's words beside them. Null as a whole when one of them had no answer. */
+data class PayRunChoices(
+    /** `capitalizeTimesheetWeekday`. */
+    val weekdays: List<OrgChoice>,
+    /** `LINE_MANAGER_REMINDER_DAYS_OPTIONS`. */
+    val reminderDays: List<Int>,
+    /** The days of a month a run or a payment date may be, worded by `monthDayOrdinal`: id "1", title "1st". */
+    val monthDays: List<OrgChoice>,
+    val reminder: LineManagerReminderWords,
+    /** `PAYE_PAYDAY_CONTROL_LABEL`. */
+    val payeLabel: String,
+    /** `PAYE_PAYDAY_MIN` to `PAYE_PAYDAY_MAX`. */
+    val payeDays: List<Int>,
+)
 
 /** What the Organisation settings pages call ([OrganisationSettingsEditor]; a fake in the app's tests). */
 interface OrgSettingsSaves {
@@ -588,6 +605,12 @@ interface OrgSettingsSaves {
      * (`notConfigured`). Null: no answer.
      */
     suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? = null
+
+    /**
+     * What stops [draft] from being saved, as the page says it while it is changed (iOS `inlineValidationError`):
+     * `validateInvoicingSettings`' sentence, or Answered(null) for nothing. Null: no answer.
+     */
+    suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = null
 
     suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave
 
@@ -772,7 +795,16 @@ class OrganisationSettingsEditor(
 
     override suspend fun payRunChoices(): PayRunChoices? {
         val weekdays = WEEKDAYS.map { OrgChoice(it, engine.capitalizeTimesheetWeekday(it) ?: return null) }
-        return PayRunChoices(weekdays, engine.lineManagerReminderDaysOptions() ?: return null)
+        // The month's days as iOS `monthDayMenuRow` lists them.
+        val ordinals = engine.monthDayOrdinals(MONTH_DAYS) ?: return null
+        return PayRunChoices(
+            weekdays = weekdays,
+            reminderDays = engine.lineManagerReminderDaysOptions() ?: return null,
+            monthDays = MONTH_DAYS.zip(ordinals) { day, title -> OrgChoice(day.toString(), title) },
+            reminder = engine.lineManagerReminderWords() ?: return null,
+            payeLabel = engine.payePaydayControlLabel() ?: return null,
+            payeDays = engine.payePaydayDays() ?: return null,
+        )
     }
 
     override suspend fun reminderSummary(days: Int): String? = engine.lineManagerReminderSummary(JsonPrimitive(days))
@@ -782,6 +814,8 @@ class OrganisationSettingsEditor(
         if (summary.flag("notConfigured") == true) return Answered(null)
         return Answered(summary.text("label") ?: return null)
     }
+
+    override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = engine.validateInvoicingSettings(draftSettings(draft))
 
     override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String): PayRunsDraft {
         val dates = draft.paymentDates.toMutableList()
@@ -1254,8 +1288,9 @@ class OrganisationSettingsEditor(
     ))
 
     /**
-     * The page's settings as the rulebook takes them (the draft's fields only), for `paymentRunSettingsAfterModeChange`
-     * and `activePaymentRunSummary` (which reads them through `parseInvoicing`).
+     * The page's settings as the rulebook takes them (the draft's fields only), for `paymentRunSettingsAfterModeChange`,
+     * `activePaymentRunSummary` (which reads them through `parseInvoicing`) and `validateInvoicingSettings` while the page
+     * is changed.
      */
     private fun draftSettings(draft: PayRunsDraft): JsonObject = JsonObject(mapOf(
         "paymentRunMode" to JsonPrimitive(draft.runMode),
@@ -1466,5 +1501,8 @@ class OrganisationSettingsEditor(
 
         /** The stored weekday ids of `invoicing` (`recurringRunStartDay` …), Monday first. Ids only; their words are the rulebook's. */
         val WEEKDAYS = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+        /** The days a payment run or a payment date is picked from (iOS `ForEach(1...31)`). */
+        val MONTH_DAYS = (1..31).toList()
     }
 }

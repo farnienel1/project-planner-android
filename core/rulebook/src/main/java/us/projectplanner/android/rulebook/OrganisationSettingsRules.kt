@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 // Organisation settings, read only (RULEBOOK §4.3 working hours, §4.4 invoicing, §4.5 PAYE payday, §5 warnings, §9 leave
 // defaults, §16 material cut-off, §24 company details). iOS: `Rulebook+OrganisationSettings.swift`,
@@ -156,6 +157,12 @@ suspend fun RulebookEngine.activePaymentRunSummary(invoicing: JsonObject?, nowIs
 suspend fun RulebookEngine.monthDayOrdinal(day: JsonElement): String? =
     answer("monthDayOrdinal", day).asText()
 
+/** `monthDayOrdinal(day)` for each of [days], in order: "1st", "2nd"… iOS: `ordinalDay`, one by one. */
+suspend fun RulebookEngine.monthDayOrdinals(days: List<Int>): List<String>? {
+    if (days.isEmpty()) return emptyList()
+    return batchInTrips(days.map { RuleCall("monthDayOrdinal", args(JsonPrimitive(it))) }).map { it.valueOrNull().asText() ?: return null }
+}
+
 /** `capitalizeTimesheetWeekday(day)`: "Monday". iOS: `CanonicalBusinessEngine.capitalizeTimesheetWeekday`. */
 suspend fun RulebookEngine.capitalizeTimesheetWeekday(day: String): String? =
     answer("capitalizeTimesheetWeekday", JsonPrimitive(day)).asText()
@@ -163,6 +170,20 @@ suspend fun RulebookEngine.capitalizeTimesheetWeekday(day: String): String? =
 /** `lineManagerReminderSummary(days)`. iOS: `CanonicalBusinessEngine.lineManagerReminderSummary`. */
 suspend fun RulebookEngine.lineManagerReminderSummary(days: JsonElement?): String? =
     answer("lineManagerReminderSummary", days ?: JsonNull).asText()
+
+/** The words of the line manager sign-off reminder's card (RULEBOOK §4.5, 1.78.0). */
+data class LineManagerReminderWords(val label: String, val daysLabel: String, val help: String, val adminNote: String)
+
+/**
+ * `LINE_MANAGER_REMINDER_LABEL`, `…_DAYS_LABEL`, `…_HELP` and `…_ADMIN_NOTE`; null without all four. iOS:
+ * `CanonicalBusinessEngine.lineManagerReminderLabel`, `…DaysLabel`, `…Help`, `…AdminNote`.
+ */
+suspend fun RulebookEngine.lineManagerReminderWords(): LineManagerReminderWords? = LineManagerReminderWords(
+    label = textConstant("LINE_MANAGER_REMINDER_LABEL") ?: return null,
+    daysLabel = textConstant("LINE_MANAGER_REMINDER_DAYS_LABEL") ?: return null,
+    help = textConstant("LINE_MANAGER_REMINDER_HELP") ?: return null,
+    adminNote = textConstant("LINE_MANAGER_REMINDER_ADMIN_NOTE") ?: return null,
+)
 
 /** `payePayrunPeriod(orgDocument, dayKey)`: today's PAYE payrun `{ start, end, payDate }`, or null when no payday is set. */
 suspend fun RulebookEngine.payePayrunPeriod(organization: JsonObject, dayKey: String): Answered<JsonObject>? =
@@ -179,6 +200,17 @@ suspend fun RulebookEngine.payePayrunLabel(payrun: JsonObject): String? =
 /** `PAYE_PAYDAY_HELP`. */
 suspend fun RulebookEngine.payePaydayHelp(): String? =
     constant("PAYE_PAYDAY_HELP").valueOrNull().asText()
+
+/** `PAYE_PAYDAY_CONTROL_LABEL`: "Set PAYE payday". iOS: `CanonicalBusinessEngine.overtimeText("PAYE_PAYDAY_CONTROL_LABEL")`. */
+suspend fun RulebookEngine.payePaydayControlLabel(): String? = textConstant("PAYE_PAYDAY_CONTROL_LABEL")
+
+/** The days a PAYE payday may be: `PAYE_PAYDAY_MIN` to `PAYE_PAYDAY_MAX`. iOS writes 1 to 31 on the page. */
+suspend fun RulebookEngine.payePaydayDays(): List<Int>? {
+    fun RuleAnswer.day(): Int? = (valueOrNull() as? JsonPrimitive)?.intOrNull
+    val first = constant("PAYE_PAYDAY_MIN").day() ?: return null
+    val last = constant("PAYE_PAYDAY_MAX").day() ?: return null
+    return (first..last).toList()
+}
 
 /** `enabledScheduleLocations(options)`: `[{ id, title, locationType }]`. iOS: `CanonicalBusinessEngine.enabledScheduleLocations`. */
 suspend fun RulebookEngine.enabledScheduleLocations(options: JsonObject?): List<JsonObject>? =

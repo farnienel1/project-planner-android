@@ -46,14 +46,22 @@
 
     <!-- Payment runs (iOS OrganisationInvoicingSettingsView) -->
     <string name="org_edit_pay_intro">Set your pay periods first, then the pay day. Warnings can use the end of the pay period for detection.</string>
-    <string name="org_edit_pay_start">Start day</string>
-    <string name="org_edit_pay_end">End day</string>
+    <string name="org_edit_pay_how_detail">Pick how your pay periods are set up.</string>
+    <string name="org_edit_pay_periods_detail_ranges">Both runs together must cover days 1–31 with no gaps or overlaps, e.g. run 1: 1–15, run 2: 16–31.</string>
+    <string name="org_edit_pay_periods_detail_recurring">The working week each payment covers.</string>
+    <string name="org_edit_pay_day_detail">When operatives are paid for each run.</string>
+    <string name="org_edit_pay_day_recurring">Recurring payment date</string>
+    <string name="org_edit_pay_note_detail">Shown on operative timesheet pages. Add anything specific, e.g. submit price work by Thursday.</string>
+    <string name="org_edit_pay_select">Select</string>
     <!-- iOS OrganisationInvoicingSettingsView :740: "1 day" / "N days" -->
     <plurals name="org_edit_pay_reminder_days">
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
     </plurals>
-    <string name="org_edit_paye_short_month">In shorter months the payday is the last day of the month.</string>
+    <string name="org_edit_paye_day">Day %1$s</string>
+    <string name="org_edit_paye_not_set">Not set</string>
+    <string name="org_edit_paye_keep">Keep Day %1$s</string>
+    <string name="org_edit_paye_clear">Clear — leave Not set</string>
     <string name="org_edit_paye_next">Press Save to apply it from the next PAYE payrun.</string>
     <!-- Warnings (A74), iOS OrganisationWarningsSettingsView.swift -->
     <string name="org_warn_saved">Settings saved. Warnings have been updated.</string>
