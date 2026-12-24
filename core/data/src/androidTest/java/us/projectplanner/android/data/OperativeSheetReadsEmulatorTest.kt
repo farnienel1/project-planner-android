@@ -237,7 +237,10 @@ class OperativeSheetReadsEmulatorTest {
         rig().seed("organizations/${rig().org}/settings", old, rigObj("weekStartKey" to "2026-11-16", "weekEndKey" to "2026-11-22", "exportedAt" to mapOf("__seconds" to 1_795_424_400)))
         pages(ada, enforced = true) { p ->
             val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && it.value.past.any { row -> row.bucket == "exported" } }
-            assertEquals("the runs beside it have no sheet", listOf(old), mine.past.filter { it.bucket != "unsigned" }.map { it.documentId })
+            val sheets = mine.past.filter { it.bucket != "unsigned" }
+            assertEquals("no other run has a sheet", setOf(old), sheets.map { it.documentId }.toSet())
+            // Under its own week, and under the company's run (16 to 30) that starts on the same day, as on the iPhone (known issue #838).
+            assertEquals(listOf("2026-11-16" to "2026-11-30", "2026-11-16" to "2026-11-22"), sheets.map { it.startDayKey to it.endDayKey })
         }
     }
 
