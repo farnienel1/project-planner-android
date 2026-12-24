@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -190,6 +191,7 @@ sealed interface SettingsSave {
  * `postcodeInputValue` gives it (iOS `UKPostcodeText.inputValue`) and saved as it then stands, as iOS; the map centre (`defaultLatitude` / `defaultLongitude`) is not part of it (P111 (e); known issue #73) and the
  * logo is saved on its own ([OrgSettingsSaves.saveCompanyLogo], P111 (b)).
  */
+@Serializable
 data class CompanyDraft(
     val name: String = "",
     val abbreviation: String = "",
