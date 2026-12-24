@@ -78,10 +78,14 @@ jobs:
           # with mCurrentFocus=Application Not Responding: com.android.systemui, and real taps go to it, not the app.
           # hide_error_dialogs (a developer setting, read by the system at once) makes the phone restart a process
           # that stops responding instead of opening that dialog over the tests.
+          # interaction_jank_monitor is System UI's own timing of its animations. On 24 Dec 2026 it crashed System UI in a
+          # test ("Invalid usage after release of Surface", FrameTracker), which failed with no page to look at. The app
+          # doesn't use it. A phone that doesn't know the setting goes on as before.
           script: |
             adb logcat -G 16M
             adb logcat -c
             adb shell settings put global hide_error_dialogs 1
+            adb shell device_config put interaction_jank_monitor enabled false || true
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             ./gradlew --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.numShards=$SHARDS -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} || touch app/build/app-tests-failed
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
