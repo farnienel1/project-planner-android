@@ -182,7 +182,7 @@ class HealthSafetyUploadController(
 
     /** What is in the form, for `KeepFilledForm`; null while none is open, and while it is saved. */
     fun filled(): String? = _form.value?.takeIf { !_saving.value }?.run {
-        Filled(kind, id, title, trade, category, issuableToClient, purpose, reviewDay, file?.let(FilledFile::of)).asFilled()
+        Filled(kind, id, title, trade, category, issuableToClient, purpose, reviewDay, file?.let { FilledFile.of(it) }).asFilled()
     }
 
     /** [filled] back after Android closed the app, with the id it had: a save whose answer was lost adds nothing twice. An open form stays. */

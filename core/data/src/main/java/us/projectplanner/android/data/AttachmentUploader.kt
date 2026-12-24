@@ -8,6 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.fileDeletePermission
 import us.projectplanner.android.rulebook.healthSafetyFileStoragePath
@@ -16,6 +17,7 @@ import us.projectplanner.android.rulebook.taskViewerRole
 import java.util.concurrent.atomic.AtomicLong
 
 /** A file that is up: where it is in Storage (only to take it back) and its download link, which is what is stored. */
+@Serializable
 data class StoredUpload(val path: String, val url: String)
 
 /** Where an attached file belongs: its upload kind (`STORED_FILE_KINDS`) and the rulebook's path for it. */

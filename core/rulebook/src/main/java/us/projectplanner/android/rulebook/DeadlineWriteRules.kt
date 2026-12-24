@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -50,6 +51,7 @@ private fun RuleAnswer.deadlineChange(): DeadlineChange? {
 }
 
 /** A deadline as this phone holds it: [item] is `parseDeadlineItem` of the stored row [raw]. */
+@Serializable
 data class DeadlineCopy(val item: JsonObject, val raw: JsonElement)
 
 /**

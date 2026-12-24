@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -178,6 +179,7 @@ suspend fun RulebookEngine.deadlineHistoryLines(items: List<JsonObject>, timeZon
  * The deadlines that wait on one, in words: "2 deadlines depend on this" over a line each, and what Reschedule says under
  * them. All empty when none does.
  */
+@Serializable
 data class DeadlineDependants(val heading: String = "", val rows: List<String> = emptyList(), val note: String = "")
 
 /**
