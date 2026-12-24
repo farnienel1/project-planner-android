@@ -49,7 +49,7 @@ class ListPagesStartAgainTest {
     @Composable
     private fun Host() = PageHost(
         selectTab = {},
-        onPages = { open.now(it) },
+        onPages = { open.now(it()) },
         tabs = {
             nav = LocalNavigator.current
             TextButton(onClick = { nav.open(Routes.WHOLESALERS) }, modifier = Modifier.testTag("open")) { Text("Wholesalers") }

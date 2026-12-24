@@ -361,7 +361,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
                     // iOS keeps the bar under a page pushed inside the open tab (Settings' pages); any other page covers it.
                     insideTab = { pages -> pages.all(tab::pushes) },
-                    onPages = { place.at(session, access, it); sessionData.openPages.now(it) },
+                    onPages = { pages -> place.at(session, access, pages); sessionData.openPages.now(pages()) },
                     tabs = { insidePage ->
                         val nav = LocalNavigator.current
                         val home = { tab = MainTab.Home }
