@@ -18,6 +18,11 @@ import us.projectplanner.android.rulebook.PayrunCell
 import us.projectplanner.android.rulebook.PayrunLink
 import us.projectplanner.android.rulebook.PayrunRow
 import us.projectplanner.android.ui.nav.Routes
+import androidx.compose.ui.test.assertTextEquals
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * The Payrun Snapshot page as drawn (iOS `PayrunSnapshotView`): every word below that is not the screen's own is what
@@ -104,5 +109,27 @@ class PayrunSnapshotContentTest {
         rule.onNodeWithTag("payrunSnapshot.payUnavailable").assertIsDisplayed()
         rule.onNodeWithTag("payrunSnapshot.payRetry").performClick()
         assertEquals(1, retries)
+    }
+
+    private val stopped = "Could not load overtime, price work and expense records and timesheets for Jo Lee, Al Lee, so this report cannot be built yet. Try again."
+
+    /** Known issue #570: something could not be read, so there are no figures, only why (the rulebook's words) and Try again. */
+    @Test fun aReadThatFailedSaysWhyAndShowsNoFigures() {
+        show(PayrunSnapshotUiState.Stopped(stopped))
+        rule.onNodeWithTag("payrunSnapshot.stopped").assertTextEquals(stopped)
+        rule.onNodeWithTag("payrunSnapshot.periods").assertDoesNotExist()
+        rule.onNodeWithTag("payrunSnapshot.lastUpdated").assertDoesNotExist()
+        rule.onNodeWithTag("payrunSnapshot.stoppedRetry").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test fun aReadThatFailedStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            PayrunSnapshotContent(PayrunSnapshotUiState.Stopped(stopped), onClose = {}, onRetry = { retries++ }, onPick = {}, onCustom = { _, _ -> }, onOpen = {})
+        }) {
+            rule.onNodeWithTag("payrunSnapshot.stopped").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("payrunSnapshot.stoppedRetry").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, retries)
     }
 }

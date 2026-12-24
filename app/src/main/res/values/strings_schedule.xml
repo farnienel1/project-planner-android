@@ -123,7 +123,6 @@
     <string name="report_current_invoicing">CURRENT INVOICING PERIOD</string>
     <string name="report_invoicing_hint">Tap to use this range · configured in Settings → Invoicing.</string>
     <string name="report_generate">Generate Report</string>
-    <string name="report_generate_later">Generating the Excel and PDF files comes in a later Android update.</string>
     <string name="report_ok">OK</string>
     <string name="report_cancel">Cancel</string>
     <!-- Payrun Snapshot (A36). The page's words are the rulebook's (`PAYRUN_SNAPSHOT_*`); these are the screen's own, as iOS writes them in `PayrunSnapshotView` / `WeeklyReportView`. -->

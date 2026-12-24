@@ -21,6 +21,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
 
 /**
@@ -300,6 +301,18 @@ class BookingLeaveNoticesTest {
         assertEquals(NoticeReport(written = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
         assertEquals(1, sink.sets.size)
         assertEquals(listOf("unreadable"), storedArgs)
+    }
+
+    /** Refused both to read and to write: the row may be somebody's already, so the report says so beside the failure. */
+    @Test fun aRowRefusedBothWaysMayBeStoredAlready() = runTest {
+        stored["organizations/o1/notifications/N-UID-ANN"] = DocumentRead.Failed(Refusal("permission-denied"))
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(NoticeReport(notWritten = 1, unreadable = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
+        sink.answerAtOnce = Result.failure(Refusal("invalid-argument"))
+        assertEquals(NoticeReport(notWritten = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
+        stored.clear()
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(NoticeReport(notWritten = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
     }
 
     @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {

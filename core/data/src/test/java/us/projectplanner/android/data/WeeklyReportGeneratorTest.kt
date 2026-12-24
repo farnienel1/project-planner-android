@@ -1,0 +1,406 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.WeeklyReportTimesheetRead
+import us.projectplanner.android.rulebook.WeeklyReportWords
+
+/**
+ * Generate Report's inputs and refusals. What goes into each rule is compared key by key with web's
+ * (`lib/weekly-report/weeklyReportData.ts` `gatherWeeklyReport`, `loadTimesheetFeed.ts`, the contract's own inputs); what
+ * comes back is the packed script's recorded answer. The script itself runs in `CrossPlatformContractTest` and
+ * `WeeklyReportRulesTest` on an emulator.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class WeeklyReportGeneratorTest {
+    private val world = ReportWorld()
+
+    private fun JsonObject.ids(key: String) = getValue(key).jsonArray.map { (it.jsonObject.getValue("id") as JsonPrimitive).content }
+
+    @Test fun theReportIsTheRulebooksAnswerForTheWeek() = runTest {
+        val report = (world.generate() as WeeklyReportResult.Ready).report
+        assertEquals("Raccord", report.organizationName)
+        assertEquals("16 – 22 November 2026", report.periodText)
+        assertEquals("—", report.invoicingPeriodLabel)
+        assertEquals("23 Nov 2026 at 09:05", report.generatedText)
+        assertEquals("WeeklyReport-20261116.pdf", report.pdfName)
+        assertEquals("WeeklyReport-20261116.xlsx", report.excelName)
+        // Every section, row, tone and total, as the packed script gave them.
+        val expected = world.sections.map { it.jsonObject }
+        assertEquals(expected.map { (it.getValue("title") as JsonPrimitive).content }, report.sections.map { it.title })
+        assertEquals(
+            expected.map { section -> section.getValue("rows").jsonArray.map { row -> row.jsonArray.map { (it as JsonPrimitive).content } } },
+            report.sections.map { it.rows },
+        )
+        assertEquals("£900.00", report.sections.single { it.key == "paySummary" }.rows.last().last())
+        assertEquals(51, report.sheetRows.size)
+        assertEquals("excel failed", report.words[WeeklyReportWords.ExcelFailed])
+        // The Excel rows are asked for with the very sections the PDF draws.
+        val sheet = world.engine.input("weeklyReportSheetRows")
+        assertEquals(world.sections, sheet["sections"])
+        assertEquals(setOf("organizationName", "periodText", "invoicingPeriodLabel", "generatedText", "sections"), sheet.keys)
+    }
+
+    @Test fun theFiguresAreAskedWithEverythingWebPasses() = runTest {
+        world.generate()
+        val figures = world.engine.input("weeklyReportFigures")
+        assertEquals(
+            setOf(
+                "organizationName", "startDayKey", "endDayKey", "bookings", "managerSiteBookings", "subcontractorBookings", "subcontractors", "operatives",
+                "users", "projects", "smallWorks", "holidays", "organization", "timesheetWeeks", "timesheetSheets", "payRateHistory", "userIdAliases",
+                "warningDecisions", "viewer", "bankHolidayDayKeys", "formerPeople",
+            ),
+            figures.keys,
+        )
+        assertEquals(JsonPrimitive("2026-11-16"), figures["startDayKey"])
+        assertEquals(JsonPrimitive("2026-11-22"), figures["endDayKey"])
+        assertEquals(listOf("b1"), figures.ids("bookings"))
+        // The day the rule reads (`date`; "an instant may be a Date, epoch milliseconds or ISO-8601 text"), added to the reader's row.
+        assertEquals(JsonPrimitive(1795305600000), figures.getValue("bookings").jsonArray[0].jsonObject["date"])
+        assertEquals(listOf("m1"), figures.ids("managerSiteBookings"))
+        assertEquals(listOf("job-1"), figures.ids("projects"))
+        assertEquals(listOf("sw-1"), figures.ids("smallWorks"))
+        assertEquals(listOf("h1"), figures.ids("holidays"))
+        assertEquals(listOf("op-1"), figures.ids("operatives"))
+        assertEquals(listOf("rate-1"), figures.ids("payRateHistory"))
+        assertEquals(listOf("left-1"), figures.ids("formerPeople"))
+        assertEquals(strings("2026-12-25"), figures["bankHolidayDayKeys"])
+        assertEquals(JsonObject(mapOf("twin" to JsonPrimitive("ollie"))), figures["userIdAliases"])
+        assertEquals(strings("gone"), figures.getValue("warningDecisions").jsonObject["resolvedKeys"])
+        assertEquals(strings("approved"), figures.getValue("warningDecisions").jsonObject["approvedKeys"])
+        assertEquals(JsonPrimitive("ada"), figures.getValue("viewer").jsonObject["id"])
+        val inputs = ReportContract.answer("weeklyReportTimesheetInputs", "the bookings are not all held, no sheets stored").jsonObject
+        assertEquals(inputs["weeks"], figures["timesheetWeeks"])
+        assertEquals(inputs["sheets"], figures["timesheetSheets"])
+    }
+
+    @Test fun theTimesheetsAreAskedWithEverythingTheContractPasses() = runTest {
+        world.generate()
+        val input = world.engine.input("weeklyReportTimesheetInputs")
+        assertEquals(ReportContract.input("weeklyReportTimesheetInputs", "the bookings are not all held, no sheets stored").keys, input.keys)
+        // Every id the rulebook names is read, each once; each stored document goes as `{ id, data }`.
+        assertEquals(listOf("timesheet_ollie_1", "timesheet_twin_1"), input.ids("storedSheets"))
+        assertEquals(JsonPrimitive("ollie"), input.getValue("storedSheets").jsonArray[0].jsonObject.getValue("data").jsonObject["userId"])
+        assertEquals(JsonPrimitive(false), input.getValue("users").jsonArray[0].jsonObject["timesheetSelfSigned"])
+        assertEquals(JsonPrimitive("2026-11-15"), input["bookingsCoverFromDayKey"])
+        assertEquals(listOf("job-1", "sw-1"), input.ids("jobs"))
+        assertEquals(JsonPrimitive(world.nowMs), input["nowMs"])
+    }
+
+    /** `privatePay`: the profile filed under Ollie's old id is laid over before the reader reads the document. */
+    @Test fun aPersonsOwnPayIsLaidOverTheirDocument() = runTest {
+        world.generate()
+        val ollie = world.engine.input("weeklyReportFigures").getValue("users").jsonArray[0].jsonObject
+        assertEquals(JsonPrimitive(240), ollie["dayRate"])
+        // With the switch off nobody's pay is read, and the document's own stands.
+        val off = ReportWorld()
+        off.engine.answers["securitySwitchOn"] = { JsonPrimitive(false) }
+        off.reads.failing += "${ReportWorld.ORG}/payProfiles"
+        assertTrue(off.generate() is WeeklyReportResult.Ready)
+        assertEquals(JsonPrimitive(1), off.engine.input("weeklyReportFigures").getValue("users").jsonArray[0].jsonObject["dayRate"])
+    }
+
+    /**
+     * RULEBOOK §1 "Anchored people": Vi is in this company's `members`, but opened their other company last, so the list
+     * asked by `organizationId` does not hold them.
+     */
+    private fun withVi() = ReportWorld().apply {
+        organization.value = rows(figuresObj("name" to "Raccord", "creatorUserId" to "ada", "members" to figuresObj("ada" to "admin", "ollie" to "operative", "vi" to "operative")))
+        reads.documents["users/vi"] = figuresObj("email" to "vi@x.test", "firstName" to "Vi", "surname" to "Visitor", "organizationId" to "org-2", "role" to "admin", "adminAccess" to true, "isActive" to false, "dayRate" to 999)
+        reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile, StoredDocument("vi", figuresObj("dayRate" to 300)))
+        reads.collections["${ReportWorld.ORG}/settings?userId=vi"] = listOf(StoredDocument("timesheet_vi_1", figuresObj("userId" to "vi")))
+        // The rule's own question: everyone it is given.
+        engine.answers["weeklyReportTimesheetReads"] = { args ->
+            JsonArray(args[0].jsonObject.getValue("users").jsonArray.map { it.jsonObject.getValue("id") }.map { figuresObj("personId" to it, "userIds" to JsonArray(listOf(it)), "limit" to 80) })
+        }
+    }
+
+    @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsInTheReport() = runTest {
+        val world = withVi()
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        // Read by id, once; Ollie and Ada, whom the list holds, are not.
+        assertEquals(listOf("users/vi"), world.reads.asked.filter { it.startsWith("users/") })
+        val sheets = world.engine.input("weeklyReportTimesheetInputs")
+        assertTrue("timesheet_vi_1" in sheets.ids("storedSheets"))
+        val figures = world.engine.input("weeklyReportFigures")
+        assertEquals(listOf("ollie", "ada", "vi"), figures.ids("users"))
+        // This company's level and pay profile; everything else as stored, as web and iPhone.
+        val vi = figures.getValue("users").jsonArray[2].jsonObject
+        assertEquals(JsonPrimitive("operative"), vi["role"])
+        assertEquals(JsonPrimitive(false), vi["adminAccess"])
+        assertEquals(JsonPrimitive(300), vi["dayRate"])
+        assertEquals(JsonPrimitive("org-2"), vi["organizationId"])
+        assertEquals(JsonPrimitive(false), vi["isActive"])
+        val asked = world.engine.input("organizationLevelFor")
+        assertEquals(JsonPrimitive("operative"), asked["membersRole"])
+        assertEquals(JsonPrimitive("ada"), asked["creatorUserId"])
+        // Nobody's pay goes into the question of who is on the roster.
+        assertTrue(world.engine.called("rosterMembersForOrganization").all { call -> call[0].jsonObject.getValue("users").jsonArray.all { "dayRate" !in it.jsonObject } })
+    }
+
+    /** As web and iPhone (P622): with no pay profile here, or `privatePay` off, the rate is the one on their document. */
+    @Test fun withoutAPayProfileHereTheRateIsTheirDocumentsOwn() = runTest {
+        for ((name, change) in listOf<Pair<String, ReportWorld.() -> Unit>>(
+            "no profile" to { reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile) },
+            "privatePay off" to { engine.answers["securitySwitchOn"] = { JsonPrimitive(false) } },
+        )) {
+            val world = withVi().apply(change)
+            assertTrue(name, world.generate() is WeeklyReportResult.Ready)
+            assertEquals(name, JsonPrimitive(999), world.engine.input("weeklyReportFigures").getValue("users").jsonArray[2].jsonObject["dayRate"])
+        }
+    }
+
+    @Test fun aSheetOfTheirsThatCannotBeReadNamesThem() = runTest {
+        val world = withVi()
+        world.reads.failing += "${ReportWorld.ORG}/settings?userId=vi"
+        assertTrue(world.generate() is WeeklyReportResult.Stopped)
+        assertEquals(strings("Vi Visitor"), world.engine.input("reportReadsCheck")["timesheetsFailedNames"])
+    }
+
+    /** A read that failed or took too long is never "not there": their sheets and pay would be missing without a word. */
+    @Test fun somebodyWhoCannotBeReadStopsTheReport() = runTest {
+        for (code in listOf(null, "unavailable")) {
+            val world = withVi()
+            world.reads.documentFailures["users/vi"] = code
+            assertEquals("$code", WeeklyReportResult.Stopped("generate failed"), world.generate())
+            assertTrue(world.engine.called("weeklyReportFigures").isEmpty())
+        }
+    }
+
+    /** As web: an admin away from their home company is refused them on every try, so the report is made without them. */
+    @Test fun somebodyTheServerRefusesIsLeftOut() = runTest {
+        val world = withVi()
+        world.reads.documentFailures["users/vi"] = "permission-denied"
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(listOf("ollie", "ada"), world.engine.input("weeklyReportFigures").ids("users"))
+    }
+
+    @Test fun somebodyWhoseAccountIsGoneIsLeftOut() = runTest {
+        val world = withVi()
+        world.reads.documents -= "users/vi"
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(strings("vi"), world.engine.input("rosterMembersForOrganization")["missingIds"])
+        assertEquals(listOf("ollie", "ada"), world.engine.input("weeklyReportFigures").ids("users"))
+    }
+
+    /**
+     * Two Operatives rows on one email: the rule keeps the newest by `updatedAt` (`operativesOnePerEmail`), so both calls
+     * must carry it; the reader gives only `updatedAtMs`.
+     */
+    @Test fun twoOperativesRowsOnOneEmailCarryWhenTheyWereSaved() = runTest {
+        world.operatives.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = listOf(
+            StoredDocument("op-old", figuresObj("email" to "kit@x.test", "dayRate" to 150, "updatedAtMs" to 1790000000000)),
+            StoredDocument("op-new", figuresObj("email" to "kit@x.test", "dayRate" to 210, "updatedAtMs" to 1795000000000)),
+        ))
+        world.generate()
+        for (function in listOf("weeklyReportTimesheetInputs", "weeklyReportFigures")) {
+            assertEquals(
+                function, listOf(JsonPrimitive(1790000000000), JsonPrimitive(1795000000000)),
+                world.engine.input(function).getValue("operatives").jsonArray.map { it.jsonObject["updatedAt"] },
+            )
+        }
+    }
+
+    /** Bookings are asked for from the first pay run the range touches, and let go of afterwards. */
+    @Test fun theBookingsAreHeldFromTheFirstPayRunWhileItWorks() = runTest {
+        world.generate()
+        assertEquals(listOf(listOf("2026-11-15", "2026-11-22"), emptyList()), world.needed)
+    }
+
+    /** RULEBOOK §7 "Built only from complete reads": a failed read names whose or what, and there is no report. */
+    @Test fun aFailedReadStopsTheReportAndSaysWhat() = runTest {
+        for ((path, field, value) in listOf(
+            Triple("settings?userId=twin", "timesheetsFailedNames", strings("Ollie Op")),
+            Triple("operativeDayRateHistory", "payRateHistoryFailed", JsonPrimitive(true)),
+            Triple("warningResolutions", "clashApprovalsFailed", JsonPrimitive(true)),
+            Triple("acceptedBookingClashes", "clashApprovalsFailed", JsonPrimitive(true)),
+        )) {
+            val broken = ReportWorld()
+            broken.reads.failing += "${ReportWorld.ORG}/$path"
+            val result = broken.generate()
+            assertTrue("$path: $result", result is WeeklyReportResult.Stopped)
+            assertTrue((result as WeeklyReportResult.Stopped).message.startsWith("Could not load:"))
+            val check = broken.engine.input("reportReadsCheck")
+            assertEquals(value, check[field])
+            // Only that one is said to have failed.
+            assertEquals(1, check.values.count { it == JsonPrimitive(true) || (it as? JsonArray)?.isNotEmpty() == true })
+            assertTrue(broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+    }
+
+    /** As web and iPhone (P621): the names of deleted people not read is the same as none; the report is still made. */
+    @Test fun theNamesOfPeopleWhoLeftNotReadIsAnEmptyList() = runTest {
+        world.reads.failing += "${ReportWorld.ORG}/deletedPeople"
+        val result = world.generate()
+        assertTrue("$result", result is WeeklyReportResult.Ready)
+        assertEquals(strings(), world.engine.input("weeklyReportFigures")["formerPeople"])
+    }
+
+    /**
+     * As web and iPhone (P620): bank holidays that failed, that the service has no list for, or that are still loading when
+     * the wait ends count as loaded with the days there are.
+     */
+    @Test fun bankHolidaysThatDidNotLoadLeaveTheDaysThereAre() = runTest {
+        val christmas = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))
+        for ((name, answer, days) in listOf(
+            Triple("failed", flowOf(BankHolidayYears(), BankHolidayYears(missing = setOf(2026))), strings()),
+            Triple("still loading", flow { emit(BankHolidayYears()); awaitCancellation() }, strings()),
+            Triple("another year failed", flowOf(BankHolidayYears(loaded = christmas, missing = setOf(2027))), strings("2026-12-25")),
+        )) {
+            val short = ReportWorld().apply { holidays = answer }
+            val result = short.generate()
+            assertTrue("$name: $result", result is WeeklyReportResult.Ready)
+            assertEquals(name, days, short.engine.input("weeklyReportFigures")["bankHolidayDayKeys"])
+            assertEquals(name, JsonPrimitive(true), short.engine.input("weeklyReportGenerateCheck")["bankHolidaysLoaded"])
+        }
+    }
+
+    /** Bank holidays that are still on their way are waited for, not left out. */
+    @Test fun bankHolidaysAreWaitedFor() = runTest {
+        world.holidays = flow {
+            emit(BankHolidayYears())
+            delay(5_000)
+            emit(BankHolidayYears(loaded = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))))
+        }
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(strings("2026-12-25"), world.engine.input("weeklyReportFigures")["bankHolidayDayKeys"])
+    }
+
+    /** The rulebook could not say which region or days: never guessed. */
+    @Test fun bankHolidaysWithoutTheRulesStopTheReport() = runTest {
+        world.holidays = flowOf(BankHolidayYears(rulesUnavailable = true))
+        assertEquals(WeeklyReportResult.RulesUnavailable, world.generate())
+    }
+
+    /** A list still the phone's copy, refused in part, or not covering the pay run is not the whole answer. */
+    @Test fun aListThatIsNotWholeStopsTheReport() = runTest {
+        val cached = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
+        val late = world.rows(window = DownloadStart.From(1794787200000)) // from 16 Nov: the pay run starts on the 15th
+        val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
+            "organisation" to { organization.value = cached },
+            "users" to { users.value = PlannedRows(listOf(ollie), fromCache = true, failedSources = 0) },
+            "users refused" to { users.value = PlannedRows(listOf(ollie), fromCache = false, failedSources = 1) },
+            "operatives" to { operatives.value = refused },
+            "bookings" to { bookings.value = cached },
+            "bookings missing" to { bookings.value = null },
+            "bookings late" to { bookings.value = late },
+            "manager bookings" to { managerBookings.value = refused },
+            "manager bookings late" to { managerBookings.value = late },
+            "subcontractor bookings" to { subcontractorBookings.value = cached },
+            "subcontractors" to { subcontractors.value = refused },
+            "jobs" to { jobs.value = null },
+            "leave" to { leave.value = cached },
+        )
+        for ((name, breaking) in breaks) {
+            val broken = ReportWorld().apply(breaking)
+            assertEquals(name, WeeklyReportResult.Stopped("generate failed"), broken.generate())
+            assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+    }
+
+    /** The wait ends as soon as the server's answer comes, not at the limit. */
+    @Test fun aListThatArrivesInTimeIsUsed() = runTest {
+        world.leave.value = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        var result: WeeklyReportResult? = null
+        val job = launch { result = world.generate() }
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals(null, result)
+        world.leave.value = world.rows()
+        job.join()
+        assertTrue(result is WeeklyReportResult.Ready)
+        assertTrue(currentTime < 30_000)
+    }
+
+    /** Pay that could not be read is never priced from the document: the rulebook's words for it. */
+    @Test fun payThatCouldNotBeReadStopsTheReport() = runTest {
+        val words = (ReportContract.answer("weeklyReportGenerateCheck", "the pay could not be read").jsonObject.getValue("message") as JsonPrimitive).content
+        val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
+            "profiles" to { reads.failing += "${ReportWorld.ORG}/payProfiles" },
+            "switch from the phone" to { config = flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = true, failed = false)) },
+            "switch failed" to { config = flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = true)) },
+            "not everyone's pay" to { engine.answers["payProfileReadPlan"] = { figuresObj("kind" to "subjects") } },
+        )
+        for ((name, breaking) in breaks) {
+            val broken = ReportWorld().apply(breaking)
+            assertEquals(name, WeeklyReportResult.Stopped(words), broken.generate())
+            assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+    }
+
+    @Test fun onlyWhoTheRulebookLetsInGetsAReport() = runTest {
+        world.engine.answers["canOpenWeeklyReport"] = { JsonPrimitive(false) }
+        assertEquals(WeeklyReportResult.Locked, world.generate())
+        assertTrue(world.reads.asked.isEmpty())
+        world.engine.answers -= "canOpenWeeklyReport"
+        assertEquals(WeeklyReportResult.RulesUnavailable, world.generate())
+    }
+
+    /** Figures or sections the rules could not work out: the check's own words. */
+    @Test fun figuresThatCannotBeWorkedOutSaySo() = runTest {
+        val words = (ReportContract.answer("weeklyReportGenerateCheck", "the figures failed").jsonObject.getValue("message") as JsonPrimitive).content
+        for (function in listOf("weeklyReportFigures", "weeklyReportSections")) {
+            val broken = ReportWorld()
+            broken.engine.answers -= function
+            assertEquals(function, WeeklyReportResult.Stopped(words), broken.generate())
+        }
+    }
+
+    /** No answer from the rulebook, wherever it is missed, is never filled in here. */
+    @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
+        for (function in listOf(
+            "weeklyReportOrganization", "payRunsOverlapping", "rosterMembersForOrganization", "parseUserDocument", "rosterPeople", "timesheetSelfSigned", "weeklyReportTimesheetReads",
+            "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "personPayProfile", "overlayPayProfile", "parsePayRateHistoryDocuments",
+            "parseFormerPersonDocument", "weeklyReportGenerateCheck", "weeklyReportSheetRows", "weeklyReportGeneratedLabel", "weeklyReportFileName",
+            "WEEKLY_REPORT_PDF_FAILED_MESSAGE",
+        )) {
+            val broken = ReportWorld()
+            broken.engine.answers -= function
+            assertEquals(function, WeeklyReportResult.RulesUnavailable, broken.generate())
+        }
+    }
+
+    /** Everyone the figures priced goes into the check as read, so a half-read pay could never pass it. */
+    @Test fun theCheckNamesEveryonePriced() = runTest {
+        world.generate()
+        val check = world.engine.input("weeklyReportGenerateCheck")
+        assertEquals(ReportContract.input("weeklyReportGenerateCheck", "ready").keys, check.keys)
+        assertEquals(listOf("u1", "u2"), check.getValue("people").jsonArray.map { (it.jsonObject.getValue("name") as JsonPrimitive).content })
+    }
+
+    @Test fun aPersonWithTwoIdsIsReadOnceForEach() = runTest {
+        val reads = ReportServerReads()
+        reads.failing += "${ReportWorld.ORG}/settings?userId=b"
+        reads.collections["${ReportWorld.ORG}/settings?userId=a"] = listOf(StoredDocument("s", JsonObject(emptyMap())))
+        val people = listOf(
+            WeeklyReportTimesheetRead("one", listOf("a", "b"), 80),
+            WeeklyReportTimesheetRead("two", listOf("a"), 80),
+        )
+        val answer = readTimesheetsOf(reads, "org-1", people)
+        assertEquals(2, reads.asked.size)
+        assertEquals(listOf("one"), answer.failedPersonIds)
+        assertEquals(listOf("s"), answer.documents.map { it.id })
+    }
+
+    @Test fun nullsInTheOrganisationAreNotARefusal() = runTest {
+        // A company with no invoicing settings saved still reads through the rulebook's defaults.
+        world.organization.value = world.rows(figuresObj("name" to "Raccord", "invoicing" to JsonNull))
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+    }
+}

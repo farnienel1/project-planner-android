@@ -60,7 +60,7 @@ private class LabourCanned(val answers: Map<String, (JsonArray) -> JsonElement?>
 private fun money(args: JsonArray) = JsonPrimitive("£%.2f".format(java.util.Locale.UK, args[0].jsonPrimitive.doubleOrNull ?: 0.0))
 
 private fun totals(labour: Double, extras: Double, submittedExtras: Double, total: Double, source: String = "live") =
-    json("""{"labour":$labour,"extras":$extras,"submittedExtras":$submittedExtras,"total":$total,"source":"$source"}""")
+    json("""{"labour":$labour,"priceWork":0,"expenses":$extras,"extras":$extras,"submittedExtras":$submittedExtras,"total":$total,"source":"$source"}""")
 
 private fun answers(
     ready: String = """{"ready":true,"failed":false,"message":null}""",
@@ -73,6 +73,11 @@ private fun answers(
     "parsePayrollTimePolicyState" to { _ -> json("""{"current":{"standardPaidHours":8},"prior":null,"effectiveFrom":null,"scheduled":null}""") },
     "timesheetPayrollLines" to { _ -> json(lines) },
     "signedTimesheetChangeForPeriod" to { _ -> change },
+    // The packed rule's answer for the one change the tests make (reopened, waiting for the person).
+    "signedTimesheetActions" to { a ->
+        val again = (a[0] as? JsonObject)?.get("waitingFor") == JsonPrimitive("person")
+        json("""{"personMaySignAgain":$again,"lineManagerMayCounterSign":${!again},"mayExport":${!again},"mayGenerateInvoice":${!again},"rebuildSnapshot":$again}""")
+    },
     "payrollLineReview" to { a -> review(a[1].jsonPrimitive.content) },
     // The packed rule's answer for the one review the tests make (declined, no revised amount, £255): 0.
     "timesheetEntryEffectiveAmount" to { a -> if (a[0].jsonPrimitive.content == "declined" && a[2].jsonPrimitive.doubleOrNull == 255.0) JsonPrimitive(0) else null },
@@ -130,7 +135,7 @@ class OwnTimesheetLabourTest {
         operativeSigned: Boolean = false,
     ) = OwnTimesheetLabour(engine, "Europe/London").build(
         inputs, sheet, "2026-11-01", "2026-11-15", "GBP",
-        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false,
+        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false, isRevision = false,
     )
 
     @Test fun whileThePayInputsLoadTheCardSaysSoAndNothingIsPriced() = runTest {
@@ -170,7 +175,7 @@ class OwnTimesheetLabourTest {
         assertEquals(OT_TEXT, ready.lines[2].overtimeText)
         assertTrue(ready.lines[3].overlapping)
         assertEquals(listOf(SheetNotice("overlap", "Overlaps another booking — check with your manager")), ready.notices)
-        assertEquals(SheetLabourTotals("£997.50", null, "£997.50", managerSigned = false), ready.totals)
+        assertEquals(SheetLabourTotals("£997.50", null, "£997.50", managerSigned = false, priceWork = "£0.00", expenses = "£0.00"), ready.totals)
         // Nobody signed: no change check; the owner's totals are the raw ones.
         assertTrue(engine.argsOf("signedTimesheetChangeForPeriod").isEmpty())
         assertEquals("raw", engine.argsOf("timesheetTotals").first()[0].jsonObject["extrasMode"]?.jsonPrimitive?.content)
@@ -196,6 +201,7 @@ class OwnTimesheetLabourTest {
         val sheet = json("""{"operativeSignedAt":{"seconds":1795251600},"weeklyReportOverride":{"lines":[]}}""").jsonObject
         val ready = build(engine, sheet = sheet, operativeSigned = true) as SheetLabour.Ready
         assertTrue(ready.mustSignAgain)
+        assertTrue(ready.reopened)
         assertEquals(SheetNotice("change", CHANGED), ready.notices.first())
         val asked = engine.argsOf("signedTimesheetChangeForPeriod").single()[0].jsonObject
         assertEquals(sheet, asked["sheet"])
@@ -208,7 +214,7 @@ class OwnTimesheetLabourTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(
             inputs.copy(bookingsFromServer = false), json("""{"operativeSignedAt":1}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = true, selfSigned = false,
+            managerSigned = false, operativeSigned = true, selfSigned = false, isRevision = false,
         )
         assertEquals(JsonPrimitive(false), engine.argsOf("signedTimesheetChangeForPeriod").single()[0].jsonObject["liveLoaded"])
     }
@@ -220,7 +226,7 @@ class OwnTimesheetLabourTest {
         ))
         val sheet = json("""{"managerSignedAt":1,"payrollLineReviews":{"op-B-1-normal":{"decision":"declined"}}}""").jsonObject
         val ready = build(engine, sheet = sheet, managerSigned = true, operativeSigned = true) as SheetLabour.Ready
-        assertEquals(SheetLabourTotals("£742.50", "£12.00", "£754.50", managerSigned = true), ready.totals)
+        assertEquals(SheetLabourTotals("£742.50", "£12.00", "£754.50", managerSigned = true, priceWork = "£0.00", expenses = "£12.00"), ready.totals)
         assertEquals("decided", engine.argsOf("timesheetTotals").single()[0].jsonObject["extrasMode"]?.jsonPrimitive?.content)
         // The display order gets each line at the rulebook's effective amount: the declined line at £0.
         val ordered = engine.argsOf("timesheetLineDisplayOrder").single()[0] as JsonArray
@@ -230,14 +236,17 @@ class OwnTimesheetLabourTest {
         assertFalse(ready.lines.first().removed)
     }
 
-    /** RULEBOOK §8 "Timesheet totals": a revision the line manager has not signed is priced raw (iOS used `decided`). */
-    @Test fun anUnsignedRevisionIsPricedRaw() = runTest {
+    /**
+     * RULEBOOK §8 (1.55.0): "A revision is priced in `decided` mode for everyone (its copied entries carry their
+     * decisions)", as iOS and web do. This sheet was priced raw before (known issue #406).
+     */
+    @Test fun aRevisionIsPricedDecidedBeforeAnyoneSignsIt() = runTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(
             inputs, json("""{"revision":1,"revisionOf":"timesheet_u-1_1"}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = false, selfSigned = false,
+            managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = true,
         )
-        assertEquals(listOf("raw"), engine.argsOf("timesheetTotals").map { it[0].jsonObject["extrasMode"]?.jsonPrimitive?.content })
+        assertEquals(listOf("decided"), engine.argsOf("timesheetTotals").map { it[0].jsonObject["extrasMode"]?.jsonPrimitive?.content })
     }
 
     /** Owner choice 6 (`timesheetLineShownDeclined`): a £0 standard part beside its declined overtime line stays, struck through. */

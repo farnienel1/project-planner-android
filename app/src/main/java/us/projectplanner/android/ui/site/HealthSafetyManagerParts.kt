@@ -22,12 +22,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 
 /*
@@ -67,6 +70,25 @@ internal fun HsSectionHeader(title: String, tag: String, trailing: String? = nul
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onTrailing)
                     .heightIn(min = 40.dp).padding(horizontal = 6.dp, vertical = 10.dp).testTag("$tag.trailing"),
             )
+        }
+    }
+}
+
+/** iOS `HSActionRow`: an icon tile, a title and a line under it, an optional count ([badge]); the whole row is a button. */
+@Composable
+internal fun HsActionRow(icon: ImageVector, tint: Color, tile: Color, title: String, detail: String, tag: String, badge: Int = 0, onClick: () -> Unit) {
+    PPCard(tag = tag, onClick = onClick) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, tint, tile, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            }
+            if (badge > 0) {
+                Spacer(Modifier.width(8.dp))
+                SitePill(badge.toString(), tint, tile, tag = "$tag.badge")
+            }
         }
     }
 }

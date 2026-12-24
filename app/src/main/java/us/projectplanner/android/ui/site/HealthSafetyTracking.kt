@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,19 +49,20 @@ import java.util.Locale
 /**
  * iOS `HSTrackIssueView`: the hero with the talk's title and its signed / total, "Signed" (each with "Signed {day}") or
  * "No signatures yet.", then "Awaiting" with a Pending badge on each, and **Remove** in the bar ([onRemove]: iOS removes at
- * once, with no question, and closes the page). iOS's three actions (View signed toolbox talk, Send to further operatives,
- * Remind pending) are not on Android yet (known issue #371).
+ * once, with no question, and closes the page). Under "Actions", **Send to further operatives** ([onSendFurther], which
+ * closes this page and opens the people list, as iOS). iOS's other two (View signed toolbox talk, Remind pending) are not
+ * on Android yet (known issue #371).
  */
 @Composable
-internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit) {
+internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit, onSendFurther: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        TrackIssueContent(issue, onClose, onRemove)
+        TrackIssueContent(issue, onClose, onRemove, onSendFurther)
     }
 }
 
 /** The tracking page's content (tests drive this). */
 @Composable
-internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit = {}) {
+internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit = {}, onSendFurther: () -> Unit = {}) {
     val (signed, awaiting) = signerGroups(issue)
     PPPage(
         title = stringResource(R.string.hs_track_title),
@@ -100,6 +102,13 @@ internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove
         if (awaiting.isNotEmpty()) {
             item { HsSectionHeader(stringResource(R.string.hs_status_awaiting), tag = "hsTrackIssue.awaiting", detail = awaiting.size.toString()) }
             item { SignerGroup(awaiting, "hsTrackIssue.awaitingList") }
+        }
+        item { HsSectionHeader(stringResource(R.string.tbi_actions), tag = "hsTrackIssue.actions") }
+        item {
+            HsActionRow(
+                Icons.Rounded.PersonAdd, HS.Teal, HS.GreenBg, stringResource(R.string.tbi_send_further), stringResource(R.string.tbi_send_further_detail),
+                tag = "hsTrackIssue.sendFurther", onClick = onSendFurther,
+            )
         }
     }
 }

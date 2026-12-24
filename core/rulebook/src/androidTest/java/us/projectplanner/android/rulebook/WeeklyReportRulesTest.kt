@@ -43,6 +43,22 @@ class WeeklyReportRulesTest {
         }
     }
 
+    /**
+     * Two `operatives` rows on one email: the one saved last sets the rate, and the rule sees when only under
+     * `updatedAt`. With the reader's `updatedAtMs` alone it keeps the first row, so [weeklyReportFigures] must be given both.
+     */
+    @Test fun theNewestOperativesRowIsChosenByUpdatedAt() = runTest {
+        fun row(id: String, field: String, ms: Long) =
+            JsonObject(mapOf("id" to JsonPrimitive(id), "email" to JsonPrimitive("kit@x.test"), "isActive" to JsonPrimitive(true), field to JsonPrimitive(ms)))
+        suspend fun chosen(field: String): String {
+            val person = JsonObject(mapOf("id" to JsonPrimitive("kit"), "email" to JsonPrimitive("kit@x.test")))
+            val rows = JsonArray(listOf(row("op-old", field, 1790000000000), row("op-new", field, 1795000000000)))
+            return (engine.call("timesheetLinkedOperative", JsonArray(listOf(person, rows))).valueOrNull() as JsonObject).text("id")
+        }
+        assertEquals("op-new", chosen("updatedAt"))
+        assertEquals("op-old", chosen("updatedAtMs"))
+    }
+
     @Test fun theFiguresAreTheContractsFigures() = runTest {
         val calls = ruleCalls("weeklyReportFigures")
         assertTrue(calls.size >= 3)
@@ -136,6 +152,122 @@ class WeeklyReportRulesTest {
             )
             assertEquals(c.text("name"), c.getValue("expected").jsonPrimitive.content.toBoolean(), answer)
         }
+    }
+
+    // MARK: - 1.150.0 (P542): the reads, the inputs, the reads check and the Excel rows
+
+    @Test fun theReadsAreTheContractsReads() = runTest {
+        val calls = ruleCalls("weeklyReportTimesheetReads")
+        assertTrue(calls.isNotEmpty())
+        for (c in calls) {
+            val want = c.getValue("expected").jsonArray.map { it.jsonObject }.map { row ->
+                WeeklyReportTimesheetRead(
+                    row.text("personId"),
+                    row.getValue("userIds").jsonArray.map { it.jsonPrimitive.content },
+                    row.getValue("limit").jsonPrimitive.content.toInt(),
+                )
+            }
+            assertTrue(want.isNotEmpty())
+            assertEquals(c.text("name"), want, engine.weeklyReportTimesheetReads(c.getValue("input").jsonObject))
+        }
+    }
+
+    @Test fun theInputsAreTheContractsInputs() = runTest {
+        val calls = ruleCalls("weeklyReportTimesheetInputs")
+        assertTrue(calls.size >= 2)
+        for (c in calls) {
+            val answer = engine.weeklyReportTimesheetInputs(c.getValue("input").jsonObject)!!
+            val expected = c.getValue("expected").jsonObject
+            assertEquals(c.text("name"), CanonicalJson.write(expected["weeks"]), CanonicalJson.write(JsonArray(answer.weeks)))
+            assertEquals(c.text("name"), CanonicalJson.write(expected["sheets"]), CanonicalJson.write(JsonArray(answer.sheets)))
+        }
+    }
+
+    /** A script that throws (a person's lines that cannot be worked out, or no roster) is no answer: no report. */
+    @Test fun anInputThatCannotBeWorkedOutGivesNoInputs() = runTest {
+        val input = ruleCalls("weeklyReportTimesheetInputs").first().getValue("input").jsonObject
+        assertEquals(null, engine.weeklyReportTimesheetInputs(JsonObject(input + ("users" to JsonNull))))
+    }
+
+    @Test fun theReadsCheckIsTheContractsCheck() = runTest {
+        val calls = ruleCalls("reportReadsCheck")
+        assertTrue(calls.size >= 4)
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            fun flag(key: String) = (input[key] as? JsonPrimitive)?.content == "true"
+            val e = c.getValue("expected").jsonObject
+            val want = ReportReadsCheck(
+                ready = e.getValue("ready").jsonPrimitive.content.toBoolean(),
+                failedNames = e.getValue("failedNames").jsonArray.map { it.jsonPrimitive.content },
+                message = e.textOrNull("message"),
+            )
+            val answer = engine.reportReadsCheck(
+                timesheetsFailedNames = (input["timesheetsFailedNames"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty(),
+                payRateHistoryFailed = flag("payRateHistoryFailed"),
+                clashApprovalsFailed = flag("clashApprovalsFailed"),
+                payrunRecordsFailed = flag("payrunRecordsFailed"),
+            )
+            assertEquals(c.text("name"), want, answer)
+        }
+    }
+
+    @Test fun theExcelRowsAreTheContractsRows() = runTest {
+        val calls = ruleCalls("weeklyReportSheetRows")
+        assertTrue(calls.isNotEmpty())
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val want = c.getValue("expected").jsonArray.map { it.jsonObject }.map { row ->
+                WeeklyReportSheetRow(row.getValue("cells").jsonArray.map { it.jsonPrimitive.content }, row.getValue("bold").jsonPrimitive.content.toBoolean())
+            }
+            assertTrue(want.size > 7)
+            val answer = engine.weeklyReportSheetRows(
+                input.text("organizationName"), input.text("periodText"), input.text("invoicingPeriodLabel"),
+                input.text("generatedText"), input.getValue("sections").jsonArray,
+            )
+            assertEquals(c.text("name"), want, answer)
+        }
+    }
+
+    @Test fun thePayRunsAreTheContractsPayRuns() = runTest {
+        val calls = ruleCalls("payRunsOverlapping")
+        assertTrue(calls.size >= 2)
+        fun range(value: JsonObject) = DayKeyRange(value.text("startDayKey"), value.text("endDayKey"))
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val want = c.getValue("expected").jsonArray.map { range(it.jsonObject) }
+            val answer = engine.payRunsOverlapping(range(input.getValue("range").jsonObject), input.getValue("invoicing").jsonObject, input.text("timeZone"))
+            assertEquals(c.text("name"), want, answer)
+        }
+    }
+
+    @Test fun thePayProfileThatCountsIsTheContractsProfile() = runTest {
+        val calls = ruleCalls("personPayProfile")
+        assertTrue(calls.size >= 3)
+        for (c in calls) {
+            val args = c.getValue("args").jsonArray
+            val profiles = args[1].jsonArray.map { it.jsonObject }.associateBy { it.text("subjectId") }
+            val answer = engine.personPayProfiles(listOf(args[0].jsonObject), profiles)
+            assertEquals(c.text("name"), listOf(c["expected"] as? JsonObject), answer)
+        }
+        assertEquals(emptyList<JsonObject?>(), engine.personPayProfiles(emptyList(), emptyMap()))
+    }
+
+    /** Web formerPeople.ts `parseFormerPersonDocument`: the name kept, and the record's own id among the ids. */
+    @Test fun aFormerPersonsRecordIsRead() = runTest {
+        val stored = StoredDocument("U-9", JsonObject(mapOf(
+            "displayName" to s("Jane Smith"), "email" to s("Jane@Site.test"), "personIds" to JsonArray(listOf(s("OP-9"))),
+        )))
+        val person = engine.parseFormerPeople(listOf(stored))!!.single()
+        assertEquals("Jane Smith", person.text("displayName"))
+        assertEquals(listOf("U-9", "OP-9"), person.getValue("personIds").jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun theFixedWordsAreAllThere() = runTest {
+        for (words in WeeklyReportWords.entries) assertTrue(words.name, !engine.weeklyReportWords(words).isNullOrBlank())
+        assertEquals("WEEKLY REPORT", engine.weeklyReportWords(WeeklyReportWords.Title))
+        // Web weeklyReportPeople.ts: the account's name, else its email, else "Unknown".
+        assertEquals("Ada Lee", engine.weeklyReportPersonName(JsonObject(mapOf("firstName" to s("Ada"), "surname" to s("Lee"))), null))
+        assertEquals("Unknown", engine.weeklyReportPersonName(null, null))
     }
 
     // MARK: - Node, 23 Dec 2026, mirror 1.143.0

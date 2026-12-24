@@ -99,11 +99,13 @@ import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OnboardingDismisser
+import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.FirestoreUserDeleteReads
+import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
@@ -119,7 +121,9 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
+import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -590,6 +594,19 @@ object DataModule {
     ): ToolboxSigner = ToolboxSigner(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
+     * Issuing a toolbox talk and sending it to more people (parity A54, RULEBOOK §39): `toolboxTalkIssueWrite` /
+     * `toolboxTalkAddRecipientsWrite` in one transaction, online only, then the rulebook's notices ([BookingLeaveNotices])
+     * from the app's scope so a closing page never cuts them.
+     */
+    @Provides @Singleton
+    fun provideToolboxIssuer(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+    ): ToolboxIssuer = ToolboxIssuer(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,
      * `wholesalerFields`, `wholesalerWriteFields` and the writer.
      */
@@ -655,7 +672,12 @@ object DataModule {
         writer: FirestoreWriter,
         editor: UserEditor,
         connectivity: Connectivity,
-    ): UserDeleter = UserDeleter(engine, writer, FirestoreUserDeleteReads(Firebase.firestore), editor, connectivity.isOnline)
+        reads: UserDeleteReads,
+    ): UserDeleter = UserDeleter(engine, writer, reads, editor, connectivity.isOnline)
+
+    /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
+    @Provides @Singleton
+    fun provideServerReads(): UserDeleteReads = FirestoreUserDeleteReads(Firebase.firestore)
 
     /**
      * The Add user writes (parity A57): the invitation, the placeholder (`invitePlaceholderUserCreateFields`, 1.128.0
@@ -978,6 +1000,27 @@ object DataModule {
     @Provides @Singleton
     fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryAmountEditor =
         TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * Signing your own timesheet (parity A65; iOS `MyTimesheetView.markTimesheetSigned`): the rulebook's signing steps and
+     * `timesheetSavePlan` in one transaction, online only, then "Timesheet needs sign-off" to the line manager
+     * ([TimesheetSubmittedNotifier]) through the notice writer every other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideOwnTimesheetSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): OwnTimesheetSaver {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return OwnTimesheetSaver(engine, writer, gate, connectivity.isOnline, scope, TimesheetSubmittedNotifier(engine, rosters, notices, scope))
+    }
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):

@@ -191,6 +191,25 @@ suspend fun RulebookEngine.payProfilePath(organizationId: String, subjectId: Str
 suspend fun RulebookEngine.parsePayProfileDocument(id: String, data: JsonObject): JsonObject? =
     answer("parsePayProfileDocument", JsonPrimitive(id), data) as? JsonObject
 
+/**
+ * `personPayProfileIds(person)` (§8, P495): the ids whose pay profile may hold this person's pay, in the order they are
+ * tried: their own, then each `formerUserIds` entry. iOS: `CanonicalBusinessEngine` reads the same order in
+ * `Rulebook+SecuritySwitches.swift` (its own loop; no engine wrapper yet).
+ */
+suspend fun RulebookEngine.personPayProfileIds(person: JsonObject): List<String>? =
+    answer("personPayProfileIds", person).asStrings()
+
+/**
+ * `personPayProfile(person, profiles)` (§8, P495): the pay profile that counts for this person among [profiles]
+ * (`parsePayProfileDocument` answers), or `Answered(null)` when none is theirs. Null when the engine had no answer.
+ */
+suspend fun RulebookEngine.personPayProfile(person: JsonObject, profiles: List<JsonObject>): Answered<JsonObject>? =
+    when (val v = answer("personPayProfile", person, JsonArray(profiles))) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (v as? JsonObject)?.let { Answered(it) }
+    }
+
 /** `overlayPayProfile(person, profile)`: the person with their pay profile laid over. iOS: `AppUser.payShown`. */
 suspend fun RulebookEngine.overlayPayProfile(person: JsonObject, profile: JsonObject?): JsonObject? =
     answer("overlayPayProfile", person, profile ?: JsonNull) as? JsonObject

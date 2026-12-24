@@ -93,8 +93,8 @@ class PayDataTest {
     }
 
     /** [fromCache]: every listener gives only a cache snapshot (offline); [drop] leaves those collections out. */
-    private suspend fun data(uid: String, fromCache: Boolean = false, drop: Set<String> = emptySet()): PayData {
-        val all = stored()
+    private suspend fun data(uid: String, fromCache: Boolean = false, drop: Set<String> = emptySet(), change: Map<String, List<StoredDocument>> = emptyMap()): PayData {
+        val all = stored() + change
         val docs = all.mapValues { (k, v) -> if (k in drop) emptyList() else v }
         val raw = all.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
@@ -144,6 +144,32 @@ class PayDataTest {
         assertEquals(engine.timesheetDocumentId("ollie", "2026-12-07", zone), mine.currentDocumentId)
         assertEquals(listOf("awaiting"), mine.pending.map { it.bucket })
         assertTrue(mine.past.isEmpty())
+    }
+
+    /** Web and iOS open the pay run's latest version: after an export, the revision, not the exported original. */
+    @Test fun theCurrentPeriodOpensTheLatestVersionOfItsSheet() = runTest(timeout = 120.seconds) {
+        val original = engine.timesheetDocumentId("ollie", "2026-12-07", zone)!!
+        val week = arrayOf(
+            "userId" to "ollie", "weekStart" to at("2026-12-07T00:00:00Z"), "weekEnd" to at("2026-12-13T23:59:00Z"),
+            "weekStartKey" to "2026-12-07", "weekEndKey" to "2026-12-13", "operativeSignedAt" to at("2026-12-08T08:00:00Z"), "operativeSignedByName" to "Ollie Op",
+        )
+        val exported = doc(original, *week, "managerSignedAt" to at("2026-12-08T09:00:00Z"), "managerSignedByName" to "Mia Manager", "exportedAt" to at("2026-12-08T09:30:00Z"))
+        val revision = doc("${original}_rev1", *week, "revision" to 1, "revisionOf" to original)
+        assertEquals(original, ready(data("ollie", change = mapOf("settings" to listOf(exported))).myTimesheets).currentDocumentId)
+        assertEquals("${original}_rev1", ready(data("ollie", change = mapOf("settings" to listOf(exported, revision))).myTimesheets).currentDocumentId)
+    }
+
+    /** The organisation's creator is its Super Admin without the stored flag, so nobody signs after them. */
+    @Test fun theCreatorsSignedSheetWaitsForNobody() = runTest(timeout = 120.seconds) {
+        val sheet = doc(
+            engine.timesheetDocumentId("ada", "2026-11-30", zone)!!, "userId" to "ada", "weekStart" to at("2026-11-30T00:00:00Z"), "weekEnd" to at("2026-12-06T23:59:00Z"),
+            "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06", "operativeSignedAt" to at("2026-12-07T09:00:00Z"), "operativeSignedByName" to "Ada Admin",
+        )
+        suspend fun buckets(vararg creator: Pair<String, Any?>) = ready(data("ada", change = mapOf(
+            "settings" to listOf(sheet), "organization" to listOf(organization.copy(data = JsonObject(organization.data + doc("orgA", *creator).data))),
+        )).myTimesheets).let { mine -> (mine.pending + mine.past).map { it.bucket } }
+        assertEquals("an admin with a line manager's signature to come", listOf("awaiting"), buckets("creatorUserId" to "mia"))
+        assertEquals(listOf("signed"), buckets("creatorUserId" to "ada"))
     }
 
     @Test fun theSheetShowsItsEntriesAndSignaturesButNoTotalWithoutASnapshot() = runTest(timeout = 120.seconds) {

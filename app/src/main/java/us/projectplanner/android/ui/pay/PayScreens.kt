@@ -168,10 +168,18 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val doc = page.arg("doc").orEmpty()
             val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
+            val signing by vm.signing.collectAsStateWithLifecycle()
             var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
+            var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
             SheetContent(
                 state,
                 onBack = nav::back,
+                sign = SheetSignActions(
+                    ui = signing.forSheet(doc),
+                    open = signOpen,
+                    onOpen = { signOpen = it },
+                    onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },
+                ),
                 review = SheetReviewActions(
                     ui = review.forSheet(doc),
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
@@ -643,12 +651,15 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 /**
  * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review
  * Timesheet: ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off
- * section ([reviewSignOff]). Otherwise it reads as before.
+ * section ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]).
  */
 @Composable
-internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, review: SheetReviewActions = SheetReviewActions()) {
+internal fun SheetContent(
+    state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
+) {
     val ready = (state as? PageState.Ready)?.value
     ready?.let { ReviewAmountEdit(it, review) }
+    SignTimesheetSheet(state, sign)
     PPPage(
         systemBar = true,
         title = stringResource(if (ready?.review != null) R.string.pay_review_title else R.string.pay_timesheet_title),
@@ -713,6 +724,10 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, rev
             sheet.managerNote?.let { note ->
                 item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
                 item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
+            }
+            sheet.signing?.let { signing ->
+                ownSheetSigning(sheet, signing, sign)
+                return@stateItems
             }
             item { GroupTitle(stringResource(R.string.pay_signatures)) }
             item {
@@ -922,7 +937,7 @@ private fun SheetLabourTotalsRows(totals: SheetLabourTotals) {
  * on its own line and the amount goes under it at the end, so no word is ever split; the text is never made smaller.
  */
 @Composable
-private fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value: @Composable () -> Unit) {
+internal fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(contents = listOf(label, value), modifier = modifier.fillMaxWidth()) { (labelParts, valueParts), constraints ->
         val gap = 8.dp.roundToPx()
         val width = constraints.maxWidth

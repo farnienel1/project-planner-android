@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -67,19 +68,24 @@ internal data class HubStat(val key: String, val value: Int, val label: Int, val
 
 /**
  * iOS `managerHub`'s "This project" tiles: Talks issued and Awaiting signatures (open Tracking), RAMS documents (open
- * RAMS). iOS's fourth, Scheduled talks, needs which talks are scheduled, worked out in Swift (P360, known issue #372).
- * Talks issued counts every issue; iOS counts only those already published (`visibleIssues`, P360).
+ * RAMS) and Scheduled talks (open the scheduled page). A scheduled talk is not counted as issued, nor its signatures as
+ * awaiting, until its time (`toolboxScheduledTalks`, iOS `visibleIssues`).
  */
 internal fun hubStats(page: HealthSafetyPage): List<HubStat> = listOf(
     HubStat("issued", page.issues.size, R.string.hs_talks_issued, "tracking"),
     HubStat("awaiting", page.pendingSignatures, R.string.hs_awaiting_signatures, "tracking"),
     HubStat("rams", page.rams.size, R.string.hs_rams_documents, "rams"),
+    HubStat("scheduled", page.scheduled.talks.size, R.string.tbi_scheduled_talks, OPENS_SCHEDULED),
 )
 
-/** iOS `HSStatTile`'s icon and accent for each tile: ink, amber, blue. */
+/** [HubStat.opens] of the tile that opens the scheduled page, not a tab. */
+internal const val OPENS_SCHEDULED = "scheduled"
+
+/** iOS `HSStatTile`'s icon and accent for each tile: ink, amber, blue, violet. */
 private fun HubStat.look(): Pair<ImageVector, Color> = when (key) {
     "issued" -> Icons.AutoMirrored.Rounded.Send to HS.NavyIcon
     "awaiting" -> Icons.Rounded.Schedule to HS.Amber
+    OPENS_SCHEDULED -> Icons.Rounded.CalendarMonth to HS.Violet
     else -> Icons.Rounded.Description to HS.Blue
 }
 

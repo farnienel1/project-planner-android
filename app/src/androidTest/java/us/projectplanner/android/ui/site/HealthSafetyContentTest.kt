@@ -37,6 +37,8 @@ import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsOtherView
 import us.projectplanner.android.data.HsRamsView
+import us.projectplanner.android.data.HsScheduledTalk
+import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.ui.components.PageState
 
@@ -145,6 +147,12 @@ class HealthSafetyContentTest {
     /** The sign page's node tagged [tag], scrolled to in its list (it may not be composed until then). */
     private fun reach(tag: String): SemanticsNodeInteraction {
         rule.onNodeWithTag("hsSignTalk.page").performScrollToNode(hasTestTag(tag))
+        return rule.onNodeWithTag(tag)
+    }
+
+    /** Health & Safety's row tagged [tag], scrolled to. */
+    private fun reachRow(tag: String): SemanticsNodeInteraction {
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag(tag))
         return rule.onNodeWithTag(tag)
     }
 
@@ -263,6 +271,15 @@ class HealthSafetyContentTest {
         assertEquals(1, removed)
     }
 
+    @Test fun aTrackedTalkCanBeSentToMorePeople() {
+        var sent = 0
+        rule.setContent { TrackIssueContent(tracked, onClose = {}, onSendFurther = { sent++ }) }
+        rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.sendFurther"))
+        rule.onNodeWithText("Send to further operatives").assertIsDisplayed()
+        rule.onNodeWithTag("hsTrackIssue.sendFurther").performClick()
+        assertEquals(1, sent)
+    }
+
     @Test fun aRemovalThatWasNotSavedIsSaid() {
         rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.Failed("permission-denied"), onClose = {}) }
         rule.onNodeWithText("Your change was not saved. permission-denied Try again.").assertExists()
@@ -288,6 +305,9 @@ class HealthSafetyContentTest {
             rule.textOf("hsTrackIssue.signedList.0.detail").assertTextNotCut()
             rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.awaitingList"))
             rule.onNodeWithTag("hsTrackIssue.awaitingList.0.pending", useUnmergedTree = true).assertUsable()
+            rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.sendFurther"))
+            rule.onNodeWithTag("hsTrackIssue.sendFurther").assertUsable()
+            rule.assertTextsNotCut("hsTrackIssue.sendFurther")
         }
     }
 
@@ -343,9 +363,32 @@ class HealthSafetyContentTest {
     }
 
     @Test fun aManagerWithNothingToSign() {
-        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "hub", onTab = {}, onBack = {}, onOpenFile = {}) }
+        var issuing = 0
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "hub", onTab = {}, onBack = {}, onOpenFile = {}, onIssueTalk = { issuing++ }) }
         rule.onNodeWithTag("healthSafety.hub.mine.empty").assertIsDisplayed()
         rule.onNodeWithText("Nothing to sign").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.hub.mine.empty.action", useUnmergedTree = true).performClick()
+        assertEquals(1, issuing)
+    }
+
+    /** iOS `managerHub`: the fourth tile and the two quick actions (the uploads are not on Android yet). */
+    @Test fun theHubIssuesATalkAndOpensTheScheduledOnes() {
+        val opened = mutableListOf<String>()
+        val scheduled = HsScheduledTalks("Scheduled Toolbox Talks", "No scheduled toolbox talks.", listOf(HsScheduledTalk(page.issues.first(), "Ladders", "Scheduled for 17 Dec 2026, 08:00", "3 recipients")))
+        rule.setContent {
+            HealthSafetyContent(
+                PageState.Ready(page.copy(scheduled = scheduled)), "projects", "hub", onTab = { opened += "tab $it" }, onBack = {}, onOpenFile = {},
+                onIssueTalk = { opened += "issue" }, onScheduled = { opened += "scheduled" },
+            )
+        }
+        reachRow("healthSafety.hub.stats")
+        rule.onNodeWithTag("healthSafety.hub.stat.scheduled.value", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("healthSafety.hub.stat.scheduled").performClick()
+        reachRow("healthSafety.hub.issue").performClick()
+        reachRow("healthSafety.hub.scheduled")
+        rule.onNodeWithTag("healthSafety.hub.scheduled.badge", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("healthSafety.hub.scheduled").performClick()
+        assertEquals(listOf("scheduled", "issue", "scheduled"), opened)
     }
 
     @Test fun theHubStaysUsableUnderEachCondition() {
@@ -360,6 +403,12 @@ class HealthSafetyContentTest {
             rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.stats"))
             rule.onNodeWithTag("healthSafety.hub.stat.awaiting").assertUsable()
             rule.assertTextsNotCut("healthSafety.hub.stat.awaiting")
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.issue"))
+            rule.onNodeWithTag("healthSafety.hub.issue").assertUsable()
+            rule.assertTextsNotCut("healthSafety.hub.issue")
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.scheduled"))
+            rule.onNodeWithTag("healthSafety.hub.scheduled").assertUsable()
+            rule.assertTextsNotCut("healthSafety.hub.scheduled")
         }
     }
 
@@ -413,8 +462,12 @@ class HealthSafetyContentTest {
     }
 
     @Test fun nothingSentYet() {
-        rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(issues = emptyList())), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }
+        var issuing = 0
+        rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(issues = emptyList())), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}, onIssueTalk = { issuing++ }) }
         rule.onNodeWithTag("healthSafety.tracking.empty").assertIsDisplayed()
+        reachRow("healthSafety.tracking.empty")
+        rule.onNodeWithTag("healthSafety.tracking.empty.action", useUnmergedTree = true).performClick()
+        assertEquals(1, issuing)
     }
 
     /** The rulebook's reader does not dedupe ids: two rows with one id must not crash the list. */

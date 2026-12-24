@@ -31,8 +31,9 @@ import java.util.UUID
  * The Payrun Snapshot's reads (wave 5 slice 1, A36, read only) against **web's real security rules** on the Firebase
  * emulator (owner answer Q7: web's `firestore.rules` read in place, never copied). The collections are the rulebook's
  * own names (`OVERTIME_REQUESTS_COLLECTION` …, `PAY_PROFILES_COLLECTION`), queried as [PayrunSnapshotData] queries
- * them: whole collections, the sheets by `userId in`, and every pay profile while privatePay is on (iOS
- * `FirebaseBackend.loadPayrunSnapshot*`, `UserStore.schedulePrivatePayOverlay`). Nothing is written.
+ * them: whole collections, the sheets by each `userId`, and every pay profile while privatePay is on (iOS
+ * `FirebaseBackend.loadPayrunSnapshot*`, `UserStore.schedulePrivatePayOverlay`). The Weekly report's own reads
+ * ([WeeklyReportGenerator]) are here too. Nothing is written.
  *
  * Skipped (not failed) when the emulators are not running, so an ordinary `connectedDebugAndroidTest` passes without
  * them. To run it (owner, on the Mac, from the Android folder):
@@ -148,8 +149,16 @@ class PayrunSnapshotRulesEmulatorTest {
     @Test fun theAdminReadsEveryCollectionTheSnapshotReads() {
         val db = admin()
         for (name in snapshotCollections) assertEquals(name, "allowed", read(collection(db, name)))
-        assertEquals("allowed", read(collection(db, "settings").whereIn("userId", listOf(adminUid, operativeUid))))
+        for (uid in listOf(adminUid, operativeUid)) assertEquals("allowed", read(collection(db, "settings").whereEqualTo("userId", uid)))
         assertEquals("allowed", read(collection(db, names("PAY_PROFILES_COLLECTION").single())))
+    }
+
+    /** What [WeeklyReportGenerator] reads besides the lists the app already holds. */
+    @Test fun theAdminReadsEveryCollectionTheWeeklyReportReads() {
+        val db = admin()
+        for (name in names("PAY_RATE_HISTORY_COLLECTION", "DELETED_PEOPLE_COLLECTION") + listOf("warningResolutions", "acceptedBookingClashes")) {
+            assertEquals(name, "allowed", read(collection(db, name)))
+        }
     }
 
     /** The Snapshot is for admins (`canOpenWeeklyReport`); the server refuses an operative the same reads anyway. */

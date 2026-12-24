@@ -38,6 +38,9 @@ sealed interface PayrunSnapshotUiState {
     data object RulesUnavailable : PayrunSnapshotUiState
     data object Locked : PayrunSnapshotUiState
     data class PayUnavailable(val offline: Boolean) : PayrunSnapshotUiState
+
+    /** Not everything could be read: why, in the rulebook's words, with Try again. */
+    data class Stopped(val message: String) : PayrunSnapshotUiState
     data class Ready(val ui: PayrunSnapshotUi, val offline: Boolean) : PayrunSnapshotUiState
 }
 

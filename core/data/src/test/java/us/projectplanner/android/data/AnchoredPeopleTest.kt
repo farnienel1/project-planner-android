@@ -1,0 +1,95 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** RULEBOOK §1 "Anchored people": who is read by id, what is kept, and what a failed read comes to ([AnchoredPeople]). */
+class AnchoredPeopleTest {
+    private val engine = ReportEngine(*rosterAnswers, "WEEKLY_REPORT_GENERATE_FAILED_MESSAGE" to { JsonPrimitive("generate failed") })
+    private val reads = ReportServerReads().apply {
+        for (id in listOf("vi", "wes")) documents["users/$id"] = stored(id)
+    }
+    private fun stored(id: String) = figuresObj(
+        "email" to "$id@x.test", "organizationId" to "org-2", "role" to "admin", "isSuperAdmin" to true, "adminAccess" to true, "isActive" to false, "dayRate" to 999,
+        "permissions" to figuresObj("adminAccess" to true, "materials" to true),
+    )
+    private val anchored = AnchoredPeople(engine, reads, "org-1")
+    private val ada = figuresObj("id" to "ada", "organizationId" to "org-1", "email" to "ada@x.test")
+
+    private fun organization(vararg members: Pair<String, String>) = figuresObj("creatorUserId" to "ada", "members" to JsonObject(members.associate { (id, role) -> id to JsonPrimitive(role) }))
+    private suspend fun read(organization: JsonObject) = anchored.read(listOf(ada), organization, "ada")
+    private fun ids(answer: AnchoredPeopleRead) = (answer as AnchoredPeopleRead.Read).documents.map { it.id }
+
+    @Test fun nothingIsReadWhenTheListHoldsEveryone() = runTest {
+        assertEquals(emptyList<String>(), ids(read(organization("ada" to "admin"))))
+        // A company with no `members` map has only its creator.
+        assertEquals(emptyList<String>(), ids(read(figuresObj("creatorUserId" to "ada"))))
+        assertTrue(reads.asked.isEmpty())
+    }
+
+    /** A later change on an open page reads only who is new. */
+    @Test fun eachPersonIsReadOnce() = runTest {
+        assertEquals(listOf("vi"), ids(read(organization("ada" to "admin", "vi" to "manager", "gone" to "operative"))))
+        val answer = read(organization("ada" to "admin", "vi" to "manager", "gone" to "operative", "wes" to "operative"))
+        assertEquals(listOf("vi", "wes"), ids(answer))
+        assertEquals(listOf("users/vi", "users/gone", "users/wes"), reads.asked)
+    }
+
+    /** The document goes on as stored, the other company's rate and active flag too; only the level is this company's. */
+    @Test fun onlyTheLevelIsThisCompanys() = runTest {
+        val vi = (read(organization("vi" to "manager")) as AnchoredPeopleRead.Read).documents.single().data
+        val toggles = mapOf("adminAccess" to false, "manager" to true, "operativeMode" to false, "timesheetSelfSign" to false).mapValues { JsonPrimitive(it.value) }
+        assertEquals(
+            JsonObject(stored("vi") + toggles + mapOf(
+                "role" to JsonPrimitive("manager"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to JsonObject(toggles + ("materials" to JsonPrimitive(true))),
+            )),
+            vi,
+        )
+        // A document that names this company after all is left alone.
+        reads.documents["users/wes"] = JsonObject(stored("wes") + ("organizationId" to JsonPrimitive("org-1")))
+        assertEquals(reads.documents["users/wes"], (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data)
+    }
+
+    /** One of several not read, for want of an answer in time or for another reason: the page stops, and Try again asks for that one only. */
+    @Test fun aFailedReadIsNotAMissingPerson() = runTest {
+        val both = organization("vi" to "manager", "wes" to "operative")
+        for (code in listOf(null, "unavailable")) {
+            reads.documentFailures["users/wes"] = code
+            assertEquals("$code", AnchoredPeopleRead.Stopped("generate failed"), read(both))
+            assertEquals(strings(), engine.input("rosterMembersForOrganization")["missingIds"])
+        }
+        reads.documentFailures.clear()
+        reads.asked.clear()
+        assertEquals(listOf("vi", "wes"), ids(read(both)))
+        assertEquals(listOf("users/wes"), reads.asked)
+    }
+
+    /** As web: an admin away from their home company is refused these people for good, so the page goes on without them. */
+    @Test fun aRefusedReadGoesOnWithoutThatPerson() = runTest {
+        val all = organization("vi" to "manager", "wes" to "operative", "gone" to "operative")
+        reads.documentFailures["users/wes"] = "permission-denied"
+        assertEquals(listOf("vi"), ids(read(all)))
+        // Refused is not told to the rule as gone.
+        assertEquals(strings("gone"), engine.input("rosterMembersForOrganization")["missingIds"])
+        // It does not excuse another read that failed.
+        reads.documentFailures["users/xan"] = "unavailable"
+        assertEquals(AnchoredPeopleRead.Stopped("generate failed"), read(organization("wes" to "operative", "xan" to "operative")))
+        // They are asked for again at the next change.
+        reads.documentFailures.clear()
+        assertEquals(listOf("vi", "wes"), ids(read(all)))
+    }
+
+    @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
+        for (function in listOf("rosterMembersForOrganization", "organizationLevelFor", "effectivePermissions")) {
+            val broken = ReportEngine(*rosterAnswers).apply { answers -= function }
+            assertEquals(function, AnchoredPeopleRead.RulesUnavailable, AnchoredPeople(broken, reads, "org-1").read(listOf(ada), organization("vi" to "manager"), "ada"))
+        }
+        // Without its words a failed read still stops.
+        reads.documentFailures["users/vi"] = "unavailable"
+        assertEquals(AnchoredPeopleRead.RulesUnavailable, AnchoredPeople(ReportEngine(*rosterAnswers), reads, "org-1").read(listOf(ada), organization("vi" to "manager"), "ada"))
+    }
+}
