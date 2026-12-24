@@ -189,6 +189,10 @@ private fun QueuedChangeRow(
             // The rulebook's "Pending sync"; no badge without its answer.
             pendingSyncLabel?.let { PendingSyncBadge(it) }
         }
+        // Which booking it is, in the "Not synced" page's words (known issue #53): "Labour booking" alone told nobody which.
+        change.bookingText?.let {
+            Text(it, style = SettingsText.Caption, color = PPSystem.Label, modifier = Modifier.testTag("offlineSyncQueue.row.${change.id}.booking"))
+        }
         // iOS `displayDetail`: why the last try failed, else the day and time it was queued.
         change.detail?.let {
             Text(it, style = SettingsText.Caption, color = PPInk.Ink2, modifier = Modifier.testTag("offlineSyncQueue.row.${change.id}.detail"))

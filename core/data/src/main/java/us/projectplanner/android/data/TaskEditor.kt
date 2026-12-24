@@ -141,15 +141,17 @@ interface TaskEditing {
  *   as read, so an unchanged date is never rewritten.
  * - **Delete**: one delete in a transaction holding only it (iOS `DocumentReference.delete()`); its files are kept
  *   (RULEBOOK §24).
- * - Not here (known issue #154): attachments and proof-of-work photos (no storage path export, P66), the "New Task
- *   Assigned" and "Task Completed" notices (words and ids are Swift, P63). The 500-task limit (`jobTaskLimitError`,
- *   P209) is asked by New task's controller (`TaskEditController.saveForm`) with every task of the organisation.
+ * - **Notices** ([TaskNotices]): "New Task Assigned" once a new task is saved, "Task Completed" once a task that was not
+ *   completed is, as web's `saveTask`; also when the server confirms it after the wait.
+ * - Not here (known issue #154): attachments and proof-of-work photos. The 500-task limit (`jobTaskLimitError`, P209) is
+ *   asked by New task's controller (`TaskEditController.saveForm`) with every task of the organisation.
  */
 class TaskEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val reader: DocumentReader,
     private val online: StateFlow<Boolean>,
+    private val notices: TaskNotices = TaskNotices.None,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : TaskEditing {
@@ -187,13 +189,13 @@ class TaskEditor(
         )
         val fields = engine.taskFields(input) ?: return TaskSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.taskWriteFields(null, fields)) ?: return TaskSave.RulesUnavailable
-        return outcome(
-            writer.create(
-                path = path, fields = write.set, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true,
-                tokens = tokens(dueMs),
-            ),
-            deleting = false,
+        val tell = { notices.created(session, JsonObject(fields + ("id" to JsonPrimitive(id)))) }
+        val result = writer.create(
+            path = path, fields = write.set, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true,
+            tokens = tokens(dueMs), onSettledAfterTimeout = { error -> if (error == null) tell() },
         )
+        if (result == WriteResult.Saved) tell()
+        return outcome(result, deleting = false)
     }
 
     override suspend fun update(session: Session, taskId: String, draft: TaskDraft): TaskSave {
@@ -235,7 +237,10 @@ class TaskEditor(
 
     override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave {
         gate(session, ACCESS_ACT, isAssignee)?.let { return it }
-        return statusChange(session, taskId, STATUS_COMPLETED) { row ->
+        // A task somebody else completed meanwhile keeps their completion, and its creator has been told (web `saveTask`).
+        var already = false
+        return statusChange(session, taskId, STATUS_COMPLETED, saved = { task -> if (!already) notices.completed(session, task) }) { row ->
+            already = row.text("status") == STATUS_COMPLETED
             val items = (row["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
             val step = engine.taskCompleteStep(items, ticks) ?: return@statusChange null
             if (!step.completeEnabled) throw NotReady(step.hint)
@@ -275,11 +280,12 @@ class TaskEditor(
         session: Session,
         taskId: String,
         status: String,
+        saved: (task: JsonObject) -> Unit = {},
         extra: suspend (row: JsonObject) -> Map<String, JsonElement>?,
     ): TaskSave {
         val name = personName(session) ?: return TaskSave.RulesUnavailable
         return try {
-            change(session, taskId) { stored, row ->
+            change(session, taskId, saved) { stored, row ->
                 val more = extra(row) ?: return@change null
                 val fields = engine.taskStatusChangeFields(completionOf(stored, row), status, name, JsonPrimitive(NOW_TOKEN)) ?: return@change null
                 (fields + more) to tokens(null)
@@ -294,11 +300,13 @@ class TaskEditor(
     /**
      * Reads the stored task from the server, lays it into the `taskFields` input (iOS `projectTaskFields`), puts
      * [build]'s fields on it and writes `taskWriteFields(stored, fields)`. [build] answers null when the rulebook gave no
-     * answer.
+     * answer. [saved] hears the task as saved (`taskFields`, with its `id`) once the server has it, never when nothing was
+     * written.
      */
     private suspend fun change(
         session: Session,
         taskId: String,
+        saved: (task: JsonObject) -> Unit = {},
         build: suspend (stored: JsonObject, row: JsonObject) -> Pair<Map<String, JsonElement>, Map<String, Any?>>?,
     ): TaskSave {
         val path = path(session, taskId) ?: return TaskSave.RulesUnavailable
@@ -315,10 +323,13 @@ class TaskEditor(
         val (changes, tokens) = build(stored, row) ?: return TaskSave.RulesUnavailable
         val fields = engine.taskFields(JsonObject(inputOf(stored, row) + changes)) ?: return TaskSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.taskWriteFields(stored, fields)) ?: return TaskSave.RulesUnavailable
-        return outcome(
-            writer.update(path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens),
-            deleting = false,
+        val tell = { saved(JsonObject(fields + ("id" to JsonPrimitive(taskId)))) }
+        val result = writer.update(
+            path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
+            onSettledAfterTimeout = { error -> if (error == null) tell() },
         )
+        if (result == WriteResult.Saved) tell()
+        return outcome(result, deleting = false)
     }
 
     /**

@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,6 +36,8 @@ data class MembershipRow(
     val trialAccessBlocked: Boolean = false,
     /** The rulebook's line under the name ("subscription is not active"), or null. */
     val note: String? = null,
+    /** When the company was made, as stored (iOS `createdAt`), for the one-trial rule; null when not read. */
+    val createdAt: JsonElement? = null,
 )
 
 /** The person's companies, or no rulebook answer. */
@@ -197,6 +200,7 @@ class OrganizationMemberships(
                 isTrial = row.isTrial,
                 trialAccessBlocked = row.trialAccessBlocked,
                 note = row.note,
+                createdAt = inputs.firstOrNull { it.organizationId == row.organizationId }?.data?.get("createdAt"),
             )
         }
 

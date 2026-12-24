@@ -300,6 +300,16 @@ class MaterialsDataTest {
         assertEquals(listOf("Q2"), ready(data.state("cscs", null)).rows.map { it.id })
     }
 
+    /** The picker (iOS `AssignQualificationsPickerView`): what the person has is out of the rows, chips and search alike. */
+    @Test fun thePickerLeavesOutWhatThePersonAlreadyHas() = runTest(timeout = 120.seconds) {
+        val data = QualificationLibraryData(engine, listener, session("ada"), scope)
+        val left = ready(data.state("", null, without = setOf("Q1")))
+        assertEquals("the whole library's size: an empty library reads differently from nothing left", 3, left.total)
+        assertEquals(listOf("All" to 2, "Health & Safety" to 1, "Other" to 1), left.chips.map { it.label to it.count })
+        assertEquals(listOf("Q2", "Q3"), left.rows.map { it.id })
+        assertEquals(emptyList<String>(), ready(data.state("ecs", null, without = setOf("Q1"))).rows.map { it.id })
+    }
+
     @Test fun myQualificationsComeFromMyOperativeRow() = runTest(timeout = 120.seconds) {
         val session = session("ollie")
         val mine = ready(MyQualificationsData(engine, org(session), session).state)

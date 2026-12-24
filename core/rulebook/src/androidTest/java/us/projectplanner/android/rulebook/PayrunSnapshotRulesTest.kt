@@ -7,9 +7,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -81,6 +85,93 @@ class PayrunSnapshotRulesTest {
         val roster = roster()
         assertEquals(obj("kind" to s("all")), engine.payProfileReadPlan(roster[0], roster, roster))
         assertEquals(obj("kind" to s("documents"), "ids" to JsonArray(listOf(s("ollie")))), engine.payProfileReadPlan(roster[1], roster, roster))
+    }
+
+    private fun ruleCalls(function: String): List<JsonObject> =
+        TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }
+
+    /** Every contract case of `payrunSnapshotBookingChanges` (P84), read back whole: nothing is dropped or misnamed. */
+    @Test fun theBookingChangesAreTheContracts() = runTest {
+        val calls = ruleCalls("payrunSnapshotBookingChanges")
+        assertTrue(calls.size >= 5)
+        for (c in calls) {
+            val answer = engine.payrunSnapshotBookingChanges(c.getValue("input").jsonObject)!!
+            val read = obj(
+                "sheets" to JsonArray(answer.sheets),
+                "unreadPersonIds" to JsonArray(answer.unreadPersonIds.map(::JsonPrimitive)),
+                "unread" to JsonArray(answer.unread.map { obj("documentId" to s(it.documentId), "message" to s(it.message)) }),
+            )
+            assertEquals(c.getValue("name").jsonPrimitive.content, CanonicalJson.write(c["expected"]), CanonicalJson.write(read))
+        }
+    }
+
+    /**
+     * The changed sheet's cell is "Awaiting re-sign", never "Signed" (known issue #70 (1)): the contract's sheet as the
+     * week 2 to 8 November, with the people and the labels of web's `payrunSnapshotChanges.test.ts`.
+     */
+    @Test fun aSignedSheetWhoseBookingsChangedIsNotShownAsSigned() = runTest {
+        val sam = obj(
+            "id" to s("U-1"), "email" to s("sam@x.com"), "firstName" to s("Sam"), "surname" to s("Lee"), "isActive" to JsonPrimitive(true), "passwordSet" to JsonPrimitive(true),
+            "role" to s("operative"), "operativeMode" to JsonPrimitive(true), "employmentType" to s("self_employed"), "payBasis" to s("day"), "dayRate" to JsonPrimitive(255),
+            "assignedManagerUserIds" to JsonArray(listOf(s("M-9"))),
+        )
+        val pat = obj(
+            "id" to s("M-9"), "email" to s("pat@x.com"), "firstName" to s("Pat"), "surname" to s("Lee"), "isActive" to JsonPrimitive(true), "passwordSet" to JsonPrimitive(true),
+            "role" to s("manager"), "manager" to JsonPrimitive(true), "employmentType" to s("paye"),
+        )
+        val roster = JsonArray(listOf(sam, pat))
+        suspend fun label(name: String, loadedFrom: String): String {
+            val case = ruleCalls("payrunSnapshotBookingChanges").first { it.getValue("name").jsonPrimitive.content == name }.getValue("input").jsonObject
+            val week = JsonArray(case.getValue("sheets").jsonArray.map { JsonObject(it.jsonObject + mapOf("startDayKey" to s("2026-11-02"), "endDayKey" to s("2026-11-08"))) })
+            val changes = engine.payrunSnapshotBookingChanges(JsonObject(case + mapOf("sheets" to week, "roster" to roster, "bookingsLoadedFrom" to s(loadedFrom))))!!
+            assertEquals(emptyList<PayrunUnreadSheet>(), changes.unread)
+            val none = JsonArray(emptyList())
+            val rows = engine.payrunSnapshotRows(obj(
+                "roster" to roster, "organization" to obj("invoicing" to case.getValue("invoicing")),
+                "period" to obj("start" to s("2026-11-02"), "end" to s("2026-11-08")), "timeZone" to s(zone), "sheets" to JsonArray(changes.sheets),
+                "overtimeRequests" to none, "overtimeReviews" to none, "overtimeReports" to none, "payeClaimReports" to none, "priceWork" to none, "expenses" to none,
+                "bookings" to none, "operatives" to none, "viewer" to JsonNull, "timesheetSubjectIds" to none,
+            ))!!
+            return rows.first { it.personId == "U-1" }.timesheet.label
+        }
+        val moved = "a booking moved after signing: with the person"
+        assertEquals("Signed", label("a signed sheet, nothing changed", "all"))
+        assertEquals("Awaiting re-sign", label(moved, "all"))
+        assertEquals("Awaiting re-sign", label(moved, "2026-11-02"))
+        // Bookings not loaded that far back never read as changed: the stored sign-off stays.
+        assertEquals("Signed", label(moved, "2026-11-03"))
+    }
+
+    /** Every contract case of `payrunSnapshotSheetRun`: a stored end, today's run, one day, and days that cannot be read. */
+    @Test fun theRunASheetCoversIsTheContracts() = runTest {
+        val calls = ruleCalls("payrunSnapshotSheetRun")
+        assertTrue(calls.isNotEmpty())
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val answer = engine.payrunSnapshotSheetRuns(
+                listOf(input.getValue("sheet").jsonObject), input.getValue("invoicing").jsonObject,
+                input.getValue("todayKey").jsonPrimitive.content, input.getValue("timeZone").jsonPrimitive.content,
+            )!!.single().value
+            val expected = (c.getValue("expected") as? JsonObject)?.let { DayKeyRange(it.getValue("startDayKey").jsonPrimitive.content, it.getValue("endDayKey").jsonPrimitive.content) }
+            assertEquals(c.getValue("name").jsonPrimitive.content, expected, answer)
+        }
+        assertEquals(
+            "The snapshot could not be worked out for this period.",
+            engine.textConstant("PAYRUN_SNAPSHOT_ROWS_FAILED_MESSAGE")!!.substringBefore(" Nothing"),
+        )
+    }
+
+    @Test fun aRowIsMarkedWhenItsPersonsSheetCouldNotBeRead() = runTest {
+        for (c in ruleCalls("payrunSnapshotRowHasUnreadSheet")) {
+            val input = c.getValue("input").jsonObject
+            val answer = engine.payrunSnapshotRowsWithUnreadSheet(
+                listOf(input.getValue("personId").jsonPrimitive.content), input.getValue("roster").jsonArray, input.getValue("unreadPersonIds").jsonArray.map { it.jsonPrimitive.content },
+            )
+            assertEquals(c.getValue("name").jsonPrimitive.content, listOf(c.getValue("expected").jsonPrimitive.boolean), answer)
+        }
+        assertEquals(listOf(false, false), engine.payrunSnapshotRowsWithUnreadSheet(listOf("a", "b"), JsonArray(emptyList()), emptyList()))
+        assertEquals("One timesheet could not be checked for booking changes, so its stored sign-off is shown.", engine.textConstant("PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE"))
     }
 
     @Test fun oneRowPerPersonWithLinksForTheViewer() = runTest {

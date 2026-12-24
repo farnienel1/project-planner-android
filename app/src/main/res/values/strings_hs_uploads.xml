@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Uploading a RAMS, an H&S document or the company's own toolbox talk, taking a person off a scheduled talk, and reading
+  a talk as a page before signing it (parity A54): the iPhone's words (ProjectHealthSafetyView.swift HSUploadTalkSheet,
+  HSRamsUploadSheet, HSOtherDocumentUploadSheet and their alerts). What may be picked is the rulebook's
+  uploadAllowedHint. Lines marked "Android" have no iPhone words.
+-->
+<resources>
+    <string name="hsu_quick_talk">Upload a toolbox talk</string>
+    <string name="hsu_quick_talk_detail">Add your own talk to the library</string>
+    <string name="hsu_quick_rams">Upload RAMS</string>
+    <string name="hsu_quick_rams_detail">Add a risk assessment and method statement</string>
+    <string name="hsu_quick_other">Add H&amp;S document</string>
+    <string name="hsu_quick_other_detail">Safe isolation, COSHH, permits and more</string>
+    <string name="hsu_add_trade_doc">Add trade / site doc</string>
+    <string name="hsu_add_document">Add document</string>
+
+    <string name="hsu_upload_your_own">Upload your own</string>
+
+    <string name="hsu_talk_title">Upload Toolbox Talk</string>
+    <string name="hsu_talk_intro">The PDF you upload is the talk that gets issued, previewed, downloaded and signed against.</string>
+    <string name="hsu_talk_pick">Upload talk (PDF)</string>
+    <string name="hsu_talk_pick_detail">PDF required — this is the file people will sign against</string>
+    <string name="hsu_talk_fill">Please fill this in when uploading your TBT.</string>
+    <string name="hsu_talk_name">Talk title</string>
+    <string name="hsu_talk_name_example">e.g. Site-specific working rules</string>
+    <string name="hsu_talk_about">Small description about the talk</string>
+    <string name="hsu_talk_about_example">What this talk is about</string>
+    <string name="hsu_talk_needs">Add the PDF, talk title, trade and a short description to enable Save.</string>
+    <string name="hsu_talk_save">Save to library</string>
+    <!-- Android: iOS's picker offers PDFs only, so it never has to say this. -->
+    <string name="hsu_talk_pdf_only">A toolbox talk has to be a PDF. Choose a PDF file.</string>
+
+    <string name="hsu_rams_title">Upload RAMS</string>
+    <string name="hsu_rams_intro">Upload a Risk Assessment &amp; Method Statement. Operatives can view it and managers can share with clients.</string>
+    <string name="hsu_rams_pick">Upload RAMS document</string>
+    <string name="hsu_rams_ready">Ready to publish</string>
+    <string name="hsu_details">Details</string>
+    <string name="hsu_document_title">Document title</string>
+    <string name="hsu_rams_example">e.g. CAT A Fit-Out — Master RAMS</string>
+    <string name="hsu_trade_area">Trade / area</string>
+    <string name="hsu_select_trade">Select trade (optional)</string>
+    <string name="hsu_unassigned">Unassigned</string>
+    <string name="hsu_review_date">Review date</string>
+    <string name="hsu_rams_save">Publish RAMS</string>
+
+    <string name="hsu_other_title">Add H&amp;S Document</string>
+    <string name="hsu_other_intro">Add a Safe Isolation procedure, COSHH sheet, permit, or site-wide H&amp;S document.</string>
+    <string name="hsu_other_pick">Upload document</string>
+    <string name="hsu_ready">Ready to save</string>
+    <string name="hsu_other_example">e.g. Safe Isolation Procedure</string>
+    <string name="hsu_trade">Trade</string>
+    <string name="hsu_optional">Optional</string>
+    <string name="hsu_category">Category</string>
+    <string name="hsu_issuable">Issuable to client</string>
+    <string name="hsu_other_save">Save document</string>
+
+    <!-- Android: a chosen file with no name of its own; its copy being read; the save on its way; the hint under the button. -->
+    <string name="hsu_file_chosen">File chosen</string>
+    <string name="hsu_reading">Reading the file…</string>
+    <string name="hsu_saving">Saving…</string>
+    <string name="hsu_title_needed">Add the document title to save.</string>
+    <string name="hsu_change">%1$s, %2$s, change</string>
+
+    <string name="hsu_rams_upload_failed">Couldn\'t upload the RAMS file. Check your connection and try again.</string>
+    <string name="hsu_other_upload_failed">Couldn\'t upload the H&amp;S document. Check your connection and try again.</string>
+    <string name="hsu_talk_upload_failed">Couldn\'t upload the toolbox talk file. Check your connection and try again.</string>
+    <string name="hsu_link_failed">The file uploaded but its link could not be created. Check your connection and try again.</string>
+    <!-- Android: a save pressed again, and a save with no answer. -->
+    <string name="hsu_already_saved">This was saved the first time you pressed, so it was not added again.</string>
+    <string name="hsu_unconfirmed">The connection dropped before the save was confirmed. Press save again: it is never added twice.</string>
+
+    <!-- Android: Cancel pressed when the save could no longer be stopped. -->
+    <string name="hsu_saved_after_cancel">This was already being saved when you cancelled, so it has been added.</string>
+    <string name="hsu_unconfirmed_after_cancel">The connection dropped, so this may have been saved before you cancelled. Look for it in the list.</string>
+
+    <!-- Android: iOS has no words for this and saves it; "Your change was not saved." is its own. -->
+    <string name="hsu_too_late">Your change was not saved. This talk has already gone out, or this person has signed it.</string>
+
+    <!-- Android: iOS's red cross has no words. -->
+    <string name="hsu_take_off">Take %1$s off this talk</string>
+
+    <string name="hsu_preview_talk">Preview talk</string>
+    <string name="hsu_talk_page">Toolbox Talk</string>
+</resources>

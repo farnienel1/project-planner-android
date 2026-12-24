@@ -76,3 +76,48 @@ suspend fun RulebookEngine.organizationLevelFor(
     val answer = call("organizationLevelFor", JsonArray(listOf(input))).valueOrNull() as? JsonObject ?: return null
     return OrganizationRosterLevel(answer.text("level") ?: return null, answer.flag("isSuperAdmin") ?: return null, answer.text("source") ?: return null)
 }
+
+/**
+ * `MEMBER_NAMES_COLLECTION` ("memberNames"; RULEBOOK §11 "Names per organisation"): the company's own name for each person,
+ * `organizations/{orgId}/memberNames/{uid}`. iOS: `CanonicalBusinessEngine.memberNamesCollection`.
+ */
+suspend fun RulebookEngine.memberNamesCollection(): String? = textConstant("MEMBER_NAMES_COLLECTION")?.ifBlank { null }
+
+/**
+ * [people] (`parseUserDocument` rows) with this company's own names laid over them: `parseMemberNameDocuments([entries])`,
+ * then `applyMemberNames(people, names)`. A person with no entry keeps the name on their users document. Null: no answer.
+ * iOS: `CanonicalBusinessEngine.parseMemberNames` and `memberNamesFor` (`MemberNameOverlay.apply`).
+ */
+suspend fun RulebookEngine.withMemberNames(people: List<JsonObject>, entries: List<StoredDocument>): List<JsonObject>? {
+    val stored = JsonArray(entries.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    val names = call("parseMemberNameDocuments", JsonArray(listOf(stored))).valueOrNull() as? JsonObject ?: return null
+    val named = call("applyMemberNames", JsonArray(listOf(JsonArray(people), names))).valueOrNull() as? JsonArray ?: return null
+    return named.map { it as? JsonObject ?: return null }.takeIf { it.size == people.size }
+}
+
+/**
+ * `MEMBER_LINE_MANAGERS_COLLECTION` ("memberLineManagers"; RULEBOOK §8, §11, 1.88.0): this company's own line manager for a
+ * member whose home is another company, `organizations/{orgId}/memberLineManagers/{uid}`. iOS:
+ * `CanonicalBusinessEngine.memberLineManagersCollection`.
+ */
+suspend fun RulebookEngine.memberLineManagersCollection(): String? = textConstant("MEMBER_LINE_MANAGERS_COLLECTION")?.ifBlank { null }
+
+/**
+ * [people] (users documents) with this company's line manager laid over each: `parseMemberLineManagerDocuments([records])`,
+ * then `withOrganizationLineManager(person, { organizationId, record, homeOrganizationId })`, home being the company the
+ * document names. Somebody at home here is unchanged; a visitor with no record has no line manager here. Null: no answer.
+ * iOS: `CanonicalBusinessEngine.parseMemberLineManagerDocuments` and `OrgLineManagerOverlay.apply`.
+ */
+suspend fun RulebookEngine.withOrganizationLineManagers(people: List<StoredDocument>, organizationId: String, records: List<StoredDocument>): List<StoredDocument>? {
+    if (people.isEmpty()) return people
+    val stored = JsonArray(records.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    val parsed = call("parseMemberLineManagerDocuments", JsonArray(listOf(stored))).valueOrNull() as? JsonObject ?: return null
+    val answers = batch(people.map { person ->
+        RuleCall("withOrganizationLineManager", JsonArray(listOf(person.data, JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "record" to (parsed[person.id.trim().lowercase()] ?: JsonNull),
+            "homeOrganizationId" to (person.data["organizationId"] ?: JsonNull),
+        )))))
+    })
+    return people.mapIndexed { i, person -> StoredDocument(person.id, answers[i].valueOrNull() as? JsonObject ?: return null) }
+}

@@ -348,7 +348,7 @@ internal fun WorksListContent(
                         }
                         rows.isEmpty() -> item { WorksEmptyState(kind, ui, onChoose, onOpenPicker, refresh?.onRefresh) }
                         else -> items(rows, key = { it.id }) { row ->
-                            JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp)) { onOpen(row.id) }
+                            JobCard(kind, row, ui.showClient) { onOpen(row.id) }
                         }
                     }
                     item { Spacer(Modifier.height(20.dp)) }
@@ -605,10 +605,10 @@ private fun Chip(kind: WorksKind, tab: String, title: String, selectedTab: Strin
 
 /**
  * iOS `WorksDashboardCard`: every value on it is the rulebook's ([WorkRow]); colours map the rulebook's swatch and tone
- * names. Spoken as one line (iOS `accessibilitySummary`).
+ * names. Spoken as one line (iOS `accessibilitySummary`). A client's page draws their jobs with it too ([tag] its own).
  */
 @Composable
-private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, tag: String = "${kind.tag}.row.${row.id}", onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     val (typeColour, typeTint) = WorksPalette.swatch(row.swatch)
     val statusWord = statusLabel(row.status)?.let { stringResource(it).lowercase(Locale.UK) }
@@ -616,7 +616,8 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
         row.jobNumber, row.siteName, row.type.takeIf { it.isNotBlank() }, stringResource(R.string.works_spoken_progress, row.progress), row.deadline, statusWord,
     ).joinToString(", ")
     Row(
-        modifier
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 6.5.dp)
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .alpha(if (row.status == "completed") 0.72f else 1f)
@@ -627,9 +628,9 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
             .border(1.dp, WorksPalette.Line, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = spoken }
-            .testTag("${kind.tag}.row.${row.id}"),
+            .testTag(tag),
     ) {
-        Box(Modifier.width(6.dp).fillMaxHeight().background(typeColour).testTag("${kind.tag}.row.${row.id}.rail.${row.swatch}"))
+        Box(Modifier.width(6.dp).fillMaxHeight().background(typeColour).testTag("$tag.rail.${row.swatch}"))
         Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -658,14 +659,14 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
                 }
                 Spacer(Modifier.width(13.dp))
                 // iOS: slate when Completed, else the type's colour.
-                ProgressRing(row.progress, if (row.status == "completed") WorksPalette.Slate else typeColour, Modifier.testTag("${kind.tag}.row.${row.id}.progress"))
+                ProgressRing(row.progress, if (row.status == "completed") WorksPalette.Slate else typeColour, Modifier.testTag("$tag.progress"))
             }
             Box(Modifier.padding(top = 13.dp).fillMaxWidth().height(1.dp).background(WorksPalette.Line))
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.deadline?.let { label ->
                         val (colour, tint) = WorksPalette.tone(row.deadlineTone)
-                        Tag(label, colour, tint, Modifier.testTag("${kind.tag}.row.${row.id}.deadline.${row.deadlineTone}"))
+                        Tag(label, colour, tint, Modifier.testTag("$tag.deadline.${row.deadlineTone}"))
                     }
                     StatusTag(row.status)
                 }

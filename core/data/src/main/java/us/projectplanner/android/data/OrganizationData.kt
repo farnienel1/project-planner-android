@@ -6,9 +6,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onStart
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -33,6 +36,8 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.jobQueryPlan
 import us.projectplanner.android.rulebook.leaveQueryPlan
+import us.projectplanner.android.rulebook.memberLineManagersCollection
+import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
@@ -46,9 +51,12 @@ import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.parseSubcontractors
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.rosterAnchors
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.withMemberNames
+import us.projectplanner.android.rulebook.withOrganizationLineManagers
 
 /** A live list read through a rulebook reader. */
 sealed interface Live {
@@ -63,8 +71,8 @@ sealed interface Live {
         val failedSources: Int,
         /**
          * The documents as stored ([FirestoreJson.document]), for the lists a screen edits from (the labour, manager
-         * schedule and subcontractor bookings: Edit booking's `EditableBooking`, iOS `RowDocuments`). Empty for every
-         * other list.
+         * schedule and subcontractor bookings: Edit booking's `EditableBooking`, iOS `RowDocuments`), and the projects then
+         * the small works, for the job type names still on them (`jobTypesRecoveredFromJobs`). Empty for every other list.
          */
         val stored: List<StoredDocument> = emptyList(),
         /**
@@ -80,6 +88,8 @@ sealed interface Live {
          * only has the default, which that unsent change does turn off.
          */
         val serverAnswered: Boolean = !fromCache,
+        /** [PlannedRows.signalLost], for the lists made by `read` (the booking lists among them); false on any other. */
+        val signalLost: Boolean = false,
     ) : Live
 }
 
@@ -87,7 +97,11 @@ sealed interface Live {
 data class ReadViewer(
     /** `{ role, toggles, uid, ids, email }`. */
     val viewer: JsonObject,
-    /** `bookingIdsForAccount`. */
+    /**
+     * `bookingIdsForAccount` over the ids stored on the person's own users document: what `bookingQueryPlan` and
+     * `leaveQueryPlan` are given. The security rules accept exactly these (`callerOwnsBookingId`, for a booking's
+     * `operativeId` and for a leave record's `userId` and `operativeId`), and one id they refuse refuses the whole query.
+     */
     val ownBookingIds: List<String>,
     /** The users-document email, for `leaveQueryPlan`. */
     val email: String?,
@@ -95,6 +109,11 @@ data class ReadViewer(
     val enforcedReads: Boolean,
     /** `operativeOwnLeaveEnabled(config, org)`. */
     val operativeOwnLeave: Boolean,
+    /**
+     * `bookingIdsForAccount` over every id the person goes by (`personIdSet` over the roster, a second users document on
+     * their email included): for matching rows already read, never for a query.
+     */
+    val allOwnBookingIds: List<String> = ownBookingIds,
 )
 
 /** Where the viewer is. */
@@ -181,7 +200,7 @@ class OrganizationData(
                 parse = parse,
             ) { rows, items ->
                 if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
-                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered)
+                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered, signalLost = rows.signalLost)
             }
             .distinctUntilChanged()
     }
@@ -221,21 +240,102 @@ class OrganizationData(
         .distinctUntilChanged()
 
     /**
-     * Top-level `users` where `organizationId == org` (iOS `UserStore` roster), each read by `parseUserDocument` with the
-     * organisation's leave defaults ([leaveDefaults]). When the defaults change the roster is read again, as iOS reads
-     * its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People documents that arrived
-     * but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount` is every roster
-     * document (no placeholder rule for people).
+     * This company's own names for its people (`organizations/{orgId}/memberNames`, RULEBOOK §11 "Names per organisation"),
+     * as stored; null while there are none. The roster never waits for them: until they are read, or while the read is
+     * refused, people have the name on their users document, as iOS `UserStore.listenToMemberNames`.
      */
-    val users: Flow<Live> = combine(
-        parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }.distinctUntilChanged(),
-        leaveDefaults,
-    ) { rows, defaults -> rows to defaults.map }
+    private val memberNames: Flow<List<StoredDocument>?> = flow {
+        emit(null)
+        val collection = engine.memberNamesCollection() ?: return@flow
+        emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.ifEmpty { null } })
+    }.distinctUntilChanged()
+
+    /**
+     * This company's line managers for its visiting members (`organizations/{orgId}/memberLineManagers`, RULEBOOK §8, §11), as
+     * stored; none until they are read, or while the read is refused, as iOS `UserStore.listenToMemberLineManagers`.
+     */
+    private val memberLineManagers: Flow<List<StoredDocument>> = flow {
+        val collection = engine.memberLineManagersCollection() ?: return@flow
+        emitAll(listener.listen(org, all(collection)).map { it.documents })
+    }.distinctUntilChanged()
+
+    /** The people on the roster whom the users list does not give, with their `members` entry and the company's creator. */
+    private data class Visitors(val roles: Map<String, String?>, val creatorUserId: String?)
+
+    /**
+     * `rosterMembersForOrganization`'s `unreadIds`: everyone the company's `members` lists and its creator, less those
+     * [listed]. Null: no answer. Nobody is asked about while the organisation's document names no one.
+     */
+    private suspend fun visitors(listed: PlannedRows, organization: JsonObject): Visitors? {
+        val members = organization["members"] as? JsonObject
+        val creator = organization.text("creatorUserId")
+        if (members.isNullOrEmpty() && creator.isNullOrBlank()) return Visitors(emptyMap(), null)
+        val people = listed.documents.map { rosterFields(JsonObject(it.data + ("id" to JsonPrimitive(it.id)))) }
+        val anchors = engine.rosterAnchors(org, people, members, creator, session.uid, emptyList()) ?: return null
+        return Visitors(anchors.unreadIds.associateWith { members?.text(it) }, creator)
+    }
+
+    /**
+     * Everyone on the company's roster as stored: the users documents that name it, and, each read by its id, the people
+     * who are on it though theirs names another company (somebody in two companies who opened the other one last; RULEBOOK
+     * §1 "Anchored people", known issue #594), at their level and with their line manager here ([personAtLevelHere],
+     * `withOrganizationLineManager`). The roster never waits for them, and one the server refuses or whose document is gone
+     * is left out, as on web. Null: the rulebook had no answer, so who is on the roster is not known.
+     */
+    val rosterDocuments: Flow<PlannedRows?> = channelFlow {
+        val listed = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
+            .distinctUntilChanged()
+            .shareIn(this, SharingStarted.Lazily, 1)
+        val lineManagers = memberLineManagers.stateIn(this, SharingStarted.Eagerly, emptyList())
+        val organization = listener.listenOrganization(org).map { it.documents.firstOrNull()?.data }.filterNotNull().distinctUntilChanged()
+        val visiting = combine(listed, organization, ::visitors)
+            .distinctUntilChanged()
+            .flatMapLatest { wanted ->
+                when {
+                    wanted == null -> flowOf(null)
+                    wanted.roles.isEmpty() -> flowOf(emptyList())
+                    else -> combine(wanted.roles.keys.map { id -> listener.listenDocument("users/$id").map { it.documents.firstOrNull() } }) { it.filterNotNull() }
+                        .combine(lineManagers) { people, records ->
+                            val here = people.map { engine.personAtLevelHere(org, it, wanted.roles[it.id], wanted.creatorUserId) }
+                            if (null in here) null else engine.withOrganizationLineManagers(here.filterNotNull(), org, records)
+                        }
+                }
+            }
+            .onStart { emit(emptyList()) }
+            .distinctUntilChanged()
+        combine(listed, visiting) { rows, people ->
+            if (people.isNullOrEmpty()) return@combine rows.takeIf { people != null }
+            val ids = rows.documents.mapTo(HashSet()) { it.id.lowercase() }
+            rows.copy(documents = rows.documents + people.filterNot { it.id.lowercase() in ids })
+        }.distinctUntilChanged().collect { send(it) }
+    }.shareIn(scope, sharing, 1)
+
+    /**
+     * [rosterDocuments] for a page that reads [users] or [viewer] as well: nobody while the rulebook had no answer, which
+     * those two say ([Live.RulesUnavailable]), so the page never waits for a list that is not coming.
+     */
+    val storedRoster: Flow<PlannedRows> = rosterDocuments.map { it ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) }.distinctUntilChanged()
+
+    /** One reading of the roster: the documents, the leave defaults and the company's own names. */
+    private data class RosterInput(val rows: PlannedRows?, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
+
+    /**
+     * The company's roster ([rosterDocuments]; iOS `UserStore`), each person read by `parseUserDocument` with the
+     * organisation's leave defaults ([leaveDefaults]) and named as this company names them ([memberNames],
+     * `applyMemberNames`), so every page, list and notice shows that name. When the defaults change the roster is read
+     * again, as iOS reads its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People
+     * documents that arrived but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount`
+     * is every roster document (no placeholder rule for people).
+     */
+    val users: Flow<Live> = combine(rosterDocuments, leaveDefaults, memberNames) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
         .readLiveOf(
-            rowsOf = { it.first },
+            rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
             refuseUnread = true,
             rowCount = { it.size },
-            parse = { (rows, defaults) -> engine.parseUsers(rows.documents, defaults, zone) },
+            parse = { input ->
+                val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
+                if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+            },
         ) { rows, items ->
             Live.Rows(items, rows.fromCache, rows.failedSources)
         }
@@ -258,21 +358,30 @@ class OrganizationData(
     private suspend fun buildViewer(roster: List<JsonObject>, operatives: List<JsonObject>, config: JsonObject?): ReadViewer? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null
         val permissions = engine.effectivePermissions(session.userDocument) ?: return null
-        // Every id the person goes by, the same-email users documents included (`personIdSet` over the roster).
-        val ids = engine.personIdSet(session.user, JsonArray(roster)) ?: return null
-        val email = session.user.text("email")?.trim()?.ifEmpty { null }
-        val account = JsonObject(mapOf(
+        // `parseUserDocument` has no same-email list, so the stored one is passed beside it.
+        val person = JsonObject(session.user + mapOf(
             "id" to JsonPrimitive(session.uid),
-            "email" to (email?.let(::JsonPrimitive) ?: JsonNull),
-            "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
-            // `parseUserDocument` has no same-email list (iOS and web build one in app code); `personIdSet` above is
-            // the rulebook's answer for the same people, so its ids are the aliases.
-            "aliasIds" to JsonArray(ids.map(::JsonPrimitive)),
+            "sameEmailUserIds" to (session.userDocument["sameEmailUserIds"] as? JsonArray ?: JsonArray(emptyList())),
         ))
+        // Every id the person goes by, any users document on their email included (`personIdSet` over the roster).
+        val ids = engine.personIdSet(person, JsonArray(roster)) ?: return null
+        // The ids their own users document stores and no others (`personIdSet` with no roster): their own, the logins
+        // they had before (`formerUserIds`) and the second logins linked to them (`sameEmailUserIds`).
+        val storedIds = engine.personIdSet(person, JsonArray(emptyList())) ?: return null
+        val email = session.user.text("email")?.trim()?.ifEmpty { null }
         val rows = JsonArray(operatives.map { row ->
             JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
         })
-        val own = engine.bookingIdsForAccount(account, rows) ?: return null
+        suspend fun bookingIds(aliasIds: List<String>) = engine.bookingIdsForAccount(JsonObject(mapOf(
+            "id" to JsonPrimitive(session.uid),
+            "email" to (email?.let(::JsonPrimitive) ?: JsonNull),
+            "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
+            "aliasIds" to JsonArray(aliasIds.map(::JsonPrimitive)),
+        )), rows)
+        // The reads: the stored ids and the Operatives rows on their email. A second users document that is not linked is
+        // left out, as web leaves it out (`ownBookingIdsFor`): the rules refuse it (known issue #722, P721).
+        val own = bookingIds(storedIds) ?: return null
+        val all = bookingIds(ids) ?: return null
         val viewer = JsonObject(mapOf(
             "role" to role,
             "toggles" to JsonObject(mapOf(
@@ -290,6 +399,7 @@ class OrganizationData(
             email = email,
             enforcedReads = engine.securitySwitchOn(config, org, "enforcedReads") ?: return null,
             operativeOwnLeave = engine.operativeOwnLeaveEnabled(config, org) ?: return null,
+            allOwnBookingIds = all,
         )
     }
 
@@ -448,12 +558,12 @@ class OrganizationData(
 
     /** Each slice keeps its jobs when the reader makes nothing of a snapshot (iOS ProjectStore.swift:552, :685-691). */
     val jobs: Flow<Live?> = combine(
-        jobPlan.rows({ it.collection == "projects" }, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "projects", zone) },
-        jobPlan.rows({ it.collection == "smallWorks" }, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "smallWorks", zone) },
+        jobPlan.rows({ it.collection == "projects" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "projects", zone) },
+        jobPlan.rows({ it.collection == "smallWorks" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "smallWorks", zone) },
     ) { a, b ->
         when {
             a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
-            a is Live.Rows && b is Live.Rows -> Live.Rows(a.items + b.items, a.fromCache || b.fromCache, a.failedSources + b.failedSources)
+            a is Live.Rows && b is Live.Rows -> Live.Rows(a.items + b.items, a.fromCache || b.fromCache, a.failedSources + b.failedSources, a.stored + b.stored)
             else -> null
         }
     }.distinctUntilChanged().shareIn(scope, sharing, 1)

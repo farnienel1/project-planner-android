@@ -18,6 +18,13 @@ import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.rulebook.MyProfileSummary
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /** My Profile's "Your figures" card (A18, iOS `MyProfileFiguresCard`) for fixed rulebook answers. */
 @RunWith(AndroidJUnit4::class)
@@ -45,7 +52,7 @@ class MyProfileFiguresCardTest {
         lineManagerLabel = if (managers.isEmpty()) "No line manager" else "Mark Jones", lineManagers = managers,
     )
 
-    private fun ready(s: MyProfileSummary = summary()) = MyProfileFiguresState.Ready(s, hoursText = "12", fromCache = false)
+    private fun ready(s: MyProfileSummary = summary()) = MyProfileFiguresState.Ready(s, hoursText = "12", fromCache = false, leave = MyProfileFiguresState.LeaveWords("23 days", "1 day", "2.5"))
 
     @Test fun theRulebookAnswerIsLaidOutRowByRow() {
         rule.setContent { MyProfileFiguresCard(ready(), onFigure = {}, onRetry = {}) }
@@ -121,5 +128,18 @@ class MyProfileFiguresCardTest {
         rule.setContent { MyProfileContent(AccountLoad.Ready(profile), onBack = {}, figures = ready()) }
         rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("myProfileFigures.card"))
         rule.onNodeWithTag("myProfileFigures.card").assertExists()
+    }
+
+    @Test fun everyRowStaysUsableUnderEachCondition() {
+        val opened = mutableListOf<FigureDestination>()
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.verticalScroll(rememberScrollState())) { MyProfileFiguresCard(ready(), onFigure = { opened += it }, onRetry = {}) }
+        }) {
+            for (row in listOf("leave", "hours", "tasks", "qualifications")) {
+                rule.onNodeWithTag("myProfileFigures.$row").assertUsable().performClick()
+                rule.assertTextsNotCut("myProfileFigures.$row")
+            }
+        }
+        assertEquals(PhoneCondition.entries.size * 4, opened.size)
     }
 }

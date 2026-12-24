@@ -7,6 +7,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.data.offline.QueuedLeave
+import us.projectplanner.android.data.offline.QueuedLeaveAnswer
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
@@ -83,6 +85,8 @@ class OwnLeaveChanger(
      * alert ([LateRefusals.refused], as booking writes; iOS `SDKPendingWrites.lateRefusalNotification`).
      */
     private val lateRefused: () -> Unit = {},
+    /** This phone's queue, so a request made without a signal can be taken back before it is sent (known issue #382). */
+    private val queued: QueuedLeave = QueuedLeave.None,
 ) {
     /**
      * Asks to cancel [record] (the person's own leave, as `parseHolidayDocument` read it): iOS
@@ -138,10 +142,20 @@ class OwnLeaveChanger(
      * delete of `holidayBookings/{id}` (not tombstoned: `TOMBSTONED_BOOKING_COLLECTIONS`), no notice. Allowed offline
      * as the rulebook says (`offlineAvailability('annual_leave.remove_own')`): Firestore holds it and the answer is
      * `Saved(pendingSync = true)` until the server confirms it; a late refusal raises the app's "Change not saved".
+     *
+     * A request made without a signal and still in this phone's queue is taken out of it unsent ([QueuedLeave.takeBack]):
+     * nothing is written, and it is removed. If a pass had started to send it and the server cannot be asked whether it
+     * arrived, nothing changes and the removal has failed (`ownLeaveRemoveOutcomeText('failed')`), never "removed" while
+     * the request may be with the approver.
      */
     suspend fun removeOwn(basis: LeaveRequestBasis, record: JsonObject): LeaveChangeResult {
         blocked(OwnLeaveChangeAction.REMOVE_OWN)?.let { return it }
         val path = path(basis, record) ?: return LeaveChangeResult.RulesUnavailable
+        when (queued.takeBack(basis.organizationId.trim(), basis.uid, path.substringAfterLast('/'), path)) {
+            QueuedLeaveAnswer.TAKEN_BACK -> return LeaveChangeResult.Saved(pendingSync = false)
+            QueuedLeaveAnswer.CANNOT_TELL -> return LeaveChangeResult.Failed(NOT_KNOWN)
+            QueuedLeaveAnswer.NOT_QUEUED, QueuedLeaveAnswer.STORED -> Unit
+        }
         val result = try {
             writer.batch(
                 ops = listOf(BatchWrite.DeleteDocument(path)),
@@ -268,6 +282,9 @@ class OwnLeaveChanger(
 
     companion object {
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
+
+        /** For the log: the person reads the rulebook's `failed` words ([removeOutcomeText]). */
+        private const val NOT_KNOWN = "the queued request may already be stored"
 
         /** Token texts the writer swaps for Timestamps (`FirestoreValues` tokens), one per field. */
         private const val TIMESTAMP_TOKEN = "__ANDROID_LEAVE_CHANGE_TIMESTAMP__:"

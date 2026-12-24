@@ -179,9 +179,9 @@ interface MaterialLineEditing {
  *   opened copy, so only the person's own changes are sent), a partial update with the write metadata, `editedBy` /
  *   `editedByUserId` and the server time as `editedAt`.
  * - **Delete**: one delete in a transaction holding only it (iOS `DocumentReference.delete()`).
- * - Not here, Swift only in iOS: who may edit or delete a line in operative mode (`materialCanBeManagedByCurrentUser`,
- *   P340), the "Material added" notice to the job's managers (P341), adding a custom line to the catalogue and the
- *   duplicate warning (P342, P68), and the legacy owner claim before an edit (known issue #240).
+ * - **Notice** ([MaterialNotices]): the job's managers are told of a new line once the server has it, never of an edit.
+ * - Not here (known issue #240): who may edit or delete a line in operative mode (P340), adding a custom line to the
+ *   catalogue and the duplicate warning (P342, P68), and the legacy owner claim before an edit.
  *
  * @param online the phone's connection ([us.projectplanner.android.data.offline.Connectivity.isOnline]).
  */
@@ -190,6 +190,7 @@ class MaterialLineEditor(
     private val writer: FirestoreWriter,
     private val reader: DocumentReader,
     private val online: StateFlow<Boolean>,
+    private val notices: MaterialNotices = MaterialNotices.None,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : MaterialLineEditing {
     override val connection: StateFlow<Boolean> get() = online
@@ -213,21 +214,24 @@ class MaterialLineEditor(
         val write = RulebookWrite.fromAnswer(engine.materialLineWriteFields(null, fields)) ?: return MaterialLineSave.RulesUnavailable
         val (set, tokens) = timestamps(write.set) ?: return MaterialLineSave.RulesUnavailable
         val late = LateServerAnswer()
-        return outcome(
-            writer.create(
-                path = path(session, id),
-                fields = set,
-                uid = session.uid,
-                trigger = SyncWriteTrigger.USER_ACTION,
-                withMetadata = true,
-                serverTimeFields = listOf(ADDED_AT),
-                tokens = tokens,
-                // iOS awaits `setData`: the server's answer, for at most 15 s, then the late answer (known issue #128).
-                wait = null,
-                onSettledAfterTimeout = late.onSettled,
-            ),
-            late, isCreate = true,
+        val tell = { notices.added(session, jobId, input.name, adder) }
+        val result = writer.create(
+            path = path(session, id),
+            fields = set,
+            uid = session.uid,
+            trigger = SyncWriteTrigger.USER_ACTION,
+            withMetadata = true,
+            serverTimeFields = listOf(ADDED_AT),
+            tokens = tokens,
+            // iOS awaits `setData`: the server's answer, for at most 15 s, then the late answer (known issue #128).
+            wait = null,
+            onSettledAfterTimeout = { error ->
+                late.onSettled(error)
+                if (error == null) tell()
+            },
         )
+        if (result == WriteResult.Saved) tell()
+        return outcome(result, late, isCreate = true)
     }
 
     /** Edit material (iOS `saveMaterialItem(_:organizationId:opened:)` for a stored line). */
