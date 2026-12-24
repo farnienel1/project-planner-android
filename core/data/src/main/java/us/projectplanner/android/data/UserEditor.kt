@@ -113,7 +113,7 @@ data class UserEdit(
     val pay: EditPayChange? = null,
     /** This company's name for the person, where `canWriteMemberName` lets the viewer change it. */
     val name: NameEdit? = null,
-    /** The mobile number as typed, when it changed ("" takes it off); only where `editUserAccess(...).canEdit`. */
+    /** The mobile number as typed, when it changed ("" takes it off); only where [EditUserState.Ready.canChangeMobile]. */
     val mobile: String? = null,
     /**
      * The page's own Save, not Deactivate or Reactivate: a self-employed person with no rate is refused whatever else
