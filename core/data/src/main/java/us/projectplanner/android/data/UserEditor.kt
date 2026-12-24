@@ -124,6 +124,14 @@ data class UserEdit(
             trade != null || leave != null || retryRow || pay != null || name != null || loaded.repairLevel != null
 }
 
+/**
+ * The company the account of [stored], a row of the company's roster, names. The signed-in person's row in a second
+ * company is the session's copy (`organizationSessionUser`): its `organizationId` is the open company, and their own is
+ * in `homeOrganizationId` (null: the account names none). Nobody else's row has that key. Web `prepareSaveUser` reads
+ * the same field first.
+ */
+internal fun homeOrganizationOf(stored: JsonObject): JsonElement? = stored["homeOrganizationId"] ?: stored["organizationId"]
+
 /** Edit user's view of [UserEditor], so its controller is tested with a fake. */
 interface UserEditing {
     val connection: StateFlow<Boolean>
@@ -368,7 +376,8 @@ class UserEditor(
         val members = loaded.members
         val storedId = loaded.stored.text("id").orEmpty()
         val planId = membersKeyId(storedId, sameEmailIds(loaded.person), members)
-        val person = if (planId == storedId) loaded.stored else JsonObject(loaded.stored + ("id" to JsonPrimitive(planId)))
+        val own = homeOrganizationOf(loaded.stored)?.let { JsonObject(loaded.stored + ("organizationId" to it)) } ?: loaded.stored
+        val person = if (planId == storedId) own else JsonObject(own + ("id" to JsonPrimitive(planId)))
         val roster = loaded.storedRoster.map(::rosterRow).toMutableList()
         for (alias in listOf(storedId) + sameEmailIds(loaded.person)) {
             if (alias.equals(planId, ignoreCase = true) || roster.any { it.text("id").equals(alias, ignoreCase = true) }) continue
@@ -456,7 +465,7 @@ class UserEditor(
         next.putAll(leave)
         if (edit.lineManagers != null) {
             val record = lineManagerRecord ?: return null
-            val target = engine.orgLineManagerEditTarget(session.organizationId, loaded.stored["organizationId"]) ?: return null
+            val target = engine.orgLineManagerEditTarget(session.organizationId, homeOrganizationOf(loaded.stored)) ?: return null
             when (target.value) {
                 TARGET_USERS -> LINE_MANAGER_FIELDS.forEach { key -> next[key] = record[key] ?: JsonNull }
                 TARGET_RECORD -> {
@@ -486,7 +495,7 @@ class UserEditor(
             if (!write.isEmpty) {
                 // 1.174.0 §11: what is on the account is the person's own company's to change (web `prepareSaveUser`).
                 val refusal = engine.homeCompanyEditRefusal(
-                    session.organizationId, loaded.stored["organizationId"], write.set.keys + write.remove, edit.name?.firstName ?: loaded.person.text("firstName"),
+                    session.organizationId, homeOrganizationOf(loaded.stored), write.set.keys + write.remove, edit.name?.firstName ?: loaded.person.text("firstName"),
                 ) ?: return null
                 refusal.value?.let { return ProfileOps.Refused(it) }
                 ops.add(0, BatchWrite.UpdateDocument("$USERS/$id", write, withMetadata = true, tokens = pay?.tokens.orEmpty()))
@@ -497,15 +506,7 @@ class UserEditor(
 
     /** `userActiveWrites`, then the jobs a deactivated person stops managing. */
     private suspend fun activeWrites(session: Session, loaded: EditUserState.Ready, active: Boolean, partly: Boolean): UserEditSave {
-        val person = JsonObject(mapOf(
-            "id" to (loaded.stored["id"] ?: JsonNull),
-            "email" to (loaded.stored["email"] ?: JsonNull),
-            "organizationId" to (loaded.stored["organizationId"] ?: JsonNull),
-        ))
-        val roster = loaded.storedRoster.map { row ->
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
-        }
-        val writes = engine.userActiveWrites(session.organizationId, person, active, roster) ?: return failedRules(partly)
+        val writes = engine.userActiveWrites(session.organizationId, rosterRow(loaded.stored), active, loaded.storedRoster.map(::rosterRow)) ?: return failedRules(partly)
         val profiles = writes.filter { it.kind == USER_PROFILE }
             .map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.fields), withMetadata = false, serverTimeFields = listOf(UPDATED_AT)) }
         // Web `setUserActive`: memberships are admin writes (`editUserAccess(...).sections.adminMembershipWrite`, 1.128.0
@@ -630,8 +631,9 @@ class UserEditor(
         internal fun sameEmailIds(person: JsonObject): List<String> =
             (person["sameEmailUserIds"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.ifEmpty { null } }
 
+        /** A person as `userActiveWrites` and `accountTypeChangeWrites` take them: `organizationId` is their account's own company. */
         private fun rosterRow(row: JsonObject) =
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (homeOrganizationOf(row) ?: JsonNull)))
 
         /**
          * The trade as `userProfileWriteFields` takes it: what was typed without the spaces around it, null when cleared

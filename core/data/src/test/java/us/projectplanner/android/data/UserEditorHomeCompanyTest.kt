@@ -20,6 +20,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserSections
@@ -47,6 +48,13 @@ class UserEditorHomeCompanyTest {
     /** What `homeCompanyEditRefusal` was asked, in order. */
     private val asked = mutableListOf<JsonObject>()
 
+    /** The person's own company as each other rule was given it, by the rule's name. */
+    private val homeGiven = mutableMapOf<String, JsonElement?>()
+
+    /** As the rulebook's builders: `users/U1` only in the person's own company, their membership here always. */
+    private fun accountOrMembership(home: JsonElement?, account: String, membership: String) =
+        if (home == JsonPrimitive("org1")) account else membership
+
     private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
         "homeCompanyEditRefusal" to { a ->
             asked += a[0].jsonObject
@@ -67,14 +75,41 @@ class UserEditorHomeCompanyTest {
         "memberNameValidationError" to { _ -> JsonNull },
         "memberNameEditPlan" to { a ->
             val input = a[0].jsonObject
+            homeGiven["memberNameEditPlan"] = input["homeOrganizationId"]
             JsonObject(mapOf("writeEntry" to JsonPrimitive(true), "writeAccount" to JsonPrimitive(input["homeOrganizationId"] == input["organizationId"])))
         },
         "memberNameWriteFields" to { a -> JsonObject(a[0].jsonObject.filterKeys { it == "firstName" || it == "surname" }) },
         "memberNamePath" to { _ -> JsonPrimitive("organizations/org1/memberNames/U1") },
-        // Each of these would be written if the save were not refused first.
-        "accountTypeChangeWrites" to { _ -> json("""{"ok":true,"role":"operative","writes":[{"path":"users/U1","kind":"userProfile","fields":{"role":"operative"}}],"note":null}""") },
+        "lineManagerChanged" to { _ -> JsonPrimitive(true) },
+        "memberLineManagerWriteFields" to { _ -> json("""{"assignedManagerUserIds":["m2"],"assignedManagerUserId":"m2","hasNoLineManager":false}""") },
+        "memberLineManagerPath" to { _ -> JsonPrimitive("organizations/org1/memberLineManagers/U1") },
+        "orgLineManagerEditTarget" to { a ->
+            val input = a[0].jsonObject
+            homeGiven["orgLineManagerEditTarget"] = input["homeOrganizationId"]
+            JsonPrimitive(if (input["homeOrganizationId"] == input["organizationId"]) "users" else "record")
+        },
+        "accountTypeChangeWrites" to { a ->
+            val home = a[0].jsonObject.getValue("person").jsonObject["organizationId"]
+            homeGiven["accountTypeChangeWrites"] = home
+            val write = accountOrMembership(
+                home,
+                """{"path":"users/U1","kind":"userProfile","fields":{"role":"operative"}}""",
+                """{"path":"users/U1/orgMemberships/org1","kind":"membership","role":"operative","permissions":{"operativeMode":true}}""",
+            )
+            json("""{"ok":true,"role":"operative","writes":[$write],"note":null}""")
+        },
         "lineManagerChangeBlock" to { _ -> json("""{"blocked":false,"reports":[],"message":null}""") },
-        "userActiveWrites" to { a -> json("""{"w":[{"path":"users/U1","kind":"userProfile","fields":{"isActive":${a[0].jsonObject["isActive"]}}}]}""")["w"]!! },
+        "userActiveWrites" to { a ->
+            val home = a[0].jsonObject.getValue("person").jsonObject["organizationId"]
+            homeGiven["userActiveWrites"] = home
+            homeGiven["userActiveWrites roster"] = a[0].jsonObject.getValue("roster").jsonArray.single().jsonObject["organizationId"]
+            val write = accountOrMembership(
+                home,
+                """{"path":"users/U1","kind":"userProfile","fields":{"isActive":false}}""",
+                """{"path":"users/U1/orgMemberships/org1","kind":"membership","fields":{"accountActive":false}}""",
+            )
+            Json.parseToJsonElement("[$write]")
+        },
         "changeRemovesJobManager" to { _ -> JsonPrimitive(false) },
     )
 
@@ -82,6 +117,8 @@ class UserEditorHomeCompanyTest {
     private val home = json("""{"id":"U1","firstName":"Sam","surname":"Lee","isActive":true,"role":"operative","organizationId":"org1",$leaveYear}""")
     private val away = JsonObject(home + ("organizationId" to JsonPrimitive("org2")))
     private val noCompany = JsonObject(home - "organizationId")
+    /** The signed-in person's own row in a second company (`organizationSessionUser`): the open company, their own beside it. */
+    private val sessionCopy = JsonObject(home + ("homeOrganizationId" to JsonPrimitive("org2")))
     private val admin = json("""{"id":"a1","role":"admin"}""")
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", admin, admin)
 
@@ -116,7 +153,7 @@ class UserEditorHomeCompanyTest {
     )
 
     @Test fun aSettingOfAnotherCompanysPersonIsRefusedInTheRulebooksWords() = runTest {
-        for ((edit, fields) in settings(away)) {
+        for ((edit, fields) in settings(away) + settings(sessionCopy)) {
             assertEquals("$fields", refused, save(edit))
             val input = asked.last()
             assertEquals(JsonPrimitive("org1"), input["organizationId"])
@@ -145,6 +182,57 @@ class UserEditorHomeCompanyTest {
         assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(away), name = NameEdit("Samira", "Lee"))))
         assertEquals(listOf("organizations/org1/memberNames/U1"), sink.written.map { it.first })
         assertTrue("nothing of the account changes, so there is nothing to ask", asked.isEmpty())
+    }
+
+    /** Every rule is given the company their account names, so nothing of the account is written from the second company. */
+    @Test fun theSignedInPersonInASecondCompanyIsNeverTakenToBeAtHomeThere() = runTest {
+        val edits = listOf(
+            UserEdit(loaded(sessionCopy), name = NameEdit("Samira", "Lee")),
+            UserEdit(loaded(sessionCopy), lineManagers = LineManagerPick(listOf("m2"), none = false)),
+            UserEdit(loaded(sessionCopy), active = false),
+            UserEdit(loaded(sessionCopy, repairLevel = "operative")),
+        )
+        for (edit in edits) assertEquals(UserEditSave.Saved(), save(edit))
+        val rules = listOf("memberNameEditPlan", "orgLineManagerEditTarget", "userActiveWrites", "userActiveWrites roster", "accountTypeChangeWrites")
+        assertEquals(rules.associateWith { JsonPrimitive("org2") }, homeGiven)
+        assertEquals(
+            listOf("organizations/org1/memberNames/U1", "organizations/org1/memberLineManagers/U1", "users/U1/orgMemberships/org1", "users/U1/orgMemberships/org1"),
+            sink.written.map { it.first },
+        )
+    }
+
+    /** An account that names no company: the copy says so with a null, and the open company is never taken for it. */
+    @Test fun aCopyWhoseAccountNamesNoCompanyHasNoHome() {
+        assertEquals(JsonNull, homeOrganizationOf(JsonObject(home + ("homeOrganizationId" to JsonNull))))
+        assertEquals(JsonPrimitive("org1"), homeOrganizationOf(home))
+        assertEquals(null, homeOrganizationOf(noCompany))
+    }
+
+    // MARK: - The order in the person's own company
+
+    @Test fun aHalfSavedUserTypeIsFinishedFirstThenTheProfile() = runTest {
+        val edit = UserEdit(loaded(home, repairLevel = "operative"), toggles = mapOf("materials" to true))
+        assertEquals(UserEditSave.Saved(), save(edit))
+        val (type, profile) = sink.written.also { assertEquals(2, it.size) }
+        assertEquals("users/U1", type.first)
+        assertEquals("operative", type.second["role"])
+        assertTrue("the toggle is not in the first", "materials" !in type.second)
+        assertEquals("users/U1", profile.first)
+        assertEquals(true, profile.second["materials"])
+        assertTrue("role" !in profile.second)
+    }
+
+    @Test fun aUserTypeThatIsRefusedSendsNoProfile() = runTest {
+        val edit = UserEdit(loaded(home, repairLevel = "operative"), toggles = mapOf("materials" to true))
+        // Refused by the rulebook: nothing is sent at all.
+        val no = "accountTypeChangeWrites" to { _: JsonArray -> json("""{"ok":false,"reason":"super_admin","message":"NOT THEM"}""") }
+        assertEquals(UserEditSave.Refused("NOT THEM"), save(edit, answers + no))
+        assertEquals(emptyList<Any>(), sink.written)
+        // Refused by the server: the type batch was sent, the profile never is.
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val out = save(edit)
+        assertTrue("$out", out is UserEditSave.Failed && !out.partly)
+        assertEquals("operative", sink.written.single().second["role"])
     }
 
     @Test fun inTheirOwnCompanyAndWithNoCompanyOnTheAccountTheSaveGoesOn() = runTest {
