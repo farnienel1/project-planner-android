@@ -147,9 +147,10 @@ fun JobMaterialsScreen(
 /**
  * The page for one state, with no live data (tests). [onSend] opens the selected day's Send list (iOS
  * `AdminManagerMaterialsView` paper plane: staff outside operative mode, greyed out on a day with no lines), and
- * "Draft ready to send" the one of [JobMaterialsUi.draftDay]. [onAdd] is iOS's "Add" on the day's header (both panels) and "Add material" on an
- * empty day (staff outside operative mode); [onEdit] a line's card and [onDelete] its long-press Delete, on the lines
- * this person may change ([MaterialLineUi.mayManage]: in operative mode only their own). Null leaves each out (tests).
+ * "Draft ready to send" the one of [JobMaterialsUi.draftDay]. [onAdd] is iOS's "Add" on the day's header (both
+ * panels) and "Add material" on an empty day (staff outside operative mode); [onEdit] a line's card and [onDelete] its
+ * long-press Delete, on the lines this person may change ([MaterialLineUi.mayManage]: in operative mode only their own).
+ * Null leaves each out (tests).
  */
 @Composable
 internal fun JobMaterialsContent(
