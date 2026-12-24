@@ -36,6 +36,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.ClaimReportRow
 import us.projectplanner.android.data.ClaimRow
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
@@ -51,8 +52,11 @@ import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetReview
 import us.projectplanner.android.data.SheetReviewer
 import us.projectplanner.android.data.SheetRow
+import us.projectplanner.android.data.TimesheetClaim
+import us.projectplanner.android.data.TimesheetClaims
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
+import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -155,7 +159,7 @@ class PayContentTest {
 
     @Test fun payDetailsThatCannotBeReadAreSaidOnThePayPages() {
         var page by mutableStateOf(0)
-        val none = PayRanges("Pat Paye", visible = true, paye = false, current = null, past = emptyList(), notSetMessage = "", todayKey = "2026-12-08")
+        val none = PayRanges("Pat Paye", visible = true, paye = false, current = null, past = emptyList(), notSetMessage = "", words = pagesCopy, todayKey = "2026-12-08")
         rule.setContent {
             when (page) {
                 0 -> PayRangesContent(PageState.Ready(none.copy(payFailed = PayFailed.OWN)), "overtime", onBack = {}, onRange = { _, _ -> }, onPast = {}, onCustom = {})
@@ -326,7 +330,7 @@ class PayContentTest {
         rule.onNodeWithText("Expenses — review required".uppercase()).assertIsDisplayed()
         rule.onNodeWithText("5 Dec 2026 · J-1 · 1 piece of evidence").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.expenses.e1.approve").performClick()
-        // No amount to change was given with these rows, so there is no ⚙ (iOS `canEdit`).
+        // These rows were given no amount (pay hidden from the reviewer), so there is no ⚙ (known issue #797).
         rule.onNodeWithTag("pay.review.expenses.e1.edit").assertDoesNotExist()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
         rule.onNodeWithText("Agreed with: Mia · 4 Dec 2026 · J-2").assertIsDisplayed()
@@ -369,17 +373,19 @@ class PayContentTest {
         rule.onNodeWithText("Total £120.00").assertIsDisplayed()
     }
 
+    private fun claimWords() = ClaimWords(
+        "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
+        "Saving changes sends it back to Needs review.", "They are not notified.", "Job number", "Evidence", "Photos and PDFs.",
+        "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted", "No evidence", "Up to 20.",
+        "Not drawn", "Unreadable", emptyMap(),
+    )
+
     @Test fun offlineClaimActionsAreGreyedOutWithTheRulebooksMessage() {
         val claims = PayeClaims(
             "Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review", editable = true)),
             "£120.00", "26 Nov – 25 Dec", writable = true, reportReady = true, currency = "GBP",
         )
-        val words = ClaimWords(
-            "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
-            "Saving changes sends it back to Needs review.", "They are not notified.", "Job number", "Evidence", "Photos and PDFs.",
-            "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted", "No evidence", "Up to 20.",
-            "Not drawn", "Unreadable", emptyMap(),
-        )
+        val words = claimWords()
         val offline = "Connect to the internet to change this"
         val ui = ClaimsUi(blocked = listOf(PayeClaimActions.SAVE, PayeClaimActions.REVIEW, PayeClaimActions.REPORT).associateWith { offline })
         rule.setContent { PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}, words = PageState.Ready(words), ui = ui) }
@@ -390,13 +396,152 @@ class PayContentTest {
         rule.onNodeWithText(offline).assertIsDisplayed()
     }
 
-    private val payeRanges = PayRanges(
+    /** `PAYE_PAGES_COPY` as the rulebook has it. */
+    private val pagesCopy get() = PayePagesCopy(
+        "Current PAYE payrun", "Past PAYE payruns", "Custom date range", "No past PAYE payruns yet.", "Start", "End", "Saved overtime reports",
+        "Saved reports for this range", "Saved reports could not be loaded.", "saving…", "Waiting for approval",
+    )
+
+    private val payeRanges get() = PayRanges(
         "Pat Paye", visible = true, paye = true,
         current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
-        past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidDay = "25 Nov")),
+        past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidText = "Paid 25 Nov")),
         notSetMessage = "Ask an admin to set the PAYE payday",
+        words = pagesCopy,
         todayKey = "2026-12-08",
     )
+
+    /** Their own price work or expenses: a fourth tile opens the current payrun with the form; greyed, with why, while no payday is set. */
+    @Test fun theirOwnClaimsHaveAnAddTile() {
+        val opened = mutableListOf<String>()
+        val own = payeRanges.copy(mine = true, addLabels = mapOf("priceWork" to "Add Price Work", "expense" to "Add Expense"))
+        var ranges by mutableStateOf(own)
+        var kind by mutableStateOf("priceWork")
+        rule.setContent { PayRangesContent(PageState.Ready(ranges), kind, onBack = {}, onRange = { _, _ -> }, onAdd = { s, e -> opened += "$s..$e" }) }
+        rule.onNodeWithText("Add Price Work").assertIsDisplayed()
+        rule.onNodeWithTag("payeClaims.range.add").performClick()
+        assertEquals(listOf("2026-11-26..2026-12-25"), opened)
+        kind = "expense"
+        ranges = own.copy(current = null)
+        rule.onNodeWithText("Add Expense").assertIsDisplayed()
+        rule.onNodeWithTag("payeClaims.range.add").performClick()
+        assertEquals("nothing to add to without a payday", 1, opened.size)
+        rule.onNodeWithTag("pay.ranges.page").performScrollToNode(hasTestTag("pay.ranges.add.noPayday"))
+        rule.onNodeWithTag("pay.ranges.add.noPayday").assertIsDisplayed()
+        // Not on overtime, nor on somebody else's page.
+        kind = "overtime"
+        rule.onNodeWithTag("payeClaims.range.add").assertDoesNotExist()
+        kind = "expense"
+        ranges = own.copy(mine = false)
+        rule.onNodeWithTag("payeClaims.range.add").assertDoesNotExist()
+    }
+
+    private val timesheetClaims = TimesheetClaims(
+        listOf(
+            TimesheetClaim(
+                "s1|e1", "Extra wall", "£200.00", "16 Nov – 18 Nov", "J-1", "Mia Manager", "approved", "1 piece of evidence", "Second fix, block B",
+                listOf(JsonObject(mapOf("name" to JsonPrimitive("Plant room"), "path" to JsonPrimitive("a/b.pdf"), "kind" to JsonPrimitive("personalSiteAudit")))),
+            ),
+            TimesheetClaim("s1|e2", "Skirting", "£10.00", "16 Nov", "—", "", "pending", "", "", receiptOnlyNoted = true),
+        ),
+        "£210.00",
+    )
+
+    /** A self-employed person's price work: the entries on their timesheets, read only, with the files they attached. */
+    @Test fun aSelfEmployedPersonsClaimsAreTheirTimesheetEntries() {
+        val opened = mutableListOf<String>()
+        val claims = PayeClaims("Sam Self", true, false, emptyList(), null, "1 Nov – 30 Nov", timesheets = timesheetClaims)
+        var shown by mutableStateOf(claims)
+        rule.setContent {
+            PayeClaimsContent(PageState.Ready(shown), "priceWork", onBack = {}, words = PageState.Ready(claimWords()), actions = ClaimActions(onViewFile = { opened += it.ref }))
+        }
+        rule.onNodeWithTag("pay.claims.selfEmployed").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.timesheets.0.line", useUnmergedTree = true)
+            .assertTextEquals("16 Nov – 18 Nov · J-1 · Agreed by Mia Manager · Timesheet: approved · 1 piece of evidence")
+        rule.onNodeWithTag("pay.claims.timesheets.0.figure", useUnmergedTree = true).assertTextEquals("£200.00")
+        rule.onNodeWithTag("pay.claims.timesheets.0.evidence.0").assertTextContains("Plant room", substring = true).performClick()
+        assertEquals(listOf("a/b.pdf"), opened)
+        rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.timesheets.1.receipt"))
+        rule.onNodeWithTag("pay.claims.timesheets.1.receipt", useUnmergedTree = true).assertTextEquals("Receipt noted")
+        rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.timesheets.total"))
+        rule.onNodeWithTag("pay.claims.timesheets.total").assertTextContains("£210.00", substring = true)
+        listOf("payeClaims.list.add", "payeClaims.list.generate", "payeClaims.list.approve").forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
+        shown = claims.copy(timesheets = TimesheetClaims(emptyList(), "£0.00"))
+        rule.onNodeWithTag("pay.claims.timesheets.empty").assertIsDisplayed()
+        shown = claims.copy(timesheets = TimesheetClaims(emptyList(), null, failed = true))
+        rule.onNodeWithTag("pay.claims.timesheets.failed").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.timesheets.empty").assertDoesNotExist()
+    }
+
+    /** The timesheet entries, the Add tile and the saved reports under the largest text, dark mode and a small phone. */
+    @Test fun theClaimPagesStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var page by mutableStateOf(0)
+        val claims = PayeClaims("Sam Self", true, false, emptyList(), null, "1 Nov – 30 Nov", timesheets = timesheetClaims)
+        val own = payeRanges.copy(mine = true, addLabels = mapOf("priceWork" to "Add Price Work"))
+        rule.showUnderEachCondition(content = {
+            when (page) {
+                0 -> PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}, words = PageState.Ready(claimWords()))
+                1 -> PayRangesContent(PageState.Ready(own), "priceWork", onBack = {}, onRange = { _, _ -> })
+                else -> PastPayrunsContent(PageState.Ready(own), "priceWork", onBack = {}, onRange = { _, _ -> }, reports = {
+                    claimReportItems(PageState.Ready(savedClaimReports), it, wordsMissing = false, ClaimsUi(), onRetry = {}) {}
+                })
+            }
+        }) { condition ->
+            fun whole(page: String, tag: String) {
+                rule.onNodeWithTag(page).performScrollToNode(hasTestTag(tag))
+                rule.assertTextsNotCut(tag)
+            }
+            page = 0
+            rule.waitForIdle()
+            whole("pay.claims.page", "pay.claims.timesheets.0")
+            whole("pay.claims.page", "pay.claims.timesheets.0.evidence.0")
+            if (condition.dark) rule.onNodeWithTag("pay.claims.timesheets.0.line", useUnmergedTree = true).assertStandsOutInDark()
+            page = 1
+            rule.waitForIdle()
+            whole("pay.ranges.page", "payeClaims.range.add")
+            rule.onNodeWithTag("payeClaims.range.add").assertUsable()
+            page = 2
+            rule.waitForIdle()
+            whole("pay.past.page", "pay.past.reports.r1")
+            rule.onNodeWithTag("pay.past.reports.r1").assertUsable()
+        }
+    }
+
+    private val savedClaimReports = SavedReports(
+        listOf(
+            ClaimReportRow("r1", "26 Oct – 25 Nov · £120.00", 2, "11 Dec 2026, 12:00 by Pat Paye", JsonObject(emptyMap()), null),
+            ClaimReportRow("r2", "26 Sep – 25 Oct · £80.00", 1, "saving…", JsonObject(emptyMap()), null),
+        ),
+    )
+
+    /** "SAVED REPORTS" on Past PAYE payruns: only the report being made says "Making PDF…"; none can be tapped meanwhile. */
+    @Test fun savedClaimReportsShareTheirPdf() {
+        val shared = mutableListOf<String>()
+        var ui by mutableStateOf(ClaimsUi())
+        var saved by mutableStateOf(savedClaimReports)
+        var missing by mutableStateOf(false)
+        rule.setContent {
+            PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "priceWork", onBack = {}, onRange = { _, _ -> }, reports = { copy ->
+                claimReportItems(PageState.Ready(saved), copy, missing, ui, onRetry = { missing = false }) { shared += it.id }
+            })
+        }
+        rule.onNodeWithText("2 item(s) · made 11 Dec 2026, 12:00 by Pat Paye · Share PDF").assertIsDisplayed()
+        rule.onNodeWithText("1 item(s) · made saving… · Share PDF").assertIsDisplayed()
+        rule.onNodeWithTag("pay.past.reports.r1").performClick()
+        assertEquals(listOf("r1"), shared)
+        ui = ClaimsUi(busy = true, sharing = "r1")
+        rule.onNodeWithText("Making PDF…").assertIsDisplayed()
+        rule.onNodeWithText("1 item(s) · made saving… · Share PDF").assertIsDisplayed()
+        rule.onNodeWithTag("pay.past.reports.r2").assertIsNotEnabled()
+        ui = ClaimsUi()
+        missing = true
+        rule.onNodeWithTag("pay.past.reports.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("pay.past.reports.r1").assertDoesNotExist()
+        rule.onNodeWithTag("pay.past.reports.retry").performClick()
+        rule.onNodeWithTag("pay.past.reports.r1").assertIsDisplayed()
+        saved = SavedReports(emptyList(), failed = true)
+        rule.onNodeWithText("Saved reports could not be loaded.").assertIsDisplayed()
+    }
 
     /** G71 / G73: the ranges page has iOS's three tiles; Past PAYE payruns and Custom date range open their own pages. */
     @Test fun theRangesPageHasTheThreeTiles() {
@@ -447,15 +592,15 @@ class PayContentTest {
     /** G73: "SAVED OVERTIME REPORTS" rows share their PDF; a failed read says iOS's "Saved reports could not be loaded." */
     @Test fun savedOvertimeReportsListUnderThePayruns() {
         val shared = mutableListOf<String>()
-        val rows = JsonObject(mapOf("total" to JsonPrimitive("Total overtime: 2.5h"), "generated" to JsonPrimitive("8 Dec 2026, 10:00 by Pat Paye")))
-        var saved by mutableStateOf(SavedReports(listOf(OvertimeReportItem("r1", "26 Oct – 25 Nov", rows))))
+        val rows = JsonObject(mapOf("totalValue" to JsonPrimitive("2.5h")))
+        var saved by mutableStateOf(SavedReports(listOf(OvertimeReportItem("r1", "26 Oct – 25 Nov", rows, "8 Dec 2026, 10:00 by Pat Paye"))))
         rule.setContent {
             PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> }, reports = {
-                overtimeReportItems(PageState.Ready(saved), busy = false, shareFailed = false) { shared += it.toString() }
+                overtimeReportItems(PageState.Ready(saved), it, busy = false, shareFailed = false) { shared += it.toString() }
             })
         }
         rule.onNodeWithText("SAVED OVERTIME REPORTS").assertIsDisplayed()
-        rule.onNodeWithText("Total overtime: 2.5h · 8 Dec 2026, 10:00 by Pat Paye · Share PDF").assertIsDisplayed()
+        rule.onNodeWithText("2.5h overtime · 8 Dec 2026, 10:00 by Pat Paye · Share PDF").assertIsDisplayed()
         rule.onNodeWithTag("pay.past.reports.r1").performClick()
         assertEquals(1, shared.size)
         rule.onNodeWithTag("pay.past.reports.failed").assertDoesNotExist()

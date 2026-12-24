@@ -109,8 +109,10 @@ sealed interface JobScheduleState {
         val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,
         val failedSources: Int,
-        /** The viewer as the read plans take them (`JobAccessViewer`, for `canWriteBooking`); null only in tests. */
+        /** The viewer as the read plans take them (`JobAccessViewer`, for `canWriteBooking`); null while loading or with [viewerUnanswered]. */
         val viewer: JsonObject? = null,
+        /** The rulebook had no answer for the viewer, so nothing can be asked about who may book (not merely loading). */
+        val viewerUnanswered: Boolean = false,
         /** The managers list rows (`canWriteBooking`). */
         val managers: List<JsonObject> = emptyList(),
         /** The organisation document (Edit booking's overtime rate). */
@@ -369,6 +371,7 @@ class JobScheduleData(
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
             viewer = viewer,
+            viewerUnanswered = values[12] is ViewerState.RulesUnavailable,
             managers = managers.items,
             organization = orgData,
             policies = dayKeys.associateWith(::policyOn),

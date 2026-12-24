@@ -101,6 +101,9 @@ object ViewerFiles {
     private val PDF_MAGIC = byteArrayOf(0x25, 0x50, 0x44, 0x46) // "%PDF"
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "heic", "heif", "gif", "webp")
 
+    /** "Some file", which says nothing about its kind: Storage's own answer for a file saved without one. */
+    private const val ANY_TYPE = "application/octet-stream"
+
     /** The extension of [name], lower case ("" when none). */
     fun extension(name: String): String = name.substringAfterLast('.', "").lowercase().takeIf { it.length in 1..5 }.orEmpty()
 
@@ -119,11 +122,13 @@ object ViewerFiles {
     }
 
     /**
-     * The type another app is asked to open or take a file as, when it is neither a PDF nor an image the app can show:
-     * the rulebook's reading of its first bytes, else its name's ending ([ofExtension]), else what the file server said.
+     * The type another app is asked to open or take a file as, whatever kind it is: what its name's ending says
+     * ([ofExtension]), else what the file server said, else the rulebook's reading of its first bytes ([detected]). That
+     * reading is last because it names only the container: `application/zip` for every .docx and .xlsx,
+     * `application/x-ole-storage` for .doc and .xls, which no Word or Excel app answers to.
      */
-    fun otherType(detected: String?, ofExtension: String?, fromServer: String?): String =
-        listOf(detected, ofExtension, fromServer).firstOrNull { !it.isNullOrBlank() } ?: "application/octet-stream"
+    fun otherType(ofExtension: String?, fromServer: String?, detected: String?): String =
+        listOf(ofExtension, fromServer, detected).firstOrNull { !it.isNullOrBlank() && it != ANY_TYPE } ?: ANY_TYPE
 
     /** The extension the temporary file gets once its kind is known, so a shared copy opens in other apps. */
     fun imageExtension(name: String): String = extension(name).takeIf { it in IMAGE_EXTENSIONS } ?: "jpg"
@@ -244,7 +249,7 @@ class FileViewerController(
             return Shown(ViewerPhase.Image(named, ViewerFiles.shareType(fetched.contentType, pdf = false)), named, downloaded)
         }
         val extension = ViewerFiles.extension(fetched.name)
-        val type = ViewerFiles.otherType(fetched.contentType, inspector.typeOf(extension), fetched.serverType)
+        val type = ViewerFiles.otherType(ofExtension = inspector.typeOf(extension), fromServer = fetched.serverType, detected = fetched.contentType)
         val named = rename(downloaded, extension.ifEmpty { inspector.extensionOf(type).orEmpty() })
         return Shown(notShown(ViewerProblem.Unsupported, named, type), named, downloaded)
     }

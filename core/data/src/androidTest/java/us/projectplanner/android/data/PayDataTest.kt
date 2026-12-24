@@ -345,6 +345,17 @@ class PayDataTest {
         assertEquals("£120.00", claims.total)
     }
 
+    /** Ollie is self-employed: his page, and Mia's page of him, list the expense on his timesheet, read only. */
+    @Test fun aSelfEmployedPersonsClaimsComeFromTheirTimesheets() = runTest(timeout = 120.seconds) {
+        for (viewer in listOf("ollie", "mia")) {
+            val claims = ready(data(viewer).claims("ollie", "expense", "2026-11-26", "2026-12-25"))
+            assertEquals(viewer, listOf(true, false, false), listOf(claims.visible, claims.paye, claims.writable))
+            val row = claims.timesheets!!.rows.single()
+            assertEquals(viewer, listOf("Fuel", "£20.00", "2 Dec", "£20.00"), listOf(row.title, row.figure, row.dates, claims.timesheets!!.total))
+        }
+        assertEquals("none on it", emptyList<TimesheetClaim>(), ready(data("ollie").claims("ollie", "priceWork", "2026-11-26", "2026-12-25")).timesheets!!.rows)
+    }
+
     @Test fun payeRangesComeFromThePayday() = runTest(timeout = 120.seconds) {
         val ranges = ready(data("mia").ranges("pat"))
         assertEquals(true, ranges.paye)
@@ -352,7 +363,8 @@ class PayDataTest {
         assertEquals("2026-10-26", ranges.past.first().start)
         // `formatPayePayrunDay`, as iOS `OvertimeScreenSupport.rangeTitle` and "Paid {day}".
         assertEquals("26 Oct – 25 Nov", ranges.past.first().title)
-        assertEquals("25 Nov", ranges.past.first().paidDay)
+        assertEquals("Paid 25 Nov", ranges.past.first().paidText)
+        assertEquals(listOf("Add Price Work", "Custom date range", false), listOf(ranges.addLabels["priceWork"], ranges.words.customRange, ranges.mine))
         // Custom date range opens on the organisation's today.
         assertEquals("2026-12-08", ranges.todayKey)
     }

@@ -201,6 +201,65 @@ class BookingReplayMayDeleteTest {
         assertEquals(JsonPrimitive(true), mayDeletePassed())
     }
 
+    // MARK: - "Not synced": somebody else moved it (known issue #51; iOS `OfflineSyncSummary.stored`)
+
+    private val results = OfflineSyncResultStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+    private val placeEngine = CannedEngine(engine.answers + mapOf(
+        "clashJobPlaceLabel" to { a: JsonArray -> a[0].jsonObject.let { JsonPrimitive("${it["jobNumber"]!!.jsonPrimitive.content} ${it["siteName"]!!.jsonPrimitive.content}") } },
+        "bookingJobLabel" to { _: JsonArray -> JsonPrimitive("Deleted job") },
+        "secondBookingPlaceLabel" to { a: JsonArray -> JsonPrimitive(if (a[0].jsonObject["locationType"] == JsonPrimitive("office")) "Office" else "Site") },
+    ))
+
+    private fun named(id: String, number: String, site: String) = JsonObject(job(id, listOf("u1")) + mapOf("jobNumber" to JsonPrimitive(number), "siteName" to JsonPrimitive(site)))
+
+    /** [stored] deleted offline (its row said "Station Road, J-1"), and [live] on the server when the phone is back. */
+    private suspend fun TestScope.refusedDelete(stored: JsonObject?, live: JsonObject, collection: String = "bookings"): OfflineSyncResultRecord {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(named("J-1", "J-1", "Station Road"), named("J-2", "J-2", "High Street")), emptyList())))
+        sink.docs["organizations/o1/$collection/b1"] = live
+        store.enqueueBookingDelete(deleteEntry(collection = collection, summary = SyncSummaryBooking("2026-11-24", "Station Road, J-1"), stored = stored))
+        val replayer = OutboxReplayer(store, FirestoreWriter(placeEngine, sink, PendingWrites(), waitMillis = 1_000), placeEngine, backgroundScope, context = context, results = results) { 42L }
+        assertEquals(ReplayReport(0, 0, 1), replayer.replay("u1"))
+        return results.records.value.single()
+    }
+
+    @Test fun aBookingMovedToAnotherJobNamesTheNewJob() = runTest {
+        val record = refusedDelete(labour("J-1"), labour("j-2", fp = "fp2"))
+        assertEquals("J-2 High Street", record.live?.place)
+        assertEquals("the person's own row is worded as they saw it", "Station Road, J-1", record.attempted?.place)
+    }
+
+    @Test fun aBookingMovedToAJobThisPhoneDoesNotHaveSaysSoAsTheIphone() = runTest {
+        assertEquals("Deleted job", refusedDelete(labour("J-1"), labour("J-9", fp = "fp2")).live?.place)
+    }
+
+    @Test fun aBookingStillOnItsJobIsNotToldAsMoved() = runTest {
+        val record = refusedDelete(labour("J-1"), labour(" j-1 ", fp = "fp2"))
+        assertEquals(record.attempted?.place, record.live?.place)
+    }
+
+    @Test fun aManagersDayMovedToTheOfficeSaysOffice() = runTest {
+        fun manager(vararg place: Pair<String, String>) = JsonObject(labour() - "projectId" + mapOf("fp" to JsonPrimitive("fp2"), "userId" to JsonPrimitive("u1")) + place.associate { (k, v) -> k to JsonPrimitive(v) })
+        val record = refusedDelete(manager("locationType" to "project", "locationId" to "J-1"), manager("locationType" to "office"), "managerSiteBookings")
+        assertEquals("Office", record.live?.place)
+    }
+
+    /** Queued by an earlier version of the app: what it was on is not known, so the place is left out as before. */
+    @Test fun anOlderEntrySaysNothingAboutThePlace() = runTest {
+        assertNull(refusedDelete(null, labour("J-2", fp = "fp2")).live?.place)
+    }
+
+    /** The replaced booking is named as the iPhone names it ("You tried to replace …"), and where it went. */
+    @Test fun aReplaceNamesTheBookingItWasToReplaceAndItsNewJob() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(named("J-1", "J-1", "Station Road"), named("J-2", "J-2", "High Street")), emptyList())))
+        sink.docs["organizations/o1/bookings/old1"] = labour("J-2", fp = "fp2")
+        store.enqueueBookingReplace(replaceEntry(replaced = listOf(ReplacedBookingPayload("bookings", "old1", "fp1", stored = labour("J-1")))))
+        OutboxReplayer(store, FirestoreWriter(placeEngine, sink, PendingWrites(), waitMillis = 1_000), placeEngine, backgroundScope, context = context, results = results) { 42L }.replay("u1")
+        val record = results.records.value.single()
+        assertEquals("J-1 Station Road", record.replaced.single().place)
+        assertEquals("FULL DAY", record.replaced.single().timeSlot)
+        assertEquals("J-2 High Street", record.live?.place)
+    }
+
     @Test fun aClosedSessionIsForgottenButANewerOneStays() {
         val first = Reads(session(), null)
         val second = Reads(session(), null)

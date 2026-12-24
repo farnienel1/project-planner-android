@@ -2,16 +2,22 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,28 +65,44 @@ class PeopleDataTest {
         "userEmails" to listOf(doc(patMail)),
     )
 
-    /** [failing] collections whose reads fail (a refused or offline read: no documents, one failed source). */
-    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val failing: Set<String> = emptySet()) : PlannedListener {
+    /**
+     * [failing] collections whose reads fail (a refused or offline read: no documents, one failed source); [held] single
+     * documents that answer only once their gate opens.
+     */
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>,
+        private val failing: Set<String> = emptySet(),
+        private val held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
+    ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
             else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
-        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flow {
+            held[path]?.await()
+            emit(PlannedRows(stored[path].orEmpty(), false, 0))
+        }
     }
 
     private suspend fun data(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PeopleData =
         pages(uid, docs, config, failing).first
 
     /** Manage Users' data and Edit user's, on the same roster. */
-    private suspend fun pages(uid: String, docs: Map<String, List<StoredDocument>>, config: JsonObject? = null, failing: Set<String> = emptySet()): Pair<PeopleData, EditUserData> {
+    private suspend fun pages(
+        uid: String,
+        docs: Map<String, List<StoredDocument>>,
+        config: JsonObject? = null,
+        failing: Set<String> = emptySet(),
+        held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
+    ): Pair<PeopleData, EditUserData> {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw)
-        val listener = Listener(docs, failing)
+        val listener = Listener(docs, failing, held)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
         val people = PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
@@ -129,6 +151,25 @@ class PeopleDataTest {
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
         assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
+    }
+
+    /**
+     * Known issue #462: Mia looks after operatives. Max is a manager who works as an operative: web, the iPhone
+     * (`userDeleteRefusal` with `staffAccountRole`) and `firestore.rules` (`manageableOperative`) let her neither edit nor
+     * delete him, on his page or on his row in Manage users. Ollie is only an operative: hers to delete on both.
+     */
+    @Test fun anOperativesManagerDeletesOperativesOnly() = runTest(timeout = 120.seconds) {
+        val max = doc(
+            "max", "organizationId" to "orgA", "role" to "manager", "firstName" to "Max", "surname" to "Mode", "email" to "max@example.test",
+            "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operativeMode" to true),
+        )
+        val (_, edit) = pages("mia", stored() + ("users" to stored().getValue("users") + max))
+        suspend fun ready(id: String) = edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready
+        fun EditUserState.Ready.answers() = Triple(canEdit, canDelete, deleteAllowed)
+        assertEquals(Triple(false, false, false), ready("max").answers())
+        assertEquals(Triple(true, true, true), ready("ollie").answers())
+        // Herself: neither.
+        assertEquals(Triple(false, false, false), ready("mia").answers())
     }
 
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
@@ -203,6 +244,24 @@ class PeopleDataTest {
         val notice = syncNotice("ada", docs)
         assertTrue("got $notice", notice is AccountTypeSyncNotice.Shown)
         assertEquals(listOf("mia"), (notice as AccountTypeSyncNotice.Shown).people.map { it.text("id") })
+    }
+
+    /** Known issue #392: Bea's `members` entry is under her second account, which is asked for on its own and answers later. */
+    @Test fun nobodyIsNamedWhileSomebodyIsStillBeingAskedFor() = runTest(timeout = 120.seconds) {
+        fun bea(id: String, org: String) =
+            doc(id, "organizationId" to org, "role" to "admin", "adminAccess" to true, "firstName" to "Bea", "surname" to "Boss", "email" to "bea@example.test", "passwordSet" to true, "isActive" to true)
+        val docs = withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "gus" to "operative", "bea-old" to "admin")) +
+            mapOf("users" to stored().getValue("users") + bea("bea", "orgA"), "users/bea-old" to listOf(bea("bea-old", "orgB")))
+        val gate = CompletableDeferred<Unit>()
+        val people = pages("ada", docs, held = mapOf("users/bea-old" to gate)).first.people
+        people.first { it is PeopleState.Ready && "bea" in it.ids("admins") }
+        val named = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(3_000) { people.first { it is PeopleState.Ready && it.accountTypeSync is AccountTypeSyncNotice.Shown } }
+        }
+        assertNull("named too early: $named", named)
+        gate.complete(Unit)
+        val answered = people.first { it is PeopleState.Ready && it.accountTypeSync !is AccountTypeSyncNotice.Loading } as PeopleState.Ready
+        assertEquals(AccountTypeSyncNotice.Hidden, answered.accountTypeSync)
     }
 
     @Test fun noOrganisationDocumentOrANonAdminViewerShowsNothing() = runTest(timeout = 120.seconds) {

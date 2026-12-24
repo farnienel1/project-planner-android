@@ -59,6 +59,14 @@ suspend fun RulebookEngine.secondBookingTimeLabel(booking: JsonObject): String? 
 suspend fun RulebookEngine.secondBookingPlaceLabel(booking: JsonObject, places: List<JsonObject>): String? =
     call("secondBookingPlaceLabel", args(booking, JsonArray(places))).valueOrNull().asText()
 
+/** `clashJobPlaceLabel(job)`: the job as a booking's place, "C123 Station Rd". Null: no answer. iOS: none (Swift). */
+suspend fun RulebookEngine.clashJobPlaceLabel(job: JsonObject): String? =
+    call("clashJobPlaceLabel", args(job)).valueOrNull().asText()
+
+/** `bookingJobLabel(projectName)`: the name, else "Deleted job". Null: no answer. iOS: none (Swift, the same words). */
+suspend fun RulebookEngine.bookingJobLabel(projectName: String?): String? =
+    call("bookingJobLabel", args(projectName?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().asText()
+
 /** `SECOND_BOOKING_TITLE`: "Another booking this day". Null: no answer. */
 suspend fun RulebookEngine.secondBookingTitle(): String? = constant("SECOND_BOOKING_TITLE").valueOrNull().asText()
 

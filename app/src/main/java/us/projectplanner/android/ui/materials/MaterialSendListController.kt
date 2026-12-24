@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.materialOneOffNeedsNameMessage
 import us.projectplanner.android.rulebook.materialOneOffRecipient
 import us.projectplanner.android.rulebook.materialOneOffRecipientsWith
 import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
+import us.projectplanner.android.rulebook.materialOrderNoRecipientMessage
 import us.projectplanner.android.rulebook.materialOrderOneWholesalerTitle
 import us.projectplanner.android.rulebook.materialOrderSendRefusedMessage
 import us.projectplanner.android.rulebook.materialOrderWholesalerCheck
@@ -187,6 +188,8 @@ data class SendEmailUi(
     val refused: String? = null,
     /** Why they are off without a connection (`OFFLINE_ONLINE_ONLY_MESSAGE`); null when they work offline. */
     val onlineOnly: String? = null,
+    /** Why they are off while nobody is chosen (`MATERIAL_ORDER_NO_RECIPIENT_MESSAGE`); the screen shows it only then. */
+    val noRecipient: String? = null,
     /** The rulebook did not answer one of the above: "Couldn't load the rules — try again" (Try again asks again). */
     val rulesUnavailable: Boolean = false,
     val sending: Boolean = false,
@@ -245,9 +248,10 @@ class MaterialSendListController(
             val offline = sending.offlineAllowed()
             val refused = if (may == false) engine.materialOrderSendRefusedMessage() else null
             val onlineOnly = if (offline == false) engine.offlineOnlineOnlyMessage() else null
+            val noRecipient = engine.materialOrderNoRecipientMessage()
             _email.update {
                 it.copy(
-                    maySend = may, offlineAllowed = offline, refused = refused, onlineOnly = onlineOnly,
+                    maySend = may, offlineAllowed = offline, refused = refused, onlineOnly = onlineOnly, noRecipient = noRecipient,
                     rulesUnavailable = may == null || offline == null,
                 )
             }

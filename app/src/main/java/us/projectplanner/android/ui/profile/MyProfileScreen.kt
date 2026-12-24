@@ -434,7 +434,7 @@ class MyProfileViewModel @Inject constructor(
         OwnSave.RulesUnavailable -> ProfileNote.RulesUnavailable
         is OwnSave.OnlineOnly -> ProfileNote.Failed(result.message)
         is OwnSave.Failed -> ProfileNote.Failed(result.message)
-        // Only a My list save answers this; for this page it is "not saved".
+        // It joined an older change of the same details in the queue, which let it go unsent: "not saved".
         OwnSave.NotSent -> ProfileNote.Refused(NOT_SENT)
         is OwnSave.Invalid -> if (result.code == TOO_LONG) {
             engine.sensitiveValueMax()?.let { ProfileNote.TooLong(it) } ?: ProfileNote.RulesUnavailable

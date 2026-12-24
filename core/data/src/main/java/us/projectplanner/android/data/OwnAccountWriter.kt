@@ -67,7 +67,7 @@ sealed interface OwnSave {
     /**
      * Online, the save joined a change already in the phone's queue, and the queue then let it go unsent (the server
      * refused it for good, or it was discarded from the sync list). The queue's own refusal says why
-     * ([us.projectplanner.android.data.offline.OutboxReplayer.refused]); only My list can answer this.
+     * ([us.projectplanner.android.data.offline.OutboxReplayer.refused]).
      */
     data object NotSent : OwnSave
 }
@@ -159,7 +159,8 @@ class OwnAccountWriter(
      * `sensitiveProfileWriteFields({ utrNumber, vatNumber, updatedByUserId })` written whole to
      * `sensitiveProfileDocPath(uid)` with `updatedAt` as the server time and **no write metadata**: web
      * `firestore.rules` (`users/{uid}/private/taxIds`) allows only `utrNumber`, `vatNumber`, `updatedByUserId` and
-     * `updatedAt`, and iOS and web write it so. Blank values clear. Allowed offline (`profile.own_fields`), queued whole.
+     * `updatedAt`, and iOS and web write it so. Blank values clear. Allowed offline (`profile.own_fields`), queued whole;
+     * online too while an older one is still queued, so the older numbers never land over these ([throughQueue]).
      * Once the server has it, and never before, the old copies on `users/{uid}` are removed ([TaxIdsSave]); for a queued
      * one the queue does that after it is sent ([us.projectplanner.android.data.offline.OutboxReplayer]).
      */
@@ -170,13 +171,8 @@ class OwnAccountWriter(
             is SensitiveProfileWrite.Refused -> return OwnSave.Invalid(built.error)
             is SensitiveProfileWrite.Fields -> built.fields
         }
-        if (!online.value) {
-            return queue(
-                session, PROFILE_ACTION,
-                PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = listOf(UPDATED_AT)),
-            )
-        }
-        return outcome(taxIds.save(session.uid, path, fields, session.uid))
+        val whole = PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = listOf(UPDATED_AT))
+        return throughQueue(session, PROFILE_ACTION, whole) ?: outcome(taxIds.save(session.uid, path, fields, session.uid))
     }
 
     /**
@@ -287,9 +283,7 @@ class OwnAccountWriter(
         withMetadata: Boolean,
         onConfirmedLater: () -> Unit = {},
     ): OwnSave {
-        if (!online.value) {
-            return queue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata))
-        }
+        throughQueue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata))?.let { return it }
         return outcome(
             writer.update(
                 path = path,
@@ -303,7 +297,35 @@ class OwnAccountWriter(
     }
 
     /**
-     * An online My list in the queue as [id]: waits up to [queueWaitMillis] for the queue to send it. Sent →
+     * [payload] through the phone's queue when it must go that way, else null: the caller then writes it now. Offline it is
+     * always queued. Online it is queued while an older change of the same document is still waiting there (retrying,
+     * behind other changes, or stopped at the try limit): sent at once, the older one would land over it later (known
+     * issue #735). It then waits for the queue to send it ([sentOrWaiting]), as My list's save does. Plumbing, not a rule.
+     */
+    private suspend fun throughQueue(session: Session, actionId: String, payload: PartialUpdatePayload): OwnSave? {
+        val isOnline = online.value
+        if (isOnline && !olderIsQueued(session, actionId, payload)) return null
+        val (queued, id) = queueWithId(session, actionId, payload)
+        return when {
+            !isOnline -> queued
+            queued == OwnSave.Queued && id != null -> sentOrWaiting(id)
+            // Online, a rulebook that no longer allows it offline never stops an online save: it is written now.
+            queued is OwnSave.OnlineOnly -> null
+            else -> queued
+        }
+    }
+
+    /** True while the queue holds a change of [payload]'s document, made the same way, by this account (any state). */
+    private suspend fun olderIsQueued(session: Session, actionId: String, payload: PartialUpdatePayload): Boolean {
+        outbox.load()
+        return outbox.entries.value.any { entry ->
+            entry.actionId == actionId && entry.operation == OutboxOperation.PARTIAL_UPDATE && entry.userId.trim() == session.uid.trim() &&
+                runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull()?.documentPath == payload.documentPath
+        }
+    }
+
+    /**
+     * An online save in the queue as [id]: waits up to [queueWaitMillis] for the queue to send it. Sent →
      * [OwnSave.Saved]; still queued → [OwnSave.Queued]; gone unsent (refused, discarded) → [OwnSave.NotSent].
      */
     private suspend fun sentOrWaiting(id: String): OwnSave {

@@ -31,11 +31,13 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingJobId
+import us.projectplanner.android.rulebook.bookingJobLabel
 import us.projectplanner.android.rulebook.bookingReplaceWrites
 import us.projectplanner.android.rulebook.bookingReplayRefusedIsFinal
 import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
 import us.projectplanner.android.rulebook.canDeleteBooking
+import us.projectplanner.android.rulebook.clashJobPlaceLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
@@ -45,6 +47,7 @@ import us.projectplanner.android.rulebook.offlineReplaceReplayDecision
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.replayRefusedIsFinal
+import us.projectplanner.android.rulebook.secondBookingPlaceLabel
 import us.projectplanner.android.rulebook.textConstant
 
 /**
@@ -303,8 +306,13 @@ internal class BookingReplay(
                 OfflineDeleteDecision.ALREADY_GONE, OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
                 OfflineDeleteDecision.REFUSE_CHANGED -> {
                     val message = engine.textConstant("OFFLINE_DELETE_CHANGED_MESSAGE") ?: return ReplayOutcome.NoRules
-                    val liveCopy = live?.let { liveSummary(payload.collection, payload.documentId, it, payload.timeZone) }
-                    record(entry, OfflineSyncResultKind.DELETE, OfflineSyncResultReason.CHANGED, attempted = payload.summary, live = liveCopy, liveRead = true)
+                    val change = live?.let {
+                        changedSummary(entry, payload.collection, payload.documentId, payload.stored, payload.summary, it, payload.timeZone)
+                    }
+                    record(
+                        entry, OfflineSyncResultKind.DELETE, OfflineSyncResultReason.CHANGED,
+                        attempted = change?.shown ?: payload.summary, live = change?.live, liveRead = true,
+                    )
                     ReplayOutcome.Refused(message)
                 }
                 OfflineDeleteDecision.REFUSE_PERMISSION -> refusedDelete(entry, payload)
@@ -502,7 +510,10 @@ internal class BookingReplay(
             // What changed, from the first changed replaced booking as the transaction read it (iOS reads it again).
             val changed = result.targets.firstOrNull { it.outcome == OfflineReplaceDecision.REFUSE_CHANGED }
             val read = changed?.let { c -> reads.firstOrNull { it.collection == c.collection && it.bookingId.equals(c.bookingId, ignoreCase = true) } }
-            val liveCopy = read?.let { r -> r.live?.let { liveSummary(r.collection, r.bookingId, it, payload.booking.timeZone) } }
+            val row = read?.let { r -> payload.replaced.firstOrNull { it.collection == r.collection && it.documentId.equals(r.bookingId, ignoreCase = true) } }
+            val liveCopy = read?.live?.let {
+                changedSummary(entry, read.collection, read.bookingId, row?.stored, row?.summary, it, payload.booking.timeZone).live
+            }
             recordReplace(entry, payload, OfflineSyncResultReason.CHANGED, live = liveCopy, liveRead = read != null)
             ReplayOutcome.Refused(message)
         }
@@ -571,14 +582,57 @@ internal class BookingReplay(
         }
     }
 
+    /** A booking somebody else changed, for "Not synced": as this phone showed it, and as the server has it now. */
+    private class ChangedSummary(val shown: SyncSummaryBooking?, val live: SyncSummaryBooking)
+
     /**
-     * The live booking as "Not synced" shows it: its day, times and slot as the rulebook's booking readers read them
-     * (`parseBookingDocument` / `parseManagerSiteBookingDocument`, the day by `dayKeyInOrganizationZone`). No place:
-     * the job or place label is the booking screens' (slice 3), so the rule never says "now at" a guessed place. A
-     * document the reader rejects gives an empty summary, which the rule words "Changed on another device".
+     * [live] beside what the person saw ([stored], and [shown] as their screen worded it). Both places are worded the same
+     * way ([placeLabel]) to tell whether it moved; one that did not keeps the screen's own words, so the rule says "now at"
+     * only after a move (iOS words both with `OfflineSyncSummary.jobLabel`). Without [stored] (an entry queued before it
+     * was kept) the place is left out.
      */
-    private suspend fun liveSummary(collection: String, documentId: String, live: JsonObject, timeZone: String): SyncSummaryBooking {
-        val docs = listOf(StoredDocument(documentId, live))
+    private suspend fun changedSummary(
+        entry: OutboxEntry,
+        collection: String,
+        documentId: String,
+        stored: JsonObject?,
+        shown: SyncSummaryBooking?,
+        live: JsonObject,
+        timeZone: String,
+    ): ChangedSummary {
+        val jobs = jobs(entry)
+        val now = summary(collection, documentId, live, timeZone, jobs)
+        if (stored == null) return ChangedSummary(shown, now.copy(place = null))
+        val was = summary(collection, documentId, stored, timeZone, jobs)
+        val seen = shown ?: was
+        return ChangedSummary(seen, if (now.place == was.place) now.copy(place = seen.place) else now)
+    }
+
+    /** The open session's jobs, or null when this phone cannot tell them ([ReplaySessionContext]). */
+    private suspend fun jobs(entry: OutboxEntry): List<JsonObject>? =
+        context?.current(entry.organizationId, entry.userId)?.bookingAccess()?.jobs
+
+    /**
+     * Where a booking is, in the rulebook's words: its job (`clashJobPlaceLabel`; one these lists do not have is
+     * `bookingJobLabel`'s "Deleted job", as iOS `OfflineSyncSummary.jobLabel`), else its place (`secondBookingPlaceLabel`:
+     * Office, Working From Home…). Null when this phone cannot tell: no lists, no job named or no rulebook answer.
+     */
+    private suspend fun placeLabel(collection: String, row: JsonObject, jobs: List<JsonObject>?): String? {
+        val jobId = (engine.bookingJobId(bookingPermissionRef(collection, row)) ?: return null).value?.takeIf { it.isNotBlank() }
+        if (jobId == null) return if (collection == BookingCollection.MANAGER_SCHEDULE) engine.secondBookingPlaceLabel(row, emptyList()) else null
+        val key = engine.normalizeDocumentId(jobId)
+        if (jobs == null || key == null) return null
+        val job = jobs.firstOrNull { job -> job.text("id")?.let { engine.normalizeDocumentId(it) } == key }
+        return if (job == null) engine.bookingJobLabel(null) else engine.clashJobPlaceLabel(job)
+    }
+
+    /**
+     * A stored booking as "Not synced" shows it: its day, times and slot as the rulebook's booking readers read them
+     * (`parseBookingDocument` / `parseManagerSiteBookingDocument`, the day by `dayKeyInOrganizationZone`) and its place
+     * ([placeLabel]). A document the reader rejects gives an empty summary, which the rule words "Changed on another device".
+     */
+    private suspend fun summary(collection: String, documentId: String, stored: JsonObject, timeZone: String, jobs: List<JsonObject>?): SyncSummaryBooking {
+        val docs = listOf(StoredDocument(documentId, stored))
         val parsed = if (collection == BookingCollection.MANAGER_SCHEDULE) engine.parseManagerSiteBookings(docs, timeZone)
         else engine.parseBookings(docs, timeZone)
         val row = parsed?.firstOrNull() ?: return SyncSummaryBooking()
@@ -588,6 +642,7 @@ internal class BookingReplay(
             startTime = row.text("workStartTime"),
             endTime = row.text("workEndTime"),
             timeSlot = row.text("timeSlot"),
+            place = placeLabel(collection, row, jobs),
         )
     }
 
@@ -599,13 +654,18 @@ internal class BookingReplay(
         reason: String,
         live: SyncSummaryBooking?,
         liveRead: Boolean,
-    ) = record(
-        entry, OfflineSyncResultKind.REPLACE, reason,
-        attempted = payload.booking.summary,
-        replaced = payload.replaced.mapNotNull { it.summary },
-        live = live,
-        liveRead = liveRead,
-    )
+    ) {
+        val jobs = jobs(entry)
+        record(
+            entry, OfflineSyncResultKind.REPLACE, reason,
+            attempted = payload.booking.summary,
+            replaced = payload.replaced.mapNotNull { row ->
+                row.summary ?: row.stored?.let { summary(row.collection, row.documentId, it, payload.booking.timeZone, jobs) }
+            },
+            live = live,
+            liveRead = liveRead,
+        )
+    }
 
     private suspend fun record(
         entry: OutboxEntry,
