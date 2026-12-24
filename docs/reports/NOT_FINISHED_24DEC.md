@@ -19,7 +19,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The shortcut buttons on the cards ("Book labour for this day", "Book the PM", "Annual leave", "Open operative"): open the page
   from the menu (571).
 - The drawing of the day on a double-booking card: see it on the iPhone (395).
-- Changing the warnings settings of a company whose settings are saved in the old place: use the iPhone or web app (20, 210).
 
 ## Annual leave
 - Searching the team, sorting it, and filtering by trade: use the iPhone or web app (482).

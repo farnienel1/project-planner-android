@@ -123,7 +123,7 @@ class EditUserContentTest {
 
     @Test fun aRowLeftBehindIsSaidAndSaveStaysOn() {
         val actions = Recorder()
-        val notice = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
+        val notice = "Sam Lee's profile was saved, but updating their Operatives record failed: Missing or insufficient permissions. Open their profile and check it."
         rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(hasChanges = true, rowNotice = notice)), actions, onCancel = {}) }) { _ ->
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.rowNotice"))
             rule.onNodeWithTag("editUser.rowNotice").assertTextContains(notice)

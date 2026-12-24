@@ -105,3 +105,26 @@ suspend fun RulebookEngine.linkedRowSelfFields(): List<String>? {
 
 private const val EMAIL_CLAIMS = "emailClaims"
 private const val LINKED_ROW_SELF_FIELDS = "LINKED_ROW_SELF_FIELDS"
+
+/** The step after a saved profile that failed ([profileSaveStepFailedText]). */
+enum class ProfileSaveStep(val token: String) {
+    OPERATIVES_RECORD("operativesRecord"),
+    ACTIVE("active"),
+    JOBS("jobs"),
+}
+
+/**
+ * `profileSaveStepFailedText({ step, actor, name, reason })` (web's words, P585): what the page says when the profile was
+ * saved but [step] after it failed. [name] is the person's (`personSignatureName`; a self save names nobody); [reason] the
+ * server's own words, or null. iOS has no wrapper: it ignores the failure (`syncStaffTradeFromUserToRoster`). Null: no answer.
+ */
+suspend fun RulebookEngine.profileSaveStepFailedText(step: ProfileSaveStep, actor: LinkedRowActor, name: String?, reason: String?): String? =
+    call(
+        "profileSaveStepFailedText",
+        args(JsonObject(mapOf(
+            "step" to JsonPrimitive(step.token),
+            "actor" to JsonPrimitive(actor.token),
+            "name" to (name?.let { JsonPrimitive(it) } ?: JsonNull),
+            "reason" to (reason?.let { JsonPrimitive(it) } ?: JsonNull),
+        ))),
+    ).valueOrNull().asText()?.takeIf { it.isNotBlank() }

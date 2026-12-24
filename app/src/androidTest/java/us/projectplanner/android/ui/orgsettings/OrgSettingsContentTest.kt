@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsSelected
@@ -233,6 +235,27 @@ class OrgSettingsContentTest {
         ExcludablePerson("u3", "Cal Jones", "cal@example.test", setOf("u3")),
     ))
     private val warningsState = OrgEditState(mayEdit = true, warningsPreview = warningsPreview)
+
+    /** iOS `WarningCoverageTimeField`: a time is kept as "08:15"; anything else puts the last time back. */
+    @Test fun aWeekendTimeThatIsNotOneIsPutBack() {
+        val times = mutableListOf<Triple<String, Boolean, String>>()
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState,
+                OrgEditActions(coverTime = { day, start, text -> times += Triple(day, start, text) }), onBack = {}, people = warningsPeople,
+            )
+        }
+        val start = "orgSettings.warnings.saturday.coverStart"
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag(start))
+        for (wrong in listOf("25:00", "8", "nine", "")) {
+            rule.onNodeWithTag(start).performTextReplacement(wrong)
+            rule.onNodeWithTag(start).performImeAction()
+            rule.onNodeWithTag(start).assertTextContains("07:30")
+        }
+        assertEquals(emptyList<Triple<String, Boolean, String>>(), times)
+        rule.onNodeWithTag(start).performTextReplacement("8:15")
+        assertEquals(listOf(Triple("saturday", true, "08:15")), times)
+    }
 
     @Test fun anAdminEditsTheWarningsAsIos() {
         val admin = settings.copy(edit = warningsBase)

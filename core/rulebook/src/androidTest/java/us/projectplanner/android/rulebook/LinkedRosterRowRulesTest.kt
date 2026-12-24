@@ -228,4 +228,27 @@ class LinkedRosterRowRulesTest {
         assertEquals(JsonObject(emptyMap()), write["set"])
         assertEquals(JsonArray(emptyList()), write["remove"])
     }
+
+    // MARK: - What the page says when the copy failed (`profileSaveStepFailedText`, P585)
+
+    // The contract's own cases (`cross-platform-contract.json`, "Edit user, …" and "My Profile").
+    @Test fun aFailedStepAfterASavedProfileIsSaidInTheRulebooksWords() = runTest {
+        val refused = "Missing or insufficient permissions."
+        assertEquals(
+            "Sam Lee's profile was saved, but updating their Operatives record failed: Missing or insufficient permissions. Open their profile and check it.",
+            engine.profileSaveStepFailedText(ProfileSaveStep.OPERATIVES_RECORD, LinkedRowActor.STAFF, "Sam Lee", refused),
+        )
+        assertEquals(
+            "Sam Lee's profile was saved, but changing whether they are active failed: the server refused it. Open their profile and check it.",
+            engine.profileSaveStepFailedText(ProfileSaveStep.ACTIVE, LinkedRowActor.STAFF, "Sam Lee", null),
+        )
+        assertEquals(
+            "Sam Lee's profile was saved, but removing them from their jobs failed: the server refused it. Open their profile and check it.",
+            engine.profileSaveStepFailedText(ProfileSaveStep.JOBS, LinkedRowActor.STAFF, "Sam Lee", null),
+        )
+        assertEquals(
+            "Saved. Updating your Operatives record failed: Missing or insufficient permissions.",
+            engine.profileSaveStepFailedText(ProfileSaveStep.OPERATIVES_RECORD, LinkedRowActor.SELF, null, refused),
+        )
+    }
 }
