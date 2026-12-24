@@ -34,7 +34,10 @@ import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
+import us.projectplanner.android.data.ClientCreatedNotifier
+import us.projectplanner.android.data.ClientEditor
 import us.projectplanner.android.data.DeadlineEditor
+import us.projectplanner.android.data.JobTypesEditor
 import us.projectplanner.android.data.DeadlineNotifier
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
@@ -753,6 +756,36 @@ object DataModule {
         notices = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
+
+    /**
+     * New, Edit and Delete Client (parity A45, rulebook 1.158.0), online only, then "New Client Created" to the admins
+     * ([ClientCreatedNotifier]) through the notice writer every other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideClientEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        gate: OfflineGate,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): ClientEditor = ClientEditor(
+        engine, writer, gate, connectivity.isOnline,
+        ClientCreatedNotifier(
+            engine = engine,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            log = { Log.w("ClientNotices", it) },
+        ),
+    )
+
+    /** Adding and removing job types (parity A45): one transaction on `settings/jobTypes`, online only. */
+    @Provides @Singleton
+    fun provideJobTypesEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobTypesEditor =
+        JobTypesEditor(engine, writer, gate, connectivity.isOnline)
 
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through

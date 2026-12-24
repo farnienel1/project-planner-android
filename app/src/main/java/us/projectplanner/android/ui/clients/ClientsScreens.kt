@@ -1,30 +1,48 @@
 package us.projectplanner.android.ui.clients
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,7 +51,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +62,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -50,18 +72,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueState
+import us.projectplanner.android.data.ClientEditor
 import us.projectplanner.android.data.ClientEntry
+import us.projectplanner.android.data.JobTypesEditor
+import us.projectplanner.android.data.JobTypesList
+import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canDeleteClient
 import us.projectplanner.android.rulebook.canOpenClients
 import us.projectplanner.android.rulebook.canOpenJobTypes
 import us.projectplanner.android.rulebook.text
@@ -73,18 +104,23 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.nav.OrganizationCreator
 import us.projectplanner.android.ui.nav.organizationCreator
 import us.projectplanner.android.ui.nav.permissionSubject
 import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
-import javax.inject.Inject
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 
 /** One client card (iOS `ClientCardView`). The address is shown as stored (iOS tidies UK postcodes in Swift, P23). */
-data class ClientUi(val id: String, val name: String, val phone: String?, val email: String?, val address: String?)
+data class ClientUi(
+    val id: String, val name: String, val phone: String?, val email: String?, val address: String?,
+    /** The reader's own row, for Edit Client: the boxes and the save start from it. */
+    val row: JsonObject? = null,
+)
 
 /** One of the client's works (iOS `ProjectDetailRowView`): opens the job page. */
 data class ClientJobUi(val id: String, val kind: String, val title: String, val detail: String?)
@@ -103,6 +139,7 @@ internal fun clientUi(c: JsonObject) = ClientUi(
     phone = c.text("phone")?.trim()?.ifEmpty { null },
     email = c.text("email")?.trim()?.ifEmpty { null },
     address = c.text("address")?.trim()?.ifEmpty { null },
+    row = c,
 )
 
 internal fun jobUi(job: JsonObject) = ClientJobUi(
@@ -140,15 +177,38 @@ internal suspend fun mayOpen(engine: RulebookEngine, session: Session, creatorUs
 }
 
 /**
- * Clients, a client's details, and Job types: one session's [WorkCatalogueData], read only. Nothing is read until the
- * rulebook lets the person in (an operative never loads every client's phone, email and address); a refused page
- * closes ([clientsLocked], [jobTypesLocked]).
+ * The signed-in person as the page rules take them ([permissionSubject]) once the organisation's creator is known; null
+ * without a rulebook answer, or when the organisation cannot be read in time.
+ */
+internal suspend fun signedInSubject(engine: RulebookEngine, listener: PlannedListener, session: Session): JsonObject? {
+    val creator = withTimeoutOrNull(5_000) {
+        listener.listenOrganization(session.organizationId).map(::organizationCreator).filterIsInstance<OrganizationCreator.Known>().first()
+    } ?: return null
+    return permissionSubject(engine, session, creator.id)
+}
+
+/**
+ * Clients, a client's details, and Job types: one session's [WorkCatalogueData], with adding, editing and deleting
+ * ([ClientEditorController], [JobTypesController]). Nothing is read until the rulebook lets the person in (an operative
+ * never loads every client's phone, email and address); a refused page closes ([clientsLocked], [jobTypesLocked]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class ClientsViewModel @Inject constructor() : ViewModel() {
+class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditor, private val jobTypesEditor: JobTypesEditor) : ViewModel() {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val clientId = MutableStateFlow<String?>(null)
+    private val deleteGate = MutableStateFlow(PageGate.Asking)
+
+    private val _editor = MutableStateFlow<ClientEditorController?>(null)
+    /** New Client, Edit Client and Delete Client, once the page is open. */
+    val editor: StateFlow<ClientEditorController?> = _editor
+
+    private val _jobTypesEditing = MutableStateFlow<JobTypesController?>(null)
+    val jobTypesEditing: StateFlow<JobTypesController?> = _jobTypesEditing
+
+    /** `canDeleteClient`: Edit Client has "Delete Client". */
+    val mayDelete: StateFlow<Boolean> = deleteGate.map { it == PageGate.Open }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private val clientsGate = MutableStateFlow(PageGate.Asking)
     private val jobTypesGate = MutableStateFlow(PageGate.Asking)
 
@@ -166,23 +226,33 @@ class ClientsViewModel @Inject constructor() : ViewModel() {
         }
 
     val clients: StateFlow<PageState<List<ClientUi>>> = gated(clientsGate) { d ->
-        d.clients.map { state -> state.page { list -> list.map { clientUi(it.client) } } }
+        d.clients.map { state -> state.page { list -> list.map(::clientUi) } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     /** The client: while they are not listed and the list is cache-only, waits for the server (then "not found", offline). */
     val detail: StateFlow<PageState<ClientDetailUi>> = gated(clientsGate) { d ->
-        clientId.flatMapLatest { id -> d.item(d.clients) { list -> list.firstOrNull { it.client.text("id") == id } } }
+        clientId.filterNotNull().flatMapLatest(d::client)
             .map { state -> state.page(::detailUi) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    val jobTypes: StateFlow<PageState<List<String>>> = gated(jobTypesGate) { d ->
-        d.jobTypes.map { state -> state.page { it } }
+    val jobTypes: StateFlow<PageState<JobTypesList>> = gated(jobTypesGate) { d ->
+        d.jobTypesList.map { state -> state.page { it } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    fun open(session: Session, shared: SessionDataViewModel, client: String? = null) {
+    /**
+     * [fromJobForm]: Job types opened by "Manage job types…" on a job form. The menu page's gate is not that button's
+     * (RULEBOOK §35: a manager keeps it there); whoever has the form may open the list, and the server decides who saves.
+     */
+    fun open(session: Session, shared: SessionDataViewModel, client: String? = null, fromJobForm: Boolean = false) {
         clientId.value = client
         if (data.value != null) return
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+        _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(shared.engine, shared.listener, session) })
+        _jobTypesEditing.value = JobTypesController(jobTypesEditor, viewModelScope, session)
+        if (fromJobForm) {
+            jobTypesGate.value = PageGate.Open
+            return
+        }
         viewModelScope.launch {
             // Each page asks again until the rulebook answers ("Couldn't load the rules — try again" meanwhile), and
             // again when the organisation's creator changes.
@@ -193,6 +263,7 @@ class ClientsViewModel @Inject constructor() : ViewModel() {
                     if (creator !is OrganizationCreator.Known) return@collectLatest
                     coroutineScope {
                         launch { ask(clientsGate) { mayOpen(shared.engine, session, creator.id, CataloguePage.Clients) } }
+                        launch { ask(deleteGate) { permissionSubject(shared.engine, session, creator.id)?.let { shared.engine.canDeleteClient(it) } } }
                         launch { ask(jobTypesGate) { mayOpen(shared.engine, session, creator.id, CataloguePage.JobTypes) } }
                     }
                 }
@@ -216,8 +287,18 @@ fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: Cli
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.clients.collectAsStateWithLifecycle()
     val locked by viewModel.clientsLocked.collectAsStateWithLifecycle()
+    val controller by viewModel.editor.collectAsState()
     ClosesWhenLocked(locked, onBack)
-    ClientsContent(ui, onBack, onClient)
+    val c = controller ?: return
+    if (!clientEditorHost(c)) ClientsContent(ui, onBack, onClient, onNew = c::openNew)
+}
+
+/** A word in the navy bar (iOS toolbar button: semibold, white). */
+@Composable
+private fun BarAction(text: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag)) {
+        Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 /** A page the rulebook refused closes, as Weekly report's (`WeeklyReportUi.Locked`): no "not allowed" page is drawn. */
@@ -239,7 +320,7 @@ internal fun OverviewTitle(eyebrow: String, count: Int, label: String, subtitle:
 }
 
 @Composable
-internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: String, footnote: String? = null) {
+internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: String, footnote: String? = null, button: (@Composable () -> Unit)? = null) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             IconTile(icon, PPFamily.People, size = 52.dp)
@@ -247,19 +328,21 @@ internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: Str
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
             footnote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center) }
+            button?.invoke()
         }
     }
 }
 
 /** The clients list for one state, with no live data (tests). */
 @Composable
-internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, onClient: (String) -> Unit) {
+internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, onClient: (String) -> Unit, onNew: () -> Unit = {}) {
     val tag = "clients"
     val list = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.clients_title),
         tag = tag,
         onBack = onBack,
+        actions = { if (list != null) BarAction(stringResource(R.string.client_new_title), "$tag.new", onClick = onNew) },
         header = {
             if (list != null) OverviewTitle(
                 stringResource(R.string.clients_eyebrow), list.size,
@@ -270,7 +353,9 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
         stateItems(ui, tag) { clients ->
             if (clients.isEmpty()) {
                 item { Spacer(Modifier.height(20.dp)) }
-                item { EmptyState(Icons.Rounded.Groups, stringResource(R.string.clients_empty_title), stringResource(R.string.clients_empty_body), "$tag.empty") }
+                item { EmptyState(Icons.Rounded.Groups, stringResource(R.string.clients_empty_title), stringResource(R.string.clients_empty_body), "$tag.empty") {
+                    WideButton(stringResource(R.string.client_create), "$tag.createFirst", enabled = true, onClick = onNew)
+                } }
             } else {
                 item { GroupTitle(stringResource(R.string.clients_group)) }
                 items(clients, key = { it.id }) { client -> ClientCard(client, tag) { onClient(client.id) } }
@@ -313,15 +398,24 @@ fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.detail.collectAsStateWithLifecycle()
     val locked by viewModel.clientsLocked.collectAsStateWithLifecycle()
+    val controller by viewModel.editor.collectAsState()
+    val mayDelete by viewModel.mayDelete.collectAsStateWithLifecycle()
     ClosesWhenLocked(locked, onBack)
-    ClientDetailContent(ui, onBack, onJob)
+    val c = controller ?: return
+    val deleted by c.deleted.collectAsState()
+    LaunchedEffect(deleted) { if (deleted) onBack() }
+    if (!clientEditorHost(c, mayDelete)) ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit)
 }
 
 /** A client's details for one state, with no live data (tests). */
 @Composable
-internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
+internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit, onEdit: (JsonObject) -> Unit = {}) {
     val tag = "clientDetails"
-    PPPage(plainBar = true, title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack) {
+    val row = (ui as? PageState.Ready)?.value?.client?.row
+    PPPage(
+        plainBar = true, title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack,
+        actions = { row?.let { BarAction(stringResource(R.string.client_details_edit), "$tag.edit") { onEdit(it) } } },
+    ) {
         stateItems(ui, tag) { detail ->
             val client = detail.client
             if (client == null) {
@@ -379,26 +473,46 @@ private fun DetailLine(icon: ImageVector, text: String, tint: Color) {
     }
 }
 
-// MARK: Job types (iOS JobTypesManagementView), read only
+// MARK: Job types (iOS JobTypesManagementView)
 
 @Composable
-fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: ClientsViewModel, onBack: () -> Unit) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
+fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: ClientsViewModel, onBack: () -> Unit, fromJobForm: Boolean = false) {
+    LaunchedEffect(session) { viewModel.open(session, shared, fromJobForm = fromJobForm) }
     val ui by viewModel.jobTypes.collectAsStateWithLifecycle()
     val locked by viewModel.jobTypesLocked.collectAsStateWithLifecycle()
+    val controller by viewModel.jobTypesEditing.collectAsState()
     ClosesWhenLocked(locked, onBack)
-    JobTypesContent(ui, onBack)
+    val c = controller ?: return
+    val editing by c.ui.collectAsState()
+    if (editing.adding != null) {
+        BackHandler(onBack = c::closeAdd)
+        AddJobTypeContent(editing, onType = c::type, onCreate = c::add, onDone = c::closeAdd, onRetry = c::retryBlocked)
+    } else {
+        JobTypesContent(ui, onBack, editing, onAdd = c::openAdd, onRemove = c::remove, onRetry = c::retryBlocked)
+    }
+    editing.removeProblem?.let { JobTypeNotDeleted(it, onDismiss = c::dismissRemoveProblem) }
 }
 
-/** Job types for one state, with no live data (tests). */
+/**
+ * Job types for one state, with no live data (tests). A name of [JobTypesList.removable] has "…" › Delete, the iPhone's
+ * swipe and Delete: no question. The others stay on the list whatever is stored, so they have none (known issue #633).
+ */
 @Composable
-internal fun JobTypesContent(ui: PageState<List<String>>, onBack: () -> Unit) {
+internal fun JobTypesContent(
+    ui: PageState<JobTypesList>,
+    onBack: () -> Unit,
+    editing: JobTypesEditUi = JobTypesEditUi(),
+    onAdd: () -> Unit = {},
+    onRemove: (String) -> Unit = {},
+    onRetry: () -> Unit = {},
+) {
     val tag = "jobTypes"
-    val list = (ui as? PageState.Ready)?.value
+    val list = (ui as? PageState.Ready)?.value?.names
     PPPage(
         title = stringResource(R.string.job_types_title),
         tag = tag,
         onBack = onBack,
+        actions = { if (list != null) BarAction(stringResource(R.string.job_types_add), "$tag.add", editing.canChange, onAdd) },
         header = {
             if (list != null) OverviewTitle(
                 stringResource(R.string.job_types_eyebrow), list.size,
@@ -406,25 +520,28 @@ internal fun JobTypesContent(ui: PageState<List<String>>, onBack: () -> Unit) {
             )
         },
     ) {
-        stateItems(ui, tag) { names ->
-            if (names.isEmpty()) {
+        stateItems(ui, tag) { types ->
+            editing.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "$tag.offline") } } }
+            if (editing.rulesUnavailable) item { RulesRetry(tag, onRetry) }
+            if (types.names.isEmpty()) {
                 item { Spacer(Modifier.height(20.dp)) }
                 item {
                     EmptyState(
                         Icons.Rounded.Folder, stringResource(R.string.job_types_empty_title), stringResource(R.string.job_types_empty_body),
                         "$tag.empty", footnote = stringResource(R.string.job_types_empty_footnote),
-                    )
+                    ) { WideButton(stringResource(R.string.job_types_add_first), "$tag.addFirst", editing.canChange, onClick = onAdd) }
                 }
             } else {
                 item { GroupTitle(stringResource(R.string.job_types_group)) }
                 item {
                     PPCard {
-                        names.forEachIndexed { index, name ->
+                        types.names.forEachIndexed { index, name ->
                             if (index > 0) RowDivider()
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag("$tag.row.$name"), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 2.dp).testTag("$tag.row.$name"), verticalAlignment = Alignment.CenterVertically) {
                                 IconTile(Icons.Rounded.Folder, PPFamily.People)
                                 Spacer(Modifier.width(12.dp))
-                                Text(name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+                                Text(name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
+                                if (name in types.removable) JobTypeMenu(name, editing.canChange) { onRemove(name) }
                             }
                         }
                     }
@@ -432,4 +549,75 @@ internal fun JobTypesContent(ui: PageState<List<String>>, onBack: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun JobTypeMenu(name: String, enabled: Boolean, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val more = stringResource(R.string.job_types_more, name)
+    Box {
+        IconButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("jobTypes.more.$name").semantics { contentDescription = more }) {
+            Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = if (enabled) PPInk.Ink2 else PPInk.Ink3)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.job_types_delete), color = PPInk.RedText) },
+                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.Red) },
+                onClick = { open = false; onDelete() },
+                modifier = Modifier.testTag("jobTypes.delete.$name"),
+            )
+        }
+    }
+}
+
+/** iOS `AddJobTypeView`: "Add New Job Type", the name, "Create New Job Type" (greyed out without one, or offline), Done. */
+@Composable
+internal fun AddJobTypeContent(ui: JobTypesEditUi, onType: (String) -> Unit = {}, onCreate: () -> Unit = {}, onDone: () -> Unit = {}, onRetry: () -> Unit = {}) {
+    val tag = "addJobType"
+    PPPage(
+        plainBar = true, title = stringResource(R.string.job_type_new_title), tag = tag, onBack = null, inlineTitle = true,
+        actions = { BarAction(stringResource(R.string.job_type_done), "$tag.done", !ui.busy, onDone) },
+    ) {
+        item {
+            Text(
+                stringResource(R.string.job_type_new_body), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+            )
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.job_type_name), style = MaterialTheme.typography.titleMedium, color = PPInk.Ink)
+                OutlinedTextField(
+                    value = ui.adding.orEmpty(), onValueChange = onType, singleLine = true,
+                    placeholder = { Text(stringResource(R.string.job_type_name_hint)) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = PPInk.Line),
+                    modifier = Modifier.fillMaxWidth().testTag("$tag.name"),
+                )
+                ui.addProblem?.let { Text(problemText(it), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.error")) }
+                ui.blocked?.let { OfflineNote(it, "$tag.offline") }
+            }
+        }
+        if (ui.rulesUnavailable) item { RulesRetry(tag, onRetry) }
+        item { Spacer(Modifier.height(16.dp)) }
+        item { WideButton(stringResource(R.string.job_type_create), "$tag.create", ui.canAdd, ui.busy, onCreate) }
+    }
+}
+
+@Composable
+private fun problemText(problem: JobTypeProblem): String = when (problem) {
+    JobTypeProblem.AlreadyThere -> stringResource(R.string.job_type_exists)
+    JobTypeProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is JobTypeProblem.Message -> problem.text
+}
+
+@Composable
+internal fun JobTypeNotDeleted(problem: JobTypeProblem, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.job_types_not_deleted)) },
+        text = { Text(problemText(problem), modifier = Modifier.testTag("jobTypes.alert.message")) },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("jobTypes.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
+    )
 }
