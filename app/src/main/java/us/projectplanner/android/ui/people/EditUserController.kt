@@ -729,9 +729,12 @@ class EditUserController(
                     .let { if (wrote && edit.pay != null) it.copy(employmentType = null, rateText = null) else it }
                     .let { if (wrote && edit.name != null) it.copy(firstName = null, surname = null) else it }
             }
+            // Pay typed before it could no longer be read was not in this save: the page stays, and says why beside the rate.
+            val payWaits = loaded.pay == null && draft.value.run { rateText != null || employmentType != null }
+            val closes = closeOnSave && !payWaits
             when (result) {
-                is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
-                UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
+                is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closes) _closed.value = true
+                UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closes) _closed.value = true }
                 // Saved, but the page stays: it says the Operatives entry was not updated, and Save tries it again.
                 is UserEditSave.SavedRowNotUpdated -> Unit
                 is UserEditSave.Refused -> if (result.rateField) refuseRate(result.message) else refusal.value = message(result, loaded)

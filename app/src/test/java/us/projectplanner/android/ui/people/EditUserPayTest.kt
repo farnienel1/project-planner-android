@@ -290,6 +290,21 @@ class EditUserPayTest {
         assertTrue(run.ui.canSave)
     }
 
+    /** The rate typed before is not in that save: closing the page would drop it without a word. */
+    @Test fun aRateThatCouldNotBeSavedKeepsThePageOpen() = runTest {
+        val run = start()
+        act(run) { setRate("210") }
+        run.states.value = ready(pay = null)
+        runCurrent()
+        act(run) { setFirstName("Oliver") }
+        act(run) { save() }
+        assertEquals(listOf(true to null), run.editing.saves.map { (it.name != null) to it.pay })
+        assertFalse(run.controller.closed.value)
+        run.states.value = ready()
+        runCurrent()
+        assertEquals("the rate waits to be saved", "210", run.ui.pay!!.rateText)
+    }
+
     @Test fun withNoTodayFromTheRulesNothingIsAskedOrSaved() = runTest {
         val run = start(rules = FakeRules(days = null))
         act(run) { setRate("220") }
