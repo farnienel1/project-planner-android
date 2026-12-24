@@ -8,11 +8,13 @@ import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TIMESHEET_REVISION_DRAFT_REFUSED
 import us.projectplanner.android.rulebook.personSignatureName
+import us.projectplanner.android.rulebook.signedTimesheetBookingRecord
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetBookingDocuments
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
 import us.projectplanner.android.rulebook.timesheetReviewerChangesForPerson
+import us.projectplanner.android.rulebook.timesheetSignedLiveLines
 
 /** One booking the line manager changed (iOS `RulebookTimesheetChangeRow`), every word the rulebook's. */
 data class SheetChangeRow(
@@ -48,6 +50,8 @@ data class SignPage(
     /** Null when the line manager changed nothing. */
     val changes: SheetChanges?,
     val request: OwnSignRequest,
+    /** The sheet and bookings those figures are of: kept as they were when the page opened, for the save to compare. */
+    val shown: SignShown,
 )
 
 /** What stands at the bottom of the person's own sheet (iOS `MyTimesheetView`). */
@@ -92,12 +96,15 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
         return when (labour) {
             is SheetLabour.Waiting -> signing(SignOffer.Held(labour.message, labour.failed))
             is SheetLabour.Failed -> signing(SignOffer.Held(labour.message, failed = true))
-            is SheetLabour.Ready -> signing(SignOffer.Open(again, page(request, sheet, labour.totals, roster) ?: return null))
+            is SheetLabour.Ready -> signing(SignOffer.Open(again, page(request, sheet, labour, roster) ?: return null))
         }
     }
 
-    private suspend fun page(request: OwnSignRequest, sheet: JsonObject, totals: SheetLabourTotals, roster: List<JsonObject>): SignPage? {
-        val changes = changes(request, sheet, roster) ?: return null
+    private suspend fun page(request: OwnSignRequest, sheet: JsonObject, labour: SheetLabour.Ready, roster: List<JsonObject>): SignPage? {
+        val bookings = bookings(request) ?: return null
+        val changes = changes(request, sheet, bookings, roster) ?: return null
+        val liveLines = engine.timesheetSignedLiveLines(JsonArray(labour.payrollLines)) ?: return null
+        val totals = labour.totals
         return SignPage(
             signerName = engine.personSignatureName(request.inputs.person) ?: return null,
             labour = totals.labour,
@@ -106,16 +113,18 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
             total = totals.total,
             changes = changes.takeIf { it.rows.isNotEmpty() },
             request = request,
+            shown = SignShown(sheet, engine.signedTimesheetBookingRecord(liveLines, bookings) ?: return null),
         )
     }
 
-    private suspend fun changes(request: OwnSignRequest, sheet: JsonObject, roster: List<JsonObject>): SheetChanges? {
+    private suspend fun bookings(request: OwnSignRequest): JsonArray? = engine.timesheetBookingDocuments(
+        JsonArray(request.inputs.bookings.map(OwnTimesheetLabour::withInstants)),
+        JsonArray(request.inputs.managerSiteBookings.map(OwnTimesheetLabour::withInstants)),
+        timeZone,
+    )
+
+    private suspend fun changes(request: OwnSignRequest, sheet: JsonObject, bookings: JsonArray, roster: List<JsonObject>): SheetChanges? {
         val inputs = request.inputs
-        val bookings = engine.timesheetBookingDocuments(
-            JsonArray(inputs.bookings.map(OwnTimesheetLabour::withInstants)),
-            JsonArray(inputs.managerSiteBookings.map(OwnTimesheetLabour::withInstants)),
-            timeZone,
-        ) ?: return null
         val answer = engine.timesheetReviewerChangesForPerson(
             sheet = sheet,
             liveBookings = bookings,

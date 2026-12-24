@@ -27,6 +27,7 @@ import us.projectplanner.android.data.SubcontractorFirmSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
@@ -250,8 +251,8 @@ object FeedbackOutcomes {
     fun timesheetSign(result: SignOutcome): FeedbackEvent? = when (result) {
         SignOutcome.Signed -> FeedbackEvent.TIMESHEET_SIGNED
         SignOutcome.AlreadySigning -> null
-        is SignOutcome.Offline, SignOutcome.RulesUnavailable, is SignOutcome.NotLoaded, is SignOutcome.Refused, SignOutcome.NotNow,
-        is SignOutcome.Failed, SignOutcome.Unconfirmed -> FeedbackEvent.ACTION_REFUSED
+        is SignOutcome.Offline, SignOutcome.RulesUnavailable, is SignOutcome.NotLoaded, is SignOutcome.Refused, is SignOutcome.Changed,
+        SignOutcome.NotNow, is SignOutcome.Failed, SignOutcome.Unconfirmed -> FeedbackEvent.ACTION_REFUSED
     }
 
     /**

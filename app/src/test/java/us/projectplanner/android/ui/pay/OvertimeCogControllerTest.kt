@@ -61,6 +61,7 @@ class OvertimeCogControllerTest {
             "overtimeCogStart" to obj("""{"start":"07:10","end":"18:50","multiplier":1.5}"""),
             "bookingWheelTimes" to obj("""{"start":"07:15","end":"18:45","startMoved":true,"endMoved":true,"midnightFinish":false}"""),
             "overtimeEditValidationError" to JsonNull,
+            "formatPayePayrunDay" to JsonPrimitive("27 Nov"),
             "overtimeLineChoice" to JsonNull,
             "overtimeChoiceAfter" to obj("""{"mark":"none","edit":{"start":"07:15","end":"18:50","multiplier":2}}"""),
         ) + answers

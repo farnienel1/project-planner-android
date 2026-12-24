@@ -25,7 +25,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,6 +44,7 @@ import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetSigning
 import us.projectplanner.android.data.SignOffer
 import us.projectplanner.android.data.SignPage
+import us.projectplanner.android.data.SignShown
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -66,7 +69,8 @@ class OwnSheetSignContentTest {
             bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
         ),
     )
-    private val page = SignPage("Sam Self", "£510.00", "£5.00", "£7.00", "£522.00", changes = null, request = request)
+    private val shown = SignShown(JsonObject(mapOf("managerNote" to JsonPrimitive("as opened"))), bookings = JsonArray(emptyList()))
+    private val page = SignPage("Sam Self", "£510.00", "£5.00", "£7.00", "£522.00", changes = null, request = request, shown = shown)
 
     private fun change(n: Int, tone: String = "amber", chip: String = "Changed") =
         SheetChangeRow("Mon $n Dec", "J-$n · Station Rd", "07:30–16:00", "07:30–19:00", chip, tone, "Monday $n December, J-$n: times changed")
@@ -224,6 +228,53 @@ class OwnSheetSignContentTest {
         onPage("pay.sign.message").assertTextEquals("Connect to the internet to change this")
         // The drawing is still there to try again with.
         onPage("pay.sign.confirm").assertIsEnabled()
+    }
+
+    /**
+     * 1.167.0 (P601): the open page keeps the figures and the drawing whatever the sheet behind it loads, and hands over what
+     * it showed with the bookings as they are now, for the save to compare. Opened again, it is the new figures' page.
+     */
+    @Test fun theOpenPageKeepsWhatItOpenedWith() {
+        var signing by mutableStateOf(open())
+        var isOpen by mutableStateOf(true)
+        var message by mutableStateOf<String?>(null)
+        val signed = mutableListOf<SignPage>()
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(signing)), onBack = {}, sign = SheetSignActions(
+                ui = SheetSignUi("timesheet_sam_1", message = message), open = isOpen, onOpen = { isOpen = it }, onSign = { page, _ -> signed += page },
+            ))
+        }
+        draw()
+        val newer = page.copy(total = "£762.00", request = request.copy(endDayKey = "2026-12-16"), shown = shown.copy(stored = false))
+        signing = SheetSigning(true, SignOffer.Open(false, newer))
+        fun total(words: String) {
+            onPage("pay.sign.total")
+            rule.onNode(hasText(words) and hasAnyAncestor(hasTestTag("pay.sign.total")), useUnmergedTree = true).assertExists()
+        }
+        total("£522.00")
+        onPage("pay.sign.confirm").assertIsEnabled().performClick()
+        assertEquals(listOf(page.copy(request = newer.request)), signed)
+
+        // Refused: the message on the sheet, the page and its drawing gone.
+        isOpen = false
+        message = "This timesheet changed after you opened it. Check the new figures, then sign."
+        onSheet("pay.sheet.signMessage").assertTextEquals(message!!)
+        rule.onNodeWithTag("pay.sign.page").assertDoesNotExist()
+        onSheet("pay.sheet.sign").performClick()
+        total("£762.00")
+        onPage("pay.sign.confirm").assertIsNotEnabled()
+        draw()
+        onPage("pay.sign.confirm").performClick()
+        assertEquals(newer, signed.last())
+    }
+
+    /** Their own price work or expense is still being saved: signing opens once that is answered. */
+    @Test fun signingWaitsForTheirOwnSave() {
+        var waiting by mutableStateOf(true)
+        rule.setContent { SheetContent(PageState.Ready(sheet(open())), onBack = {}, sign = SheetSignActions(waiting = waiting)) }
+        onSheet("pay.sheet.sign").assertIsNotEnabled()
+        waiting = false
+        onSheet("pay.sheet.sign").assertIsEnabled()
     }
 
     /** The page's own state only: when the figures move under the open page, the drawing goes and the person draws again. */
