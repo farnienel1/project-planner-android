@@ -104,7 +104,7 @@ class DeadlineRulesEmulatorTest {
         suspend fun openPage() {
             val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
             val logged = mutableListOf<String>()
-            DeadlineReminderRows(engine, FirestoreDocumentReader(who.db), rig().writer(who.db), MutableStateFlow(true), scope, { who.uid }) { logged += it }
+            DeadlineReminderRows(engine, rig().writer(who.db), MutableStateFlow(true), scope, { who.uid }) { logged += it }
                 .write(session, DeadlineReminderJob(job.name, read().map { it.item }, rig().roster()!!, emptyList()))
             scope.coroutineContext.job.children.toList().joinAll()
             assertEquals("${who.key}: nothing is left over", emptyList<String>(), logged)

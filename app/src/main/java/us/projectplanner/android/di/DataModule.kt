@@ -139,6 +139,7 @@ import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
 import us.projectplanner.android.data.reminders.nextCutOffReminders
 import us.projectplanner.android.data.DeadlineReminderRows
+import us.projectplanner.android.data.DeadlineReminderWriting
 import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
 import us.projectplanner.android.ui.reminders.AndroidReminderPoster
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -624,12 +625,11 @@ object DataModule {
     @Provides @Singleton
     fun provideDeadlineReminderRows(
         engine: RulebookEngine,
-        reader: DocumentReader,
         writer: FirestoreWriter,
         connectivity: Connectivity,
         auth: AuthRepository,
-    ): DeadlineReminderRows = DeadlineReminderRows(
-        engine, reader, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    ): DeadlineReminderWriting = DeadlineReminderRows(
+        engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedIn = { auth.currentUid }, log = { Log.w("DeadlineReminders", it) },
     )
 

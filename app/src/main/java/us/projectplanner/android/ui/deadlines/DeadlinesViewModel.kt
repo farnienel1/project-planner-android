@@ -25,7 +25,8 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.DeadlineEditor
-import us.projectplanner.android.data.DeadlineReminderRows
+import us.projectplanner.android.data.DeadlineReminderWriting
+import us.projectplanner.android.data.DeadlinesPage
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
@@ -39,6 +40,7 @@ import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
+import javax.inject.Provider
 
 /** One deadline as its own page shows it, copied from `parseDeadlineItem` and `deadlineDisplay`. Display only. */
 data class DeadlineCardUi(
@@ -157,14 +159,15 @@ sealed interface DeadlinesUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DeadlinesViewModel @Inject constructor(
-    private val editor: DeadlineEditor,
-    private val uploads: AttachmentUploader,
-    private val reminderRows: DeadlineReminderRows,
-    @ApplicationContext private val context: Context,
+    private val editors: Provider<DeadlineEditor>,
+    private val uploaders: Provider<AttachmentUploader>,
+    private val reminderRows: DeadlineReminderWriting,
+    @ApplicationContext private val app: Provider<Context>,
 ) : ViewModel(), StartsAgain {
-    private val data = MutableStateFlow<DeadlinesData?>(null)
+    private val data = MutableStateFlow<DeadlinesPage?>(null)
     private var latest: DeadlinesState.Ready? = null
     private var session: Session? = null
+    private var editor: DeadlineEditor? = null
 
     /** Makes the form's controller, once the rulebook says this person may change deadlines (`canManageDeadlines`). */
     private var makeController: (() -> DeadlineEditController)? = null
@@ -188,9 +191,10 @@ class DeadlinesViewModel @Inject constructor(
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
-        this.session = session
+        val (editor, uploads, context) = Triple(editors.get(), uploaders.get(), app.get())
+        this.editor = editor
         val source = DeadlinesData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
-        makeController = {
+        show(session, source) {
             DeadlineEditController(
                 shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices,
                 attaching = DeadlineAttaching(
@@ -199,6 +203,12 @@ class DeadlinesViewModel @Inject constructor(
                 ),
             )
         }
+    }
+
+    /** The page on [source]; [controller] is made once this person may change deadlines. Apart from [open] so a test can call it. */
+    internal fun show(session: Session, source: DeadlinesPage, controller: () -> DeadlineEditController) {
+        this.session = session
+        makeController = controller
         data.value = source
     }
 
@@ -219,7 +229,9 @@ class DeadlinesViewModel @Inject constructor(
     }
 
     /** The page was left, perhaps with its form open: a change whose answer never came is looked up, as nobody will press again. */
-    override fun onCleared() = editor.settleUnconfirmed()
+    override fun onCleared() {
+        editor?.settleUnconfirmed()
+    }
 
     companion object {
         internal suspend fun present(
