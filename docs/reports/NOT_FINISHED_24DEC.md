@@ -93,7 +93,7 @@ The app lets you carry on here and doesn't warn you.
 |---|---|---|---|
 | Edit user | Changing somebody's email (150) | Use the iPhone or web app | Web, P776 |
 | Edit user | Changing the employment type and the pay rate in one go: Android asks when the new type starts, and the new rate starts today, as on the iPhone (150) | To choose the rate's day too, save one first, then the other | You: whether every app should ask for both days |
-| Edit user | Somebody whose main company is another one: their pay, VAT and UTR, photo and Delete can't be changed from here (877) | Their own company's admin does it | Web, P796 |
+| Edit user | Somebody whose main company is another one: their pay, VAT and UTR, photo, mobile number and Delete can't be changed from here (877) | Their own company's admin does it | Web, P796 |
 | Operatives, Managers, Manage users | Searching or filtering the list (251) | Scroll the list, or use the iPhone or web app | Web, P350 |
 | Add user | Sending the sign-up email again after you have left the last page (685) | Use the iPhone or web app | Web, P694 |
 | A person's qualifications | Somebody whose staff record is kept under an old login or another email reads "Profile not linked", as on the website; the iPhone opens it (658) | An admin opens it on the iPhone | You: whether it should open everywhere |

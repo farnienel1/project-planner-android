@@ -1,9 +1,13 @@
 package us.projectplanner.android.ui.materials
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -63,6 +67,8 @@ class CatalogueEditorControllerTest {
         val answers = ArrayDeque<CatalogueSave>()
         /** A slow connection: when set, a create or update answers with it, once it is completed. */
         var hold: CompletableDeferred<CatalogueSave>? = null
+        /** Saves that ran to their answer. */
+        var finished = 0
         val created = mutableListOf<CatalogueItemInput>()
         val updated = mutableListOf<Triple<String, CatalogueItemInput, CatalogueItemInput>>()
         val deleted = mutableListOf<String>()
@@ -72,11 +78,11 @@ class CatalogueEditorControllerTest {
         override suspend fun create(session: Session, input: CatalogueItemInput, catalogue: List<JsonObject>?, addAnyway: Boolean): CatalogueSave {
             created += input
             against += catalogue to addAnyway
-            return hold?.await() ?: answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
         override suspend fun update(session: Session, id: String, input: CatalogueItemInput, opened: CatalogueItemInput): CatalogueSave {
             updated += Triple(id, input, opened)
-            return hold?.await() ?: answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
         override suspend fun delete(session: Session, id: String): CatalogueSave {
             deleted += id
@@ -202,7 +208,12 @@ class CatalogueEditorControllerTest {
     @Test fun cancelDuringASaveClosesTheSheetAndALateFailureStillSaysSo() = runTest {
         val editing = FakeEditing()
         val c = CatalogueEditorController(engine(), editing, this, session)
-        for ((late, said) in listOf(CatalogueSave.Failed("permission-denied") to "permission-denied", CatalogueSave.Duplicate("Already there.") to "Already there.")) {
+        for ((late, said) in listOf(
+            CatalogueSave.Failed("permission-denied") to CatalogueAlert.SaveFailed("permission-denied", "Cable"),
+            CatalogueSave.Duplicate("Already there.") to CatalogueAlert.SaveFailed("Already there.", "Cable"),
+            // Nothing to repeat: the words with OK only, never a Try again that does nothing.
+            CatalogueSave.RulesUnavailable to CatalogueAlert.RulesUnavailable(retry = null, "Cable"),
+        )) {
             val slow = CompletableDeferred<CatalogueSave>()
             editing.hold = slow
             c.openNew()
@@ -218,12 +229,32 @@ class CatalogueEditorControllerTest {
             c.change(c.editor.value!!.input.copy(name = "Conduit"))
             slow.complete(late)
             runCurrent()
-            assertEquals(CatalogueAlert.SaveFailed(said), c.alert.value)
+            assertEquals("names the material, whose sheet has closed", said, c.alert.value)
             assertEquals("Conduit" to false, c.editor.value!!.let { it.input.name to it.busy })
             c.dismissAlert()
             c.cancel()
         }
-        assertEquals(listOf("Cable", "Cable"), editing.created.map { it.name })
+        assertEquals(listOf("Cable", "Cable", "Cable"), editing.created.map { it.name })
+    }
+
+    /** Cancel, then Back off the page: a save once started is not dropped half way. */
+    @Test fun aSaveFinishesWhenThePageIsLeftMeanwhile() = runTest {
+        val slow = CompletableDeferred<CatalogueSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val page = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val c = CatalogueEditorController(engine(), editing, page, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        c.cancel()
+        page.cancel()
+        runCurrent()
+        assertEquals(1 to 0, editing.created.size to editing.finished)
+        slow.complete(CatalogueSave.Saved)
+        runCurrent()
+        assertEquals(1, editing.finished)
     }
 
     /** Cancel while the units are still being read: the sheet does not come back once they are. */
@@ -265,7 +296,7 @@ class CatalogueEditorControllerTest {
         runCurrent()
         assertEquals("Conduit", c.editor.value!!.input.name)
         assertEquals("the second sheet still waits", ServerWaitState.WAITING, c.editor.value!!.serverWait)
-        assertEquals(CatalogueAlert.SaveFailed("permission-denied"), c.alert.value)
+        assertEquals(CatalogueAlert.SaveFailed("permission-denied", "Cable"), c.alert.value)
 
         second.complete(CatalogueSave.Saved)
         runCurrent()

@@ -484,6 +484,21 @@ class EditUserContentTest {
         assertEquals(listOf("gus@x.test", "send", "close"), calls)
     }
 
+    /** While the invitation is being sent only Send waits: Cancel still closes the box, as the iPhone's. */
+    @Test fun cancelIsFreeWhileTheInvitationIsBeingSent() {
+        var closed = 0
+        val account = object : AccountActions {
+            override fun closeAppAccess() { closed++ }
+        }
+        rule.setContent {
+            val shown = AccountActionsUi(appAccess = appAccess, busy = true, form = AppAccessForm("gus@x.test"))
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account)
+        }
+        rule.onNodeWithTag("editUser.giveAppAccess.send").assertIsNotEnabled()
+        rule.onNodeWithTag("editUser.giveAppAccess.cancel").performClick()
+        assertEquals(1, closed)
+    }
+
     /** Launch checklist 6.7 for the account actions and the app access box. */
     @Test fun theAccountActionsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val shown = AccountActionsUi(passwordReset = true, appAccess = appAccess, leaveReport = true, note = "Password reset email sent to o1@x.test.")

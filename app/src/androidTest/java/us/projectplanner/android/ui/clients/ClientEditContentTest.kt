@@ -174,10 +174,17 @@ class ClientEditContentTest {
         rule.onNodeWithTag("client.alert.message").assertTextEquals("Client 'Acme Homes' has been created successfully!")
         rule.runOnIdle { alert = ClientAlert.NotSaved("This was deleted on another device.") }
         rule.onNodeWithTag("client.alert.title").assertTextEquals("Could not save client")
-        rule.runOnIdle { alert = ClientAlert.RulesUnavailable {} }
+        rule.runOnIdle { alert = ClientAlert.RulesUnavailable({}) }
         rule.onNodeWithTag("client.alert.message").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("client.alert.retry").performClick()
         assertEquals(1, retries)
+        // Their form has closed: the alert names the client and there is nothing to try again.
+        rule.runOnIdle { alert = ClientAlert.NotSaved("This was deleted on another device.", "Acme Homes") }
+        rule.onNodeWithTag("client.alert.title").assertTextEquals("Could not save client: Acme Homes")
+        rule.runOnIdle { alert = ClientAlert.RulesUnavailable(retry = null, "Acme Homes") }
+        rule.onNodeWithTag("client.alert.title").assertTextEquals("Acme Homes")
+        rule.onNodeWithTag("client.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("client.alert.ok").assertExists()
     }
 
     /** iOS: swipe and Delete, no question, on every row: a default or a name on a job too, which then shows again (P566). */

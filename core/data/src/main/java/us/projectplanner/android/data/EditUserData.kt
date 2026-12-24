@@ -195,6 +195,11 @@ sealed interface EditUserState {
         val organizationName: String = "",
         /** The camera on the person's photo: [canEdit] (iOS `canUploadProfilePhoto`), and [mayReplaceProfilePhoto]. */
         val canChangePhoto: Boolean = false,
+        /**
+         * The mobile number is typed here (iOS `canEditIdentityDetails`): [canEdit], somebody with the app, and not
+         * somebody at home in another company, whose one account holds it (known issue #877, proposal P796).
+         */
+        val canChangeMobile: Boolean = false,
         /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
         val superAdminChange: SuperAdminChange? = null,
         /** False: this viewer may not read whether the person is active here ([ActiveHere.NotTold]), so the page does not say. */
@@ -292,7 +297,7 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
  * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company:
  * the toggles, trade and leave settings are refused at save (`homeCompanyEditRefusal`), and where the rulebook has no
- * answer yet the page has nothing to press: pay, VAT and UTR, photo and Delete (known issue #877, proposal P796).
+ * answer yet the page has nothing to press: pay, VAT and UTR, photo, mobile and Delete (known issue #877, proposal P796).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -523,6 +528,9 @@ class EditUserData(
             pay = pay,
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,
+            // One number is on the account for every company, and `firestore.rules` let only its own company's admins write
+            // there; no rule says another company may change it (P796).
+            canChangeMobile = access.canEdit && !away && person.flag("ghost") != true,
         )
     }
 

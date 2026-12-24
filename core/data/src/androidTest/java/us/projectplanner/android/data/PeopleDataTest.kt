@@ -179,17 +179,17 @@ class PeopleDataTest {
     }
 
     /** Known issue #877: what is on a visitor's one account and has no rule for another company has nothing to press here. */
-    @Test fun aVisitorsPayTaxNumbersPhotoAndAccountStayWithTheirOwnCompany() = runTest(timeout = 120.seconds) {
+    @Test fun aVisitorsPayTaxNumbersPhotoMobileAndAccountStayWithTheirOwnCompany() = runTest(timeout = 120.seconds) {
         val vi = visitorsPage("ada")
         assertEquals(null to ProfilePay.Hidden, vi.pay to vi.summary.pay)
         assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
-        assertEquals(listOf(false, false, false), listOf(vi.canChangePhoto, vi.canDelete, vi.deleteAllowed))
+        assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals("their pay is not copied onto their row here", true, vi.linkedRow!!.privatePay)
         // The same company's own operative has every one of them, with the same switches.
         val ollie = pages("ada", withVisitor(), config = JsonObject(emptyMap())).second.state("ollie")
             .first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertTrue(ollie.sensitive is SensitiveFields.Shown)
-        assertEquals(listOf(true, true, true), listOf(ollie.canChangePhoto, ollie.canDelete, ollie.deleteAllowed))
+        assertEquals(listOf(true, true, true, true), listOf(ollie.canChangePhoto, ollie.canChangeMobile, ollie.canDelete, ollie.deleteAllowed))
         assertEquals(false, ollie.linkedRow!!.privatePay)
     }
 
@@ -197,7 +197,7 @@ class PeopleDataTest {
     @Test fun aManagerViewsAVisitorAndIsNotToldWhetherTheyAreActive() = runTest(timeout = 120.seconds) {
         val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to false, vi.canEdit to vi.activeKnown)
-        assertEquals(listOf(false, false, false), listOf(vi.canChangePhoto, vi.canDelete, vi.deleteAllowed))
+        assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals(null, vi.pay)
     }
 

@@ -426,7 +426,7 @@ private fun DayBlock(label: String, day: String, week: String, colour: Color, ta
 
 // MARK: - What went wrong
 
-/** iOS alert "Deadlines". Without a rulebook answer: "Couldn't load the rules — try again", which tries again. */
+/** iOS alert "Deadlines". Without a rulebook answer: "Couldn't load the rules — try again", which tries again while there is something to repeat. */
 @Composable
 internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
     val message = when (alert) {
@@ -438,14 +438,15 @@ internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, on
         DeadlineAlert.Overtaken -> stringResource(R.string.server_wait_not_confirmed)
         is DeadlineAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
     }
+    val retry = (alert as? DeadlineAlert.RulesUnavailable)?.retry != null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.deadline_alert_title)) },
         text = { Text(message, modifier = Modifier.testTag("deadline.alert.message")) },
         confirmButton = {
-            if (alert is DeadlineAlert.RulesUnavailable) TextButton(onClick = onRetry, modifier = Modifier.testTag("deadline.alert.retry")) { Text(stringResource(R.string.try_again)) }
+            if (retry) TextButton(onClick = onRetry, modifier = Modifier.testTag("deadline.alert.retry")) { Text(stringResource(R.string.try_again)) }
             else TextButton(onClick = onDismiss, modifier = Modifier.testTag("deadline.alert.ok")) { Text(stringResource(R.string.deadline_form_ok)) }
         },
-        dismissButton = if (alert is DeadlineAlert.RulesUnavailable) ({ TextButton(onClick = onDismiss) { Text(stringResource(R.string.deadline_form_cancel)) } }) else null,
+        dismissButton = if (retry) ({ TextButton(onClick = onDismiss) { Text(stringResource(R.string.deadline_form_cancel)) } }) else null,
     )
 }

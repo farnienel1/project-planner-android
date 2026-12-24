@@ -301,7 +301,7 @@ data class EditUserUi(
     val pay: EditPayUi? = null,
     /** The name as typed, where `canWriteMemberName` lets the viewer change it; null shows it to read only. */
     val name: NameEdit? = null,
-    /** The mobile number as typed, for whoever may edit the person; null shows it to read only (or not at all, on a ghost). */
+    /** The mobile number as typed, where the viewer may change it; null shows it to read only (or not at all, on a ghost). */
     val mobile: String? = null,
     /** The question before a pay change is saved. */
     val question: PayQuestion? = null,
@@ -480,7 +480,7 @@ class EditUserController(
             entitlement = entitlement,
             pay = loaded.pay?.let { payUi(it, d, c.pay.rateError) },
             name = if (loaded.canEdit && loaded.canWriteName) name(loaded, d) else null,
-            mobile = if (mayEditMobile(loaded)) d.mobile ?: storedMobile(loaded) else null,
+            mobile = if (loaded.canChangeMobile) d.mobile ?: storedMobile(loaded) else null,
             question = c.pay.question,
         )
     }
@@ -500,9 +500,6 @@ class EditUserController(
 
     private fun name(loaded: EditUserState.Ready, d: EditUserDraft): NameEdit =
         NameEdit(d.firstName ?: loaded.person.text("firstName").orEmpty(), d.surname ?: loaded.person.text("surname").orEmpty())
-
-    /** iOS `canEditIdentityDetails`, `isGhostProfile`: whoever may edit the person, and no mobile row on somebody without the app. */
-    private fun mayEditMobile(loaded: EditUserState.Ready) = loaded.canEdit && !loaded.ghost
 
     private fun storedMobile(loaded: EditUserState.Ready) = loaded.person.text("mobileNumber").orEmpty()
 
@@ -555,7 +552,7 @@ class EditUserController(
                 ).takeIf { it.any }
             },
             name = name(loaded, d).takeIf { loaded.canEdit && loaded.canWriteName && (d.firstName != null || d.surname != null) && !sameName(it, name(loaded, EditUserDraft())) },
-            mobile = d.mobile?.takeIf { mayEditMobile(loaded) && it.trim() != storedMobile(loaded).trim() },
+            mobile = d.mobile?.takeIf { loaded.canChangeMobile && it.trim() != storedMobile(loaded).trim() },
             checksRate = loaded.pay?.canChange == true,
         )
     }

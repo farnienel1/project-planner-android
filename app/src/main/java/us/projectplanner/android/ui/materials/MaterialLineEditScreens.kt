@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -465,11 +466,16 @@ internal fun MaterialLineAlertDialog(alert: MaterialLineAlert, onDismiss: () -> 
         is MaterialLineAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is MaterialLineAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,
+            title = alert.item?.let { { Text(it, modifier = Modifier.testTag("materialLine.alert.title")) } },
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("materialLine.alert.rulesUnavailable")) },
-            confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("materialLine.alert.retry")) { Text(stringResource(R.string.try_again)) } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.material_line_cancel)) } },
+            // With nothing to repeat (the sheet that asked has closed), the words with OK only.
+            confirmButton = {
+                if (alert.retry != null) TextButton(onClick = onRetry, modifier = Modifier.testTag("materialLine.alert.retry")) { Text(stringResource(R.string.try_again)) }
+                else TextButton(onClick = onDismiss, modifier = Modifier.testTag("materialLine.alert.ok")) { Text(stringResource(R.string.material_line_ok)) }
+            },
+            dismissButton = { if (alert.retry != null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.material_line_cancel)) } },
         )
-        is MaterialLineAlert.SaveFailed -> FailedDialog(stringResource(R.string.material_line_could_not_save), alert.message, onDismiss)
+        is MaterialLineAlert.SaveFailed -> FailedDialog(namedAlertTitle(stringResource(R.string.material_line_could_not_save), alert.item), alert.message, onDismiss)
         is MaterialLineAlert.DeleteFailed -> FailedDialog(stringResource(R.string.materials_could_not_delete), alert.message, onDismiss)
     }
 }

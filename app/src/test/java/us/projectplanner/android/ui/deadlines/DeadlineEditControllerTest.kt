@@ -584,6 +584,8 @@ class DeadlineEditControllerTest {
         val c = attaching()
         for ((answer, said) in listOf(
             DeadlineSave.NotAllowed to DeadlineAlert.NotAllowed, DeadlineSave.Unconfirmed() to DeadlineAlert.Overtaken, DeadlineSave.Saved("D-1") to null,
+            // Nothing to repeat: OK only.
+            DeadlineSave.RulesUnavailable to DeadlineAlert.RulesUnavailable(retry = null),
         )) {
             val slow = CompletableDeferred<Unit>()
             editing.slow = slow
@@ -609,8 +611,11 @@ class DeadlineEditControllerTest {
             c.dismissAlert()
             c.closeForm()
         }
-        assertEquals(3, editing.asked.size)
-        assertEquals("only the refused save's file is taken back", listOf(up(DeadlineSave.NotAllowed.toString())), uploads.back)
+        assertEquals(4, editing.asked.size)
+        assertEquals(
+            "only a file whose save did not happen is taken back",
+            listOf(DeadlineSave.NotAllowed, DeadlineSave.RulesUnavailable).map { up(it.toString()) }, uploads.back,
+        )
     }
 
     /** The same on Reschedule. */

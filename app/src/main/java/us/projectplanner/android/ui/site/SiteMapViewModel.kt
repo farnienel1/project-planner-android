@@ -64,8 +64,11 @@ sealed interface SiteMapPinError {
 /** The pin being set by hand for a job the map could not place. */
 data class SiteMapPinDraft(val job: SiteMapUnplacedJob, val saving: Boolean = false, val error: SiteMapPinError? = null)
 
-/** The pin page while it is open, and why a pin whose page had closed was not saved. */
-data class SiteMapPinState(val draft: SiteMapPinDraft? = null, val notSaved: SiteMapPinError? = null)
+/** A pin that did not go through once its page had closed: the [job] it was for, and why. */
+data class SiteMapPinNotSaved(val job: SiteMapUnplacedJob, val error: SiteMapPinError)
+
+/** The pin page while it is open, and a pin whose page had closed that was not saved. */
+data class SiteMapPinState(val draft: SiteMapPinDraft? = null, val notSaved: SiteMapPinNotSaved? = null)
 
 /**
  * The pin set by hand (iOS `OrgSitesMapView` `pinPickerJob` and `savePin`). The iPhone's page closes as "Use this pin" is
@@ -101,7 +104,7 @@ internal class SiteMapPins(private val scope: CoroutineScope, private val setPin
             _state.update { now ->
                 // Its own page, or it was closed meanwhile: one opened since is left alone.
                 if (now.draft === saving) now.copy(draft = if (error == null) null else draft.copy(error = error))
-                else if (error != null) now.copy(notSaved = error) else now
+                else if (error != null) now.copy(notSaved = SiteMapPinNotSaved(draft.job, error)) else now
             }
         }
     }
@@ -117,8 +120,8 @@ data class SiteMapUi(
     /** Its figures for the day shown. */
     val jobDay: PageState<SiteMapJobDay> = PageState.Loading,
     val pin: SiteMapPinDraft? = null,
-    /** Why a pin whose page was closed while it was being saved did not go through. */
-    val pinNotSaved: SiteMapPinError? = null,
+    /** A pin whose page was closed while it was being saved, and that did not go through. */
+    val pinNotSaved: SiteMapPinNotSaved? = null,
 )
 
 /**

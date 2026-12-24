@@ -287,10 +287,12 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
             message = draft.error?.let { pinErrorText(it) },
         )
     }
-    ui.pinNotSaved?.let { error ->
+    ui.pinNotSaved?.let { late ->
         AlertDialog(
             onDismissRequest = actions.onPinNotSavedSeen,
-            text = { Text(pinErrorText(error), modifier = Modifier.testTag("siteMap.pinNotSaved")) },
+            // Its page has closed, so the alert says which job, as the list of jobs with no pin names it.
+            title = { Text(late.job.siteName.ifEmpty { stringResource(R.string.site_map_untitled) }, modifier = Modifier.testTag("siteMap.pinNotSaved.title")) },
+            text = { Text(pinErrorText(late.error), modifier = Modifier.testTag("siteMap.pinNotSaved")) },
             confirmButton = { TextButton(onClick = actions.onPinNotSavedSeen, modifier = Modifier.testTag("siteMap.pinNotSaved.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
         )
     }
