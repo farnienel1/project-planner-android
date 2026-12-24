@@ -88,6 +88,7 @@ class ClientsJobTypesArgsTest {
         engine.clientEditFields(acme, obj("""{"name":"Acme Group"}"""))
         engine.clientCreatedNotices("NEW", "Acme", "org1", actor = user, roster = listOf(user))
         engine.jobTypesRecoveredFromJobs(listOf(StoredDocument("p1", obj("""{"worksType":"Snagging"}"""))))
+        engine.jobTypeNameRefusal(" Roofing ", listOf("CAT A", "CAT B"))
         engine.jobTypesChangeWriteFields(listOf("CAT A"), add = listOf("Roofing"))
         engine.jobTypesChangeWriteFields(listOf("CAT A"), remove = listOf("CAT A"))
         val person = user.toString()
@@ -100,6 +101,7 @@ class ClientsJobTypesArgsTest {
                 "clientEditFields" to """[{"id":"c1","name":"Acme"},{"name":"Acme Group"}]""",
                 "clientCreatedNotices" to """[{"id":"NEW","name":"Acme"},{"organizationId":"org1","actor":$person,"roster":[$person]}]""",
                 "jobTypesRecoveredFromJobs" to """[[{"id":"p1","data":{"worksType":"Snagging"}}]]""",
+                "jobTypeNameRefusal" to """[" Roofing ",["CAT A","CAT B"]]""",
                 "jobTypesChangeWriteFields" to """[["CAT A"],{"add":["Roofing"],"remove":[]}]""",
                 "jobTypesChangeWriteFields" to """[["CAT A"],{"add":[],"remove":["CAT A"]}]""",
             ).map { (function, args) -> Asked(function, json(args) as JsonArray) },
@@ -126,6 +128,14 @@ class ClientsJobTypesArgsTest {
         )
         assertNull(Recording(null).jobTypesChangeWriteFields(listOf("CAT A")))
         assertNull(Recording(obj("{}")).jobTypesChangeWriteFields(listOf("CAT A")))
+    }
+
+    /** null from the rulebook is "it may be added"; no answer, or another shape, is no answer. */
+    @Test fun aNameIsRefusedInWordsOrNotAtAll() = runTest {
+        assertEquals(Answered<String>(null), Recording(JsonNull).jobTypeNameRefusal("Roofing", emptyList()))
+        assertEquals(Answered("This job type already exists"), Recording(JsonPrimitive("This job type already exists")).jobTypeNameRefusal("CAT A", listOf("CAT A")))
+        assertNull(Recording(null).jobTypeNameRefusal("Roofing", emptyList()))
+        assertNull(Recording(JsonPrimitive(true)).jobTypeNameRefusal("Roofing", emptyList()))
     }
 
     @Test fun aListWithSomethingElseInItIsNoAnswer() = runTest {

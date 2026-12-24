@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.LeaveDaysCheck
 import us.projectplanner.android.rulebook.LeaveDefaultsWrite
 import us.projectplanner.android.rulebook.defaultTimesheetSubmissionFromPaymentDay
 import us.projectplanner.android.rulebook.defaultTimesheetSubmissionFromPaymentWeekday
@@ -34,6 +35,7 @@ import us.projectplanner.android.rulebook.payePaydayControlLabel
 import us.projectplanner.android.rulebook.payePaydayDays
 import us.projectplanner.android.rulebook.parseTimesheetSubmissionList
 import us.projectplanner.android.rulebook.timesheetSubmissionNoticeCopy
+import us.projectplanner.android.rulebook.annualLeaveDaysPerYearCheck
 import us.projectplanner.android.rulebook.annualLeaveDefaultsWriteFields
 import us.projectplanner.android.rulebook.bankHolidayRegionsForCountry
 import us.projectplanner.android.rulebook.formatMaterialCutOffClocks
@@ -155,9 +157,6 @@ const val LOGO_UPLOAD_FAILED_CODE = "logo-upload"
 
 /** What one Organisation settings save came to. The page words each one; none of them is a guess. */
 sealed interface SettingsSave {
-    /** Annual leave: days per year is not a number above zero (the rulebook leaves this check to the apps, §4.4). */
-    data object LeaveDaysNeeded : SettingsSave
-
     /** The server confirmed it. */
     data object Saved : SettingsSave
 
@@ -1256,17 +1255,19 @@ class OrganisationSettingsEditor(
     override suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int): LeaveDefaultsDraft? =
         engine.leaveYearStartMonth(month)?.let { draft.copy(startMonth = it, endMonth = month) }
 
-    /** A typed number of days, with a comma read as the point (iOS); null when it is not a number. */
-    private fun days(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
-
     /**
      * Saves the company's leave defaults and bank holiday region: exactly `annualLeaveDefaultsWriteFields`' fields, as web
-     * and iOS `updateOrganizationAnnualLeaveSettings`. The cap is `parseMaxCarryOverDays`' and only counts with carrying
-     * over on (off writes "no cap", as both apps).
+     * and iOS `updateOrganizationAnnualLeaveSettings`, once `annualLeaveDaysPerYearCheck` has read the days typed (asked
+     * first, as web: an empty box is refused, never saved as the default). The cap is `parseMaxCarryOverDays`' and only
+     * counts with carrying over on (off writes "no cap", as both apps).
      */
     override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave {
         refusal(session, OrgSettingsSave.Leave)?.let { return it }
-        val days = days(draft.days)?.takeIf { it > 0 } ?: return SettingsSave.LeaveDaysNeeded
+        val days = when (val check = engine.annualLeaveDaysPerYearCheck(draft.days)) {
+            null -> return SettingsSave.RulesUnavailable
+            is LeaveDaysCheck.Refused -> return SettingsSave.Invalid(check.message)
+            is LeaveDaysCheck.Days -> check.days
+        }
         val cap = if (draft.carriesOver) engine.parseMaxCarryOverDays(draft.maxCarry.trim().replace(',', '.')) ?: return SettingsSave.RulesUnavailable else Answered(null)
         val defaults = JsonObject(mapOf(
             "daysPerYear" to JsonPrimitive(days),

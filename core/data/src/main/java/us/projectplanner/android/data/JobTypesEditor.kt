@@ -11,6 +11,7 @@ import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.JobTypesWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.jobTypeNameRefusal
 import us.projectplanner.android.rulebook.jobTypesChangeWriteFields
 import us.projectplanner.android.rulebook.parseJobTypesDocument
 import us.projectplanner.android.rulebook.textConstant
@@ -19,7 +20,7 @@ import us.projectplanner.android.rulebook.textConstant
 sealed interface JobTypeSave {
     data object Saved : JobTypeSave
 
-    /** `jobTypesChangeWriteFields` had nothing to write: the name is on the stored list already, or was not on it. */
+    /** `jobTypesChangeWriteFields` had nothing to write: the name is stored already (also in other letters), or was not. */
     data object NothingToSave : JobTypeSave
 
     /** Offline: online only. [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing was written. */
@@ -28,7 +29,7 @@ sealed interface JobTypeSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : JobTypeSave
 
-    /** Refused, or it could not be sent; [message] is the rulebook's (no permission) or Firestore's. */
+    /** Refused, or it could not be sent; [message] is the rulebook's (a name that may not be added, no permission) or Firestore's. */
     data class Failed(val message: String) : JobTypeSave
 }
 
@@ -38,7 +39,9 @@ interface JobTypesEditing {
 
     /** Null when the list may be changed now; else [JobTypeSave.OnlineOnly] or [JobTypeSave.RulesUnavailable]. */
     suspend fun blocked(): JobTypeSave?
-    suspend fun add(session: Session, name: String): JobTypeSave
+
+    /** [shown]: the names the page shows now (stored, on a job, or a default). One of them is refused in the rulebook's words. */
+    suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave
     suspend fun remove(session: Session, name: String): JobTypeSave
 }
 
@@ -46,6 +49,10 @@ interface JobTypesEditing {
  * Adding and removing a job type (parity A45, RULEBOOK §21 1.10.0 and 1.158.0 P567; iOS `ProjectStore.addJobType` /
  * `removeJobType`): `organizations/{orgId}/settings/{JOB_TYPES_DOCUMENT_ID}`, online only
  * (`offlineAvailability('settings.job_types')`).
+ *
+ * A name to add goes to `jobTypeNameRefusal` with the names shown first (1.175.0, P655; iOS `AddJobTypeView.addJobType`).
+ * A removed name that is a default, or still on a job, shows again at once, with nothing said, as on the iPhone
+ * (RULEBOOK §1).
  *
  * One transaction: the list as stored now (`parseJobTypesDocument`) goes to `jobTypesChangeWriteFields` with this one
  * name, so a name somebody else saved meanwhile stays. Its `jobTypes` alone is written, with the write metadata; the
@@ -66,7 +73,11 @@ class JobTypesEditor(
         ActionGate.RulesUnavailable -> JobTypeSave.RulesUnavailable
     }
 
-    override suspend fun add(session: Session, name: String): JobTypeSave = change(session, add = listOf(name))
+    override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave {
+        val refusal = engine.jobTypeNameRefusal(name, shown) ?: return JobTypeSave.RulesUnavailable
+        refusal.value?.let { return JobTypeSave.Failed(it) }
+        return change(session, add = listOf(name))
+    }
 
     override suspend fun remove(session: Session, name: String): JobTypeSave = change(session, remove = listOf(name))
 
