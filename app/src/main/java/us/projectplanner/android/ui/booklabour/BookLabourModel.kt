@@ -363,6 +363,9 @@ class BookLabourModel(
     private var started: Job? = null
     private var booked = false
 
+    /** The booking is saved and the page is closing: a tap before it has gone books nothing more. */
+    @Volatile private var finished = false
+
     fun start() {
         if (started != null) return
         started = combine(source.state(), draft, online) { state, d, on -> Triple(state, d, on) }
@@ -954,7 +957,7 @@ class BookLabourModel(
      */
     private fun book(place: BookLabourPlace, hours: ScheduleHoursChoice, namedSlot: String? = null, warned: Boolean = false) {
         val snap = snapshot ?: return
-        if (draft.value.saving) return
+        if (draft.value.saving || finished) return
         val party = partyOf(snap, draft.value)
         if (party.isEmpty()) return
         draft.update { it.copy(saving = true) }
@@ -1104,8 +1107,11 @@ class BookLabourModel(
         // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
         val report = withContext(NonCancellable) { saver.save(session, input) }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-        draft.update { it.copy(saving = false) }
         val outcome = report.outcome
+        // Set before Save works again, so no tap falls between the two.
+        val closesNow = outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED && report.replaceWarning == null
+        if (closesNow) finished = true
+        draft.update { it.copy(saving = false) }
         if (outcome is BookingSaveOutcome.NotReady) {
             // The plan changed under the booker: its rows show again (nothing written).
             pending.value = p.copy(decisions = input.decisions, plan = outcome.plan, existing = input.existing)
@@ -1115,9 +1121,7 @@ class BookLabourModel(
         // The rulebook's outcome (`bookingSaveOutcome`, owner ruling 16 Dec: the rulebook before the iPhone): only a
         // confirmed save closes at once (no "Booking Confirmed" message, as iOS Book labour). Every other kind (Pending
         // sync, a refusal, nothing to save) shows its words first; OK closes the screen when `closesScreen` says so.
-        if (outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED && report.replaceWarning == null) {
-            return onClose(true)
-        }
+        if (closesNow) return onClose(true)
         post(BookLabourAlert.Outcome(report))
         report.replaceWarning?.let { post(BookLabourAlert.ReplaceWarning(it)) }
     }
