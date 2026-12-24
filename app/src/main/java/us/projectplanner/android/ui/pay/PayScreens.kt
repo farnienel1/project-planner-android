@@ -232,13 +232,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             var makingOn by reviewOpen.makingOn
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             val state = remember(read, makingOn) { read.making(makingOn) }
-            // Another version of this pay run takes this page's place, unless they have left the page meanwhile.
-            val openVersion = { version: String ->
-                if (nav.top == page) {
-                    nav.back()
-                    nav.open(page.copy(args = page.args + ("doc" to version)))
-                }
-            }
+            val version by vm.versionToOpen.collectAsStateWithLifecycle()
+            OpensVersion(page, version, onOpened = vm::versionOpened)
             val correcting by vm.correcting.collectAsStateWithLifecycle()
             val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
             OwnEntryFormRoute(vm, doc, (read as? PageState.Ready)?.value?.ownEntries)
@@ -262,7 +257,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                 ),
                 correct = SheetCorrectionActions(correcting.forSheet(doc)) { exported ->
                     // The update takes this page's place, as the iPhone's page becomes the new version.
-                    vm.startRevision(doc, exported, openVersion)
+                    vm.startRevision(doc, exported, page.visit)
                 },
                 note = note,
                 review = SheetReviewActions(
@@ -285,9 +280,9 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onEditHours = vm::editHours,
                     onMakeChanges = { if (it != null) vm.reviewOpened(doc); makingOn = it },
                     onCancelChanges = vm::cancelChanges,
-                    onCreateRevision = { request -> vm.createRevision(request, openVersion) },
+                    onCreateRevision = { request -> vm.createRevision(request, page.visit) },
                     onSendRevision = vm::sendRevision,
-                    onCancelRevision = { request, previousId -> vm.cancelRevision(request, previousId, openVersion) },
+                    onCancelRevision = { request, previousId -> vm.cancelRevision(request, previousId, page.visit) },
                 ),
             )
             // iOS presents Edit Hours as a full sheet over the timesheet.
@@ -884,6 +879,22 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 }
 
 // MARK: - A65 own timesheet / A67 Review timesheet
+
+/**
+ * [version] takes the place of [page], the timesheet page it was asked on: on the screen that shows that page when the answer
+ * comes, also when the phone was turned meanwhile, or once a page opened over it closes. If they closed the page nothing opens,
+ * not even when they visit it again.
+ */
+@Composable
+internal fun OpensVersion(page: Page, version: VersionToOpen?, onOpened: () -> Unit) {
+    val nav = LocalNavigator.current
+    LaunchedEffect(page.visit, version) {
+        if (version == null || version.visit != page.visit || nav.top?.visit != page.visit) return@LaunchedEffect
+        onOpened()
+        nav.back()
+        nav.open(page.copy(args = page.args + ("doc" to version.documentId)))
+    }
+}
 
 /**
  * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review

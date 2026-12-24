@@ -148,6 +148,16 @@ class PayViewModel @Inject constructor(
     /** Starting an update to your own exported timesheet: what is running and the last refusal's words (A65). */
     val correcting: StateFlow<SheetCorrectionUi> = correctionState.asStateFlow()
 
+    private val versionState = MutableStateFlow<VersionToOpen?>(null)
+
+    /** Another version of a pay run, for the timesheet page it was asked on ([OpensVersion]). */
+    val versionToOpen: StateFlow<VersionToOpen?> = versionState.asStateFlow()
+
+    /** It has taken that page's place. */
+    fun versionOpened() {
+        versionState.value = null
+    }
+
     private val entriesState = MutableStateFlow(OwnEntriesUi())
 
     /** Changing the price work and expenses of your own timesheet: what is running and the last answer's words (A65). */
@@ -201,6 +211,7 @@ class PayViewModel @Inject constructor(
         hoursState.value = null
         signState.value = SheetSignUi()
         correctionState.value = SheetCorrectionUi()
+        versionState.value = null
         closeEntryForm()
         entriesState.value = OwnEntriesUi()
         this.engine = shared.engine
@@ -451,16 +462,16 @@ class PayViewModel @Inject constructor(
         }
     }
 
-    /** "Correct this timesheet" on an exported sheet ([TimesheetRevisions.create]); [onOpen] shows the revision. */
-    fun createRevision(request: ManagerSheetRequest, onOpen: (String) -> Unit) = revise(request, onOpen) { revisions.create(it, request) }
+    /** "Correct this timesheet" on an exported sheet ([TimesheetRevisions.create]): the revision takes the place of the page [visit]. */
+    fun createRevision(request: ManagerSheetRequest, visit: String) = revise(request, visit) { revisions.create(it, request) }
 
     /** "Save changes and send" on a draft revision ([TimesheetRevisions.send]). */
-    fun sendRevision(request: ManagerSheetRequest) = revise(request, {}) { revisions.send(it, request) }
+    fun sendRevision(request: ManagerSheetRequest) = revise(request, visit = null) { revisions.send(it, request) }
 
-    /** "Cancel revision", agreed to ([TimesheetRevisions.cancel]); [onOpen] shows the version it corrected. */
-    fun cancelRevision(request: ManagerSheetRequest, previousId: String, onOpen: (String) -> Unit) = revise(request, onOpen) { revisions.cancel(it, request, previousId) }
+    /** "Cancel revision", agreed to ([TimesheetRevisions.cancel]): the version it corrected takes the place of the page [visit]. */
+    fun cancelRevision(request: ManagerSheetRequest, previousId: String, visit: String) = revise(request, visit) { revisions.cancel(it, request, previousId) }
 
-    private fun revise(request: ManagerSheetRequest, onOpen: (String) -> Unit, act: suspend (Session) -> RevisionOutcome) {
+    private fun revise(request: ManagerSheetRequest, visit: String?, act: suspend (Session) -> RevisionOutcome) {
         val session = session ?: return
         if (reviewSaves.busy(request.documentId)) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = REVISION_KEY)
@@ -471,7 +482,7 @@ class PayViewModel @Inject constructor(
             when (outcome) {
                 is RevisionOutcome.Open -> {
                     outcome.message?.let { removalState.value = BookingRemovalUi(documentId = outcome.documentId, notice = it) }
-                    onOpen(outcome.documentId)
+                    visit?.let { versionState.value = VersionToOpen(it, outcome.documentId) }
                 }
                 is RevisionOutcome.Told -> removalState.value = BookingRemovalUi(documentId = request.documentId, notice = outcome.message)
                 is RevisionOutcome.Stopped -> removalState.value = BookingRemovalUi(
@@ -564,9 +575,10 @@ class PayViewModel @Inject constructor(
 
     /**
      * "Correct this timesheet" on the exported sheet [sheetId]: makes the update to its latest version [exportedId]
-     * ([OwnTimesheetRevisions], online only) or finds it open already, then [onOpen] shows it to be signed as any sheet.
+     * ([OwnTimesheetRevisions], online only) or finds it open already. It takes the place of the page [visit], to be signed as any
+     * sheet.
      */
-    fun startRevision(sheetId: String, exportedId: String, onOpen: (documentId: String) -> Unit) {
+    fun startRevision(sheetId: String, exportedId: String, visit: String) {
         val session = session ?: return
         if (correctionState.value.busy) return
         correctionState.value = SheetCorrectionUi(sheetId, busy = true)
@@ -574,7 +586,7 @@ class PayViewModel @Inject constructor(
             val outcome = ownRevisions.start(session, exportedId)
             Feedback.saved(FeedbackOutcomes.ownRevision(outcome))
             correctionState.value = SheetCorrectionUi.of(sheetId, outcome, context::getString)
-            if (outcome is OwnRevisionOutcome.Open) onOpen(outcome.documentId)
+            if (outcome is OwnRevisionOutcome.Open) versionState.value = VersionToOpen(visit, outcome.documentId)
         }
     }
 
@@ -674,6 +686,9 @@ fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
     PayLoad.RulesUnavailable -> PageState.RulesUnavailable
     is PayLoad.Ready -> PageState.Ready(value, offline)
 }
+
+/** The version [documentId] of a pay run, to take the place of the timesheet page it was asked on: [visit] is that page's (`Page.visit`). */
+data class VersionToOpen(val visit: String, val documentId: String)
 
 /** The Edit Hours sheet open over the sheet [documentId]. */
 class LineHoursSheet(val documentId: String, val sheet: WizardHoursSheet)
