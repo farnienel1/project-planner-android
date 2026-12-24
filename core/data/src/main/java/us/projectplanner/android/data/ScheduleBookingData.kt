@@ -21,11 +21,13 @@ import us.projectplanner.android.rulebook.SchedulablePersonRow
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
+import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.canDeleteBooking
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.schedulablePeople
+import us.projectplanner.android.rulebook.scheduleQuickAddTargets
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.overtimeMultiplierCreateFields
 import us.projectplanner.android.rulebook.overtimeRateCreateControl
@@ -57,6 +59,14 @@ data class SchedulablePerson(
     val kind: String = "operative",
     val ghostBadge: String? = null,
 ) {
+    /** The person as `scheduleQuickAddTarget` takes a `schedulablePeople` entry (`people`). */
+    internal fun targetEntry(): JsonObject = JsonObject(mapOf(
+        "id" to JsonPrimitive(personId),
+        "kind" to JsonPrimitive(kind),
+        "name" to JsonPrimitive(name),
+        "bookingIds" to JsonArray(personIds.map(::JsonPrimitive)),
+    ))
+
     companion object {
         /** The wizard's person for one `schedulablePeople` entry: its fields as given. */
         fun of(row: SchedulablePersonRow) = SchedulablePerson(
@@ -276,9 +286,9 @@ class ScheduleBookingData(
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable
         holidayYears.update { it + setOf(year, year + 1) }
-        val key = listOf<Any>(stored, storedRows.failedSources > 0, operatives.stored, labour.items, jobId)
+        val key = listOf<Any>(stored, storedRows.failedSources > 0, operatives.stored, labour.items, schedule.items, jobId)
         val people = peopleCache?.takeIf { it.first == key }?.second
-            ?: (schedulablePeopleOf(engine, storedRows, operatives.stored, labour.items, jobId) ?: return unavailable).also { peopleCache = key to it }
+            ?: (schedulablePeopleOf(engine, storedRows, operatives.stored, labour.items, schedule.items, jobId) ?: return unavailable).also { peopleCache = key to it }
         return ScheduleBookingState.Ready(ScheduleBookingSnapshot(
             job = job,
             jobCollection = jobCollection,
@@ -335,13 +345,6 @@ class ScheduleBookingData(
         return engine.weekendBookingNotes(settings.getValue(dayKeys.min())["payrollPolicyState"] ?: JsonNull, dayKeys, zone)
     }
 
-    /**
-     * The save plan's input for [selection] (iOS `proceedWithBooking`'s requests, all in the labour `bookings` collection
-     * on this job): one request per person and day ([requestId]), the stored labour and manager schedule bookings of
-     * those people from the day before the first to the day after the last (overnight bookings), each with
-     * `canDeleteBooking`, the leave, the booker, `bookingPersonIdForWrite`'s context and the notices' context.
-     * Null: no rulebook answer.
-     */
     override suspend fun prefill(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<ScheduleHoursPrefill>? {
         if (dayKeys.isEmpty()) return Answered(null)
         val settings = settings(snapshot, dayKeys) ?: return null
@@ -353,6 +356,13 @@ class ScheduleBookingData(
     override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? =
         bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), dayKeys, snapshot.downloadUnanswered, zone)
 
+    /**
+     * The save plan's input for [selection] ([buildScheduleRequests]: one request per person and day on this job, an
+     * operative's in `bookings`, a manager's or admin's in `managerSiteBookings`), the stored labour and manager
+     * schedule bookings of those people from the day before the first to the day after the last (overnight bookings),
+     * each with `canDeleteBooking`, the leave, the booker, `bookingPersonIdForWrite`'s context and the notices' context.
+     * Null: no rulebook answer.
+     */
     override suspend fun input(
         snapshot: ScheduleBookingSnapshot,
         session: Session,
@@ -395,8 +405,9 @@ class ScheduleBookingData(
 
         /**
          * `schedulablePeople` (RULEBOOK §37, 1.125.0, P193) over the organisation's `operatives` and `users` documents
-         * as stored (each with its id) and the loaded labour bookings (`operativeId`, `projectId`, `status`, for
-         * `hasBookingOnJob`). When the `users` listener failed with nothing read, the rule is not run on an empty roster:
+         * as stored (each with its id) and the loaded bookings (`operativeId`, `projectId`, `status`, for
+         * `hasBookingOnJob`): the labour ones, then the manager schedule ones, each as the person it is for and the job
+         * `bookingJobId` says it is on, as Book people files a manager's booking there. When the `users` listener failed with nothing read, the rule is not run on an empty roster:
          * nobody is listed, and the failure shows as the screen's offline state (as the organisation's `users` list).
          * Null: no answer.
          */
@@ -405,12 +416,19 @@ class ScheduleBookingData(
             users: PlannedRows,
             operatives: List<StoredDocument>,
             labour: List<JsonObject>,
+            schedule: List<JsonObject>,
             jobId: String,
         ): List<SchedulablePerson>? {
             if (users.documents.isEmpty() && users.failedSources > 0) return emptyList()
             fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+            // Each place is asked once, however many bookings are on it.
+            val jobs = HashMap<JsonObject, String?>()
             val bookings = labour.map { b ->
                 JsonObject(mapOf("operativeId" to (b["operativeId"] ?: JsonNull), "projectId" to (b["projectId"] ?: JsonNull), "status" to (b["status"] ?: JsonNull)))
+            } + schedule.map { b ->
+                val ref = bookingPermissionRef(BookingCollection.MANAGER_SCHEDULE, JsonObject(b - "userId"))
+                val job = jobs.getOrPut(ref) { (engine.bookingJobId(ref) ?: return null).value }
+                JsonObject(mapOf("operativeId" to (b["userId"] ?: JsonNull), "projectId" to JsonPrimitive(job), "status" to (b["status"] ?: JsonNull)))
             }
             return engine.schedulablePeople(withIds(operatives), withIds(users.documents), jobId, bookings)?.map(SchedulablePerson::of)
         }
@@ -516,7 +534,9 @@ internal suspend fun bookingPlanContext(
 
 /**
  * The save plan's requests for [selection] (iOS `proceedWithBooking`'s loop over people and their effective days): one
- * labour request per person and day ([ScheduleBookingData.requestId]) with that person's hours that day
+ * request per person and day ([ScheduleBookingData.requestId]), where `scheduleQuickAddTarget` (RULEBOOK §21) books
+ * that person, under the id it gives: an operative in `bookings`, a manager or admin in `managerSiteBookings` with the
+ * job's `locationType`. Each has that person's hours that day
  * ([ScheduleBookingSelection.hoursFor]): the slot word, and for custom hours their times and break. The rate a custom
  * booking stores is asked per day, as iOS `createOtMultiplierOverride(chosen:on:)` asks it: `overtimeRateCreateControl`
  * for that day's organisation rate, then `overtimeMultiplierCreateFields` (nothing stored when it is the
@@ -534,6 +554,14 @@ internal suspend fun buildScheduleRequests(
     price: suspend (ScheduleHoursChoice, List<String>) -> List<ScheduleDayHours>?,
 ): List<BookingSaveRequest>? {
     val days = selection.dayKeys
+    // Where each person is booked. No answer, or nowhere: no requests (never the other kind of booking on a guess).
+    val targets = engine.scheduleQuickAddTargets(selection.people.map { person ->
+        JsonObject(mapOf(
+            "personIds" to JsonArray(person.personIds.map(::JsonPrimitive)),
+            "people" to JsonArray(listOf(person.targetEntry())),
+            "jobCollection" to JsonPrimitive(jobCollection),
+        ))
+    }) ?: return null
     // Each choice priced once on the days it is booked.
     val daysOf = LinkedHashMap<ScheduleHoursChoice, MutableSet<String>>()
     for (person in selection.people) for (day in days) daysOf.getOrPut(selection.hoursFor(person.key, day)) { LinkedHashSet() } += day
@@ -551,21 +579,23 @@ internal suspend fun buildScheduleRequests(
         if (key !in stored) stored[key] = (engine.storedCreateRate(organization, rate, day, timeZone) ?: return null).value
         return Answered(stored[key])
     }
-    return selection.people.flatMap { person ->
+    return selection.people.zip(targets).flatMap { (person, target) ->
+        val booked = target?.takeIf { it.collection == BookingCollection.LABOUR || it.collection == BookingCollection.MANAGER_SCHEDULE } ?: return null
         days.map { day ->
             val choice = selection.hoursFor(person.key, day)
             val times = priced[choice to day] ?: return null
             BookingSaveRequest(
                 requestId = ScheduleBookingData.requestId(person.key, day),
-                collection = BookingCollection.LABOUR,
-                personId = person.personId,
-                personIds = person.personIds,
+                collection = booked.collection,
+                personId = booked.personId,
+                personIds = (person.personIds + booked.personId).distinct(),
                 personName = person.name,
                 dayKey = day,
                 timeSlot = choice.timeSlot,
                 workStartTime = choice.start,
                 workEndTime = choice.end,
                 isBreakRemoved = choice.breakRemoved,
+                locationType = booked.locationType,
                 locationId = jobId,
                 otMultiplierOverride = (storedRate(choice.rate, day) ?: return null).value,
                 jobCollection = jobCollection,
