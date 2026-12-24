@@ -170,6 +170,8 @@ sealed interface EditUserState {
          * answer: a save then says the row was not updated.
          */
         val linkedRow: LinkedRowInputs? = null,
+        /** The person's own leave figures (parity A64), where [EditUserSections.allowance] lets the viewer change them; else null. */
+        val entitlement: LeaveEntitlement? = null,
     ) : EditUserState
 }
 
@@ -388,6 +390,7 @@ class EditUserData(
             tradeCustom = person.text("tradeTypeCustom").orEmpty(),
             tradeTypes = tradeTypes,
             linkedRow = linkedRow,
+            entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
         )
     }
 
