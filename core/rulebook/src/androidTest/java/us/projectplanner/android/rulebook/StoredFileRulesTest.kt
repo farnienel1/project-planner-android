@@ -23,6 +23,10 @@ class StoredFileRulesTest {
             "organizations/org1/healthSafety/job1/rams/a.pdf",
             engine.fileReportStoragePath("${bucket}organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fa.pdf?alt=media&token=t")!!.value,
         )
+        // The same link saved without its token: it still names the object, and is still a link (the viewer's way to it, #64 (1)).
+        val tokenless = "${bucket}organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fa.pdf?alt=media"
+        assertEquals("organizations/org1/healthSafety/job1/rams/a.pdf", engine.fileReportStoragePath(tokenless)!!.value)
+        assertEquals(tokenless, engine.safeExternalUrl(tokenless)!!.value)
         assertEquals("organizations/org1/tasks/t1/files/x.pdf", engine.fileReportStoragePath("gs://pp-test.appspot.com/organizations/org1/tasks/t1/files/x.pdf")!!.value)
         assertEquals("organizations/org1/compliance/u_1.pdf", engine.fileReportStoragePath("organizations/org1/compliance/u_1.pdf")!!.value)
     }

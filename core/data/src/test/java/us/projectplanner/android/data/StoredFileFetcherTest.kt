@@ -107,16 +107,63 @@ class StoredFileFetcherTest {
         assertTrue(links.asked.isEmpty())
     }
 
-    @Test fun aRefusedLinkIsTheStatusNeverStorage() = runTest {
-        // A Firebase link without its token answers 403. The rulebook accepts it as a link, so it is opened as that
-        // link only (iOS / web send it to Storage with a pattern in app code: P78, known issue #64).
+    /** A Firebase link saved without its token opens, as on iOS and web: Storage gives the member a fresh link (#64 (1)). */
+    @Test fun aLinkTheServerRefusesOpensThroughStorage() = runTest {
         val stale = refs.getValue("tokenless")
-        val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/other/coshh.pdf" to refs.getValue("fresh")))
-        val downloads = FakeDownloader(mapOf(stale to (403 to ByteArray(0))))
-        assertEquals(FetchOutcome.HttpStatus(403), fetcher(engine(), links, downloads).fetch(stale, FetchMode.Document))
-        assertEquals(listOf(stale), downloads.asked)
+        val path = "organizations/org1/healthSafety/job1/other/coshh.pdf"
+        for (refusal in listOf(401, 403)) {
+            val links = FakeLinks(mapOf(path to refs.getValue("fresh")))
+            val downloads = FakeDownloader(mapOf(stale to (refusal to ByteArray(0)), refs.getValue("fresh") to (200 to pdf)))
+            val outcome = fetcher(engine(), links, downloads).fetch(stale, FetchMode.Document) as FetchOutcome.Fetched
+            assertEquals("coshh.pdf", outcome.name)
+            assertTrue(outcome.file.readBytes().contentEquals(pdf))
+            // The link first, as the rulebook accepts it; Storage only once the server has refused it.
+            assertEquals(listOf(stale, refs.getValue("fresh")), downloads.asked)
+            assertEquals(listOf(path), links.asked)
+            assertEquals(listOf(outcome.file), File(temp.root, "viewer").listFiles()!!.toList())
+            outcome.file.delete()
+        }
+    }
+
+    @Test fun aRefusedLinkKeepsTheServersAnswerWhenStorageHasNothingForThisPerson() = runTest {
+        // No access, or no such object: Storage throws. A link that names no object of ours is never asked for.
+        val stale = refs.getValue("tokenless")
+        val noAccess = FakeLinks(emptyMap())
+        assertEquals(
+            FetchOutcome.HttpStatus(403),
+            fetcher(engine(), noAccess, FakeDownloader(mapOf(stale to (403 to ByteArray(0))))).fetch(stale, FetchMode.Document),
+        )
+        assertEquals(listOf("organizations/org1/healthSafety/job1/other/coshh.pdf"), noAccess.asked)
+        val elsewhere = refs.getValue("plain")
+        val links = FakeLinks(emptyMap())
+        assertEquals(
+            FetchOutcome.HttpStatus(403),
+            fetcher(engine(), links, FakeDownloader(mapOf(elsewhere to (403 to ByteArray(0))))).fetch(elsewhere, FetchMode.Document),
+        )
         assertTrue(links.asked.isEmpty())
         assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
+    }
+
+    @Test fun onlyARefusalAsksStorage() = runTest {
+        // A missing file (404) or a server fault is what it says, even for a link that names one of our objects.
+        val stale = refs.getValue("tokenless")
+        for (status in listOf(404, 500)) {
+            val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/other/coshh.pdf" to refs.getValue("fresh")))
+            val downloads = FakeDownloader(mapOf(stale to (status to ByteArray(0))))
+            assertEquals(FetchOutcome.HttpStatus(status), fetcher(engine(), links, downloads).fetch(stale, FetchMode.Document))
+            assertTrue(links.asked.isEmpty())
+        }
+    }
+
+    @Test fun aRefusedLinkWithNoRulebookAnswerOrNoConnectionSaysThat() = runTest {
+        val stale = refs.getValue("tokenless")
+        val refused = mapOf(stale to (403 to ByteArray(0)))
+        for (silent in listOf("fileReportStoragePath", "storedFileKind")) {
+            val f = fetcher(engine(setOf(silent)), FakeLinks(emptyMap()), FakeDownloader(refused))
+            assertEquals(silent, FetchOutcome.RulesUnavailable, f.fetch(stale, FetchMode.Document))
+        }
+        val f = fetcher(engine(), FakeLinks(emptyMap(), FileLinkUnreachable()), FakeDownloader(refused))
+        assertEquals(FetchOutcome.Unreachable, f.fetch(stale, FetchMode.Document))
     }
 
     @Test fun aGsLinkOrABarePathOpensThroughStorage() = runTest {
