@@ -258,14 +258,37 @@ suspend fun RulebookEngine.lineManagerSelectionAfterLevelChange(
 
 // MARK: Pay and leave (§4.4, §8)
 
-/** `payRateRequiredError({ employmentType, payBasis, dayRate })`. iOS: `PayRateRequiredRulebook.error`. */
-suspend fun RulebookEngine.payRateRequiredError(employmentType: String, payBasis: String, amount: Double?): Answered<String>? {
-    val input = buildMap<String, JsonElement> {
-        put("employmentType", JsonPrimitive(employmentType))
-        put("payBasis", JsonPrimitive(payBasis))
-        put(if (payBasis == "hourly") "hourlyRate" else "dayRate", amount?.let(::JsonPrimitive) ?: JsonNull)
-    }
-    return nullableText(answer("payRateRequiredError", JsonObject(input)))
+/**
+ * Whose person the rate check is asked about, and what the form opened with (1.181.0, P811): the open company, the one their
+ * account names ([homeOrganizationId], as stored) and the type, basis and amount of the record the form started from.
+ */
+data class RateVisitor(
+    val organizationId: String,
+    val homeOrganizationId: JsonElement?,
+    val openedEmploymentType: String,
+    val openedPayBasis: String,
+    val openedAmount: Double?,
+)
+
+/**
+ * `payRateRequiredError({ employmentType, payBasis, dayRate }, { organizationId, homeOrganizationId, opened })`. With [visitor],
+ * somebody whose own company is another one is refused only once their type, basis or rate is no longer what the form opened
+ * with. iOS: `PayRateRequiredRulebook.error`.
+ */
+suspend fun RulebookEngine.payRateRequiredError(employmentType: String, payBasis: String, amount: Double?, visitor: RateVisitor? = null): Answered<String>? {
+    fun pay(type: String, basis: String, rate: Double?) = JsonObject(mapOf(
+        "employmentType" to JsonPrimitive(type),
+        "payBasis" to JsonPrimitive(basis),
+        (if (basis == "hourly") "hourlyRate" else "dayRate") to (rate?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+    val person = pay(employmentType, payBasis, amount)
+    if (visitor == null) return nullableText(answer("payRateRequiredError", person))
+    val whose = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(visitor.organizationId),
+        "homeOrganizationId" to (visitor.homeOrganizationId ?: JsonNull),
+        "opened" to pay(visitor.openedEmploymentType, visitor.openedPayBasis, visitor.openedAmount),
+    ))
+    return nullableText(answer("payRateRequiredError", person, whose))
 }
 
 /** `canChangePersonPay(writer, subject)`. iOS: `UserStore.canChangePayOfNewPerson`. */

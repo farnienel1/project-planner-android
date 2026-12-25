@@ -108,7 +108,7 @@ class EditUserControllerTest {
         var question: DeleteUserQuestion? = DeleteUserQuestion("TITLE", "DELETE THEM?", "KEEP", "GO")
         /** Held until completed, when set: the rulebook still answering. */
         var questionHold: CompletableDeferred<Unit>? = null
-        override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? {
+        override suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? {
             questionHold?.await()
             return question
         }

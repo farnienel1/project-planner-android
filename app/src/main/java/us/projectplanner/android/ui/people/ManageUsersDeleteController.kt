@@ -46,7 +46,7 @@ data class RowDeleteTarget(val id: String, val question: DeleteUserQuestion?)
  * `UserStore.deleteUser`). Online only, as iOS (`smartCache.isOnline`).
  *
  * [load] gives a person's Edit user state (the same reads Edit user makes); the menu opens once it has answered. [question] is
- * the rulebook's `deleteUserQuestion` for a parsed users document.
+ * the rulebook's `deleteUserQuestion` for a parsed users document ([us.projectplanner.android.data.UserDeleter.question]).
  */
 class ManageUsersDeleteController(
     private val scope: CoroutineScope,

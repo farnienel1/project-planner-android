@@ -619,25 +619,26 @@ class EditUserContentTest {
 
     /**
      * Known issue #877: somebody at home in another company, rulebook 1.179.0 (P796). What this company keeps for them is
-     * there, and the camera and the mobile as on the iPhone; their pay (P811, with the owner), VAT and UTR and Delete user are
-     * not there, wherever the page is scrolled to.
+     * there, their pay (1.181.0, P811; empty while this company has given them no rate), and the camera and the mobile as on the
+     * iPhone; VAT and UTR and Delete user are not there, wherever the page is scrolled to.
      */
     @Test fun anotherCompanysPersonShowsOnlyWhatThisCompanyKeeps() {
         val own = loaded(canDelete = true).copy(canChangePhoto = true)
         var shown by mutableStateOf(own)
         var mobile by mutableStateOf<String?>(null)
-        rule.setContent { EditUserContent(PageState.Ready(ui(shown).copy(mobile = mobile)), NoEditUserActions, onCancel = {}) }
+        val pay = EditPayUi("self_employed", "", hourly = false, rateText = "", currencySymbol = "£", canChange = true, saveNote = "", rateError = null, previousRates = emptyList())
+        rule.setContent { EditUserContent(PageState.Ready(ui(shown).copy(mobile = mobile, pay = pay)), NoEditUserActions, onCancel = {}) }
         fun scrollTo(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
-        val theirs = listOf("editUser.detail.employment", "editUser.dayRate", "sensitiveField.editUser.utrNumber.input", "editUser.delete")
+        val theirs = listOf("sensitiveField.editUser.utrNumber.input", "editUser.delete")
         (theirs + "editUser.camera").forEach(::scrollTo)
 
         shown = own.copy(
-            summary = own.summary.copy(pay = ProfilePay.Hidden, paySource = null), sensitive = SensitiveFields.OtherCompanys,
+            summary = own.summary.copy(pay = ProfilePay.Shown("self_employed", "day", null)), sensitive = SensitiveFields.OtherCompanys,
             canChangeMobile = true, canDelete = false, active = false,
         )
         mobile = "07700 900100"
         rule.waitForIdle()
-        listOf("editUser.camera", "editUser.mobile", "editUser.lineManagers", "editUser.changeUserType", "editUser.activeAction").forEach(::scrollTo)
+        listOf("editUser.camera", "editUser.mobile", "editUser.dayRate.field", "editUser.lineManagers", "editUser.changeUserType", "editUser.activeAction").forEach(::scrollTo)
         rule.onNodeWithText("Reactivate user").assertIsDisplayed()
         for (tag in theirs) assertThrows(tag, AssertionError::class.java) { scrollTo(tag) }
         scrollTo("editUser.chips")
@@ -645,8 +646,8 @@ class EditUserContentTest {
     }
 
     /**
-     * The sentence beside a rate that is another company's to change (`homeCompanyEditRefusal`; shown again once P811 is
-     * answered): nothing to type, and the words whole on a small phone with the largest text, and readable in the dark.
+     * The sentence beside a rate that is another company's to change (`homeCompanyEditRefusal`, while private pay is off):
+     * nothing to type, and the words whole on a small phone with the largest text, and readable in the dark.
      */
     @Test fun whosePayItIsToChangeIsSaidWhole() {
         val pay = EditPayUi(
@@ -769,7 +770,7 @@ class EditUserContentTest {
             override suspend fun tradeLabel(preset: String, custom: String): String? = preset
             override suspend fun tradeNeedsWords(preset: String): Boolean? = false
             override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? = null
-            override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = question
+            override suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = question
         }
         val deleting = object : UserDeleting {
             override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult = UserDeleteResult.Deleted(left, complete = false)

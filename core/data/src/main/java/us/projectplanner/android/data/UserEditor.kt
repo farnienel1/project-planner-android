@@ -136,6 +136,10 @@ data class UserEdit(
  */
 internal fun homeOrganizationOf(stored: JsonObject): JsonElement? = stored["homeOrganizationId"] ?: stored["organizationId"]
 
+/** [person] with [own], the company their account names ([homeOrganizationOf]), as its `organizationId`, as a rule told of one company reads it. */
+internal fun namingOwnCompany(person: JsonObject, own: JsonElement? = homeOrganizationOf(person)): JsonObject =
+    own?.let { JsonObject(person + ("organizationId" to it)) } ?: person
+
 /** Edit user's view of [UserEditor], so its controller is tested with a fake. */
 interface UserEditing {
     val connection: StateFlow<Boolean>
@@ -389,7 +393,7 @@ class UserEditor(
         val members = loaded.members
         val storedId = loaded.stored.text("id").orEmpty()
         val planId = membersKeyId(storedId, sameEmailIds(loaded.person), members)
-        val own = homeOrganizationOf(loaded.stored)?.let { JsonObject(loaded.stored + ("organizationId" to it)) } ?: loaded.stored
+        val own = namingOwnCompany(loaded.stored)
         val person = if (planId == storedId) own else JsonObject(own + ("id" to JsonPrimitive(planId)))
         val roster = loaded.storedRoster.map(::rosterRow).toMutableList()
         for (alias in listOf(storedId) + sameEmailIds(loaded.person)) {
@@ -497,7 +501,7 @@ class UserEditor(
         pay?.let { next.putAll(it.next) }
         if (next.isNotEmpty()) {
             // A pay change is compared with the record the page started from (the pay profile laid over while `privatePay`
-            // is on, §8 `payEditorStartingValues`); it differs from the stored document in the pay fields only.
+            // is on, §8 `payEditorStartingValues`); it differs from the stored document in the pay fields and in naming their own company.
             val before = if (pay != null) loaded.pay?.record ?: return null else loaded.stored
             val answer = engine.userProfileWriteFields(before, JsonObject(next)) ?: return null
             var write = RulebookWrite.fromAnswer(answer) ?: return null

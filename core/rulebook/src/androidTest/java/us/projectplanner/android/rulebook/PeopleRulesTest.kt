@@ -154,17 +154,41 @@ class PeopleRulesTest {
                 """{"record":{"id":"op1","payBasis":"hourly","dayRate":null,"hourlyRate":22.5,"employmentType":"PAYE"},
                    "pay":{"payBasis":"hourly","dayRate":null,"hourlyRate":22.5},"rate":22.5,"employmentType":"PAYE","source":"payProfile"}""",
             ),
-            engine.payEditorStartingValues(person, profile, privatePay = true),
+            engine.payEditorStartingValues(person, profile, privatePay = true, organizationId = "org1"),
         )
         val fromUsers = objOf(
             """{"record":{"id":"op1","payBasis":"day","dayRate":180,"hourlyRate":null,"employmentType":"cis"},
                "pay":{"payBasis":"day","dayRate":180,"hourlyRate":null},"rate":180,"employmentType":"cis","source":"users"}""",
         )
-        assertEquals(fromUsers, engine.payEditorStartingValues(person, profile, privatePay = false))
-        assertEquals(fromUsers, engine.payEditorStartingValues(person, null, privatePay = true))
-        val nothing = answered(engine.payEditorStartingValues(objOf("""{"id":"x"}"""), null, privatePay = false))
+        assertEquals(fromUsers, engine.payEditorStartingValues(person, profile, privatePay = false, organizationId = "org1"))
+        assertEquals(fromUsers, engine.payEditorStartingValues(person, null, privatePay = true, organizationId = "org1"))
+        val nothing = answered(engine.payEditorStartingValues(objOf("""{"id":"x"}"""), null, privatePay = false, organizationId = "org1"))
         assertEquals(objOf("""{"payBasis":null,"dayRate":null,"hourlyRate":null}"""), nothing["pay"])
         assertEquals(null, nothing.number("rate"))
+    }
+
+    /** 1.181.0 (P811), web's own cases: Sam's account is company A's, on 180 a day there; company B is open. */
+    @Test fun anotherCompanysRateIsNeverAStartingValue() = runTest {
+        val sam = objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam","payBasis":"day","dayRate":180,"employmentType":"paye"}""")
+        suspend fun inB(profile: String?) = answered(engine.payEditorStartingValues(sam, profile?.let { answered(engine.parsePayProfileDocument("sam", objOf(it))) }, privatePay = true, organizationId = "company-b"))
+        val none = inB(null)
+        assertEquals("the source is the account, its rate is not", JsonPrimitive("users"), none["source"])
+        assertEquals(objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam","employmentType":"paye"}"""), none["record"])
+        assertEquals(objOf("""{"payBasis":null,"dayRate":null,"hourlyRate":null}"""), none["pay"])
+        assertEquals(null to "paye", none.number("rate") to none.text("employmentType"))
+        assertEquals(21.0, inB("""{"userId":"sam","payBasis":"hourly","hourlyRate":21}""").number("rate"))
+        assertEquals("a record here without a rate does not bring the other one back", null, inB("""{"userId":"sam","employmentType":"self_employed"}""").number("rate"))
+        // Their own company, an account that names none, and private pay off: as before.
+        for ((person, organization, switch) in listOf(Triple(sam, "company-a", true), Triple(JsonObject(sam - "organizationId"), "company-b", true), Triple(sam, "company-b", false))) {
+            val start = answered(engine.payEditorStartingValues(person, null, switch, organization))
+            assertEquals(person, start["record"])
+            assertEquals(180.0, start.number("rate"))
+        }
+        // The first rate given here is one row of history; from the other company's rate it would be two.
+        suspend fun rows(previous: Double?) = answered(
+            engine.payRateChangeWrites("sam", null, PayAmount(previous, "day"), PayAmount(150.0, "day"), emptyList(), "2026-12-25", 1767603600000L, "Europe/London"),
+        ) as PayRateChange.Rows
+        assertEquals(listOf(1, 2), listOf(rows(none.number("rate")), rows(180.0)).map { it.rows.size })
     }
 
     @Test fun employmentTypeIsPayeOrSelfEmployed() = runTest {

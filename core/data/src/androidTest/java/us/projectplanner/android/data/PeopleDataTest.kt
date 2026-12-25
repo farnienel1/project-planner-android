@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -203,13 +204,14 @@ class PeopleDataTest {
     }
 
     /**
-     * Known issue #877 with rulebook 1.179.0 (P796): Vi's pay is not on the page (P811, with the owner); Delete is not there;
-     * her mobile and photo are refused in the rulebook's words when they are sent ([UserEditor], [ProfilePhotoSaver]). VAT and
+     * Known issue #877 with rulebook 1.179.0 (P796): with private pay off Vi's rate is on her account, so it is only to read
+     * here, with the sentence that says whose it is to change; Delete is not there; her mobile and photo are refused in the rulebook's words when they are sent ([UserEditor], [ProfilePhotoSaver]). VAT and
      * UTR are not shown (with the owner).
      */
     @Test fun aVisitorsPayTaxNumbersPhotoMobileAndAccountStayWithTheirOwnCompany() = runTest(timeout = 120.seconds) {
         val vi = visitorsPage("ada")
-        assertEquals(null to ProfilePay.Hidden, vi.pay to vi.summary.pay)
+        assertEquals(ProfilePay.Shown("self_employed", "day", "£200.00"), vi.summary.pay)
+        assertEquals(false to "Change this in Vi's own company.", vi.pay!!.let { it.canChange to it.elsewhereMessage })
         assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
         assertEquals(listOf(true, true, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals("the row's rule is told what is so", false to JsonPrimitive(false), vi.linkedRow!!.let { it.privatePay to it.profile["isActive"] })
@@ -222,17 +224,32 @@ class PeopleDataTest {
         assertEquals(true to null, ollie.pay!!.let { it.canChange to it.elsewhereMessage })
     }
 
+    /** This company's pay record for Vi. */
+    private fun visitorsRecord(vararg pay: Pair<String, Any?>) = mapOf("organizations/orgA/payProfiles/vi" to listOf(doc("vi", "userId" to "vi", *pay)))
+
+    /** While private pay is on here, what this company pays Vi is its own record: hers to change here. */
+    @Test fun withPrivatePayAVisitorsPayIsThisCompanysToChange() = runTest(timeout = 120.seconds) {
+        val vi = visitorsPage("ada", config = privatePay, docs = visitorsRecord("payBasis" to "hourly", "hourlyRate" to 25))
+        assertEquals(ProfilePay.Shown("self_employed", "hourly", "£25.00"), vi.summary.pay)
+        assertEquals(25.0 to "hourly", vi.pay!!.amount.let { it.amount to it.basis })
+        assertEquals(true to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
+        assertEquals(true, vi.linkedRow!!.privatePay)
+    }
+
     /**
-     * P811: Vi is on 200 a day in her own company. No pay of hers is on this company's page, whether private pay is on or off
-     * here and whether or not this company has a pay record for her, so nothing of that 200 can be seen or stored here.
+     * P811: Vi is on 200 a day in her own company. With private pay on and no rate of hers here, that 200 is neither shown nor
+     * what a save starts from, whether this company has no pay record for her or one without a rate.
      */
-    @Test fun aVisitorsPageShowsNoPayWithPrivatePayOnOrOff() = runTest(timeout = 120.seconds) {
-        val noRecord = emptyMap<String, List<StoredDocument>>()
-        val here = mapOf("organizations/orgA/payProfiles/vi" to listOf(doc("vi", "userId" to "vi", "payBasis" to "hourly", "hourlyRate" to 25)))
-        for ((config, docs) in listOf(JsonObject(emptyMap()) to noRecord, privatePay to noRecord, privatePay to here)) {
-            val vi = visitorsPage("ada", config = config, docs = docs)
-            assertEquals("an admin edits her", true, vi.canEdit)
-            assertEquals("$config $docs", Triple(null, ProfilePay.Hidden, null), Triple(vi.pay, vi.summary.pay, vi.summary.paySource))
+    @Test fun theRateOfAVisitorsOwnCompanyIsNeverThisCompanys() = runTest(timeout = 120.seconds) {
+        for ((docs, type) in listOf(emptyMap<String, List<StoredDocument>>() to "self_employed", visitorsRecord("employmentType" to "paye") to "paye")) {
+            val vi = visitorsPage("ada", config = privatePay, docs = docs)
+            val pay = vi.pay!!
+            assertEquals(ProfilePay.Shown(type, "day", null), vi.summary.pay)
+            assertEquals(listOf(type, null, null, true, null), listOf(pay.terms.type, pay.amount.amount, pay.rateShown, pay.canChange, pay.elsewhereMessage))
+            assertEquals("not in what a save is compared with", emptySet<String>(), pay.record.filterValues { it != JsonNull }.keys intersect setOf("payBasis", "dayRate", "hourlyRate"))
+            // A new line manager can be saved; a rate is asked for once their type is changed to one that needs it.
+            assertEquals(null, payRateRequired(engine, pay, null)!!.value)
+            if (type == "paye") assertTrue(payRateRequired(engine, pay, EditPayChange(employmentType = "self_employed"))!!.value != null)
         }
     }
 
@@ -250,7 +267,7 @@ class PeopleDataTest {
 
     /**
      * Known issue #877: "Change Super Admin" on one's own page. Ada is offered it in her own company, which she made. Cat made
-     * this one too, but her own is another: it can't be passed on from there, and neither her pay nor Delete is there.
+     * this one too, but her own is another: it can't be passed on from there, her pay is only to read and Delete is not there.
      */
     @Test fun inASecondCompanyItsCreatorIsNotOfferedChangeSuperAdmin() = runTest(timeout = 120.seconds) {
         val members = mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "cat" to "admin")
@@ -263,10 +280,11 @@ class PeopleDataTest {
         )
         val here = OrganizationSessionInputs(membership = null, membersRole = "admin", creatorUserId = "cat", lineManagerRecord = null)
         val own = pages("cat", withMembers(members, creator = "cat") + ("users/cat" to listOf(cat)), config = JsonObject(emptyMap()), otherCompany = here)
-            .second.state("cat").first { it is EditUserState.Ready && it.linkedRow != null } as EditUserState.Ready
+            .second.state("cat").first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertEquals(listOf(true, true, true), listOf(own.isSelf, own.superAdmin, own.canEdit))
         assertNull(own.superAdminChange)
-        assertEquals(null to ProfilePay.Hidden, own.pay to own.summary.pay)
+        assertEquals("not her own company's rate", ProfilePay.Shown("self_employed", "day", null), own.summary.pay)
+        assertEquals(false to "Change this in Cat's own company.", own.pay!!.let { it.canChange to it.elsewhereMessage })
         assertEquals(false to false, own.canDelete to own.deleteAllowed)
     }
 
@@ -275,7 +293,7 @@ class PeopleDataTest {
         val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to false, vi.canEdit to vi.activeKnown)
         assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
-        assertEquals(null, vi.pay)
+        assertEquals("only to read", false to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
     }
 
     /** Whether they are active here could not be read: the page guesses nothing. */
