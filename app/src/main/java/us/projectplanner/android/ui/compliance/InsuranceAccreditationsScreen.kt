@@ -258,9 +258,8 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     val closed = remember { MutableStateFlow(ComplianceUi()) }
     val ui by (controller?.ui ?: closed).collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(link) {
-        link?.let { viewModel.linkHandled(openSafeLink(context, it)) }
-    }
+    // The link of the document asked for, once it is here: the phone's browser would open over the app lock too.
+    ShareOnceUnlocked(link) { viewModel.linkHandled(openSafeLink(context, it)) }
     // A ready zip goes to the share sheet once (iOS `HSDocumentActivityView`).
     ShareOnceUnlocked(ui.zip) { file ->
         shareViewerFile(context, file, "application/zip")

@@ -33,10 +33,10 @@ import us.projectplanner.android.ui.booking.RevampColors
 val LocalAppLockCovering = compositionLocalOf { false }
 
 /**
- * Hands [ready] (a file made for the phone's share sheet) to [share], once the app lock is not over the app: the share sheet
- * is a screen of the phone's own, so it would open over the lock ([LocalAppLockCovering]). Until then [ready] stays where it
- * is, and [share] takes it away there, so the next unlock shares nothing again. Locked while [share] still draws the file: it
- * stops, and starts again after the unlock.
+ * Hands [ready] (a file made for the phone's share sheet, or a link for its browser) to [share], once the app lock is not over
+ * the app: either is a screen of the phone's own, so it would open over the lock ([LocalAppLockCovering]). Until then [ready]
+ * stays where it is, and [share] takes it away there, so the next unlock shares nothing again. Locked while [share] still draws
+ * the file: it stops, and starts again after the unlock.
  */
 @Composable
 fun <T : Any> ShareOnceUnlocked(ready: T?, share: suspend (T) -> Unit) {
