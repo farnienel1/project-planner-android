@@ -13,7 +13,7 @@ import us.projectplanner.android.data.StoredFileFetcher
  * last price list downloaded, and the app's copies of the photos and documents they took or picked for a form.
  * The Weekly report, the toolbox talk PDFs and the exported timesheets have a clean-up of their own (`ProjectPlannerApp`).
  * Files only downloaded to be looked at or shared (`view-`, `share-` and `compliance-` in `cache/viewer`) are not cleared
- * here: they go once they are an hour old (`StoredFileFetcher.sweepStale`).
+ * here: once an hour old, they go when the app next starts or the next file is opened (`StoredFileFetcher.sweepStale`).
  *
  * No save that waits needs one of these files. A change kept to be sent later holds no file, and the one save with files
  * that waits, a submitted site audit, keeps its photos with the audits in progress in the app's own files

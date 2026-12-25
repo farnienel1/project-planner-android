@@ -4,4 +4,8 @@
     <style name="Theme.ProjectPlanner" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
+    <!-- MainActivity's own, for the launch window only: MainActivity puts the window in the app's mode as it is made. -->
+    <style name="Theme.ProjectPlanner.Start">
+        <item name="android:windowBackground">@color/start_background</item>
+    </style>
 </resources>

@@ -83,13 +83,17 @@ class SignedOutFilesTest {
         }.toSet()
         assertTrue("no folder was read", named.size > 5)
         assertTrue("a folder named by a constant is read too: $named", "profile-photo" in named && "viewer" in named)
-        // viewer: each kind of file has its own clean-up; compliance-zip: emptied as each zip ends.
+        // viewer: cleared by name (`VIEWER_FILES`, the Weekly report, the toolbox talks), the files only looked at or shared
+        // once an hour old: this test does not see a new kind of file there. compliance-zip: emptied as each zip ends.
         assertEquals(emptySet<String>(), named - SignedOutFiles.FOLDERS.toSet() - setOf("viewer", "compliance-zip"))
     }
 
     /** What goes from the viewers' folder is known by its name: a page that names its file another way must say so here too. */
     @Test fun theViewersFilesStillHaveTheseNames() {
         val sources = File("src/main").walk().filter { it.extension == "kt" && it.name != "SignedOutFiles.kt" }.map { it.readText() }.toList()
-        assertEquals(emptyList<String>(), SignedOutFiles.VIEWER_FILES.filter { name -> sources.none { "\"$name\$" in it } })
+        assertEquals(emptyList<String>(), SignedOutFiles.VIEWER_FILES.filter { name ->
+            // An audit copy is named by its audit, every other file by a new id: "photo-" is also a key in a list.
+            sources.none { "\"$name\${UUID" in it }
+        })
     }
 }
