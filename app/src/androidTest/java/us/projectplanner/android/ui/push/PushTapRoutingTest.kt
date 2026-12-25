@@ -4,11 +4,15 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.ui.LargeFontWindows
 import us.projectplanner.android.ui.isRole
 import us.projectplanner.android.ui.nav.LocalNavigator
@@ -161,5 +166,17 @@ class PushTapRoutingTest {
         rule.onNodeWithTag("mainTab.discard.keep").scrollIntoReach().assertIsDisplayed()
         rule.onNodeWithTag("mainTab.discard.confirm").scrollIntoReach().assertIsDisplayed().performClick()
         assertEquals(listOf("Schedule"), tabs)
+    }
+
+    /** The notice's company does not open: iOS's "Couldn't switch organisation" with the reason, until OK. */
+    @Test fun aCompanyThatDoesNotOpenIsSaidUntilOk() {
+        var check by mutableStateOf<SwitchCheck?>(SwitchCheck.Refused("This company is locked."))
+        rule.setContent { check?.let { NoticeCompanyNotOpenedAlert(it, onDismiss = { check = null }) } }
+        rule.onNodeWithText("Couldn't switch organisation").assertIsDisplayed()
+        rule.onNodeWithTag("pushTap.notOpened").assertTextEquals("This company is locked.")
+        rule.runOnIdle { check = SwitchCheck.Unreadable }
+        rule.onNodeWithTag("pushTap.notOpened").assertTextEquals("Couldn't load your account — try again")
+        rule.onNodeWithTag("projectPlannerRoot.ok").performClick()
+        rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
     }
 }

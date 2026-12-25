@@ -310,8 +310,7 @@ private fun GateWithSwitch(
             val vm: SwitchOrganisationViewModel = hiltViewModel(key = "gate.switch")
             // On the deactivated gate the company is left off; elsewhere it is the open ("Active") one.
             val active = organizationId?.takeIf { excludedId == null }
-            LaunchedEffect(vm) { vm.open(user.uid, active, activeName, excludedId) }
-            SwitchOrganisationScreen(vm, onClose = { showing = false })
+            SwitchOrganisationScreen(vm, user.uid, active, activeName, excludedId, onClose = { showing = false })
         } else {
             content({ showing = true }, { deleting = true })
         }
@@ -344,8 +343,7 @@ private fun GateWithDelete(
         } else if (switching) {
             BackHandler { switching = false }
             val vm: SwitchOrganisationViewModel = hiltViewModel(key = "gate.switch")
-            LaunchedEffect(vm) { vm.open(user.uid, gate.session.organizationId, gate.session.organizationName, null) }
-            SwitchOrganisationScreen(vm, onClose = { switching = false })
+            SwitchOrganisationScreen(vm, user.uid, gate.session.organizationId, gate.session.organizationName, onClose = { switching = false })
         } else {
             CompositionLocalProvider(LocalViewModelStoreOwner provides outer) { content({ deleting = true }, { switching = true }) }
         }

@@ -6,13 +6,21 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -31,7 +39,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.PushTapResolver
-import us.projectplanner.android.data.SessionRepository
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
@@ -39,6 +47,7 @@ import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.notifications.InboxTarget
 import us.projectplanner.android.ui.notifications.inboxTarget
 import us.projectplanner.android.ui.notifications.openNotice
+import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -57,6 +66,11 @@ class PushTapInbox @Inject constructor() {
         // Firebase also adds number extras (`google.sent_time`); only text values can be payload fields.
         @Suppress("DEPRECATION")
         val raw = extras.keySet().mapNotNull { key -> (extras.get(key) as? String)?.let { key to it } }.toMap()
+        offer(raw)
+    }
+
+    /** A tap's text values as they came. */
+    internal fun offer(raw: Map<String, String>) {
         if (raw.isNotEmpty()) pending.value = raw
     }
 
@@ -102,38 +116,60 @@ class PushTapInbox @Inject constructor() {
 data class PushRoute(val target: InboxTarget?)
 
 @HiltViewModel
-class PushTapViewModel @Inject constructor(
+class PushTapViewModel internal constructor(
     private val inbox: PushTapInbox,
-    private val resolver: PushTapResolver,
-    private val switcher: OrganizationSwitcher,
+    /** [PushTapResolver.resolve]. */
+    private val resolve: suspend (raw: Map<String, String>, session: Session) -> PushTapResolver.Outcome,
+    /** [OrganizationSwitcher.request]. */
+    private val request: suspend (uid: String, organizationId: String) -> SwitchCheck,
 ) : ViewModel() {
+    @Inject constructor(inbox: PushTapInbox, resolver: PushTapResolver, switcher: OrganizationSwitcher) :
+        this(inbox, resolver::resolve, switcher::request)
+
+    private val refused = MutableStateFlow<SwitchCheck?>(null)
+
+    /**
+     * Why the company of the last tapped notice did not open, until the person has read it (iOS
+     * `organizationSwitchErrorMessage`); null when there is nothing to say.
+     */
+    val notOpened: StateFlow<SwitchCheck?> = refused.asStateFlow()
+
+    fun dismissNotOpened() {
+        refused.value = null
+    }
+
     /**
      * Each tap, once, for [session]. A tap from another of the person's companies switches to it first and is routed
      * by the session that opens next (iOS `pendingAfterOrganizationSwitch`), only if that session is the company's;
-     * a refused switch, or no rulebook answer, routes nothing.
+     * a refused switch routes nothing and says why ([notOpened]); no rulebook answer routes nothing.
      */
     fun routes(session: Session): Flow<PushRoute> = flow {
         // A tap kept across a switch is tried once here. If this session is still not its company, it is dropped, so a
-        // switch that lands elsewhere never loops.
-        inbox.takeAfterSwitch(session.uid)?.let { raw ->
-            val outcome = resolver.resolve(raw, session)
+        // switch that lands elsewhere never loops. One still in the inbox was cut short before its answer: asked below.
+        inbox.takeAfterSwitch(session.uid)?.takeIf { it != inbox.taps.value }?.let { raw ->
+            val outcome = resolve(raw, session)
             (outcome as? PushTapResolver.Outcome.Route)?.let { emit(PushRoute(pushTarget(it.destination, it.weekStartMs))) }
         }
         emitAll(inbox.taps.filterNotNull().mapNotNull { raw ->
-            val outcome = resolver.resolve(raw, session)
-            // Taken only once resolved: a screen change mid-way leaves the tap for the next collector.
-            inbox.taken(raw)
-            when (outcome) {
+            val route = when (val outcome = resolve(raw, session)) {
                 is PushTapResolver.Outcome.Route -> PushRoute(pushTarget(outcome.destination, outcome.weekStartMs))
                 is PushTapResolver.Outcome.OtherCompany -> {
+                    refused.value = null
                     // Kept before the switch starts (it ends this session); dropped again if the switch is refused.
                     inbox.routeAfterSwitch(session.uid, raw)
-                    val check = switcher.request(session.uid, outcome.organizationId)
-                    if (check !is SessionRepository.SwitchCheck.Allowed) inbox.dropAfterSwitch()
+                    val check = request(session.uid, outcome.organizationId)
+                    if (check !is SwitchCheck.Allowed) {
+                        inbox.dropAfterSwitch()
+                        refused.value = check
+                    }
                     null
                 }
                 else -> null
             }
+            // Taken only once answered: the phone turned mid-way (the other company's check reads the server) leaves the
+            // tap for the next collector.
+            inbox.taken(raw)
+            route
         })
     }
 
@@ -158,6 +194,24 @@ internal fun pushTarget(destination: kotlinx.serialization.json.JsonObject?, wee
 @Composable
 internal fun PushTapRouting(session: Session, viewModel: PushTapViewModel = hiltViewModel(key = "push.taps")) {
     PushTapRouting(session, routes = { viewModel.routes(session) })
+    val notOpened by viewModel.notOpened.collectAsStateWithLifecycle()
+    notOpened?.let { NoticeCompanyNotOpenedAlert(it, onDismiss = viewModel::dismissNotOpened) }
+}
+
+/**
+ * iOS `ProjectPlannerRootView`'s "Couldn't switch organisation", for a tapped notice of another of the person's companies:
+ * the reason as the Switch organisation page words it. It waits while the app lock is over the app.
+ */
+@Composable
+internal fun NoticeCompanyNotOpenedAlert(check: SwitchCheck, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    val reason = (check as? SwitchCheck.Refused)?.message ?: SwitchOrganisationViewModel.errorFor(check)?.let { stringResource(it) }.orEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.switch_org_failed_title)) },
+        text = { Text(reason, modifier = Modifier.testTag("pushTap.notOpened")) },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("projectPlannerRoot.ok")) { Text(stringResource(R.string.ok)) } },
+    )
 }
 
 /**
@@ -197,13 +251,19 @@ internal fun DropPushTaps(viewModel: PushTapViewModel = hiltViewModel(key = "pus
 @Composable
 internal fun NotificationPermissionPrompt() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val refused = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        notificationPromptClosed(context, granted, refused)
+    }
     NotificationPermissionPrompt(request = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) })
 }
 
 /**
  * When to show the prompt ([request]): once per phone, only while the permission is not [granted], and never under the
- * app lock. Split from the system launcher so a screen test can see whether it asks (`NotificationPermissionPromptTest`).
+ * app lock; again only after it was put away without an answer ([notificationPromptClosed]). Split from the system launcher
+ * so a screen test can see whether it asks (`NotificationPermissionPromptTest`).
  */
 @Composable
 internal fun NotificationPermissionPrompt(
@@ -215,15 +275,26 @@ internal fun NotificationPermissionPrompt(
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences(PROMPT_PREFS, Context.MODE_PRIVATE)
-        if (granted(context) || prefs.getBoolean(PROMPT_ASKED, false)) return@LaunchedEffect
-        prefs.edit().putBoolean(PROMPT_ASKED, true).apply()
+        if (granted(context) || (prefs.getBoolean(PROMPT_ASKED, false) && !prefs.getBoolean(PROMPT_PUT_AWAY, false))) return@LaunchedEffect
+        prefs.edit().putBoolean(PROMPT_ASKED, true).remove(PROMPT_PUT_AWAY).apply()
         request()
     }
 }
 
-/** The saved setting that records the prompt was shown: its file and key. */
+/**
+ * The prompt closed. Put away with Back nothing was chosen: the phone then says neither allowed ([granted]) nor refused
+ * ([refused]: `shouldShowRequestPermissionRationale`, true after "Don't allow"), and the prompt shows again the next time the
+ * signed-in app is drawn. The iPhone's prompt can't be put away.
+ */
+internal fun notificationPromptClosed(context: Context, granted: Boolean, refused: Boolean) {
+    if (granted || refused) return
+    context.getSharedPreferences(PROMPT_PREFS, Context.MODE_PRIVATE).edit().putBoolean(PROMPT_PUT_AWAY, true).apply()
+}
+
+/** The saved settings that record the prompt was shown, and that it was put away without an answer: their file and keys. */
 internal const val PROMPT_PREFS = "push"
 internal const val PROMPT_ASKED = "notificationPromptAsked"
+internal const val PROMPT_PUT_AWAY = "notificationPromptPutAway"
 
 /** The app has shown its one notification prompt on this phone (My notifications › Notifications check, A19). */
 internal fun notificationPromptAsked(context: Context): Boolean =

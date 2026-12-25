@@ -366,8 +366,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
         Routes.SWITCH_ORGANISATION -> {
             val vm: SwitchOrganisationViewModel = hiltViewModel(key = page.encode())
-            LaunchedEffect(session) { vm.open(session.uid, session.organizationId, session.organizationName) }
-            SwitchOrganisationScreen(vm, onBack = nav::back)
+            SwitchOrganisationScreen(vm, session.uid, session.organizationId, session.organizationName, onBack = nav::back)
         }
         Routes.SIGN_IN_PASSWORD -> ChangePasswordScreen(
             session, shared, hiltViewModel(key = page.encode()),

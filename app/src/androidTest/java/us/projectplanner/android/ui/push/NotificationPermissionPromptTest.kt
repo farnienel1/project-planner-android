@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.push
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -33,11 +34,11 @@ class NotificationPermissionPromptTest {
     private var asked = 0
 
     @Before fun forgetThePrompt() {
-        prefs.edit().remove(PROMPT_ASKED).commit()
+        prefs.edit().remove(PROMPT_ASKED).remove(PROMPT_PUT_AWAY).commit()
     }
 
     @After fun forgetThePromptAgain() {
-        prefs.edit().remove(PROMPT_ASKED).commit()
+        prefs.edit().remove(PROMPT_ASKED).remove(PROMPT_PUT_AWAY).commit()
     }
 
     @Test fun neverAskedAndNotAllowedItAsksOnceAndRemembersIt() {
@@ -64,6 +65,22 @@ class NotificationPermissionPromptTest {
         rule.setContent { NotificationPermissionPrompt(granted = { false }, request = { asked++ }) }
         rule.waitForIdle()
         assertEquals(0, asked)
+    }
+
+    /** Fails without the fix: Back on the phone's prompt, and this phone was never asked again. */
+    @Test fun putAwayWithoutAnAnswerItAsksOnceMoreTheNextTime() {
+        val opening = mutableIntStateOf(1)
+        rule.setContent { key(opening.intValue) { NotificationPermissionPrompt(granted = { false }, request = { asked++ }) } }
+        fun openedAgain(): Int {
+            rule.runOnIdle { opening.intValue++ }
+            return rule.runOnIdle { asked }
+        }
+        rule.waitForIdle()
+        notificationPromptClosed(context, granted = false, refused = false)
+        assertEquals("put away", 2, openedAgain())
+        assertEquals("still open, or its answer not back yet", 2, openedAgain())
+        notificationPromptClosed(context, granted = false, refused = true)
+        assertEquals("\"Don't allow\"", 2, openedAgain())
     }
 
     @Test fun alreadyAllowedItDoesNotAskOrRecordAnAsk() {
