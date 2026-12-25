@@ -240,7 +240,7 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.report").assertDoesNotExist()
     }
 
-    /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page says so. */
+    /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page works without them and says nothing. */
     @Test fun theBankHolidaysOnThePersonsCalendar() {
         // The day's colour is the rulebook's (`leaveCalendarDayColour`, "bankHoliday"), and the violet dot goes with it.
         val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day", colours = LeaveDayColours("bankHoliday", "selected")) else it }

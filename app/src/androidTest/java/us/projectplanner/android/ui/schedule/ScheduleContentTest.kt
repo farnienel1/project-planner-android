@@ -358,14 +358,14 @@ class ScheduleContentTest {
         rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = {}) }
         rule.onNodeWithTag("schedule.booking.m1").assertIsDisplayed()
         rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
-        rule.onNodeWithTag("schedule.strip.2026-12-10").performClick()
-        assertEquals(listOf("2026-12-10"), picked)
+        rule.onNodeWithTag("schedule.next").performClick()
+        assertEquals(listOf(1), shifts)
         ui = ready(operative = true).copy(holidaysMissing = true)
         rule.waitForIdle()
         rule.onNodeWithTag("schedule.weekRange").assertIsDisplayed()
         rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("schedule.nextWeek").performClick()
-        assertEquals(1, shifts.size)
+        assertEquals(listOf(1, 7), shifts)
         rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
         rule.onNodeWithTag("schedule.leave.2026-12-11").assertIsDisplayed()
     }
