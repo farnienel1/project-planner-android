@@ -168,7 +168,7 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithTag("orgCompliance.createdLink.share").assertUsable().performClick()
         rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
         // Each says which link it turns off.
-        for (link in links) rule.onNodeWithTag("orgCompliance.link.${link.id}.turnOff").assertContentDescriptionEquals("Turn off, " + if (link.documentCount == 1) "1 document" else "${link.documentCount} documents")
+        for (link in links) rule.onNodeWithTag("orgCompliance.link.${link.id}.turnOff").assertContentDescriptionEquals("Turn off, ${link.line.title}")
         rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertUsable().performClick()
         rule.onNodeWithText("ACTIVE SHARE LINKS · 2").assertExists()
         rule.onNodeWithText("3 documents").assertExists()
