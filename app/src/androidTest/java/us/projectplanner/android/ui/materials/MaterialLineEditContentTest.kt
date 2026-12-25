@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -86,6 +87,23 @@ class MaterialLineEditContentTest {
         assertEquals(listOf(cable), picked)
         rule.onNodeWithTag("materialLine.useCustom").performClick()
         assertEquals(1, custom)
+    }
+
+    /** iOS: many matches scroll in a list of their own, so "Use “…” as custom item" stays near. It was 80 rows further down. */
+    @Test fun manyMatchesScrollInAListOfTheirOwn() {
+        val many = (1..80).map { cable.copy(id = "cat:$it", name = "Twin & Earth $it") }
+        val picked = mutableListOf<MaterialSuggestion>()
+        rule.setContent {
+            MaterialLineEditorContent(
+                newSheet(MaterialLineForm(dayKey = "2026-12-21", query = "twin"), suggestions = many),
+                onCancel = {}, onSave = {}, onSearch = noop, onPick = { picked += it }, onUseCustom = {}, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        val list = rule.onNodeWithTag("materialLine.suggestions.list").getUnclippedBoundsInRoot()
+        assertEquals(420f, (list.bottom - list.top).value, 1f)
+        rule.onNodeWithTag("materialLine.suggestion.cat:80").performScrollTo().performClick()
+        assertEquals(listOf(many.last()), picked)
     }
 
     @Test fun aMatchedItemShowsItsCardAndSaves() {
