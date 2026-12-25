@@ -93,7 +93,7 @@ internal fun CustomSignedTalkContent(issue: HsIssueView, onClose: () -> Unit, on
                 Text(stringResource(R.string.hsp_preview_signatures), fontWeight = FontWeight.SemiBold)
             }
         }
-        item { BlueGhostButton(stringResource(R.string.hsp_share_pdf), Icons.Rounded.IosShare, "hsCustomSigned.share", onShare) }
+        item { BlueGhostButton(stringResource(R.string.hsp_share_pdf), Icons.Rounded.IosShare, "hsCustomSigned.share", onClick = onShare) }
     }
 }
 

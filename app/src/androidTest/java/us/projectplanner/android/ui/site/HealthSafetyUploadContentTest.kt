@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -102,6 +104,11 @@ class HealthSafetyUploadContentTest {
         rule.setContent {
             HealthSafetyContent(PageState.Ready(empty), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {}, onUpload = { if (it == HsUploadKind.Talk) opened++ }, library = library)
         }
+        // iOS `managerLibrary`: beside "Download blank template", the same height.
+        val (blank, own) = listOf("blank", "upload").map { rule.onNodeWithTag("healthSafety.library.$it").getUnclippedBoundsInRoot() }
+        assertEquals("on one line", blank.top.value, own.top.value, 0.6f)
+        assertEquals("of one height", blank.bottom.value, own.bottom.value, 0.6f)
+        assertTrue("the template first", blank.right < own.left)
         rule.onNodeWithTag("healthSafety.library.upload").performClick()
         assertEquals(1, opened)
     }
