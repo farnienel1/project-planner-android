@@ -349,6 +349,33 @@ class MaterialLineEditorControllerTest {
         assertEquals("a metre has nothing in one", listOf("Metre", "", null), picked.editor.value!!.form.one())
     }
 
+    /** Picked over a line of the same unit and measure, it is an item picked all the same; also when the units come only after Try again. */
+    @Test fun anItemPickedWithTheStoredUnitAndMeasureIsFittedToo() = runTest(UnconfinedTestDispatcher()) {
+        val stored = MaterialLineInput(name = "Cable", dayKey = "2026-12-21", orderUnit = "Metre", contentAmount = "50", contentMeasure = "m")
+        val sameUnit = drumItem.copy(orderUnit = "Metre")
+        fun MaterialLineEditorController.one() = editor.value!!.form.run { listOf(name, orderUnit, contentAmount, contentMeasure) }
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        c.openEdit(MaterialLineOpened("line1", stored, null, null))
+        c.pick(sameUnit)
+        assertEquals("nothing to fit it to yet", listOf("Cable 2.5mm", "Metre", "50", "m"), c.one())
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("Cable 2.5mm", "Metre", "", null), c.one())
+
+        val silent = mutableSetOf("MATERIAL_ORDER_UNITS")
+        val again = controller(FakeEditing(), engine(silent))
+        again.openEdit(MaterialLineOpened("line1", stored, null, null))
+        advanceUntilIdle()
+        again.pick(sameUnit)
+        assertNull("couldn't load the rules", again.editor.value!!.units)
+        silent.clear()
+        again.retryUnits()
+        advanceUntilIdle()
+        assertEquals(listOf("Cable 2.5mm", "Metre", "", null), again.one())
+        assertFalse(again.editor.value!!.pickedUnfitted)
+    }
+
     /** Cancel, then another line, while the first one's units are read: its late answer never puts its id under the second's words. */
     @Test fun aLateAnswerForAClosedLineLeavesTheNextOneAlone() = runTest(UnconfinedTestDispatcher()) {
         val first = CompletableDeferred<Unit>()

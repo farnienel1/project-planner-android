@@ -20,6 +20,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -77,7 +78,7 @@ class TaskEditContentTest {
         items = listOf(TaskDraftItem("i1", "Isolate supply"), TaskDraftItem("i2", "Fit new board")),
     )
 
-    private fun form(editing: Boolean = false, errors: Map<String, String> = emptyMap(), busy: Boolean = false, confirmDiscard: Boolean = false) = TaskFormUi(
+    private fun form(editing: Boolean = false, errors: Map<String, String> = emptyMap(), busy: Boolean = false, confirmDiscard: Boolean = false, refusals: Int = if (errors.isEmpty()) 0 else 1) = TaskFormUi(
         editingId = if (editing) "T1" else null,
         draft = draft,
         opened = draft,
@@ -90,6 +91,7 @@ class TaskEditContentTest {
         copy = formCopy,
         dueText = "12 Dec",
         errors = errors,
+        refusals = refusals,
         busy = busy,
         confirmDiscard = confirmDiscard,
     )
@@ -192,10 +194,32 @@ class TaskEditContentTest {
         shown.value = form(errors = mapOf("dueDate" to "Pick a due date.", "assignees" to "Assign at least one person."))
         rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed().assertTextEquals("Assign at least one person.")
         // Up the page from its end.
-        shown.value = form(busy = true)
+        shown.value = form(busy = true, refusals = 1)
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.addItem"))
-        shown.value = form(errors = mapOf("title" to "Add a task name."))
+        shown.value = form(errors = mapOf("title" to "Add a task name."), refusals = 2)
         rule.onNodeWithTag("taskForm.error.title").assertIsDisplayed()
+    }
+
+    /** Scrolled away and saved again with the same thing missing: the page goes there again, as the first time. */
+    @Test fun aSaveRefusedAgainForTheSameThingGoesThereAgain() {
+        val missing = mapOf("assignees" to "Assign at least one person.")
+        val shown = mutableStateOf(form(errors = missing))
+        rule.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
+        shown.value = form(errors = missing, refusals = 2)
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed()
+    }
+
+    /** Turned after a refusal, the page stays where the person has gone since; it does not jump to a refusal already shown. */
+    @Test fun turningThePhoneDoesNotGoBackToARefusal() {
+        val ui = form(errors = mapOf("assignees" to "Assign at least one person."))
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(ui, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("taskForm.name").assertIsDisplayed()
     }
 
     /** What was refused is under a box in sight: the page stays where it is. */
