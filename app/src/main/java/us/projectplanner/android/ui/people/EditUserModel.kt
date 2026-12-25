@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.data.EditUserData
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.OwnEmailChange
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PhotoOwner
@@ -42,6 +43,7 @@ import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.PhotoTarget
 import us.projectplanner.android.ui.profile.ProfilePhotoChange
@@ -89,8 +91,15 @@ class EditUserViewModel @Inject constructor(
     private val signUpEmails: SignUpEmailResender,
     private val ownEmail: OwnEmailChange,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), SaysWhatFailed {
     private val controller = MutableStateFlow<EditUserController?>(null)
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        controller.value?.failedTold()
+    }
 
     val ui: StateFlow<PageState<EditUserUi>?> = controller
         .flatMapLatest { it?.ui ?: flowOf<PageState<EditUserUi>?>(PageState.Loading) }

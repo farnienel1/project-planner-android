@@ -99,6 +99,11 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenFor
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.offline.onlineOnlyReason
@@ -272,7 +277,7 @@ internal fun TaskFormContent(
                             FormField(line.title, stringResource(R.string.task_edit_item_placeholder), ui.limits["itemMax"], "taskForm.item.$index", singleLine = true) { onChangeItem(line.id, it) }
                         }
                         IconButton(onClick = { onRemoveItem(line.id) }, modifier = Modifier.testTag("taskForm.item.$index.remove")) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.task_edit_remove_item), tint = PPInk.Ink2)
+                            Icon(Icons.Rounded.Close, contentDescription = spokenFor(stringResource(R.string.task_edit_remove_item), line.title), tint = PPInk.Ink2)
                         }
                     }
                 }
@@ -477,7 +482,7 @@ internal fun ChecklistHeader(count: String, tag: String, countColour: Color, req
     ) {
         val words = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.task_checklist_caps), style = words, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+            Text(stringResource(R.string.task_checklist_caps), style = words, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.spokenAsHeading())
             if (required) Text(
                 stringResource(R.string.task_edit_required), fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, color = RevampColors.RequiredPillFg,
                 modifier = Modifier.align(Alignment.CenterVertically).clip(CircleShape).background(RevampColors.RequiredPillBg).padding(horizontal = 7.dp, vertical = 2.dp).testTag("$tag.required"),
@@ -697,7 +702,7 @@ private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> 
         modifier = Modifier.clip(RoundedCornerShape(12.dp))
             .background(if (selected) PPInk.BlueTint else PPInk.Card)
             .border(if (selected) 1.5.dp else 0.5.dp, if (selected) PPInk.Blue else PPInk.Line, RoundedCornerShape(12.dp))
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .spokenAsChosen(selected).clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(tag),
     )
@@ -715,7 +720,7 @@ private fun FormField(value: String, placeholder: String, max: Int?, tag: String
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).spokenHint(placeholder, value).testTag(tag),
     )
 }
 
@@ -723,7 +728,7 @@ private fun FormField(value: String, placeholder: String, max: Int?, tag: String
 internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp).spokenAsHeading(),
     )
 }
 
@@ -736,7 +741,7 @@ internal fun HelperText(text: String, tag: String? = null) {
 @Composable
 private fun ErrorText(text: String?, tag: String) {
     if (text == null) return
-    Text(text, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag(tag))
+    Text(text, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).spokenWhenItAppears().testTag(tag))
 }
 
 /** The New / Edit task page for [ui], wired to [c]. */

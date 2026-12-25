@@ -28,6 +28,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -238,6 +239,11 @@ class WorksListContentTest {
         showFirstCard()
         rule.onNodeWithTag("projects.row.p1")
             .assertContentDescriptionEquals("P100, High Street, CAT B, 37 percent complete, 12 days left, active")
+        // The words on the card are in that line already, so TalkBack does not say them again after it.
+        for (words in listOf("P100", "High Street", "CAT B", "37%", "12 days left")) {
+            rule.onNode(hasText(words) and hasAnyAncestor(hasTestTag("projects.row.p1")), useUnmergedTree = true)
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        }
     }
 
     /** iOS `myListSaveNote` belongs to My list. */

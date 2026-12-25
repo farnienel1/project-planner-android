@@ -17,6 +17,8 @@ import androidx.compose.foundation.text.TextAutoSize
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.platform.LocalView
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.AndroidHaptics
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
@@ -467,7 +469,7 @@ private fun PickerButton(kind: WorksKind, onClick: () -> Unit) {
             .size(36.dp)
             .clip(CircleShape)
             .background(PPInk.Card)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("${kind.tag}.myList.picker"),
         contentAlignment = Alignment.Center,
@@ -516,6 +518,7 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
                     minFontSize = MaterialTheme.typography.headlineMedium.fontSize * 0.6f,
                     maxFontSize = MaterialTheme.typography.headlineMedium.fontSize,
                 ),
+                modifier = Modifier.spokenByItsRow(),
             )
             Text(
                 // iOS `.subheadline.weight(.semibold)`, 15 pt (WorksDashboardCard.swift:230); the count stays 28 (`headlineMedium`).
@@ -525,6 +528,7 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
                 // Shrinks before a word is broken (a split "Complete / d" on a 320 dp phone was CI's finding on #196);
                 // that iOS's `minimumScaleFactor` does the same is [Guessing], to be checked on an iPhone.
                 autoSize = IosLineLimitShrink(15.sp, minScale = 0.8f),
+                modifier = Modifier.spokenByItsRow(),
             )
         }
     }
@@ -595,7 +599,7 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = WorksPalette.Ink),
                 cursorBrush = SolidColor(WorksPalette.Ink),
-                modifier = Modifier.fillMaxWidth().testTag("${kind.tag}.search"),
+                modifier = Modifier.fillMaxWidth().spokenField(stringResource(kind.searchPlaceholder), query).testTag("${kind.tag}.search"),
             )
         }
         trailing()
@@ -654,7 +658,7 @@ internal fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, tag: St
                 Column(Modifier.weight(1f)) {
                     // iOS `WorksDashboardWrap`: the number and the type chip wrap rather than clip.
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = WorksPalette.Ink, maxLines = 1, modifier = Modifier.align(Alignment.CenterVertically))
+                        Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = WorksPalette.Ink, maxLines = 1, modifier = Modifier.spokenByItsRow().align(Alignment.CenterVertically))
                         if (row.type.isNotBlank()) {
                             Text(
                                 row.type,
@@ -663,11 +667,11 @@ internal fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, tag: St
                                 color = PPInk.textFor(typeColour),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).background(typeTint).padding(horizontal = 9.dp, vertical = 3.dp),
+                                modifier = Modifier.spokenByItsRow().align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).background(typeTint).padding(horizontal = 9.dp, vertical = 3.dp),
                             )
                         }
                     }
-                    Text(row.siteName, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WorksPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                    Text(row.siteName, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WorksPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.spokenByItsRow().padding(top = 5.dp))
                     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (showClient) row.client?.let { Meta(Icons.Rounded.Apartment, it, emphasise = true) }
                         row.address?.let { Meta(Icons.Rounded.LocationOn, it, emphasise = false) }
@@ -689,7 +693,7 @@ internal fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, tag: St
                     StatusTag(row.status)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.works_open), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(kind.accent), maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+                Text(stringResource(R.string.works_open), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(kind.accent), maxLines = 1, modifier = Modifier.spokenByItsRow().padding(top = 5.dp))
             }
         }
     }
@@ -724,7 +728,7 @@ private fun ProgressRing(percent: Int, colour: Color, modifier: Modifier) {
             maxLines = 1,
             softWrap = false,
             autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 20.sp),
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.spokenByItsRow().padding(8.dp),
         )
     }
 }
@@ -770,7 +774,7 @@ private fun Tag(label: String, colour: Color, tint: Color, modifier: Modifier) {
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), maxLines = 1, modifier = Modifier.spokenByItsRow())
     }
 }
 

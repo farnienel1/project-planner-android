@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.GradientTile
@@ -152,7 +153,7 @@ internal fun HelpContent(onBack: () -> Unit, glassBack: Boolean = false, onTopic
                         singleLine = true,
                         textStyle = SettingsText.Body.copy(color = PPInk.Ink),
                         cursorBrush = SolidColor(PPColor.Brand),
-                        modifier = Modifier.weight(1f).testTag("help.searchTopics"),
+                        modifier = Modifier.weight(1f).spokenHint(stringResource(R.string.help_search_placeholder), search).testTag("help.searchTopics"),
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (search.isEmpty()) Text(stringResource(R.string.help_search_placeholder), style = SettingsText.Body, color = PPInk.Ink2)

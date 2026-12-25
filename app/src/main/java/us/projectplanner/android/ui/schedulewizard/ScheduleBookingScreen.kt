@@ -103,9 +103,12 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StepTracker
 import us.projectplanner.android.ui.components.TrackerStep
 import us.projectplanner.android.ui.components.nameInitials
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
 import us.projectplanner.android.ui.materials.PageUnderSheet
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -142,9 +145,11 @@ fun ScheduleBookingScreen(
     kind: String?,
     onClose: () -> Unit,
     onBooked: (List<String>) -> Unit,
+    /** The page this is drawn on, to know when it has closed ([us.projectplanner.android.ui.nav.OpenPages]). */
+    page: Page? = null,
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
+    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, shared.openPages.isOpen(page)) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     viewModel.asking.collectAsStateWithLifecycle()
@@ -470,6 +475,7 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                                         day.number, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected || today) FontWeight.Bold else FontWeight.Normal,
                                         // The months before and after are faded, and can be picked, as iOS.
                                         color = if (selected) Color.White else if (month.holds(day)) PPInk.Ink else PPInk.Ink2,
+                                        modifier = Modifier.spokenByItsRow(),
                                     )
                                 }
                             }
@@ -584,7 +590,7 @@ private fun Tile(label: String, value: String, hint: String, tag: String, onClic
 @Composable
 private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, actions: ScheduleBookingActions, onExpand: (String) -> Unit) {
     if (r.planUnavailable) {
-        Text(stringResource(R.string.schedule_booking_plan_unavailable), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("scheduleOperative.planUnavailable"))
+        Text(stringResource(R.string.schedule_booking_plan_unavailable), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).spokenWhenItAppears().testTag("scheduleOperative.planUnavailable"))
     }
     r.blocks?.takeIf { it.isNotEmpty() }?.let { blocks ->
         MultiPersonBlocks(blocks.map { blockUi(it) }, r.removeLabel, actions.onRemove, Modifier.padding(horizontal = 16.dp))

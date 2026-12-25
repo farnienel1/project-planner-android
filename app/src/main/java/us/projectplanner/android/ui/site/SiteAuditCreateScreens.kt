@@ -115,6 +115,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FetchOutcome
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
@@ -147,12 +148,15 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.PageUnderSheet
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -170,8 +174,18 @@ class SiteAuditCreateViewModel @Inject constructor(
     private val sender: SiteAuditSender,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), SaysWhatFailed {
     private var form: SiteAuditCreateController? = null
+    private val _failed = MutableStateFlow<LateReason?>(null)
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): a push that is tapped closes it while it saves. */
+    override val failed: StateFlow<LateReason?> = _failed
+
+    override fun failedTold() {
+        _failed.value = null
+        form?.failedTold()
+    }
+
     private val sources = MutableStateFlow<Map<String, SiteAuditJobsData>>(emptyMap())
 
     /** The jobs to pick from, by kind (`projects`, `smallWorks`). */
@@ -218,6 +232,7 @@ class SiteAuditCreateViewModel @Inject constructor(
             photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
             photoTitle = context.getString(R.string.site_audit_photo_item),
             savedPhoto = { link -> (fetcher.fetchAuditPhoto(link) as? FetchOutcome.Fetched)?.file },
+            failed = { _failed.value = it },
         )
         form = made
         val images = SiteAuditReportImages(shared.engine, fetcher)
@@ -501,7 +516,7 @@ private fun createTitle(ui: SiteAuditCreateUi) = stringResource(if (ui.changing)
 @Composable
 internal fun BarPill(text: String, tag: String, enabled: Boolean = true, label: String? = null, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).then(if (label == null) Modifier else Modifier.semantics { contentDescription = label })) {
-        Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+        Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold, modifier = if (label == null) Modifier else Modifier.spokenByItsRow())
     }
 }
 
@@ -1022,7 +1037,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
                     }
                     if (state is SiteAuditSendState.NotSent) {
                         val why = if (state.rulesUnavailable) stringResource(R.string.engine_failed) else state.message?.let { stringResource(R.string.site_audit_last_error, it) }
-                        if (why != null) Text(why, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("siteAuditSubmitted.error"))
+                        if (why != null) Text(why, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("siteAuditSubmitted.error"))
                     }
                     if (!changed && (!saved || report.made == null)) Text(stringResource(if (saved) R.string.site_audit_open_note else R.string.site_audit_kept_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 }
@@ -1089,7 +1104,7 @@ private fun SharePdfButton(report: SiteAuditReportUi, failed: Int, onShare: () -
     }
     when (val notice = report.notice) {
         is SiteAuditReportNotice.RulesUnavailable -> RulesUnavailableRow("siteAuditSubmitted.share", onRetry = notice.retry, modifier = Modifier, style = MaterialTheme.typography.bodyMedium)
-        SiteAuditReportNotice.Failed -> Text(stringResource(failed), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("siteAuditSubmitted.share.failed"))
+        SiteAuditReportNotice.Failed -> Text(stringResource(failed), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.spokenWhenItAppears().testTag("siteAuditSubmitted.share.failed"))
         null -> Unit
     }
 }

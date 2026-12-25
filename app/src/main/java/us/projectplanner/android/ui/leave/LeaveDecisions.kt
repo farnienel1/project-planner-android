@@ -4,15 +4,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.LeaveDecision
 import us.projectplanner.android.data.LeaveDecisionBasis
@@ -22,6 +29,7 @@ import us.projectplanner.android.data.LeaveDeciding
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -237,10 +245,26 @@ class LeaveDecisionsController(
 
 /** The decisions of the page it is opened on (Annual leave's Team page, or a Team person's leave page). */
 @HiltViewModel
-class LeaveDecisionsViewModel @Inject constructor(private val decider: LeaveDecider) : ViewModel(), StartsAgain {
+class LeaveDecisionsViewModel @Inject constructor(private val decider: LeaveDecider) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val _controller = MutableStateFlow<LeaveDecisionsController?>(null)
     /** Null until the page is open. */
     val controller: StateFlow<LeaveDecisionsController?> = _controller.asStateFlow()
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val failed: Flow<LateReason?>
+        get() = _controller.flatMapLatest { it?.alert ?: flowOf(null) }.map { alert ->
+            when (alert) {
+                is LeaveDecisionAlert.Failed -> LateReason.Words(alert.message)
+                LeaveDecisionAlert.NoLongerWaiting -> LateReason.Own(R.string.leave_decision_no_longer_waiting)
+                LeaveDecisionAlert.RulesUnavailable -> LateReason.NoRules()
+                is LeaveDecisionAlert.Done, LeaveDecisionAlert.Removed, null -> null
+            }
+        }
+
+    override fun failedTold() {
+        _controller.value?.alertShown()
+    }
 
     /** iOS `HolidayView.declineDraft` and the calendar's toast: the view's own. */
     override fun startAgain() {

@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -19,6 +20,7 @@ import us.projectplanner.android.data.EditPay
 import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.NameEdit
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.OwnEmailAsking
 import us.projectplanner.android.data.OwnEmailRequest
 import us.projectplanner.android.data.PersonState
@@ -494,6 +496,10 @@ class EditUserPayTest {
             assertTrue(run.editing.saves.isEmpty())
             assertEquals(listOf(words, "olly.op@x.test", "07700 900123"), run.ui.let { listOf(it.blockingMessage, it.email, it.mobile) })
             assertTrue("it can be sent again", run.ui.canSave && run.ui.question == null && !run.controller.closed.value)
+            // With the page closed the app says it, under whose page it was, and the page does not say it a second time.
+            assertEquals(if (words == noRules) LateReason.NoRules("Olly@x.test") else LateReason.Words(words, "Olly@x.test"), run.controller.failed.first())
+            act(run) { run.controller.failedTold() }
+            assertEquals(null, run.ui.blockingMessage)
         }
     }
 

@@ -87,6 +87,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.reportableClickable
@@ -392,7 +393,7 @@ internal fun KeyPoints(points: List<String>, number: Color = PPInk.Ink) = points
 
 @Composable
 internal fun SmallHeading(text: String, caps: Boolean = true) {
-    Text(if (caps) text.uppercase() else text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+    Text(if (caps) text.uppercase() else text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = Modifier.spokenAsHeading())
 }
 
 /** The strokes drawn on the pad, in pixels of the pad. */

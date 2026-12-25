@@ -46,6 +46,7 @@ import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 
 /** What the decision controls call ([LeaveDecisionsController]). */
 internal data class LeaveDecisionActions(
@@ -231,7 +232,7 @@ internal fun DecisionToast(done: LeaveDecisionAlert.Done, onShown: () -> Unit, m
         stringResource(if (done.approved) R.string.leave_request_approved else R.string.leave_request_declined),
         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Card,
         modifier = modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).testTag("leave.decision.toast"),
+            .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).spokenWhenItAppears().testTag("leave.decision.toast"),
     )
 }
 

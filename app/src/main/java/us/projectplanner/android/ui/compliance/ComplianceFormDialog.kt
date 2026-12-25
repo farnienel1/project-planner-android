@@ -42,6 +42,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 /**
@@ -127,7 +128,7 @@ internal fun ComplianceFormDialog(
             }
             form.problem?.let { problem ->
                 item {
-                    Text(problemText(problem), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("orgCompliance.form.problem"))
+                    Text(problemText(problem), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("orgCompliance.form.problem"))
                 }
             }
             saveOffline?.let { item { Note(it, "orgCompliance.form.offline") } }

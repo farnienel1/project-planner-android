@@ -21,6 +21,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
@@ -197,6 +199,8 @@ internal class SiteAuditCreateController(
     private val newId: () -> String = SiteAuditSender::newId,
     /** A saved audit's photo, by its link; null when it could not be read. */
     private val savedPhoto: suspend (link: String) -> File? = { null },
+    /** What Submit, or a saved audit's Save, could not do, for the app to say once the page has closed; null when it starts or went through. */
+    private val failed: (LateReason?) -> Unit = {},
 ) : SiteAuditCreateActions {
     private val owner = SiteAuditDraftOwner(session)
     private val _ui = MutableStateFlow(SiteAuditCreateUi())
@@ -676,6 +680,7 @@ internal class SiteAuditCreateController(
         // [submitted]: it is on the phone to send; keeping it again after it went would send it twice.
         if (submitted || !_ui.value.canSubmit) return
         _ui.update { it.copy(submitting = true, notice = null) }
+        failed(null)
         scope.launch {
             val result = writing.withLock {
                 val ui = _ui.value
@@ -699,8 +704,25 @@ internal class SiteAuditCreateController(
                     SiteAuditSubmit.RulesUnavailable -> it.copy(submitting = false, retry = { clearRetry(); submit() })
                 }
             }
+            failed(late(result))
         }
     }
+
+    /** [result] as the app says it when no page is left, in the page's own words, under the audit's own title when it has one. */
+    private fun late(result: SiteAuditSubmit): LateReason? {
+        val about = _ui.value.draft?.customTitle
+        return when (result) {
+            SiteAuditSubmit.Kept, SiteAuditSubmit.Saved -> null
+            is SiteAuditSubmit.NotSaved -> result.message?.let { LateReason.Own(R.string.site_audit_last_error, about, it) } ?: LateReason.Own(R.string.personal_audit_failed, about)
+            is SiteAuditSubmit.Refused -> LateReason.Words(result.message, about)
+            SiteAuditSubmit.NotAllowed -> LateReason.Own(R.string.personal_audit_cannot_save, about)
+            SiteAuditSubmit.NotKept -> LateReason.Own(R.string.site_audit_not_kept, about)
+            SiteAuditSubmit.RulesUnavailable -> LateReason.NoRules(about)
+        }
+    }
+
+    /** It is said over the app instead. */
+    fun failedTold() = _ui.update { it.copy(notice = null) }
 
     // MARK: Keeping and counting
 

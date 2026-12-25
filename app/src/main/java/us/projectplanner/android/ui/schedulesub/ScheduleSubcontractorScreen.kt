@@ -90,9 +90,13 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.schedulewizard.BookingCardRadius
 import us.projectplanner.android.ui.schedulewizard.QuickChips
@@ -135,9 +139,11 @@ fun ScheduleSubcontractorScreen(
     kind: String?,
     onClose: () -> Unit,
     onBooked: (List<String>) -> Unit,
+    /** The page this is drawn on, to know when it has closed ([us.projectplanner.android.ui.nav.OpenPages]). */
+    page: Page? = null,
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
+    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, shared.openPages.isOpen(page)) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     WhenClosed(viewModel.closed, viewModel::closeHandled) { days ->
@@ -251,7 +257,7 @@ private fun FirmsSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleSubc
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         placeholder = { Text(stringResource(R.string.schedule_sub_search)) },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("scheduleSubcontractor.searchSubContractors"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).spokenHint(stringResource(R.string.schedule_sub_search), typed).testTag("scheduleSubcontractor.searchSubContractors"),
     )
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Pill(stringResource(R.string.schedule_sub_all_trades), r.trade == null, "scheduleSubcontractor.trade.all") { actions.onTrade(null) }
@@ -285,7 +291,7 @@ private fun FirmRow(firm: SubFirmUi, onClick: () -> Unit) {
         Initials(firm.initials, 38.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = spoken }) {
-            Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.spokenByItsRow())
             Text(firm.trade, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
@@ -440,6 +446,7 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         autoSize = IosLineLimitShrink(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.5f),
+                                        modifier = Modifier.spokenByItsRow(),
                                     )
                                 }
                             }
@@ -528,7 +535,7 @@ private fun DayTimes(dayKey: String, times: SubDayTimesUi, actions: ScheduleSubc
             offersMidnight = !start && times.midnightFinish,
         )
     }
-    times.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("$tag.timesError")) }
+    times.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.timesError")) }
 }
 
 @Composable

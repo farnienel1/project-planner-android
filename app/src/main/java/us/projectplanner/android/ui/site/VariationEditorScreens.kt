@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.site
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,7 +88,10 @@ import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.dashedEdge
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -230,7 +234,7 @@ private fun FormCard(tag: String, content: @Composable () -> Unit) {
 @Composable
 private fun CardHeader(title: String, pill: String, active: Boolean, tag: String) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink)
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink, modifier = Modifier.spokenAsHeading())
         Text(
             pill, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = if (active) PPInk.GreenText else PPInk.Ink,
             modifier = Modifier.clip(CircleShape).background(if (active) PPInk.GreenTint else PPInk.SlateTint).padding(horizontal = 12.dp, vertical = 5.dp).testTag(tag),
@@ -398,7 +402,7 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
                 singleLine = true,
                 keyboardOptions = siteKeyboard(),
                 colors = bareFieldColours(),
-                modifier = Modifier.fillMaxWidth().testTag("variationEditor.heading"),
+                modifier = Modifier.fillMaxWidth().spokenHint(stringResource(R.string.variation_editor_heading), ui.heading).testTag("variationEditor.heading"),
             )
             OutlinedTextField(
                 value = ui.description,
@@ -409,7 +413,7 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
                 maxLines = if (expanded) 8 else 3,
                 keyboardOptions = siteKeyboard(),
                 colors = bareFieldColours(),
-                modifier = Modifier.fillMaxWidth().testTag("variationEditor.description"),
+                modifier = Modifier.fillMaxWidth().spokenHint(stringResource(R.string.variation_editor_description), ui.description).testTag("variationEditor.description"),
             )
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(horizontal = 4.dp).testTag("variationEditor.more")) {
                 Text(stringResource(if (expanded) R.string.variation_editor_less else R.string.variation_editor_more), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = PPInk.BlueText)
@@ -489,8 +493,8 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val none = composer.trade.isEmpty()
-            Text(composer.trade.ifEmpty { stringResource(R.string.variation_editor_choose_trade) }, fontSize = 16.sp, fontWeight = if (none) FontWeight.Normal else FontWeight.SemiBold, color = if (none) PPInk.Ink2 else PPInk.Ink, modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.variation_editor_change_trade), fontSize = 13.sp, color = PPInk.Ink2)
+            Text(composer.trade.ifEmpty { stringResource(R.string.variation_editor_choose_trade) }, fontSize = 16.sp, fontWeight = if (none) FontWeight.Normal else FontWeight.SemiBold, color = if (none) PPInk.Ink2 else PPInk.Ink, modifier = Modifier.spokenByItsRow().weight(1f))
+            Text(stringResource(R.string.variation_editor_change_trade), fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.spokenByItsRow())
         }
         if (composer.trade.isEmpty() && ui.tradesUnavailable) RulesRetry("variationEditor.trades", actions::retry)
         if (composer.trade.isEmpty()) {
@@ -603,7 +607,7 @@ private fun StepButton(sign: String, label: String, tag: String, enabled: Boolea
         Modifier.size(48.dp).alpha(if (enabled) 1f else 0.3f).clip(RoundedCornerShape(11.dp)).background(PPInk.SlateTint)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
-    ) { Text(sign, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = PPInk.BlueText) }
+    ) { Text(sign, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = PPInk.BlueText, modifier = Modifier.spokenByItsRow()) }
 }
 
 // MARK: - Materials
@@ -657,7 +661,7 @@ private fun MaterialComposerBox(ui: VariationEditorUi, actions: VariationEditorA
                             .clickable(role = Role.RadioButton) { actions.setMaterial(composer.copy(unit = unit)) }
                             .semantics { contentDescription = label; selected = on }.testTag("variationEditor.material.unit.$unit"),
                         contentAlignment = Alignment.Center,
-                    ) { Text(unit, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color.White else PPInk.Ink2) }
+                    ) { Text(unit, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color.White else PPInk.Ink2, modifier = Modifier.spokenByItsRow()) }
                 }
             }
         }
@@ -876,6 +880,26 @@ internal fun variationErrorText(error: VariationEditorError): String = when (err
     }
 }
 
+/** [variationErrorText] where no page is drawn: what the app says once the page has closed. */
+internal fun Resources.variationErrorText(error: VariationEditorError): String = when (error) {
+    is VariationEditorError.Words -> error.text
+    VariationEditorError.Hours -> getString(R.string.variation_editor_hours_unavailable)
+    VariationEditorError.Rules -> getString(R.string.engine_failed)
+    VariationEditorError.NoName -> getString(R.string.variation_editor_no_name)
+    VariationEditorError.NotRead -> getString(R.string.variation_editor_not_read)
+    is VariationEditorError.SavedWithoutFiles -> when (val why = error.why) {
+        null -> getQuantityString(R.plurals.variation_evidence_not_uploaded, error.count, error.count)
+        else -> getString(R.string.variation_evidence_saved_but, variationErrorText(why))
+    }
+    is VariationEditorError.EvidenceOverLimit ->
+        getString(R.string.variation_evidence_full, error.limit) + ". " + getQuantityString(R.plurals.variation_evidence_not_added, error.count, error.count)
+    is VariationEditorError.FileNotRemoved -> getString(R.string.variation_evidence_not_removed, variationErrorText(error.why))
+    is VariationEditorError.TradeNotSaved -> {
+        val why = variationErrorText(error.why)
+        getString(R.string.variation_editor_trade_not_saved, error.trade, if (why.lastOrNull()?.isLetterOrDigit() == true) "$why." else why)
+    }
+}
+
 @Composable
 private fun ErrorLine(error: VariationEditorError, tag: String = "variationEditor.error") {
     Text(
@@ -1008,18 +1032,21 @@ internal fun SubmitVariationDialog(onSubmit: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
-/** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
-@Composable
-internal fun VariationAlertDialog(alert: VariationAlert, onDismiss: () -> Unit) {
-    if (LocalAppLockCovering.current) return
-    val title = when (alert.about) {
+/** The alert's title, on the page and when the app says it ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+internal val VariationAlert.title: Int
+    get() = when (about) {
         VariationAlert.About.STATUS -> R.string.variation_status_failed
         VariationAlert.About.EDIT -> R.string.variation_editor_edit
         VariationAlert.About.SAVE -> R.string.variation_editor_save_variation
     }
+
+/** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
+@Composable
+internal fun VariationAlertDialog(alert: VariationAlert, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(title), modifier = Modifier.testTag("variation.alert.title")) },
+        title = { Text(stringResource(alert.title), modifier = Modifier.testTag("variation.alert.title")) },
         text = { Text(variationErrorText(alert.error), modifier = Modifier.testTag("variation.alert.message")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("variation.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )

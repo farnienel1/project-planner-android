@@ -27,6 +27,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.FileReportPeople
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MyQualifications
 import us.projectplanner.android.data.MyQualificationsData
 import us.projectplanner.android.data.PlannedListener
@@ -56,6 +57,7 @@ import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.readFilled
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -116,7 +118,7 @@ data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: 
 class QualificationsEditorViewModel @Inject constructor(
     private val editor: QualificationsEditor,
     @ApplicationContext private val context: Context,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val mine = MutableStateFlow<Flow<ReadState<MyQualifications>>?>(null)
     private val library = MutableStateFlow<QualificationLibraryData?>(null)
     private var engine: RulebookEngine? = null
@@ -420,6 +422,15 @@ class QualificationsEditorViewModel @Inject constructor(
 
     /** The picker's "Add" (iOS `showingAddOrganisationType`): the library's own form. A new entry is listed, not picked. */
     internal val entry = libraryEntryController(viewModelScope, editor, context, session = { session }, library = { library.value })
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?>
+        get() = combine(working, entry.notSaved) { now, late -> now.problem?.let { LateReason.Words(it) } ?: late?.let { LateReason.Words(it.message, it.name) } }
+
+    override fun failedTold() {
+        working.update { it.copy(problem = null) }
+        entry.dismissNotSaved()
+    }
 
     fun openPicker() {
         held.value = ((stored.value as? ReadState.Ready)?.value as? MyQualifications.Listed)

@@ -33,6 +33,7 @@ import us.projectplanner.android.data.OwnSheetCorrection
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 
 /** Starting an update to the exported sheet [documentId]: what is running and the last refusal's words. */
 data class SheetCorrectionUi(val documentId: String? = null, val busy: Boolean = false, val message: String? = null) {
@@ -96,7 +97,7 @@ internal fun OwnCorrectionEntry(correction: OwnSheetCorrection, actions: SheetCo
             Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.correct.help"))
         }
         actions.ui.message?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("pay.sheet.correct.message"))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("pay.sheet.correct.message"))
         }
     }
 }

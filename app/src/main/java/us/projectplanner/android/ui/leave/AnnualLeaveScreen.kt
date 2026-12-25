@@ -90,6 +90,10 @@ import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -331,7 +335,7 @@ private fun DoneToast(done: BookMessage.Done, onShown: () -> Unit, modifier: Mod
         text,
         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Card,
         modifier = modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).testTag("leave.book.toast"),
+            .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).spokenWhenItAppears().testTag("leave.book.toast"),
     )
 }
 
@@ -387,7 +391,7 @@ private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit, onBack: (() -> Unit
 private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: Int?, modifier: Modifier, onPage: (LeavePage) -> Unit) {
     val on = page == selected
     Row(
-        modifier.clip(CircleShape).background(if (on) Color.White else Color.Transparent).clickable(role = Role.Tab) { onPage(page) }
+        modifier.clip(CircleShape).background(if (on) Color.White else Color.Transparent).spokenAsChosen(on).clickable(role = Role.Tab) { onPage(page) }
             .padding(vertical = 9.dp).testTag("leave.page.${page.name.lowercase()}"),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -491,7 +495,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(
 
 @Composable
 internal fun Notice(text: String, tag: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
+    Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).spokenWhenItAppears().testTag(tag))
 }
 
 /** [Notice] of "Couldn't load the rules — try again", with the page's Try again under it ([RulesUnavailableRow]). */
@@ -802,14 +806,14 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(ink))
+            Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(ink), modifier = Modifier.spokenByItsRow())
             if (cell.off.isNotEmpty()) {
                 // iOS `AnnualLeaveDayFace` initials (AnnualLeaveDashboardUI.swift:273–277): one line, shrinking to 60 %, then "…".
                 val size = MaterialTheme.typography.labelSmall.fontSize
                 Text(
                     cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1, stopAtFloor = true),
-                    modifier = Modifier.testTag("leave.teamDay.initials"),
+                    modifier = Modifier.spokenByItsRow().testTag("leave.teamDay.initials"),
                 )
             }
         }
@@ -851,7 +855,7 @@ internal fun initials(name: String): String =
 // iOS `HolidayView` section headings (HolidayView.swift:756/875/1041/1406/1438): `.title3` rounded, bold.
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).spokenAsHeading())
 }
 
 @Composable
@@ -996,7 +1000,7 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
-        Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = PPInk.textFor(text))
+        Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = PPInk.textFor(text), modifier = Modifier.spokenByItsRow())
         if (cell.colour == LeaveCalendarColour.BANK_HOLIDAY) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(LeavePalette.Violet).testTag("$tag.day.${cell.dayKey}.bankHoliday"))
         }

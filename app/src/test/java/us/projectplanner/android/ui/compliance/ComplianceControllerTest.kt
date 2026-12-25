@@ -31,6 +31,7 @@ import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.DownloadAnswer
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ObjectStore
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
@@ -508,6 +509,11 @@ class ComplianceControllerTest {
         assertEquals(second, form.file)
         assertTrue(second.source.file.exists())
         assertFalse(first.source.file.exists())
+        // With the page closed the app says it, once: the form, opened again, does not.
+        assertTrue(r.controller.failed.value != null)
+        r.controller.failedTold()
+        assertNull(r.controller.failed.value)
+        assertEquals(form.copy(problem = null), r.controller.ui.value.form)
     }
 
     @Test
@@ -602,6 +608,8 @@ class ComplianceControllerTest {
         val ui = r.controller.ui.value
         assertNull(ui.createdLink)
         assertEquals(ComplianceProblem.Words("That did not work. Try again."), ui.problem)
+        val said: LateReason = LateReason.Words("That did not work. Try again.")
+        assertEquals("said over the app when the page has closed", said, r.controller.failed.value)
         assertEquals(listOf("create", "list"), website)
         assertEquals(listOf("link-1"), ui.links.map { it.id })
         r.controller.turnOffLink(ui.links.single())
@@ -609,12 +617,14 @@ class ComplianceControllerTest {
         val after = r.controller.ui.value
         assertEquals("not said to be off", listOf("link-1"), after.links.map { it.id })
         assertEquals(ComplianceProblem.Words("That did not work. Try again."), after.linksProblem)
+        assertEquals(said, r.controller.failed.value)
         assertFalse(after.sharing)
         assertEquals("the list is read again: it may be off", listOf("create", "list", "revoke", "list"), website)
         shared.clear()
         r.controller.turnOffLink(after.links.single())
         advanceUntilIdle()
         assertTrue("the website had turned it off", r.controller.ui.value.links.isEmpty())
+        assertNull(r.controller.failed.value)
         assertNull(r.controller.ui.value.linksProblem)
     }
 

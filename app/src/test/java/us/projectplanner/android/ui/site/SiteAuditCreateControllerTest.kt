@@ -28,6 +28,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
@@ -125,11 +127,14 @@ class SiteAuditCreateControllerTest {
 
         /** Set: a photo is not drawn again before this is done. */
         var drawing: CompletableDeferred<Unit>? = null
+        /** What the app says once the page has closed. */
+        var failed: LateReason? = null
         val form = SiteAuditCreateController(
             engine, sending, store, session, scope = test, persistIn = test,
             redraw = { file, spec, stamp -> drawing?.await(); drawnAt += spec; stamps += stamp; if (drawable) file.writeText("drawn again"); drawable },
             unreadable = "could not be read", photoNotKept = "photo not kept", photoTitle = "Photo item", nowMs = { now }, newId = { "id${++made}" },
             savedPhoto = { link -> File(link.substringAfter("//")).takeIf { "gone" !in link } },
+            failed = { failed = it },
         )
         val ui get() = form.ui.value
         suspend fun kept() = store.drafts(owner).first()
@@ -1118,6 +1123,14 @@ class SiteAuditCreateControllerTest {
             advanceUntilIdle()
             assertEquals(SiteAuditStep.Items, r.ui.step)
             assertEquals(notice, r.ui.notice)
+            val about = r.ui.draft!!.customTitle
+            val late = when (answer) {
+                is SiteAuditSubmit.Refused -> LateReason.Words(answer.message, about)
+                is SiteAuditSubmit.NotSaved -> LateReason.Own(R.string.site_audit_last_error, about, "server words")
+                SiteAuditSubmit.NotAllowed -> LateReason.Own(R.string.personal_audit_cannot_save, about)
+                else -> LateReason.NoRules(about)
+            }
+            assertEquals("said over the app when the page has closed", late, r.failed)
             assertEquals(answer == SiteAuditSubmit.RulesUnavailable, r.ui.retry != null)
             assertEquals(1, r.ui.draft!!.items.size)
             r.form.removeItem("i1")

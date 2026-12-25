@@ -69,6 +69,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
 /**
@@ -183,7 +184,7 @@ internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions
         item {
             Text(
                 message, style = MaterialTheme.typography.bodySmall, color = if (ui.failed) PPInk.RedText else PPInk.GreenText,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.users.export.message"),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).spokenWhenItAppears().testTag("pay.users.export.message"),
             )
         }
     }

@@ -37,9 +37,13 @@ import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenFor
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.files.copyPicked
@@ -89,6 +93,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +110,7 @@ import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ComplianceSectionView
 import us.projectplanner.android.data.FileLinks
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -139,7 +145,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
     private val zipper: ComplianceZipper,
     private val sharer: ComplianceSharer,
     @ApplicationContext private val context: Context,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<ComplianceData?>(null)
     private val _controller = MutableStateFlow<ComplianceController?>(null)
 
@@ -180,6 +186,13 @@ class InsuranceAccreditationsViewModel @Inject constructor(
                 File(context.cacheDir, name).listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
             }
         }
+    }
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
     }
 
     /** iOS `InsuranceAccreditationsView`: its form, its Remove question and `selected` are the view's own. */
@@ -448,7 +461,7 @@ internal fun InsuranceAccreditationsContent(
             item { Stats(page) }
             message?.let { text ->
                 item {
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("orgCompliance.message"))
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("orgCompliance.message"))
                 }
             }
             item { ShareAndZipBar(page, ui, actions) }
@@ -506,7 +519,10 @@ private fun CreatedLinkCard(url: String, days: Int, busy: Boolean, actions: Comp
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(10.dp).testTag("orgCompliance.createdLink"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(stringResource(R.string.compliance_link_heading, days), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        Text(
+            stringResource(R.string.compliance_link_heading, days), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+            modifier = Modifier.spokenWhenItAppears(),
+        )
         // Not selectable, unlike the iPhone: a long press would copy it without the sensitive mark that Copy link gives it.
         Text(
             url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -537,26 +553,31 @@ private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
             ComplianceProblem.RulesUnavailable -> RulesUnavailableRow("orgCompliance.links", onRetry = actions.onReloadLinks)
             else -> Text(
                 problemText(problem), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
-                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp).testTag("orgCompliance.links.message"),
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp).spokenWhenItAppears().testTag("orgCompliance.links.message"),
             )
         }
         if (ui.links.isNotEmpty()) {
             PPCard(tag = "orgCompliance.links.card") {
                 ui.links.forEachIndexed { index, link ->
+                    val documents = pluralStringResource(R.plurals.compliance_link_documents, link.documentCount, link.documentCount)
+                    val turnOff = spokenFor(stringResource(R.string.compliance_turn_off), documents)
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("orgCompliance.link.${link.id}"),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         BesideOrUnder(8.dp, Modifier.fillMaxWidth(), atEdge = true) {
                             Column {
-                                Text(
-                                    pluralStringResource(R.plurals.compliance_link_documents, link.documentCount, link.documentCount),
-                                    style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink,
-                                )
+                                Text(documents, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
                                 link.stopped?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText) }
                             }
-                            TextButton(onClick = { actions.onTurnOffLink(link) }, enabled = ui.mayShare, modifier = Modifier.testTag("orgCompliance.link.${link.id}.turnOff")) {
-                                Text(stringResource(R.string.compliance_turn_off), fontWeight = FontWeight.SemiBold, color = if (ui.mayShare) PPInk.RedText else PPInk.Ink2)
+                            TextButton(
+                                onClick = { actions.onTurnOffLink(link) }, enabled = ui.mayShare,
+                                modifier = Modifier.semantics { contentDescription = turnOff }.testTag("orgCompliance.link.${link.id}.turnOff"),
+                            ) {
+                                Text(
+                                    stringResource(R.string.compliance_turn_off), fontWeight = FontWeight.SemiBold, color = if (ui.mayShare) PPInk.RedText else PPInk.Ink2,
+                                    modifier = Modifier.spokenByItsRow(),
+                                )
                             }
                         }
                     }

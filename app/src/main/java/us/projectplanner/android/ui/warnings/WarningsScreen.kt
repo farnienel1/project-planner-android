@@ -590,7 +590,7 @@ private fun RefreshButton(busy: Boolean, onClick: () -> Unit) {
 private fun SettingsGear(onClick: () -> Unit) {
     val label = stringResource(R.string.warnings_settings)
     Box(
-        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }.testTag("warnings.settings"),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }

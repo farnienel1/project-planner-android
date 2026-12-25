@@ -97,6 +97,7 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.QuickActionGrid
 import us.projectplanner.android.ui.components.QuickActionTile
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.tabs.MainTab
@@ -214,7 +215,7 @@ internal fun HomeQuickActionsHeader(
             color = PPInk.Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(end = 14.dp),
+            modifier = Modifier.padding(end = 14.dp).spokenAsHeading(),
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),

@@ -359,13 +359,21 @@ interface BookingSaving {
     /**
      * Ends when the saves already on their way have written every booking of theirs. A page asks it before it reads the
      * stored bookings it saves on: what an earlier save has still to write is not among them yet, and would be booked twice.
-     * The page's own list hears of a booking a moment after it is written, so the last ones may still be missing from it.
+     * Answers the ids of what they have just kept: the page's own list hears of a booking a moment after it is written, so the
+     * page reads its list once it holds them ([holding]).
      */
-    suspend fun waitForEarlierSaves() = Unit
+    suspend fun waitForEarlierSaves(session: Session): Set<String> = emptySet()
 
-    /** Saves [input]. */
-    suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport
+    /**
+     * Saves what [read] answers, once the saves before it have ended. [read] is asked inside this save's own turn, with the ids
+     * the saves before have just kept, so no other save writes between its reading of the stored bookings and this save. It
+     * must not ask for another save, nor [waitForEarlierSaves]. Null from it: nothing is saved ([BookingSaveOutcome.RulesUnavailable]).
+     */
+    suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport
 }
+
+/** Saves [input] as it is, once the saves before it have ended. */
+suspend fun BookingSaving.save(session: Session, input: BookingSaveInput): BookingSaveReport = save(session) { input }
 
 /** A save's outcome, each request's own result, and the "You've Been Booked" notices sent after it (null: none). */
 data class BookingSaveReport(
@@ -410,9 +418,9 @@ data class BookingSaveReport(
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.
  *
  * - **One save at a time** in the whole app: a page can be left, and another booking confirmed, while its save goes on.
- *   The next save waits for it ([waitForEarlierSaves]), so its plan sees what the first has written, as far as the
- *   page's list has heard of it: an exact repeat of the last day is rarely, not never, booked twice (the iPhone puts all
- *   of a save's bookings in its store before the first wait, `BookingStore.swift` :611).
+ *   The next save waits for it and is told what it kept, and its page waits [KEPT_HEARD_WITHIN_MS] at most for its own list
+ *   to hold that ([holding]), so its plan sees what the first has written (the iPhone puts all of a save's bookings in its
+ *   store before the first wait, `BookingStore.swift` :611). A list slower than that can still miss the last ones.
  *
  * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`; a refusal's words are the rulebook's
  *   (`BOOKING_REPLACE_*_MESSAGE`, `BOOKING_ORGANIZATION_CHANGED_MESSAGE`, `BOOKING_PERSON_UNRESOLVED_MESSAGE`), read
@@ -450,7 +458,16 @@ class BookingSaver(
     /** Held for the whole of a save, so two saves never run together. */
     private val oneSave = Mutex()
 
-    override suspend fun waitForEarlierSaves() = oneSave.withLock { }
+    /** What the saves of the last [JUST_KEPT_MS] have kept: each booking's id, its organisation and when. Used only inside [oneSave]. */
+    private val kept = LinkedHashMap<String, Pair<String, Long>>()
+
+    private fun justKept(session: Session): Set<String> {
+        val at = now()
+        kept.values.removeAll { (_, keptAt) -> at - keptAt !in 0..JUST_KEPT_MS }
+        return kept.filterValues { (organizationId, _) -> organizationId == session.organizationId }.keys
+    }
+
+    override suspend fun waitForEarlierSaves(session: Session): Set<String> = oneSave.withLock { justKept(session) }
 
     /** `bookingSavePlan` for [input] (the rows, blocks and Book button of "Check these days"). Null: no answer. */
     override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? =
@@ -493,8 +510,11 @@ class BookingSaver(
         ))
     }
 
-    /** Saves [input] for [session] (see the class comment), once the saves before it have ended. */
-    override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = oneSave.withLock { saveNow(session, input) }
+    /** Saves what [read] answers for [session] (see the class comment), once the saves before it have ended. */
+    override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = oneSave.withLock {
+        val input = read(justKept(session)) ?: return@withLock BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
+        saveNow(session, input)
+    }
 
     private suspend fun saveNow(session: Session, input: BookingSaveInput): BookingSaveReport {
         val startedAt = now()
@@ -564,6 +584,13 @@ class BookingSaver(
                 else -> create(session, built, run.wait, createQueueable)
             }
         }
+
+        // For the next save's page: what its list should hold by the time it is read, and no longer what a Replace took away.
+        val keptAt = now()
+        for ((requestId, result) in results) {
+            if (result !is BookingRequestResult.NotSaved) documents.getValue(requestId).document?.let { kept[it.documentId] = session.organizationId to keptAt }
+        }
+        kept.keys.removeAll { id -> BOOKING_COLLECTIONS.any { refKey(it, id) in alreadyReplaced } }
 
         return BookingSaveReport(outcome(results.values, plan), results, tellBooked(session, input, results, byId), run.warning)
     }
@@ -990,6 +1017,12 @@ class BookingSaver(
         /** RULEBOOK §2 `OFFLINE_ACTIONS` ids (names only; `offlineAvailability` decides). */
         const val CREATE_ACTION = "booking.create"
         const val REPLACE_ACTION = "booking.replace"
+
+        /** How long a finished save's bookings are named to the next one: by then every page's list has long heard of them. */
+        private const val JUST_KEPT_MS = 10_000L
+
+        /** Where this saver writes. */
+        private val BOOKING_COLLECTIONS = listOf(BookingCollection.LABOUR, BookingCollection.MANAGER_SCHEDULE)
 
         /** A new booking's status (iOS `Booking.status` default `.confirmed`; web `bookingWriteFields` input). */
         private const val NEW_BOOKING_STATUS = "Confirmed"

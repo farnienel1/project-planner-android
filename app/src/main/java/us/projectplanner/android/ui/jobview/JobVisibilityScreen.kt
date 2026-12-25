@@ -65,6 +65,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.materials.SearchField
@@ -235,7 +237,7 @@ internal fun JobVisibilityContent(
                             VisibilityError.RulesUnavailable -> stringResource(R.string.engine_failed)
                             is VisibilityError.Failed -> stringResource(R.string.job_view_save_failed, error.message.orEmpty())
                         }
-                        Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.padding(top = 8.dp).testTag("projectVisibilitySettings.error"))
+                        Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.padding(top = 8.dp).spokenWhenItAppears().testTag("projectVisibilitySettings.error"))
                     }
                 }
             }
@@ -269,7 +271,7 @@ private fun PersonRow(person: VisibilityPerson, enabled: Boolean, onToggle: () -
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+            Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.spokenByItsRow())
             Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))

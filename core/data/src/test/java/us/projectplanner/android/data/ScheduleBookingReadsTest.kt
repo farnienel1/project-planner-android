@@ -39,7 +39,7 @@ open class ScheduleBookingReadsTest {
     private class Reader(val answers: Map<String, Answered<BookingSaveExisting>?>) : BookingSaving {
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? = null
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String) = answers[id]
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = error("never saved")
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = error("never saved")
     }
 
     private fun booking(id: String) = BookingSaveExisting(id = id, collection = BookingCollection.LABOUR, personId = "OP-1", dayKey = MONDAY, timeSlot = "FULL DAY")

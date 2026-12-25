@@ -72,6 +72,8 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportPeople
@@ -329,7 +331,7 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
             enabled = enabled,
             minLines = 3,
             maxLines = 8,
-            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("fileReport.details"),
+            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().spokenField(stringResource(R.string.file_report_details), form.details).testTag("fileReport.details"),
         )
         form.serverWait?.let { ServerWaitNote(it, "fileReport", Modifier.padding(horizontal = 32.dp, vertical = 14.dp)) }
         if (form.failed) {
@@ -337,7 +339,7 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
                 stringResource(R.string.file_report_failed),
                 style = MaterialTheme.typography.bodyMedium,
                 color = PPInk.RedText,
-                modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp).testTag("fileReport.failed"),
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp).spokenWhenItAppears().testTag("fileReport.failed"),
             )
         }
         form.offlineMessage?.let {

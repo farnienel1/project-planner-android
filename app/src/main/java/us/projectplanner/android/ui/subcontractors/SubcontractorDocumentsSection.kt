@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.theme.PPColor
@@ -125,7 +126,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
             }
             section.state.message?.let { message ->
                 item(key = "$tag.message") {
-                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("$tag.message"))
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("$tag.message"))
                 }
             }
             (gate as? ActionGate.Disabled)?.let { off ->
@@ -254,7 +255,7 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
         Text(label, modifier = Modifier.weight(1f))
         PPSwitch(checked = day != null, enabled = enabled, onCheckedChange = null)
     }
-    if (unavailable) Text(stringResource(R.string.engine_failed), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall)
+    if (unavailable) Text(stringResource(R.string.engine_failed), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.spokenWhenItAppears())
     if (day != null) {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled) { picking = true }.padding(vertical = 10.dp).testTag("$tag.day"),
@@ -335,7 +336,7 @@ internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(edit.document.name, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 ExpiryField(expiryLabel, day, !edit.saving, viewModel, "subdocs.editExpiry.expiry") { day = it }
-                edit.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("subdocs.editExpiry.error")) }
+                edit.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("subdocs.editExpiry.error")) }
             }
         },
         confirmButton = {

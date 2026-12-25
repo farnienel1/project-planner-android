@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Phone
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -109,12 +110,15 @@ import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.nav.OrganizationCreator
 import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.nav.organizationCreator
 import us.projectplanner.android.ui.nav.permissionSubject
@@ -214,7 +218,7 @@ internal suspend fun signedInSubject(engine: RulebookEngine, listener: PlannedLi
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditing, private val jobTypesEditor: JobTypesEditing) : ViewModel(), StartsAgain {
+class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditing, private val jobTypesEditor: JobTypesEditing) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val clientId = MutableStateFlow<String?>(null)
     private val _deleteGate = MutableStateFlow(PageGate.Asking)
@@ -228,6 +232,15 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
 
     private val _jobTypesEditing = MutableStateFlow<JobTypesController?>(null)
     val jobTypesEditing: StateFlow<JobTypesController?> = _jobTypesEditing
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?>
+        get() = combine(_editor.flatMapLatest { it?.failed ?: flowOf(null) }, _jobTypesEditing.flatMapLatest { it?.failed ?: flowOf(null) }) { client, type -> client ?: type }
+
+    override fun failedTold() {
+        _editor.value?.failedTold()
+        _jobTypesEditing.value?.failedTold()
+    }
 
     private val clientsGate = MutableStateFlow(PageGate.Asking)
     private val jobTypesGate = MutableStateFlow(PageGate.Asking)
@@ -634,9 +647,9 @@ internal fun AddJobTypeContent(ui: JobTypesEditUi, onType: (String) -> Unit = {}
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = PPInk.Line),
-                    modifier = Modifier.fillMaxWidth().testTag("$tag.name"),
+                    modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.job_type_name), ui.adding.orEmpty()).testTag("$tag.name"),
                 )
-                ui.addProblem?.let { Text(problemText(it), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.error")) }
+                ui.addProblem?.let { Text(problemText(it), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.error")) }
                 ui.blocked?.let { OfflineNote(it, "$tag.offline") }
             }
         }

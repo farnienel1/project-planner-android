@@ -78,6 +78,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -390,7 +391,7 @@ internal fun DeadlineFiltersUi.cleared(): DeadlineListChoices = none.copy(tab = 
 @Composable
 private fun FilterTitle(text: String) = Text(
     text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2,
-    modifier = Modifier.padding(start = 28.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+    modifier = Modifier.padding(start = 28.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).spokenAsHeading(),
 )
 
 /** One choice of the sheet. A value still chosen that no deadline has any more stays listed, as the iPhone. */
