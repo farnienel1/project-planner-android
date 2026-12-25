@@ -268,7 +268,10 @@ private fun ReadyPage(ui: QuickAddUi.Ready, actions: QuickAddActions) {
             Modifier.testTag("scheduleQuickAdd.conflicts"),
         )
     }
-    ui.message?.let { message ->
+    // Save is off until the rulebook answers, so its words have the Try again a refused save has in Save itself.
+    if (ui.planUnavailable && ui.message == QuickAddMessage.RulesUnavailable) {
+        RulesUnavailableRow("scheduleQuickAdd", modifier = Modifier, color = RevampColors.RequiredPillFg, wordsTag = "scheduleQuickAdd.message")
+    } else ui.message?.let { message ->
         IosFixed {
             Text(
                 when (message) {

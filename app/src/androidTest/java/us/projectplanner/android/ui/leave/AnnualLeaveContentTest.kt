@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
@@ -92,8 +94,8 @@ class AnnualLeaveContentTest {
             val key = "2026-12-%02d".format(d)
             when (d) {
                 11 -> TeamDayCell(key, d, "Fri 11 Dec", listOf(TeamOff("Ollie Op", "Full day", false)), isToday = false, colour = "teamOne")
-                14 -> TeamDayCell(key, d, "Mon 14 Dec", listOf(TeamOff("Ollie Op", "Full day", false), TeamOff("Bob Fox", "AM", true)), isToday = false, colour = "teamManyPending")
-                25 -> TeamDayCell(key, d, "Fri 25 Dec", emptyList(), isToday = false, colour = "bankHoliday")
+                14 -> TeamDayCell(key, d, "Mon 14 Dec", listOf(TeamOff("Ollie Op", "Full day", false), TeamOff("Bob Fox", "AM", true)), isToday = false, colour = "teamManyPending", spokenDate = "14 December 2026")
+                25 -> TeamDayCell(key, d, "Fri 25 Dec", emptyList(), isToday = false, colour = "bankHoliday", bankHoliday = "Christmas Day")
                 26 -> TeamDayCell(key, d, "Sat 26 Dec", emptyList(), isToday = false, colour = "weekend")
                 else -> TeamDayCell(key, d, "$d Dec", emptyList(), isToday = d == 8, colour = "none")
             }
@@ -291,6 +293,19 @@ class AnnualLeaveContentTest {
         listOf("Approved", "Half day", "Pending", "Bank holiday", "Weekend", "Two or more on leave").forEach { word ->
             rule.onNode(hasText(word) and hasAnyAncestor(hasTestTag("leave.team.legend")), useUnmergedTree = true).assertExists()
         }
+    }
+
+    /** iOS `teamDayLabel`: who is off, else a weekend or a bank holiday by name, and which day is open. It read "14 OO BF". */
+    @Test fun talkBackSaysWhoIsOffOnATeamDay() {
+        show(ready(page = LeavePage.Team))
+        scrollTo("leave.teamDay.2026-12-26")
+        fun day(key: String) = rule.onNodeWithTag("leave.teamDay.2026-12-$key")
+        day("14").assertContentDescriptionEquals("14 December 2026, Ollie Op, Bob Fox (pending) on leave")
+        day("25").assertContentDescriptionEquals("Fri 25 Dec, Christmas Day, bank holiday")
+        day("26").assertContentDescriptionEquals("Sat 26 Dec, weekend")
+        day("08").assertContentDescriptionEquals("8 Dec")
+        scrollTo("leave.teamDay.2026-12-14")
+        day("14").assertIsNotSelected().performClick().assertIsSelected()
     }
 
     @Test fun anEmptyTeamShowsTheRulebooksMessage() {

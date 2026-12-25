@@ -77,6 +77,15 @@ class OwnLeaveChangesTest {
         assertEquals("the editor opened since stays, on the stored slot", SlotEditorUi("H1", "AM") to false, c.ui.value.editor to c.ui.value.busy)
     }
 
+    /** Back within the toast's two seconds: "Annual leave booked for 3 days." was said again when the page was opened again. */
+    @Test fun aToastGoesWithItsPageAndAnErrorIsStillTold() {
+        assertNull(BookMessage.Done(selfBooked = true, days = 3).forNextVisit())
+        assertEquals(BookMessage.Error("Not saved"), BookMessage.Error("Not saved").forNextVisit())
+        assertNull(LeaveChangeMessage.Updated.forNextVisit())
+        assertNull(LeaveChangeMessage.Removal("Annual leave removed.").forNextVisit())
+        assertEquals(LeaveChangeMessage.Error(null), LeaveChangeMessage.Error(null).forNextVisit())
+    }
+
     /** Answers nothing, and only once [slow] is completed. */
     private class Slow(private val slow: CompletableDeferred<Unit>) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)

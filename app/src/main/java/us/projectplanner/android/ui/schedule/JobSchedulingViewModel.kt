@@ -279,6 +279,7 @@ class JobSchedulingViewModel @Inject constructor(
             _quickAdd.value?.let { open -> if (_quickAdd.compareAndSet(open, null)) quickAddScope?.cancel() }
             _notice.value = null
             _editor.value?.let { open -> if (_editor.compareAndSet(open, null)) editorScopes.remove(open)?.cancel() }
+            leaveGate.closeForNewVisit()
         }
         if (!started) return
         retryAsks = shared.listener.retryAsks
@@ -582,6 +583,7 @@ class JobSchedulingViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             saveScope = parent,
+            asked = retryAsks,
         ) { closed ->
             if (_quickAdd.compareAndSet(controller, null)) {
                 scope.cancel()

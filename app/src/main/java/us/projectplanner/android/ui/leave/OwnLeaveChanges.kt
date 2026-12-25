@@ -85,6 +85,9 @@ sealed interface LeaveChangeMessage {
 
     /** The "Error" alert: [text] the rulebook's or the server's words; null for "Couldn't load the rules — try again". */
     data class Error(val text: String?) : LeaveChangeMessage
+
+    /** As [BookMessage.forNextVisit]: "Leave updated." goes with its page, an error is still told. */
+    fun forNextVisit(): LeaveChangeMessage? = this as? Error
 }
 
 /** The changes' part of My leave: the open editor, a change in flight, the last outcome. */
@@ -149,6 +152,13 @@ class OwnLeaveChanges(
 
     fun messageShown() {
         message.value = null
+    }
+
+    /** The page closed: its editor, question and toast go with it. */
+    fun startAgain() {
+        closeEditor()
+        keep()
+        message.update { it?.forNextVisit() }
     }
 
     /** The editor's Save: the slot change; the editor closes once it is saved (iOS keeps it open on an error). */

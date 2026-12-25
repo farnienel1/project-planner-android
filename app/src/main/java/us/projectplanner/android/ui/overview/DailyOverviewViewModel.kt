@@ -266,8 +266,12 @@ class DailyOverviewViewModel @Inject constructor(
     fun showDay(dayKey: String?) {
         viewModelScope.launch {
             days.withLock {
-                // A new visit starts with Date Overview closed (this view model outlives the page: Home's card shares it).
+                // A new visit starts with Date Overview closed (this view model outlives the page: Home's card shares it),
+                // and with no booking's editor or leave question of the last visit, as My Schedule: a notification closes the
+                // page with them open.
                 dateDays.close()
+                _editor.value?.cancel()
+                leaveGate.closeForNewVisit()
                 if (data.value == null) {
                     pendingDay = dayKey
                     return@withLock

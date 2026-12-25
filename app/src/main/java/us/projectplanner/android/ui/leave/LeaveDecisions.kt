@@ -177,6 +177,12 @@ class LeaveDecisionsController(
         _alert.value = null
     }
 
+    /** The page closed: the Decline sheet and "Request approved." go with it; why a decision was not saved is still told. */
+    fun startAgain() {
+        cancelDecline()
+        _alert.update { it.takeUnless { said -> said is LeaveDecisionAlert.Done } }
+    }
+
     private fun run(id: String, decision: LeaveDecision) {
         if (!_ui.value.enabled) return
         _ui.update { it.copy(busyId = id) }
@@ -230,9 +236,9 @@ class LeaveDecisionsViewModel @Inject constructor(private val decider: LeaveDeci
     /** Null until the page is open. */
     val controller: StateFlow<LeaveDecisionsController?> = _controller.asStateFlow()
 
-    /** iOS `HolidayView.declineDraft`: the view's own. */
+    /** iOS `HolidayView.declineDraft` and the calendar's toast: the view's own. */
     override fun startAgain() {
-        _controller.value?.cancelDecline()
+        _controller.value?.startAgain()
     }
 
     fun open(session: Session, shared: SessionDataViewModel) {

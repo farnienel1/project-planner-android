@@ -147,6 +147,9 @@ sealed interface BookMessage {
 
     /** The "Error" alert: [text] the rulebook's or the server's words; null for "Couldn't load the rules — try again". */
     data class Error(val text: String?) : BookMessage
+
+    /** Once the page has closed only why it was not saved is still told: the toast goes with its page (iOS `successMessage`). */
+    fun forNextVisit(): BookMessage? = this as? Error
 }
 
 /**
@@ -225,6 +228,10 @@ data class TeamDayCell(
     val isToday: Boolean,
     /** What the day is coloured (`leaveCalendarDayColour`, 1.144.0 P20): one of [us.projectplanner.android.rulebook.LeaveCalendarColour]. */
     val colour: String,
+    /** The day in words for TalkBack ("14 December 2026", `englishDayKeyText`), or null without an answer ([title] then). */
+    val spokenDate: String? = null,
+    /** The bank holiday's name on this day, or null. */
+    val bankHoliday: String? = null,
 )
 
 /**
@@ -479,8 +486,8 @@ class AnnualLeaveViewModel @Inject constructor(
         teamQuery.value = TeamListQuery()
         if (!saving.value) picks.value = emptyMap()
         tooltipShown()
-        changes.closeEditor()
-        changes.keep()
+        messageState.update { it?.forNextVisit() }
+        changes.startAgain()
     }
 
     /** "Search name or trade". */
@@ -892,6 +899,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 },
                 isToday = key == state.todayKey,
                 colour = state.teamDayColours.getValue(key),
+                spokenDate = state.teamSpokenDays[key],
+                bankHoliday = state.bankHolidays[key],
             )
         }
 

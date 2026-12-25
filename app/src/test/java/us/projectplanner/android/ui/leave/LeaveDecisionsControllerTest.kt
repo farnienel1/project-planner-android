@@ -118,6 +118,22 @@ class LeaveDecisionsControllerTest {
         assertTrue(c.ui.value.enabled)
     }
 
+    /** "Request approved." and the Decline sheet go with their page (iOS: the view's own); why a decision was not saved is still told. */
+    @Test fun whatWasSaidGoesWithItsPage() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        c.approve("h1")
+        assertEquals(LeaveDecisionAlert.Done(approved = true), c.alert.value)
+        c.openDecline("h2", "Ollie Op", "18 Dec 2026")
+        c.startAgain()
+        assertNull(c.alert.value)
+        assertNull(c.decline.value)
+        deciding.answer = LeaveDecisionResult.NoLongerWaiting
+        c.approve("h1")
+        c.startAgain()
+        assertEquals(LeaveDecisionAlert.NoLongerWaiting, c.alert.value)
+    }
+
     @Test fun whatADecisionSaysWhenItDoesNotGoThrough() = runTest(UnconfinedTestDispatcher()) {
         val deciding = FakeDeciding().apply { answer = LeaveDecisionResult.NoLongerWaiting }
         val c = controller(deciding)
