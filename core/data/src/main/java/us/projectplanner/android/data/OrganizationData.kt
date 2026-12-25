@@ -174,9 +174,9 @@ data class ReadViewer(
 
 /**
  * Everyone on the company's roster as stored ([rows]). [visitingIds]: those whose home is another company, by the
- * rulebook's answer ([personHere]).
+ * rulebook's answer ([personHere]). [whole]: it is everybody the server has, not the phone's copy or a list still coming in.
  */
-data class StoredRoster(val rows: PlannedRows, val visitingIds: Set<String>)
+data class StoredRoster(val rows: PlannedRows, val visitingIds: Set<String>, val whole: Boolean = false)
 
 /** Where the viewer is. */
 sealed interface ViewerState {
@@ -419,7 +419,10 @@ class OrganizationData(
      * answer, which those two say ([Live.RulesUnavailable]), so the page never waits for a list that is not coming.
      */
     val storedRoster: Flow<StoredRoster> = roster
-        .map { StoredRoster(it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0), it.visitingIds) }
+        .map {
+            val rows = it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0)
+            StoredRoster(rows, it.visitingIds, whole = it.whole && !rows.fromCache && rows.failedSources == 0)
+        }
         .distinctUntilChanged()
 
     /** One reading of the roster: the documents, whether they are [whole], the leave defaults and the company's own names. */

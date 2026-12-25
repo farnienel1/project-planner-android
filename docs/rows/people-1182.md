@@ -1,12 +1,14 @@
 # Rows from branch people-1182
 
 Rulebook 1.182.0: where a notice opens (P830), deleting a person who shares an email (P812) and another person's email on Edit user (P776).
-These rows came out of `leave-notice.md` (1320, P830). Not tried on a phone.
+These rows came out of `leave-notice.md` (1320, P830) and `signed-and-deleted-2.md` (1020, P812). Not tried on a phone.
 
 ## docs/ANDROID_PARITY_CHECKLIST.md
 
 | P830 (new, A14, known issue #1320) | ~~**Where a "Line manager update" opens**~~ **Done in rulebook 1.182.0** (branch `people-1182`): `notificationDestination` goes by the record the notice names, and Android passes the row's own `deepLinkUserId` only, never who the notice was sent to. Prompt was `docs/reports/WEB_PROMPT_P830.md` | Notifications |
+| P812 (new, A55 / A56 Delete user, known issue #1020) | **A deleted person can take a row that is linked to somebody else.** First part ~~the company's claim on a shared email~~ **done in rulebook 1.182.0** (branch `people-1182`): Android reads whose the claim is first (`userEmailClaimPath`, `parseUserEmailClaim`) and passes it with every account of the company to `userDeleteWrites`, which leaves a colleague's claim alone. Second part still with web, after launch: `personRosterRowBelongs` takes a row on the person's email whoever it is linked to, and a row with no email when any of its links is the person, even an old one (`docs/reports/WEB_PROMPT_P812.md`) | Edit user, Manage users |
 
 ## docs/ANDROID_KNOWN_ISSUES.md
 
 | 1320 | ~~**A "Line manager update" about a leave decision opened User Timesheets, Signed, instead of Annual leave** (A14)~~ **Fixed** (rulebook 1.182.0, P830, branch `people-1182`): one that names a holiday opens Annual leave, one about a signed timesheet the signed list. A notice that names no person opens the list, with no sheet on top of it; before, both phones took the person it was sent to for the one it is about | A tapped notice opens the page it is about. | Nothing left on Android; the iPhone takes the same two lines from web's note for 1.182.0. |
+| 1020 | **Delete user (parity A55 / A56) can take an Operatives or Managers row that is linked to somebody else**, in two rare cases: two people share one email and the row is the other one's; or the row has no email, is linked to one person and still holds an old link to the person deleted. ~~With a shared email the company's claim on it (`userEmails`) went too, whoever it was for~~ **Fixed** (rulebook 1.182.0, P812, branch `people-1182`): a colleague's claim stays, and when whose it is cannot be read nobody is deleted | The other person loses their row, and the bookings from today on that are filed under it when it is an Operatives row | [Certain, read in all three] It is the rule's own answer (`personRosterRowBelongs`), the same on the website and the iPhone. The rest of web proposal **P812** (`docs/reports/WEB_PROMPT_P812.md`) is planned for after launch; Android passes the company's accounts to that rule too once it takes them. |
