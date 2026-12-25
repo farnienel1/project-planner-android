@@ -25,6 +25,9 @@
     <!-- Web's words (MaterialsSendListSheet.tsx, owner decision 3 Nov), for the addresses the email service refused; its reason when none came. -->
     <string name="materials_email_refused">Not sent to %1$s: %2$s</string>
     <string name="materials_email_refused_reason">The email was not sent</string>
+    <string name="materials_email_sending">Sending…</string>
+    <!-- Over the app, once the page was left while "Review materials" was about to ask. -->
+    <string name="materials_email_review_left">Nothing was sent: some of these materials were sent before. Open the list and send again to choose which.</string>
     <string name="materials_email_not_sent">Email not sent: %1$s</string>
     <string name="materials_email_not_signed_in">Email not sent: sign in again and retry.</string>
     <string name="materials_email_not_configured">Email not sent: the email service is not configured (missing Firebase project).</string>

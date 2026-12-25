@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.materials
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -20,6 +21,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialEmailSending
 import us.projectplanner.android.data.MaterialSendInput
 import us.projectplanner.android.data.MaterialSendList
@@ -616,6 +619,46 @@ class MaterialSendListControllerTest {
         assertNull(c.email.value.sent)
         c.dismissSendError()
         assertNull(c.email.value.error)
+    }
+
+    /** Known issue #1182: an order that failed after Back told nobody. [MaterialSendListController.failed] is what the app says then. */
+    @Test fun aSendThatDidNotGoIsKnownToTheAppUnderTheJobsName() = runTest {
+        val job = list.siteName
+        val said = mapOf(
+            MaterialSendResult.Unconfirmed("May have gone") to LateReason.Words("May have gone", job),
+            MaterialSendResult.Unconfirmed(null) to LateReason.Own(R.string.materials_email_unconfirmed, job),
+            MaterialSendResult.Refused("Not you") to LateReason.Words("Not you", job),
+            MaterialSendResult.EmailRefused("bad address") to LateReason.Own(R.string.materials_email_not_sent, job, "bad address"),
+            MaterialSendResult.RulesUnavailable to LateReason.NoRules(job),
+            MaterialSendResult.Sent(1, 2) to null,
+        )
+        for ((result, why) in said) {
+            val c = emailController(FakeEmail(result = result))
+            advanceUntilIdle()
+            c.toggleContact("c1")
+            assertNull(c.failed.first())
+            c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+            assertEquals(MaterialRequestType.Quote, c.email.value.pressed)
+            advanceUntilIdle()
+            assertEquals(result.toString(), why, c.failed.first())
+            c.failedTold()
+            assertNull(c.failed.first())
+        }
+    }
+
+    /** The page was left before "Review materials" could ask: nothing goes, and the app says so. */
+    @Test fun aReviewNobodyIsLeftToAnswerSendsNothingAndIsSaid() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(LateReason.Own(R.string.materials_email_review_left, list.siteName), c.failed.first())
+        c.failedTold()
+        assertNull(c.email.value.review)
+        assertNull(c.failed.first())
+        assertTrue(email.sent.isEmpty())
     }
 
     /** Known issue #817: the send list of the same job and day still said "sent" when it was opened again. */

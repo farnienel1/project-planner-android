@@ -115,6 +115,13 @@ class MaterialsSendEmailContentTest {
         assertEquals(1, oneWholesalerDismissed)
     }
 
+    /** Known issue #1182: while it sends, both apps only greyed the buttons. */
+    @Test fun thePressedButtonSaysSending() {
+        show(ready.copy(sending = true, pressed = MaterialRequestType.Order))
+        rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsNotEnabled().assertTextEquals("Sending…")
+        rule.onNodeWithTag("materialsSendList.quote").assertIsNotEnabled().assertTextEquals("Quote")
+    }
+
     @Test fun plainTextSaysSo() {
         show(ready.copy(plainText = true))
         rule.onNodeWithTag("materialsSendList.plainTextNote", useUnmergedTree = true).assertTextEquals("Email will be plain text (no styled layout).")

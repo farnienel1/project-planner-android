@@ -128,6 +128,9 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 
 // MARK: - Send list (WhatsApp part)
 
@@ -171,7 +174,7 @@ internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = 
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MaterialSendListViewModel @Inject constructor(private val emailSending: MaterialEmailSending, private val wholesalers: WholesalerEditor) : ViewModel() {
+class MaterialSendListViewModel @Inject constructor(private val emailSending: MaterialEmailSending, private val wholesalers: WholesalerEditor) : ViewModel(), SaysWhatFailed {
     /** The phone's connection: Quote and Order are online only. */
     val online: StateFlow<Boolean> = emailSending.connection
 
@@ -181,6 +184,13 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
     private val data = MutableStateFlow<Pair<MaterialSendListData, String>?>(null)
     private val _controller = MutableStateFlow<MaterialSendListController?>(null)
     val controller: StateFlow<MaterialSendListController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): the send goes on after Back. */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
+    }
 
     /** The list as read (for the controller's actions and its ticks), and the page's state. */
     internal val list: StateFlow<ReadState<MaterialSendList>> = data
@@ -614,7 +624,7 @@ private fun SendFooter(
             ) {
                 Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.materials_email_quote), fontWeight = FontWeight.SemiBold)
+                SendLabel(R.string.materials_email_quote, email, MaterialRequestType.Quote)
             }
             Button(
                 onClick = actions.onOrder,
@@ -625,7 +635,7 @@ private fun SendFooter(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.materials_email_order), fontWeight = FontWeight.SemiBold)
+                SendLabel(R.string.materials_email_order, email, MaterialRequestType.Order)
             }
         }
         // Why neither can be pressed, in the rulebook's words (the iPhone only greys them).
@@ -649,6 +659,12 @@ private fun SendFooter(
         )
     }
 }
+
+/** [label], or "Sending…" on the button that was pressed until its answer is there: a try can take a minute. */
+@Composable
+private fun SendLabel(label: Int, email: SendEmailUi, type: MaterialRequestType) = Text(
+    stringResource(if (email.sending && email.pressed == type) R.string.materials_email_sending else label), fontWeight = FontWeight.SemiBold,
+)
 
 /** iOS `MaterialsSendConfirmationView` for a send that went ("Quote sent" / "Order placed", "Sent to … · …", Done). */
 @Composable
