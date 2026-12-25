@@ -105,7 +105,7 @@ class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) 
     private var form = 0
     private var count = 0
 
-    /** [work] can ask whether the form it brings a file to is still open: once closed, its file is deleted and nothing is said of it. */
+    /** [work] can ask whether its file is still wanted: once the form has closed, the file is deleted and nothing is said of it. */
     fun bring(work: suspend (wanted: () -> Boolean) -> Unit) {
         val mine = form
         changed(++count)
@@ -116,6 +116,12 @@ class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) 
                 if (form == mine) changed(--count)
             }
         }
+    }
+
+    /** As [bring], in the place of what is on its way: for a form that takes one file, where the one picked last is the one meant. */
+    fun bringInstead(work: suspend (wanted: () -> Boolean) -> Unit) {
+        formClosed()
+        bring(work)
     }
 
     /** The form closed: the next one waits for none of these. */

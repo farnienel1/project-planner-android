@@ -49,10 +49,13 @@ internal class TaskFilesEngine(private val rest: RulebookEngine? = null) : Ruleb
     val counted = mutableListOf<Pair<Int, Int>>()
     private fun json(text: String) = Json.parseToJsonElement(text)
     var silent = emptySet<String>()
+    /** While it is set, the count of what is attached is not answered. */
+    var counting: CompletableDeferred<Unit>? = null
     override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
     override suspend fun start() = Unit
     override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
     override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+        if (function == "taskAttachmentCheck") counting?.await()
         if (function in silent) return RuleAnswer.NoAnswer("silent")
         rest?.call(function, args, memo)?.let { if (it is RuleAnswer.Value) return it }
         return RuleAnswer.Value(when (function) {
@@ -79,8 +82,13 @@ internal class FakeTaskUploads : AttachmentUploads {
     val holds = mutableMapOf<String, CompletableDeferred<AttachmentOutcome>>()
     val answers = mutableMapOf<String, ArrayDeque<AttachmentOutcome>>()
     val progress = mutableMapOf<String, (Long) -> Unit>()
+    /** While it is set, a picked file is still being checked. */
+    var checking: CompletableDeferred<Unit>? = null
     override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? = null
-    override suspend fun check(kind: String, source: UploadSource) = UploadCheckResult.Allowed(if (source.fileName.endsWith("pdf")) "application/pdf" else "image/jpeg")
+    override suspend fun check(kind: String, source: UploadSource): UploadCheckResult {
+        checking?.await()
+        return UploadCheckResult.Allowed(if (source.fileName.endsWith("pdf")) "application/pdf" else "image/jpeg")
+    }
     override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
         sent += place to source.fileName
         assertEquals(45_000L, stallMs)
@@ -248,6 +256,31 @@ class TaskFilesControllerTest {
         (alerts.single() as TaskAlert.RulesUnavailable).retry()
         runCurrent()
         assertEquals(listOf("1.jpg" to TaskFileUi.State.WAITING), states(c))
+    }
+
+    /** Closed and opened again on the same task while a file is checked, or counted: it was not picked for this one. */
+    @Test fun aFilePickedForAFormThatClosedIsNotTheNextOnesOnTheSameTask() = runTest {
+        for (at in listOf("checked", "counted", "counted, with no answer")) {
+            val c = files()
+            c.open("T1", "J1", task, proof = true)
+            val hold = CompletableDeferred<Unit>()
+            if (at == "checked") uploads.checking = hold else engine.counting = hold
+            val late = pick(c, "1.jpg").single()
+            assertTrue(at, c.ui.value!!.coming)
+            assertTrue("Cancel asks about it: $at", c.changed)
+            c.leave()
+            c.open("T1", "J1", task, proof = true)
+            assertFalse(at, c.ui.value!!.coming || c.changed)
+            if (at.endsWith("no answer")) engine.silent = setOf("taskAttachmentCheck")
+            hold.complete(Unit)
+            runCurrent()
+            assertTrue(at, c.ui.value!!.files.isEmpty())
+            assertTrue("nothing is said of it: $at", alerts.isEmpty())
+            assertFalse("its copy is gone: $at", late.file.exists())
+            uploads.checking = null
+            engine.counting = null
+            engine.silent = emptySet()
+        }
     }
 
     /** Android closed the app with the form open: what was taken off stays off, what was added stays added. */

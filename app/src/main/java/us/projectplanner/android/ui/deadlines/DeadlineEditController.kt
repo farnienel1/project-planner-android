@@ -557,8 +557,8 @@ class DeadlineEditController(
     val fileComing: StateFlow<Boolean> = _fileComing
     private val coming = ComingFiles(scope) { n -> _fileComing.value = n > 0 }
 
-    /** Copies a picked file here, with the form: turning the phone does not lose it. */
-    fun bringFile(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bring(work)
+    /** Copies a picked file here, with the form: turning the phone does not lose it. The one picked last is kept, whichever comes last. */
+    fun bringFile(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bringInstead(work)
 
     /** Whether a file with this name, type and size may be picked; when not, it says why. */
     suspend fun mayPick(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = attaching?.intake?.before(name, type, sizeBytes)) {
@@ -570,9 +570,9 @@ class DeadlineEditController(
     fun pickFile(source: UploadSource) {
         val intake = attaching?.intake ?: return
         val form = _form.value?.id
-        coming.bring {
+        coming.bringInstead { wanted ->
             val result = intake.take(source)
-            val now = _form.value?.takeIf { it.id == form && !it.busy }
+            val now = _form.value?.takeIf { wanted() && it.id == form && !it.busy }
             when {
                 now == null -> intake.drop(source)
                 result is PickResult.Ready -> {

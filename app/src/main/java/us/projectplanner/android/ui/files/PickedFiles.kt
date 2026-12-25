@@ -3,11 +3,18 @@ package us.projectplanner.android.ui.files
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /*
  * The file picker's plumbing, shared by every screen that copies a picked file into the app's cache before it is
@@ -24,8 +31,43 @@ import java.util.UUID
  */
 internal class PickedFacts(val name: String, val size: Long?, val type: String?)
 
-/** Reads the display name and size (`OpenableColumns`) and the type of [uri], off the main thread. Null when it can't be read. */
-internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? = withContext(Dispatchers.IO) {
+/** How long a cloud drive has for the first bytes of a picked file: it may fetch the whole file before it gives any. */
+private const val FIRST_BYTES_MS = 5 * 60_000L
+
+/** How long for the next ones, as an upload's (60 seconds). */
+private const val NEXT_BYTES_MS = 60_000L
+
+/** Not a small step: the caller is told of each. */
+private const val COPIED_AT_ONCE = 64 * 1024
+
+/**
+ * [work]'s answer, or null once it has been quiet for [quietMs] (at first for [firstMs]): counted from the last time it said that
+ * more had come and not from its start, so a big file on a slow line is never cut off. It runs apart from the caller, who goes on
+ * at once when it is given up or cancelled: a read that hangs in a cloud drive cannot be stopped, and `withContext` would wait
+ * for its end. Its `isActive` is false from then on.
+ */
+internal suspend fun <T : Any> unlessItHangs(
+    firstMs: Long = FIRST_BYTES_MS, quietMs: Long = NEXT_BYTES_MS, io: CoroutineDispatcher = Dispatchers.IO, work: suspend CoroutineScope.(moreCame: () -> Unit) -> T?,
+): T? {
+    val signs = Channel<Unit>(Channel.CONFLATED)
+    val apart = CoroutineScope(io).async {
+        try {
+            this.work { signs.trySend(Unit) }
+        } finally {
+            signs.close()
+        }
+    }
+    try {
+        var limit = firstMs
+        while (withTimeoutOrNull(limit) { signs.receiveCatching().isSuccess } ?: return null) limit = quietMs
+        return apart.await()
+    } finally {
+        apart.cancel()
+    }
+}
+
+/** Reads the display name and size (`OpenableColumns`) and the type of [uri], off the main thread. Null when it can't be read, or does not answer. */
+internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? = unlessItHangs(firstMs = NEXT_BYTES_MS) {
     try {
         val resolver = context.contentResolver
         var name: String? = null
@@ -46,26 +88,51 @@ internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? = wit
  * Copies [uri] into [folder] off the main thread, as `{prefix}-{random}-{name}` (`{prefix}-{random}` for an empty
  * [name]). [folder] is resolved on the IO thread too, so a caller's `mkdirs()` never runs on the main thread. The
  * cache file keeps at most the last 60 characters of the display name (with its extension); the name the person sees
- * is unchanged. Null, with no part-written copy left behind, when the file cannot be read. Cancelled while it copies
- * (the pick discarded or replaced), the copy is deleted too: it is the file as picked, a photo's location and all.
+ * is unchanged. Null, with no part-written copy left behind, when the file cannot be read or nothing more of it comes
+ * ([unlessItHangs]). Cancelled while it copies (the pick discarded or replaced), the copy is deleted too: it is the file as
+ * picked, a photo's location and all.
  */
-internal suspend fun copyPicked(context: Context, uri: Uri, folder: () -> File, prefix: String, name: String): File? {
-    var made: File? = null
-    return try {
-        withContext(Dispatchers.IO) {
-            val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
-            val file = File(folder(), if (safe.isEmpty()) "$prefix-${UUID.randomUUID()}" else "$prefix-${UUID.randomUUID()}-$safe")
-            made = file
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("unreadable")
-                file
+internal suspend fun copyPicked(context: Context, uri: Uri, folder: () -> File, prefix: String, name: String): File? =
+    copyWhole({ context.contentResolver.openInputStream(uri) }) {
+        val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
+        File(folder(), if (safe.isEmpty()) "$prefix-${UUID.randomUUID()}" else "$prefix-${UUID.randomUUID()}-$safe")
+    }
+
+/** All that [open] gives, in the file that [place] names; both are asked off the main thread. Null as [copyPicked]. */
+internal suspend fun copyWhole(open: () -> InputStream?, place: () -> File): File? {
+    val made = AtomicReference<File>()
+    val reading = AtomicReference<InputStream>()
+    var whole: File? = null
+    try {
+        whole = unlessItHangs { moreCame ->
+            val file = place()
+            made.set(file)
+            val copied = try {
+                open()?.use { input ->
+                    reading.set(input)
+                    file.outputStream().use { out ->
+                        val bytes = ByteArray(COPIED_AT_ONCE)
+                        while (isActive) {
+                            val read = input.read(bytes)
+                            if (read < 0) break
+                            out.write(bytes, 0, read)
+                            moreCame()
+                        }
+                    }
+                } != null
             } catch (e: Exception) {
-                file.delete()
-                null
+                false
             }
+            // Nobody waits any more, and it only ended now: nobody else deletes it.
+            if (!isActive) file.delete()
+            file.takeIf { copied }
         }
-    } catch (e: CancellationException) {
-        made?.delete()
-        throw e
+        return whole
+    } finally {
+        if (whole == null) {
+            made.get()?.delete()
+            // Closed, a read that hangs may end, and with it its thread.
+            reading.get()?.let { CoroutineScope(Dispatchers.IO).launch { runCatching { it.close() } } }
+        }
     }
 }

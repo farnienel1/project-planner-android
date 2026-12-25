@@ -227,6 +227,44 @@ class ProfilePhotoChangeTest {
         assertEquals(emptyList<Any>(), photos.sent)
     }
 
+    /** The copy is this class's and not the page's: whatever becomes of the page meanwhile, its square opens. */
+    @Test fun aLibraryPhotoGoesToItsSquareOnceItIsCopied() = runTest {
+        val change = change()
+        val copied = CompletableDeferred<File?>()
+        change.libraryPhoto { copied.await() }
+        runCurrent()
+        assertEquals("on its way", ProfilePhotoUi(), change.ui.value)
+        val picked = photo()
+        copied.complete(picked)
+        runCurrent()
+        assertEquals(ProfilePhotoUi(cropping = picked), change.ui.value)
+        change.cancelCrop()
+        change.libraryPhoto { null }
+        runCurrent()
+        assertEquals(PhotoAlert.CouldNotUpload("Failed to process image"), change.ui.value.alert)
+    }
+
+    /** One taken or picked while another is copied is the one meant: the late one never takes its place. */
+    @Test fun aLatePhotoDoesNotTakeThePlaceOfTheNextOne() = runTest {
+        val change = change()
+        val late = CompletableDeferred<File?>()
+        change.libraryPhoto { late.await() }
+        runCurrent()
+        val taken = photo()
+        change.crop(taken)
+        late.complete(photo())
+        runCurrent()
+        assertEquals("the camera's stays", taken, change.ui.value.cropping)
+        val slow = CompletableDeferred<File?>()
+        change.libraryPhoto { slow.await() }
+        runCurrent()
+        val second = photo()
+        change.libraryPhoto { second }
+        slow.complete(photo())
+        runCurrent()
+        assertEquals("the last picked", second, change.ui.value.cropping)
+        assertFalse("the one it replaces is let go", taken.exists())
+    }
 
     /** Known issue #810: Android closed the app over the square. */
     @Test fun thePhotoWhoseSquareWasBeingChosenComesBack() = runTest {

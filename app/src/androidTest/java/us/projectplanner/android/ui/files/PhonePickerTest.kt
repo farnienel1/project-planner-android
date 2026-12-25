@@ -31,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.UploadSource
+import java.io.File
 
 /** A phone with no app that opens a photo or file picker (its Files app switched off): the app says so and goes on. */
 @RunWith(AndroidJUnit4::class)
@@ -109,6 +110,40 @@ class PhonePickerTest {
             assertEquals(1, picked.size)
             assertEquals(4L, picked.single().size())
         }
+        form.cancel()
+    }
+
+    /** The form closed while the camera's photo is on its way: nobody is given it, and its copy does not stay behind. */
+    @Test fun aPhotoOfAFormThatClosedIsDeleted() {
+        val folder = File(rule.activity.cacheDir, "attachments")
+        fun copies() = folder.list().orEmpty().toSet()
+        val before = copies()
+        val closed = CompletableDeferred<Unit>()
+        val form = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val coming = ComingFiles(form) {}
+        val given = mutableListOf<String>()
+        var over = false
+        rule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides phoneWithCamera) {
+                val picker = rememberAttachmentPicker(
+                    bring = { work ->
+                        coming.bring { wanted ->
+                            closed.await()
+                            work(wanted)
+                            over = true
+                        }
+                    },
+                    before = { _, _, _ -> true }, onPicked = { given += it.fileName }, onFailed = { given += it },
+                )
+                TextButton(onClick = picker.camera) { Text("Camera") }
+            }
+        }
+        rule.onNodeWithText("Camera").performClick()
+        rule.runOnIdle { coming.formClosed() }
+        closed.complete(Unit)
+        rule.waitUntil(5_000) { rule.runOnUiThread { over } }
+        rule.runOnIdle { assertEquals("neither given nor said", emptyList<String>(), given) }
+        assertEquals(before, copies())
         form.cancel()
     }
 
