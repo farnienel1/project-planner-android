@@ -892,7 +892,7 @@ class EditUserController(
                 else -> {
                     val edit = edit(loaded, d, rate.change)
                     when {
-                        question is PayQuestion.EmploymentStart && edit.pay?.employmentType != null && edit.pay.rate != null && canSave ->
+                        question is PayQuestion.EmploymentStart && edit.pay?.employmentType != null && edit.pay?.rate != null && canSave ->
                             asking.update { it.copy(question = PayQuestion.RateStart(question.days, employmentDay = dayKey)) }
                         question is PayQuestion.EmploymentStart -> startPay(edit, employmentDay = dayKey, rateDay = null, canSave)
                         else -> startPay(edit, (question as? PayQuestion.RateStart)?.employmentDay, rateDay = dayKey, canSave)
