@@ -354,6 +354,14 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
     }
 
+    /** One of tomorrow's jobs could not be read: the other jobs' rows stay listed, and are counted. Failed before: "Materials · –". */
+    @Test fun theOtherJobsMaterialsAreCountedWhenOneCouldNotBeRead() {
+        show(WarningsUi.Ready(listOf(clash, material), emptyList(), "oldest", null, false, skipped = listOf("material cut-off")))
+        rule.onNodeWithTag("warnings.skipped").assertExists()
+        rule.onNodeWithTag("warnings.filter.materials").performScrollTo().assertTextEquals("Materials · 1").performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.materials-j1-2026-12-15"))
+    }
+
     /** The same for the Clashes chip when either clash check had no answer (review of #382, Low). */
     @Test fun clashesThatCouldNotRunAreNeverNone() {
         show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false, skipped = listOf("manager clashes")))
