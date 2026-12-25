@@ -161,6 +161,27 @@ class ClientsJobTypesRulesTest {
         }
     }
 
+    /** Every contract sample of something typed (1.175.0, P655); the box always gives text, so its null sample is not a call this app makes. */
+    @Test fun whyATypedJobTypeMayNotBeAdded() = runTest {
+        val typed = samples("jobTypeNameRefusal").filter { (it.arg(0) as? JsonPrimitive)?.isString == true }
+        assertTrue("the contract has samples", typed.size >= 6)
+        typed.forEach { sample ->
+            val expected = sample.getValue("expected") as JsonPrimitive
+            assertEquals(
+                sample.name(), Answered(expected.content.takeIf { expected.isString }),
+                engine.jobTypeNameRefusal(sample.arg(0).jsonPrimitive.content, sample.arg(1).jsonArray.map { it.jsonPrimitive.content }),
+            )
+        }
+    }
+
+    /** A default is refused by its name though nobody stored it; in other letters it is let through (the save keeps one). */
+    @Test fun aDefaultThePageShowsIsRefused() = runTest {
+        val shown = engine.mergeJobTypeCatalogues(listOf("Heritage"), listOf("Snagging"))!!
+        for (name in listOf("CAT A", "Snagging", " Heritage ")) assertEquals(name, Answered("This job type already exists"), engine.jobTypeNameRefusal(name, shown))
+        assertEquals(Answered<String>(null), engine.jobTypeNameRefusal("heritage", shown))
+        assertEquals(JobTypesWrite.Nothing, engine.jobTypesChangeWriteFields(listOf("Heritage"), add = listOf("heritage")))
+    }
+
     /** The contract has no sample of `jobTypesChangeWriteFields`: one name in, one out, and nothing to write. */
     @Test fun oneJobTypeInOrOut() = runTest {
         fun list(vararg names: String) = JobTypesWrite.Change(JsonObject(mapOf("jobTypes" to JsonArray(names.map(::JsonPrimitive)))))

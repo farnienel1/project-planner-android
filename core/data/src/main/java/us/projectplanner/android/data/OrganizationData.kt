@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.memberLineManagersCollection
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.ownReadIdsForAccount
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseClients
 import us.projectplanner.android.rulebook.parseFormerPeople
@@ -132,8 +133,8 @@ data class ReadViewer(
     /** `{ role, toggles, uid, ids, email }`. */
     val viewer: JsonObject,
     /**
-     * `bookingIdsForAccount` over the ids stored on the person's own users document: what `bookingQueryPlan` and
-     * `leaveQueryPlan` are given. The security rules accept exactly these (`callerOwnsBookingId`, for a booking's
+     * `ownReadIdsForAccount` over the ids stored on the person's own users document, by the [enforcedReads] switch: what
+     * `bookingQueryPlan` is given. The security rules accept exactly these (`callerOwnsBookingId`, for a booking's
      * `operativeId` and for a leave record's `userId` and `operativeId`), and one id they refuse refuses the whole query.
      */
     val ownBookingIds: List<String>,
@@ -148,6 +149,8 @@ data class ReadViewer(
      * their email included): for matching rows already read, never for a query.
      */
     val allOwnBookingIds: List<String> = ownBookingIds,
+    /** As [ownBookingIds], by the [operativeOwnLeave] switch: what `leaveQueryPlan` is given. */
+    val ownLeaveIds: List<String> = ownBookingIds,
 )
 
 /**
@@ -469,16 +472,24 @@ class OrganizationData(
         val rows = JsonArray(operatives.map { row ->
             JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
         })
-        suspend fun bookingIds(aliasIds: List<String>) = engine.bookingIdsForAccount(JsonObject(mapOf(
+        // The company their users document names. In another company the session's copy names the open one there, and
+        // `organizationSessionUser` keeps their own beside it.
+        val home = session.userDocument[if (session.otherCompany == null) "organizationId" else "homeOrganizationId"]
+        fun account(aliasIds: List<String>) = JsonObject(mapOf(
             "id" to JsonPrimitive(session.uid),
             "email" to (email?.let(::JsonPrimitive) ?: JsonNull),
             "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
             "aliasIds" to JsonArray(aliasIds.map(::JsonPrimitive)),
-        )), rows)
+            "homeOrganizationId" to (home ?: JsonNull),
+        ))
+        val enforcedReads = engine.securitySwitchOn(config, org, "enforcedReads") ?: return null
+        val operativeOwnLeave = engine.operativeOwnLeaveEnabled(config, org) ?: return null
         // The reads: the stored ids and the Operatives rows on their email. A second users document that is not linked is
-        // left out, as web leaves it out (`ownBookingIdsFor`): the rules refuse it (known issue #722, P721).
-        val own = bookingIds(storedIds) ?: return null
-        val all = bookingIds(ids) ?: return null
+        // left out, as web leaves it out (`ownReadIdsFor`): the rules refuse it (known issue #722, P721). Which of them
+        // count in the open company is the rulebook's, by the switch that governs each read (known issue #730, P727).
+        val own = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = enforcedReads) ?: return null
+        val ownLeave = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = operativeOwnLeave) ?: return null
+        val all = engine.bookingIdsForAccount(account(ids), rows) ?: return null
         val viewer = JsonObject(mapOf(
             "role" to role,
             "toggles" to JsonObject(mapOf(
@@ -494,9 +505,10 @@ class OrganizationData(
             viewer = viewer,
             ownBookingIds = own,
             email = email,
-            enforcedReads = engine.securitySwitchOn(config, org, "enforcedReads") ?: return null,
-            operativeOwnLeave = engine.operativeOwnLeaveEnabled(config, org) ?: return null,
+            enforcedReads = enforcedReads,
+            operativeOwnLeave = operativeOwnLeave,
             allOwnBookingIds = all,
+            ownLeaveIds = ownLeave,
         )
     }
 
@@ -704,7 +716,7 @@ class OrganizationData(
             ViewerState.Loading -> Planned.Loading to null
             ViewerState.RulesUnavailable -> Planned.RulesUnavailable to null
             is ViewerState.Ready -> engine.leaveQueryPlan(
-                viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
+                viewer.viewer.viewer, viewer.viewer.ownLeaveIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
             )?.let { Planned.Ready(it.queries, null) to it.readsEveryLeave } ?: (Planned.RulesUnavailable to null)
         }
     }.distinctUntilChanged()

@@ -23,7 +23,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,11 +49,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.EntryButtons
+import us.projectplanner.android.data.ManagerSignOff
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryDecisions
+import us.projectplanner.android.data.savingOn
+import us.projectplanner.android.data.shownToReviewer
+import us.projectplanner.android.rulebook.PackVerifier
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -70,8 +78,11 @@ internal data class SheetReviewActions(
     /** The entry whose ⚙ box is open ([SheetReviewUi.key]), or null. */
     val editing: String? = null,
     val onEditing: (String?) -> Unit = {},
-    /** Save in the ⚙ box: the entry, the text typed, and what to run once it is saved (the box closes only then). */
-    val onEditAmount: (SheetEntry, String, onSaved: () -> Unit) -> Unit = { _, _, _ -> },
+    /**
+     * Save in the ⚙ box: the sheet, its saves made on the one the box opened with ([SheetDetail.savingOn]), the entry, the text
+     * typed, and what closes the box: once it is saved, or the sheet turned out to have changed since the box opened.
+     */
+    val onEditAmount: (SheetDetail, SheetEntry, String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
     /** Opens an entry's file ([SheetContent] shows it in the app). */
     val onOpenFile: (FileViewerRequest) -> Unit = {},
     /** ✓ / ✕ (last, so a trailing lambda stays the decision). */
@@ -82,7 +93,8 @@ internal data class SheetReviewActions(
 internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetReviewActions) {
     val expensesDecided = sheet.expenses.any { sheet.buttons(it) == EntryButtons.DECIDE }
     val priceWorkDecided = sheet.priceWork.any { sheet.buttons(it) == EntryButtons.DECIDE }
-    actions.ui.message?.let { message ->
+    // A sign-off's words stand over its own button while it is there ([managerReviewItems]).
+    actions.ui.message?.takeUnless { actions.ui.entryKey == SIGN_KEY && sheet.manager?.signOff is ManagerSignOff.Open }?.let { message ->
         item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("pay.review.message")) }
     }
     if (sheet.expenses.isNotEmpty()) {
@@ -119,22 +131,47 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
 
 /**
  * iOS `TimesheetManagerAmountEditSheet`, opened by ⚙ while the reviewer may decide. Drawn by the page outside its list,
- * so scrolling never closes it.
+ * so scrolling never closes it. It keeps the entry it opened with, and saves over that sheet, whatever the page loads while
+ * they type: an amount the person changed meanwhile is never decided on unseen (`timesheetSavePlan`, RULEBOOK §8 1.171.0).
  */
 @Composable
 internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
-    val key = actions.editing ?: return
-    val entry = (sheet.expenses + sheet.priceWork).firstOrNull { SheetReviewUi.key(it) == key && sheet.buttons(it) != EntryButtons.NONE } ?: return
-    AmountEditSheet(
-        entry = entry,
-        currencySymbol = sheet.currencySymbol,
-        // iOS keeps the box open on a refusal: its words show in the box and it closes only once saved.
-        message = actions.ui.message?.takeIf { actions.ui.entryKey == key },
-        saving = actions.ui.busy == key,
-        onCancel = { actions.onEditing(null) },
-        onSave = { text -> actions.onEditAmount(entry, text) { actions.onEditing(null) } },
-    )
+    val editing = actions.editing ?: return
+    val now = (sheet.expenses + sheet.priceWork).firstOrNull { SheetReviewUi.key(it) == editing && sheet.buttons(it) != EntryButtons.NONE } ?: return
+    OpenedOn(editing, sheet.shownToReviewer, now, onChanged = { actions.onEditing(null) }) { shown, entry ->
+        AmountEditSheet(
+            entry = entry,
+            currencySymbol = sheet.currencySymbol,
+            // iOS keeps the box open on a refusal: its words show in the box.
+            message = actions.ui.message?.takeIf { actions.ui.entryKey == editing },
+            saving = actions.ui.busy == editing,
+            onCancel = { actions.onEditing(null) },
+            onSave = { text -> actions.onEditAmount(sheet.savingOn(shown), entry, text) { actions.onEditing(null) } },
+        )
+    }
 }
+
+/**
+ * The box or page [name], drawn with what it opened with: the [sheet] its save is made on, and the [entry] it is about,
+ * whatever the page loads while it is open. The sheet is too big to keep with the page's saved state, so after a rotation, or
+ * when Android brings the app back, it is known by its mark: while the page still shows that same sheet the box carries on
+ * with what was typed; if it changed meanwhile the box closes ([onChanged]), so nothing is saved over figures nobody saw.
+ */
+@Composable
+internal fun <S : JsonObject?, T> OpenedOn(name: String, sheet: S, entry: T, onChanged: () -> Unit, content: @Composable (sheet: S, entry: T) -> Unit) {
+    key(name) {
+        val mark = rememberSaveable { sheet.mark() }
+        val opened = remember { if (mark == sheet.mark()) sheet to entry else null }
+        if (opened == null) {
+            LaunchedEffect(Unit) { onChanged() }
+        } else {
+            // By its mark too: what was typed in a box that closed this way is not typed into the next one.
+            key(mark) { content(opened.first, opened.second) }
+        }
+    }
+}
+
+private fun JsonObject?.mark(): String = PackVerifier.sha256Hex(toString().toByteArray())
 
 /** iOS `extraSubtitle`: "… · 2 pieces of evidence" (`claimEvidenceCountText`, nothing added for none). */
 internal fun withEvidence(base: String, entry: SheetEntry): String = if (entry.evidenceCount.isEmpty()) base else "$base · ${entry.evidenceCount}"

@@ -204,7 +204,7 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.fileReport(FileReportOutcome.NotSent(null)))
         assertEquals(savedHaptic, FeedbackOutcomes.orgSettings(SettingsSave.Saved))
         assertNull(FeedbackOutcomes.orgSettings(SettingsSave.NothingToSave))
-        assertEquals(refused, FeedbackOutcomes.orgSettings(SettingsSave.LeaveDaysNeeded))
+        assertEquals(refused, FeedbackOutcomes.orgSettings(SettingsSave.Invalid("x")))
         assertEquals(savedHaptic, FeedbackOutcomes.catalogue(CatalogueSave.Saved))
         assertEquals(offline, FeedbackOutcomes.catalogue(CatalogueSave.PendingSync))
         assertNull(FeedbackOutcomes.catalogue(CatalogueSave.NothingToSave))
@@ -249,6 +249,8 @@ class FeedbackDecisionTest {
         val decide = ManagerAction.Decide("expenseEntries", "e1", "approve")
         assertEquals(SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED), FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Saved))
         assertEquals(savedHaptic, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.Saved))
+        assertEquals("it was so already", savedHaptic, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.AlreadySaved))
+        assertEquals("the sheet changed since", refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Changed("changed")))
         assertNull(FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Busy))
         assertEquals(refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.DecisionsPending))
         assertEquals(refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Offline("offline")))
@@ -258,7 +260,7 @@ class FeedbackDecisionTest {
     /** ✕ on a labour line (iOS `confirmReviewRemoval`): saved once the booking is changed, refused when it was not. */
     @Test fun aBookingRemovedFromATimesheet() {
         assertEquals(savedHaptic, FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.BookingChanged("Booking updated.")))
-        for (kept in listOf(ManagerSaveOutcome.Refused("no"), ManagerSaveOutcome.NotNow, ManagerSaveOutcome.Failed("x"), ManagerSaveOutcome.Unconfirmed)) {
+        for (kept in listOf(ManagerSaveOutcome.Refused("no"), ManagerSaveOutcome.Changed("changed"), ManagerSaveOutcome.NotNow, ManagerSaveOutcome.Failed("x"), ManagerSaveOutcome.Unconfirmed)) {
             assertEquals("$kept", refused, FeedbackOutcomes.reviewBookings(kept))
         }
         assertNull("a second press", FeedbackOutcomes.reviewBookings(ManagerSaveOutcome.Busy))

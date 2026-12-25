@@ -73,6 +73,9 @@ class OperativeSheetReadsTest {
     private fun ids(person: JsonObject, rows: JsonArray) = listOf(person.id()) + person.getValue("formerUserIds").jsonArray.map { it.jsonPrimitive.content } +
         rows.filter { it.jsonObject["email"] == person["email"] }.map { it.id() }
 
+    /** Everybody here is at home, where both rules give the same ids. */
+    private fun accountIds(a: JsonArray): JsonElement = list((a[0].jsonObject.getValue("aliasIds").jsonArray + a[1].jsonArray.filter { it.jsonObject["email"] == a[0].jsonObject["email"] }.map { JsonPrimitive(it.id()) }).map { it.jsonPrimitive.content }.distinct())
+
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseOperativeDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
@@ -87,7 +90,8 @@ class OperativeSheetReadsTest {
         "taskViewerRole" to { json("{}") },
         "effectivePermissions" to { json("{}") },
         "personIdSet" to { a -> list(ids(a[0].jsonObject, empty)) },
-        "bookingIdsForAccount" to { a -> list((a[0].jsonObject.getValue("aliasIds").jsonArray + a[1].jsonArray.filter { it.jsonObject["email"] == a[0].jsonObject["email"] }.map { JsonPrimitive(it.id()) }).map { it.jsonPrimitive.content }.distinct()) },
+        "bookingIdsForAccount" to { a -> accountIds(a) },
+        "ownReadIdsForAccount" to { a -> accountIds(a) },
         "overtimePersonIds" to { a -> a[0].jsonObject.let { o -> list(ids(o.getValue("person").jsonObject, o.getValue("operatives").jsonArray)) } },
         "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
         "bookingQueryPlan" to { a ->
@@ -121,6 +125,7 @@ class OperativeSheetReadsTest {
         "timesheetWriterIsReviewer" to { JsonPrimitive(false) },
         "rateHistoryQueryPlan" to { json("""{"kind":"all"}""") },
         "parseTimesheetStatusFields" to { json("{}") },
+        "timesheetDecisionsApply" to { json("""{"onLines":true,"inTotals":true}""") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
         "timesheetTotals" to { json("""{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"}""") },
         "timesheetTotalsShown" to { json("""{"totals":{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"},"extrasLabel":"Extras (price work & expenses)","extras":0,"extrasWas":null,"note":null}""") },
@@ -186,6 +191,7 @@ class OperativeSheetReadsTest {
         "payeOvertimeLines" to { a -> linesAskedWith = a[0].jsonObject; empty },
         "overtimeLinesTotal" to { JsonPrimitive(0) },
         "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
+        "overtimePendingRequests" to { a -> OvertimeCanned.waiting(a) },
         "hasActiveLineManager" to { JsonPrimitive(true) },
         "overtimeEditableUntil" to { JsonPrimitive("2026-12-31") },
         "canDecideOvertimeRequest" to { JsonPrimitive(true) },
@@ -277,6 +283,12 @@ class OperativeSheetReadsTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
     }
 
+    /** [reads], with the sheet [id] stored. */
+    private class HasSheet(private val reads: PlannedListener, private val id: String, private val data: JsonObject) : PlannedListener by reads {
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            if (path.endsWith("/settings/$id")) flowOf(PlannedRows(listOf(StoredDocument(id, data)), fromCache = false, failedSources = 0)) else reads.listenDocument(path)
+    }
+
     /** [reads], with the collection or document [failing] ends with not readable until somebody asks again ([ReadRetries]). */
     private class FailsUntilAsked(private val reads: PlannedListener, private val failing: String, retries: ReadRetries) : PlannedListener by reads {
         private val failed = MutableStateFlow(true)
@@ -336,14 +348,68 @@ class OperativeSheetReadsTest {
     private suspend fun <T> settled(flow: Flow<PayLoad<T>>): PayLoad.Ready<T> =
         flow.first { it !is PayLoad.Loading }.let { it as? PayLoad.Ready ?: error("$it") }
 
-    /** Once every read has answered: the first page may still be waiting for one. */
+    /** Once every read has answered: the first page may still be waiting for one. Rules without an answer end the wait, and the test. */
     private suspend fun ownSheet(p: Pages, uid: String): PayLoad.Ready<SheetDetail> {
         var last: PayLoad<SheetDetail>? = null
         return p.pay.sheet("timesheet_${uid}_1", uid, "2026-12-07", "2026-12-13")
-            .first { load -> last = load; (load as? PayLoad.Ready)?.value?.labour.let { it != null && it != SheetLabour.Waiting(LOADING, failed = false) } } as? PayLoad.Ready ?: error("$last")
+            .first { load -> last = load; load == PayLoad.RulesUnavailable || (load as? PayLoad.Ready)?.value?.labour.let { it != null && it != SheetLabour.Waiting(LOADING, failed = false) } } as? PayLoad.Ready ?: error("$last")
     }
 
     // MARK: - The person's own timesheet
+
+    /** Sam's own expenses, one of each decision, with `timesheetLineAmountShown` as the rulebook has it. */
+    private fun decidedEntries(onLines: Boolean): Map<String, (JsonArray) -> JsonElement> {
+        fun row(id: String, amount: Int, decision: String, revised: String) =
+            """{"id":"$id","title":"Tolls","dayKey":"2026-12-08","amount":$amount,"managerDecision":"$decision","managerRevisedAmount":$revised}"""
+        val rows = listOf(row("edited", 160, "edited", "100"), row("declined", 40, "declined", "null"), row("changed", 20, "pending", "0"), row("new", 15, "pending", "null"))
+        // The person's own answers last: the reviewer's `timesheetRevisionDraftState` does not say whether the person may sign.
+        return cannedMakeChangesRules + rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "timesheetDecisionsApply" to { obj("onLines" to JsonPrimitive(onLines), "inTotals" to JsonPrimitive(onLines)) },
+            "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[${rows.joinToString(",")}]}""") },
+            "timesheetEntryEffectiveAmount" to { a -> if (a[0] == JsonPrimitive("declined")) JsonPrimitive(0) else if (a[1] == JsonNull) a[2] else a[1] },
+            "timesheetLineAmountShown" to { a ->
+                val line = a[0].jsonObject
+                fun number(name: String) = line.getValue(name).jsonPrimitive.content.toDouble()
+                val was = number("amount").takeIf { line["decisionsApply"] == JsonPrimitive(true) && it != number("paidAmount") }
+                obj("amount" to JsonPrimitive(if (was == null) number("amount") else number("paidAmount")), "was" to (was?.let { JsonPrimitive(it) } ?: JsonNull))
+            },
+            "claimEvidenceCountText" to { JsonPrimitive("") },
+            "timesheetEntryChangeWarning" to { JsonNull },
+            "formatMoney" to { a -> JsonPrimitive("£" + a[0].jsonPrimitive.content) },
+        )
+    }
+
+    /**
+     * The line manager's decisions show before anybody signs (1.171.0, P764), and not on a sheet exported without them; one
+     * declined and changed since pays nothing on either (web `TimesheetPeriodPage`).
+     */
+    @Test fun theLineManagersDecisionsShowOnThePersonsOwnEntriesWhenTheRulesSaySo() = switchOffAndOn { on ->
+        suspend fun shown(onLines: Boolean) = ownSheet(pages("sam", Rules("sam", on), on, decidedEntries(onLines)), "sam").value
+        val before = shown(onLines = true)
+        assertFalse("nobody has signed", before.managerSigned)
+        assertTrue(before.decisionsApply)
+        assertEquals(
+            listOf("£100.0" to "£160.0", "£0.0" to "£40.0", "£0.0" to "£20.0", "£15.0" to null),
+            before.expenses.map { it.shownAmount to it.shownAmountWas },
+        )
+        val exported = shown(onLines = false)
+        assertFalse(exported.decisionsApply)
+        assertEquals(
+            listOf("£160.0" to null, "£40.0" to null, "£0.0" to "£20.0", "£15.0" to null),
+            exported.expenses.map { it.shownAmount to it.shownAmountWas },
+        )
+    }
+
+    /** Without the rulebook's answer whether they count there is no page, never a figure: the person's own and a reviewer's. */
+    @Test fun noAnswerWhetherTheDecisionsCountIsNoSheet() = runTest(UnconfinedTestDispatcher()) {
+        for ((uid, answers) in listOf("sam" to rules, "mia" to reviewing + cannedMakeChangesRules)) {
+            for (wrong in listOf(null, """{}""", """{"onLines":true}""", """{"onLines":"true","inTotals":true}""")) {
+                val none = if (wrong == null) answers - "timesheetDecisionsApply" else answers + ("timesheetDecisionsApply" to { _: JsonArray -> json(wrong) })
+                val sheet = pages(uid, Rules(uid, enforced = true), true, none).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+                assertEquals("$uid: $wrong", PayLoad.RulesUnavailable, sheet.first { it !is PayLoad.Loading })
+            }
+        }
+    }
 
     /** Fails without the fix: the refused manager site bookings said "Could not load the bookings" and nobody could sign. */
     @Test fun anOperativeSeesTheirLabourAndSignsWithTheSwitchOffAndOn() = switchOffAndOn { on ->
@@ -464,6 +530,17 @@ class OperativeSheetReadsTest {
         assertEquals("Late on Monday" to true, note(frozen = false).let { it.stored to it.open })
         assertEquals("Late on Monday" to false, note(frozen = true).let { it.stored to it.open })
         assertFalse(note(frozen = false, maySign = false).open)
+    }
+
+    /** What a save of an entry is compared with (RULEBOOK §8 1.171.0): the sheet this page shows, or null when nothing was stored for it. */
+    @Test fun anEntrysSaveIsGivenTheSheetThePageShows() = runTest(UnconfinedTestDispatcher()) {
+        val answers = rules + mapOf<String, (JsonArray) -> JsonElement>("timesheetLoadedSheet" to { a -> JsonObject(a[0].jsonObject.filterKeys { it == "userId" } + ("read" to JsonPrimitive(true))) })
+        val open = ownSheet(pages("sam", HasSheet(Rules("sam", true), "timesheet_sam_1", json("""{"userId":"sam","managerNote":"Late"}""")), true, answers), "sam").value
+        assertEquals(json("""{"userId":"sam","read":true}"""), open.ownEntries!!.request.shown)
+        assertEquals("the note's too", open.ownEntries!!.request.shown, open.note!!.request.shown)
+        val none = ownSheet(pages("sam", Rules("sam", true), true, answers), "sam").value
+        assertNull("nothing stored is said as nothing, never as an empty sheet", none.ownEntries!!.request.shown)
+        assertNull(none.shownToReviewer)
     }
 
     // MARK: - What could not be read, and Retry
@@ -601,6 +678,23 @@ class OperativeSheetReadsTest {
         advanceTimeBy(60_000)
         assertEquals(PayLoad.RulesUnavailable, seen.last())
         assertTrue("$seen", seen.none { (it as? PayLoad.Ready)?.value?.manager != null })
+    }
+
+    /** The labour page and the page without labour both hand the reviewer's save the sheet they show; a box keeps the one it opened with. */
+    @Test fun aReviewersSaveIsGivenTheSheetThePageShows() = runTest(UnconfinedTestDispatcher()) {
+        val answers = reviewing + ("timesheetLoadedSheet" to { a: JsonArray -> JsonObject(a[0].jsonObject.filterKeys { it == "userId" } + ("exportedAtStored" to JsonPrimitive(false))) })
+        val sheet = settled(pages("mia", HasSheet(Rules("mia", enforced = true), "timesheet_sam_1", json("""{"userId":"sam","managerNote":"Late"}""")), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        val shown = json("""{"userId":"sam","exportedAtStored":false}""")
+        assertEquals(shown, sheet.manager!!.request.shown)
+        assertEquals(shown, sheet.shownToReviewer)
+        val opened = json("""{"userId":"sam","managerNote":"when the box opened"}""")
+        assertEquals(opened, sheet.savingOn(opened).shownToReviewer)
+        assertEquals("only the sheet it is compared with", sheet, sheet.savingOn(opened).savingOn(shown))
+        // A plan without the person's bookings: no labour part, the ✓ ✕ ⚙ alone.
+        val request = EntryReviewRequest("timesheet_sam_1", "sam", listOf("sam"), "2026-12-07", "2026-12-13", SheetReviewer(reviewer = true, subjectSelfSigned = false), shown)
+        val plain = sheet.copy(manager = null, review = SheetReview(request.who, canDecide = true, request = request))
+        assertEquals(shown to opened, plain.shownToReviewer to plain.savingOn(opened).shownToReviewer)
+        assertEquals(plain, plain.savingOn(null))
     }
 
     /**

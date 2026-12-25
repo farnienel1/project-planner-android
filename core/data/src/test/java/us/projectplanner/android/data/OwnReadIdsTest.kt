@@ -23,12 +23,13 @@ import us.projectplanner.android.rulebook.text
 import java.time.Instant
 
 /**
- * Which ids an operative's bookings and leave are asked for by ([OrganizationData], [ReadViewer.ownBookingIds]): only those
- * the security rules accept (`callerOwnsBookingId`: their own id, the ids their own users document stores, and the
- * Operatives rows on their email). One other id refuses the whole query, and My Schedule is empty.
+ * Which ids an operative's bookings and leave are asked for by ([OrganizationData], [ReadViewer.ownBookingIds],
+ * [ReadViewer.ownLeaveIds]): only those the security rules accept (`callerOwnsBookingId`: their own id, the ids their own
+ * users document stores while its company is the open one, and the Operatives rows on their email). One other id refuses
+ * the whole query, and My Schedule is empty.
  *
- * `personIdSet` and `bookingIdsForAccount` answer as the packed rules do for these people; [OrganizationDataTest] asks
- * the real ones, and [OwnReadsRulesEmulatorTest] puts the queries to web's real rules.
+ * `personIdSet`, `bookingIdsForAccount` and `ownReadIdsForAccount` answer as the packed rules do for these people;
+ * [OrganizationDataTest] asks the real ones, and [OwnReadsRulesEmulatorTest] puts the queries to web's real rules.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OwnReadIdsTest {
@@ -37,6 +38,15 @@ class OwnReadIdsTest {
     private fun list(e: JsonElement?) = (e as? JsonArray).orEmpty().map { (it as JsonPrimitive).content }
     private fun strings(ids: Collection<String>) = JsonArray(ids.map(::JsonPrimitive))
     private fun sameEmail(a: JsonObject, b: JsonObject) = a.text("email")?.trim()?.lowercase() == b.text("email")?.trim()?.lowercase()
+    private fun accountIds(account: JsonObject, operatives: JsonArray): JsonArray {
+        val rows = operatives.map { it.jsonObject }.filter { sameEmail(account, it) }.map { it.text("id")!! }
+        return strings((listOf(account.text("id")!!) + list(account["formerIds"]) + list(account["aliasIds"]) + rows).distinct())
+    }
+
+    /** The company's two switches: bookings, and leave. */
+    private var enforcedReads = true
+    private var operativeOwnLeave = true
+
     private fun storedIds(person: JsonObject) = listOf(person.text("id")!!) + list(person["formerUserIds"]) + list(person["sameEmailUserIds"])
 
     private val engine = CannedEngine(mapOf(
@@ -48,13 +58,15 @@ class OwnReadIdsTest {
             val person = a[0].jsonObject
             strings((storedIds(person) + a[1].jsonArray.map { it.jsonObject }.filter { sameEmail(person, it) }.flatMap(::storedIds)).distinct())
         },
-        "bookingIdsForAccount" to { a ->
+        "bookingIdsForAccount" to { a -> accountIds(a[0].jsonObject, a[1].jsonArray) },
+        "ownReadIdsForAccount" to { a ->
             val account = a[0].jsonObject
-            val rows = a[1].jsonArray.map { it.jsonObject }.filter { sameEmail(account, it) }.map { it.text("id")!! }
-            strings((listOf(account.text("id")!!) + list(account["formerIds"]) + list(account["aliasIds"]) + rows).distinct())
+            val read = a[2].jsonObject
+            val elsewhere = read["ownReadsOnly"] == JsonPrimitive(true) && account.text("homeOrganizationId") != read.text("organizationId")
+            accountIds(if (elsewhere) JsonObject(account - "formerIds" - "aliasIds") else account, a[1].jsonArray)
         },
-        "securitySwitchOn" to { _ -> JsonPrimitive(true) },
-        "operativeOwnLeaveEnabled" to { _ -> JsonPrimitive(true) },
+        "securitySwitchOn" to { a -> JsonPrimitive(a[2] == JsonPrimitive("enforcedReads") && enforcedReads) },
+        "operativeOwnLeaveEnabled" to { _ -> JsonPrimitive(operativeOwnLeave) },
         "dayKeyInOrganizationZone" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.take(10)) },
         "addCalendarDayKeys" to { a -> JsonPrimitive(java.time.LocalDate.parse((a[0] as JsonPrimitive).content).plusDays((a[1] as JsonPrimitive).content.toLong()).toString()) },
         "organizationDayStartMs" to { a -> JsonPrimitive(Instant.parse((a[0] as JsonPrimitive).content + "T00:00:00Z").toEpochMilli()) },
@@ -85,9 +97,18 @@ class OwnReadIdsTest {
 
     private data class Asked(val bookings: List<String>, val leave: List<String>, val matched: List<String>)
 
-    /** What [own] (the document of the signed-in `u1`) reads by, with [others] in the roster and [rows] in Operatives. */
-    private suspend fun TestScope.asked(own: JsonObject, others: List<StoredDocument> = emptyList(), rows: List<StoredDocument> = emptyList()): Asked {
-        val session = Session("u1", "ann@test.example", "org-1", "TEST", "UTC", "operative", JsonObject(own - "sameEmailUserIds" + ("id" to JsonPrimitive("u1"))), own)
+    /**
+     * What [own] (the document of the signed-in `u1`) reads by, with [others] in the roster and [rows] in Operatives.
+     * [otherCompany]: the open company is not the one their document names, which the session keeps beside it.
+     */
+    private suspend fun TestScope.asked(
+        own: JsonObject, others: List<StoredDocument> = emptyList(), rows: List<StoredDocument> = emptyList(), otherCompany: Boolean = false,
+    ): Asked {
+        val session = Session(
+            "u1", "ann@test.example", "org-1", "TEST", "UTC", "operative", JsonObject(own - "sameEmailUserIds" + ("id" to JsonPrimitive("u1"))),
+            userDocument = if (otherCompany) JsonObject(own + ("homeOrganizationId" to JsonPrimitive("org-home"))) else own,
+            otherCompany = if (otherCompany) OrganizationSessionInputs(figuresObj("role" to "operative"), "operative", null, null) else null,
+        )
         val listener = Listener(listOf(StoredDocument("u1", own)) + others, rows)
         val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(listOf("2026-12-24")), backgroundScope, nowMs = { nowMs })
         val viewer = (org.viewer.first { it !is ViewerState.Loading } as ViewerState.Ready).viewer
@@ -98,7 +119,8 @@ class OwnReadIdsTest {
         return Asked(bookings.values.sorted(), leave.parts.flatMap { it.second }.distinct().sorted(), viewer.allOwnBookingIds.sorted())
     }
 
-    private fun own(vararg more: Pair<String, Any?>) = figuresObj("email" to "ann@test.example", "role" to "operative", *more)
+    private fun own(vararg more: Pair<String, Any?>) = figuresObj("organizationId" to "org-1", "email" to "ann@test.example", "role" to "operative", *more)
+    private val bothLogins = own("formerUserIds" to listOf("u1-old"), "sameEmailUserIds" to listOf("u1-other"))
     private val twin = StoredDocument("u1-other", figuresObj("email" to "Ann@Test.example", "role" to "operative"))
     private val row = StoredDocument("row-1", figuresObj("name" to "Ann", "email" to "ann@test.example"))
 
@@ -135,6 +157,30 @@ class OwnReadIdsTest {
         check(listOf("row-1", "u1"), asked(own(), rows = listOf(row)))
         check(listOf("row-1", "u1", "u1-old"), asked(own("formerUserIds" to listOf("u1-old")), rows = listOf(row)))
         check(listOf("row-1", "u1"), asked(own(), listOf(twin), listOf(row)), matched = listOf("row-1", "u1", "u1-other"))
+    }
+
+    /**
+     * Known issue #730 (P727): the rules accept an old or a linked login only where the person's own document names the
+     * company, so both reads were refused whole in any other one. Rows already read are still matched by every login.
+     */
+    @Test fun inASecondCompanyAnOldLoginIsNotAskedFor() = runTest {
+        val every = listOf("u1", "u1-old", "u1-other")
+        check(listOf("u1"), asked(bothLogins, otherCompany = true), matched = every)
+        check(listOf("row-1", "u1"), asked(bothLogins, rows = listOf(row), otherCompany = true), matched = listOf("row-1") + every)
+    }
+
+    /** With a switch off the rules let that read ask for every login, in a second company too. */
+    @Test fun eachSwitchDecidesItsOwnRead() = runTest {
+        val every = listOf("u1", "u1-old", "u1-other")
+        operativeOwnLeave = false
+        assertEquals(Asked(bookings = listOf("u1"), leave = every, matched = every), asked(bothLogins, otherCompany = true))
+        enforcedReads = false
+        operativeOwnLeave = true
+        assertEquals(Asked(bookings = every, leave = listOf("u1"), matched = every), asked(bothLogins, otherCompany = true))
+    }
+
+    @Test fun atHomeEveryLoginIsAskedFor() = runTest {
+        check(listOf("row-1", "u1", "u1-old", "u1-other"), asked(bothLogins, rows = listOf(row)))
     }
 
     /** A stored list that is not a list is left out, never a failure of every read. */

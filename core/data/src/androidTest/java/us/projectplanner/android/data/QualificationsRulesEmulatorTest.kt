@@ -118,6 +118,51 @@ class QualificationsRulesEmulatorTest {
         assertEquals("the date is untouched", setOf("Q1"), read(id).map("qualificationExpiryDates").keys)
     }
 
+    /**
+     * Somebody with no row (P674): the first save makes it at their users id with what was added on it, whole. With pay on
+     * the row the rules take it from an admin; with private pay on (no pay on it) from a manager, for themselves too.
+     */
+    @Test fun theFirstSaveMakesTheRowOfSomebodyWhoHasNone() = runBlocking {
+        rig()
+        val changes = QualificationChanges(added = listOf(firstAid), expiry = mapOf("Q2" to "2027-07-01"))
+        suspend fun first(who: WriterRulesRig.Person, whose: WriterRulesRig.Person): QualificationOutcome {
+            rig().remove("organizations/${rig().org}/operatives", whose.uid)
+            return editor(who).save(rig().session(who), whose.uid, changes, newRowFor = rig().session(whose).user)
+        }
+        suspend fun none(whose: WriterRulesRig.Person) = assertNull(whose.key, rig().stored(admin.db, "organizations/${rig().org}/operatives/${whose.uid}"))
+        fun made(who: WriterRulesRig.Person, whose: WriterRulesRig.Person, row: JsonObject) {
+            val case = "${who.key} for ${whose.key}"
+            assertEquals(case, listOf(whose.uid, whose.email, rig().org), listOf("id", "email", "organizationId").map { row.text(it) })
+            assertEquals(case, listOf("First aid"), row.names())
+            assertEquals(case, "1814396400", row.map("qualificationExpiryDates").map("Q2")["seconds"]!!.jsonPrimitive.content)
+            assertTrue(case, row.map("qualificationCertificateURLs").isEmpty())
+            for (moment in listOf("startDate", "createdAt", "updatedAt")) assertTrue("$case: $moment", row[moment] is JsonObject)
+            assertEquals(case, listOf(who.uid, "android"), listOf(row.text("updatedBy"), row.text("updatedFrom")))
+        }
+        try {
+            assertEquals(QualificationOutcome.Saved, first(admin, other))
+            read(other.uid).let { made(admin, other, it); assertTrue("pay is on it", "dayRate" in it) }
+            // It is an ordinary row now: the next save changes it, even from a page that still thinks there is none.
+            val again = editor(admin).save(rig().session(admin), other.uid, QualificationChanges(removed = setOf("Q2")), newRowFor = rig().session(other).user)
+            assertEquals(QualificationOutcome.Saved, again)
+            assertEquals(emptyList<String?>(), read(other.uid).names())
+            assertEquals(QualificationOutcome.Failed("You no longer have permission"), first(manager, manager))
+            none(manager)
+
+            rig().securitySwitchesOn()
+            for (whose in listOf(manager, other)) {
+                assertEquals(whose.key, QualificationOutcome.Saved, first(manager, whose))
+                read(whose.uid).let { made(manager, whose, it); assertTrue("no pay on it", listOf("payBasis", "dayRate", "hourlyRate").none(it::containsKey)) }
+            }
+            // The page never offers it to an operative (`viewerMayCreate`), and the rules would refuse it.
+            assertTrue(first(operative, operative) is QualificationOutcome.Failed)
+            none(operative)
+        } finally {
+            rig().remove("platformConfig", "app")
+            for (whose in listOf(manager, other)) rig().remove("organizations/${rig().org}/operatives", whose.uid)
+        }
+    }
+
     @Test fun anotherOperativesRowIsRefused() = runBlocking {
         rig()
         val id = row()

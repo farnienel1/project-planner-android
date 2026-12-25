@@ -132,7 +132,6 @@
     <string name="org_edit_leave_region_help">Bank holidays shown in annual leave and scheduling follow this region. It should match where your organisation is based.</string>
     <string name="org_edit_leave_region_syncs">Syncs with the web app and applies organisation-wide.</string>
     <string name="org_edit_leave_region_current">Currently set to %1$s</string>
-    <string name="org_edit_leave_days_needed">Enter a valid annual leave allowance (a positive number of days).</string>
 
     <!-- Timesheet reminders (iOS OrganisationInvoicingSettingsView.timesheetSubmissionSection) -->
     <string name="org_edit_deadline_title">Timesheet reminders</string>

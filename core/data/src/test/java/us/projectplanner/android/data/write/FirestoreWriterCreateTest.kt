@@ -45,12 +45,13 @@ class FirestoreWriterCreateTest {
         }
         assertTrue(CreateGuard.App.allowsCreateDocument("organizations/o1/notifications/n1"))
         // Every guarded collection has a builder. Inbox rows (1.125.0, `notificationCreateDocument`) and jobs (1.128.0,
-        // `jobCreateDocument`, both kinds) and clients (1.158.0) have a builder too, but a plain set may still write them (not guarded).
+        // `jobCreateDocument`, both kinds) clients (1.158.0) and a person's
+        // qualifications row (1.169.0, `operatives`) have a builder too, but a plain set may still write them (not guarded).
         assertEquals(
-            CreateGuard.CREATED_THROUGH_CREATE_DOCUMENT + "notifications" + "projects" + "smallWorks" + "clients",
+            CreateGuard.CREATED_THROUGH_CREATE_DOCUMENT + "notifications" + "projects" + "smallWorks" + "clients" + "operatives",
             CreateDocumentFields.BUILDER_COLLECTIONS.values.flatten().toSet(),
         )
-        assertEquals(7, CreateDocumentFields.BUILDER_COLLECTIONS.size)
+        assertEquals(8, CreateDocumentFields.BUILDER_COLLECTIONS.size)
         assertEquals(setOf("projects", "smallWorks"), CreateDocumentFields.BUILDER_COLLECTIONS["jobCreateDocument"])
         assertTrue(CreateGuard.App.allowsCreateDocument("organizations/o1/projects/n1"))
         assertTrue(CreateGuard.App.allowsCreateDocument("organizations/o1/smallWorks/n1"))

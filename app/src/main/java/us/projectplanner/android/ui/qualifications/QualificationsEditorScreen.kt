@@ -215,9 +215,11 @@ private fun EditorScreen(
         val picker by viewModel.picker.collectAsStateWithLifecycle()
         Dialog(onDismissRequest = { picking = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Box(Modifier.fillMaxSize().background(PPInk.Page)) {
-                QualificationPickerContent(picker, viewModel::search, viewModel::choose, viewModel::toggle, onDone = { picking = false })
+                QualificationPickerContent(picker, viewModel::search, viewModel::choose, viewModel::toggle, onDone = { picking = false }, onAdd = viewModel.entry::add)
             }
         }
+        val entry by viewModel.entry.ui.collectAsStateWithLifecycle()
+        LibraryEntryDialog(entry, viewModel.entry)
     }
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
@@ -298,7 +300,7 @@ internal fun MyQualificationsContent(
     ) {
         stateItems(ui, tag) { value ->
             when (value) {
-                QualificationsFormUi.NotLinked -> item { NotLinkedCard(mine, tag) }
+                is QualificationsFormUi.NotLinked -> item { NotLinkedCard(value, mine, tag) }
                 is QualificationsFormUi.Listed -> formItems(value.form, mine, tag, actions)
             }
         }
@@ -335,17 +337,17 @@ internal fun QualificationsFilterContent(filter: String, tag: String, onFilter: 
     SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onChange = onFilter)
 }
 
+/** iOS "Profile not linked", with the rulebook's reason; only the reason while the Operatives list is still coming. */
 @Composable
-private fun NotLinkedCard(mine: Boolean, tag: String) = if (mine) {
-    UnavailableNotice(Icons.Rounded.PersonSearch, stringResource(R.string.my_qualifications_not_linked_title), "$tag.notLinked", detail = stringResource(R.string.my_qualifications_not_linked_detail))
-} else PPCard(tag = "$tag.notLinked") {
-    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.person_qualifications_not_linked),
-            style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
-        )
+private fun NotLinkedCard(state: QualificationsFormUi.NotLinked, mine: Boolean, tag: String) = when {
+    state.loading -> EmptyCard(state.message, "$tag.listLoading")
+    mine -> UnavailableNotice(Icons.Rounded.PersonSearch, stringResource(R.string.my_qualifications_not_linked_title), "$tag.notLinked", detail = state.message)
+    else -> PPCard(tag = "$tag.notLinked") {
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(state.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -465,11 +467,18 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
 private const val CERTIFICATE_SURFACE = "qualification_certificate"
 
 /**
- * iOS `AssignQualificationsPickerView`: the library less what the person has, plus and check, then Done. Its "Add" (a new
- * library entry) is left out with the library's own (known issue #657).
+ * iOS `AssignQualificationsPickerView`: the library less what the person has, plus and check, then Done. Whoever keeps the
+ * library has "Add" here too ([LibraryEntryDialog]): the new entry comes into the list, to be picked.
  */
 @Composable
-internal fun QualificationPickerContent(ui: QualificationPickerUi, onSearch: (String) -> Unit, onChip: (String) -> Unit, onToggle: (String) -> Unit, onDone: () -> Unit) {
+internal fun QualificationPickerContent(
+    ui: QualificationPickerUi,
+    onSearch: (String) -> Unit,
+    onChip: (String) -> Unit,
+    onToggle: (String) -> Unit,
+    onDone: () -> Unit,
+    onAdd: () -> Unit = {},
+) {
     val tag = "qualificationPicker"
     // Its own window, which Android does not make smaller for the keyboard: the list ends above it (the search is at its top).
     Box(Modifier.imePadding(), propagateMinConstraints = true) {
@@ -477,13 +486,21 @@ internal fun QualificationPickerContent(ui: QualificationPickerUi, onSearch: (St
             plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null,
             actions = {
                 TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
+                if (ui.keeper.allowed) {
+                    // Not before the library is read: the name is checked against it.
+                    val canAdd = ui.keeper.enabled && ui.library is PageState.Ready
+                    TextButton(onClick = onAdd, enabled = canAdd, modifier = Modifier.testTag("$tag.add")) {
+                        Text(stringResource(R.string.qualifications_add), color = if (canAdd) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             },
         ) {
             stateItems(ui.library, tag) { lib ->
+                ui.keeper.message?.let { item { QualificationsNote(it, "$tag.message", PPInk.RedText) } }
                 if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
                     val words = when {
                         lib.total > 0 -> R.string.qualifications_pick_all_held
-                        ui.keepsLibrary -> R.string.qualifications_keeper_no_templates
+                        ui.keeper.allowed -> R.string.qualifications_pick_keeper_none
                         else -> R.string.qualifications_pick_none
                     }
                     item { EmptyCard(stringResource(words), "$tag.empty") }

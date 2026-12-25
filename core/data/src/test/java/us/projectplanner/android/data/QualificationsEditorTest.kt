@@ -144,6 +144,19 @@ class QualificationsEditorTest {
             ))
         },
         "fileDeletePermission" to { _ -> json("""{"allowed":true}""") },
+        "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to { _ -> JsonPrimitive("you no longer have permission") },
+        "securitySwitchOn" to { a -> JsonPrimitive(a[0] is JsonObject && a[2].string() == "privatePay") },
+        "resolveOrganizationCurrency" to { _ -> JsonPrimitive("GBP") },
+        "qualificationRowCreateDocument" to { a ->
+            val asked = a[0].jsonObject
+            assertEquals(listOf("org1", "GBP", "1000"), listOf("organizationId", "currencyCode", "nowMs").map { asked[it].string() })
+            val person = asked["person"]!!.jsonObject
+            json(
+                """{"ok":true,"documentId":"${person["id"].string()}","timestampFields":["createdAt","updatedAt"],"serverTimeFields":[],"withWriteMetadata":false,
+                   "set":{"id":"${person["id"].string()}","firstName":"${person["firstName"].string()}","qualifications":[],"createdAt":500,"updatedAt":1000,
+                   ${if (asked["privatePay"].string() == "true") "" else "\"dayRate\":180,"}"qualificationExpiryDates":{},"qualificationCertificateURLs":{}}}""",
+            )
+        },
     )
 
     private class Rig(val editor: QualificationsEditor, val sink: FakeSink, val store: FakeStore, val reader: FakeReader)
@@ -380,6 +393,72 @@ class QualificationsEditorTest {
         assertEquals(QualificationOutcome.Saved, r.editor.deleteLibraryEntry(session, "Q1"))
         assertEquals(listOf(listOf("organizations/org1/qualifications/Q1" to null)), r.sink.committed.map { it.toList() })
         assertEquals(stored, r.sink.docs[row])
+    }
+
+    // MARK: - Somebody with no row yet
+
+    private val pat = json("""{"id":"op1","email":"pat@example.test","firstName":"Pat","role":"operative"}""")
+    private val firstAid = QualificationChanges(added = listOf(StoredDocument("Q3", json("""{"name":"First aid","hasEndDate":false}"""))), expiry = mapOf("Q3" to "2027-01-01"))
+
+    @Test
+    fun theFirstSaveMakesTheRowWithWhatWasAddedOnIt() = runTest {
+        val r = rig(document = null)
+        assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", firstAid, newRowFor = pat))
+        val (path, fields) = r.sink.committed.single().single()
+        assertEquals(row, path)
+        assertEquals(
+            mapOf(
+                "id" to "op1", "firstName" to "Pat", "dayRate" to 180L, "createdAt" to "TIMESTAMP(500)", "updatedAt" to "SERVER_TIME", "updatedBy" to "u1", "updatedFrom" to "android",
+                "qualifications" to listOf(mapOf("id" to "Q3", "name" to "First aid", "hasEndDate" to false, "createdAt" to moment(iso(300)), "updatedAt" to moment(iso(300)))),
+                "qualificationExpiryDates" to mapOf("Q3" to moment("2027-01-01T00:00:00Z")), "qualificationCertificateURLs" to emptyMap<String, Any?>(),
+            ),
+            fields,
+        )
+        assertTrue(r.sink.committedUpdates.isEmpty())
+    }
+
+    @Test
+    fun aRowSomebodyElseMadeMeanwhileIsChangedNotReplaced() = runTest {
+        val r = rig()
+        assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", firstAid, newRowFor = pat))
+        assertTrue(r.sink.committed.flatten().isEmpty())
+        assertEquals(setOf("qualifications", "qualificationExpiryDates.Q3"), r.written().keys)
+    }
+
+    /** The switch says so: no pay on the row. Not readable is not "off": nothing is written. */
+    @Test
+    fun payIsLeftOffTheRowWhileItIsPrivate() = runTest {
+        val r = rig(document = null)
+        r.reader.answer = DocumentRead.Found(emptyMap(), fromCache = false)
+        assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", firstAid, newRowFor = pat))
+        assertTrue("dayRate" !in r.sink.committed.single().single().second!!)
+        val unread = rig(document = null)
+        unread.reader.answer = DocumentRead.Failed(Refusal("unavailable"))
+        assertTrue(unread.editor.save(session, "op1", firstAid, newRowFor = pat) is QualificationOutcome.Failed)
+        assertTrue(unread.sink.docs.isEmpty())
+    }
+
+    /** A manager whose save web's rules refuse (known issue 864) reads plain words, never the server's own. */
+    @Test
+    fun aRefusedSaveSaysSoInPlainWords() = runTest {
+        for ((without, words) in listOf(null to "You no longer have permission", "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to null)) {
+            val r = rig(without = without, document = null).apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
+            assertEquals(QualificationOutcome.Failed(words), r.editor.save(session, "op1", firstAid, newRowFor = pat))
+            assertTrue(r.sink.docs.isEmpty())
+        }
+        val offline = rig(document = null).apply { sink.transactionErrors.addLast(Refusal("unavailable")) }
+        assertEquals(QualificationOutcome.Failed("refused: unavailable"), offline.editor.save(session, "op1", firstAid, newRowFor = pat))
+    }
+
+    @Test
+    fun noRowIsMadeForNothingWithoutARuleOrUnderAnotherId() = runTest {
+        val nothing = rig(document = null)
+        nothing.editor.save(session, "op1", QualificationChanges(removed = setOf("Q1")), newRowFor = pat)
+        val other = rig(document = null)
+        assertTrue(other.editor.save(session, "op1", firstAid, newRowFor = JsonObject(pat + ("id" to JsonPrimitive("op2")))) is QualificationOutcome.Failed)
+        val silent = listOf("qualificationRowCreateDocument", "securitySwitchOn", "resolveOrganizationCurrency").map { rig(without = it, document = null) }
+        for (r in silent) assertEquals(QualificationOutcome.RulesUnavailable, r.editor.save(session, "op1", firstAid, newRowFor = pat))
+        assertTrue((silent + nothing + other).all { it.sink.docs.isEmpty() && it.sink.committed.flatten().isEmpty() })
     }
 
     // MARK: - Adding and renaming a library entry

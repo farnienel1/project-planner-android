@@ -98,10 +98,13 @@ class AppFixedWordsRulesTest {
         "UNRESOLVED_BOOKING_PERSON_CHIP" to "Not linked to a person",
     )
 
-    /** What a booking saved offline says when it could not take another's place. */
+    /** What a booking saved offline says when it could not take another's place, and when it is refused at once (1.175.0, P60). */
     @Test fun theOfflineReplaceWords() = assertWords(
         "OFFLINE_REPLACE_CHANGED_MESSAGE" to "Changed on another device — not replaced",
         "OFFLINE_REPLACE_REFUSED_MESSAGE" to "Not replaced — you can no longer remove the existing booking, so both bookings are as they were",
+        "OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE" to
+            "That booking is still waiting to sync from an earlier Replace. Connect to the internet, or undo the earlier Replace, then try again.",
+        "OFFLINE_REPLACE_WHILE_SENDING_MESSAGE" to "That booking is being sent right now. Try Replace again in a moment.",
     )
 
     @Test fun theBookingSaveWords() = runTest {

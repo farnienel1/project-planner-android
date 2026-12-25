@@ -10,22 +10,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.QualificationRowPlan
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
-import us.projectplanner.android.rulebook.operativeRowsForPerson
+import us.projectplanner.android.rulebook.operativeRowDuplicateOf
 import us.projectplanner.android.rulebook.parseQualificationDocuments
 import us.projectplanner.android.rulebook.personQualifications
-import us.projectplanner.android.rulebook.preferredOperativeRow
 import us.projectplanner.android.rulebook.qualificationFilterAll
 import us.projectplanner.android.rulebook.qualificationLibraryFilterChips
+import us.projectplanner.android.rulebook.qualificationRowPlan
 import us.projectplanner.android.rulebook.qualificationSearchRecords
 import us.projectplanner.android.rulebook.rankQualificationRecords
-import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 
 // MARK: - The organisation's qualification library (iOS `QualificationsManagementView` organisation mode)
 
@@ -118,17 +119,23 @@ class QualificationLibraryData(
 data class MyQualification(val row: JsonObject, val expiryDayKey: String?)
 
 sealed interface MyQualifications {
-    /** No `operatives` row is this person (`operativeRowsForPerson` gave none): iOS "Profile not linked". */
-    data object NotLinked : MyQualifications
+    /**
+     * No `operatives` row is this person's and the viewer cannot make one: [message] is the rulebook's. [loading]: the list
+     * of rows has not come from the server yet, so nobody can say.
+     */
+    data class NotLinked(val message: String, val loading: Boolean = false) : MyQualifications
 
-    /** What the person's row [operativeId] holds: the row a save changes. */
-    data class Listed(val items: List<MyQualification>, val operativeId: String = "") : MyQualifications
+    /**
+     * What the person's row [operativeId] holds: the row a save changes. [newRowFor]: they have no row yet, so the first save
+     * makes it ([QualificationsEditor.save]) for this person, as `parseUserDocument` reads them.
+     */
+    data class Listed(val items: List<MyQualification>, val operativeId: String = "", val newRowFor: JsonObject? = null) : MyQualifications
 }
 
 /**
- * One person's qualifications, the signed-in person's unless [personId] says whose (Edit user): their `operatives` rows
- * (`operativeRowsForPerson` over the roster with same-email ids from `rosterPeople`), the one of them their
- * qualifications are kept on (`preferredOperativeRow`; iOS and web edit one row too), then `personQualifications` of it.
+ * One person's qualifications, the signed-in person's unless [personId] says whose (Edit user): `qualificationRowPlan` over
+ * the company's `operatives` says which row they are kept on, or that the first save makes one (web `operativeRecordForUser`),
+ * then `personQualifications` of it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MyQualificationsData(
@@ -137,39 +144,49 @@ class MyQualificationsData(
     private val session: Session,
     private val personId: String = session.uid,
 ) {
-    val state: Flow<ReadState<MyQualifications>> = combine(org.users, org.operatives) { users, operatives -> users to operatives }
-        .mapLatest { (users, operatives) ->
+    val state: Flow<ReadState<MyQualifications>> = combine(org.users, org.operatives, org.storedRoster) { users, operatives, roster -> Triple(users, operatives, roster) }
+        .mapLatest { (users, operatives, roster) ->
             if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@mapLatest ReadState.RulesUnavailable
             users as Live.Rows
             operatives as Live.Rows
-            build(users.items, operatives.items)?.let { ReadState.Ready(it, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources) }
+            engine.qualificationsOf(session, personId, users.items, operatives, roster.rows)
+                ?.let { ReadState.Ready(it, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources) }
                 ?: ReadState.RulesUnavailable
         }
         .distinctUntilChanged()
+}
 
-    private suspend fun build(users: List<JsonObject>, operatives: List<JsonObject>): MyQualifications? {
-        val people = engine.rosterPeople(users)?.people ?: return null
-        val sameEmail = people.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
-        // The roster as iOS `operativeRowsForPerson` passes it: `{ id, email, formerUserIds, sameEmailUserIds, ghost }`.
-        val roster = users.map { user ->
-            JsonObject(mapOf(
-                "id" to (user["id"] ?: JsonNull),
-                "email" to (user["email"] ?: JsonPrimitive("")),
-                "formerUserIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
-                "sameEmailUserIds" to (sameEmail[user.text("id")] ?: JsonArray(emptyList())),
-                "ghost" to (user["ghost"] ?: JsonPrimitive(false)),
-            ))
-        }
-        val email = if (personId == session.uid) session.user.text("email") else users.firstOrNull { it.text("id") == personId }?.text("email")
-        val person = JsonObject(mapOf("id" to JsonPrimitive(personId), "email" to JsonPrimitive(email.orEmpty())))
-        val rows = engine.operativeRowsForPerson(person, operatives, roster) ?: return null
-        if (rows.isEmpty()) return MyQualifications.NotLinked
-        val row = engine.preferredOperativeRow(rows) ?: return null
-        val rowId = row.text("id") ?: return null
-        val items = engine.personQualifications(listOf(row), rowId) ?: return null
-        return MyQualifications.Listed(items.map { item ->
-            val expiry = item.text("expiryIso")?.let { engine.dayKeyInOrganizationZone(it, session.timeZone) ?: return null }
-            MyQualification(item, expiry)
-        }, rowId)
+/** [personId]'s qualifications over the company's [users], [operatives] and stored users documents. Null: the rules gave no answer. */
+internal suspend fun RulebookEngine.qualificationsOf(
+    session: Session,
+    personId: String,
+    users: List<JsonObject>,
+    operatives: Live.Rows,
+    storedUsers: PlannedRows,
+): MyQualifications? {
+    val person = users.firstOrNull { it.text("id") == personId } ?: session.user.takeIf { personId == session.uid }
+    val email = person?.text("email").orEmpty()
+    val asked = JsonObject(mapOf("id" to JsonPrimitive(personId), "email" to JsonPrimitive(email)))
+    val plan = qualificationRowPlan(asked, session.permissionLevel, operatives.items, listLoaded = operatives.serverAnswered && operatives.failedSources == 0) ?: return null
+    val rowId = plan.rowId
+    if (rowId == null) return MyQualifications.NotLinked(plan.message ?: return null, loading = plan.decision == QualificationRowPlan.WAIT)
+    if (plan.decision == QualificationRowPlan.CREATE) {
+        if (!plan.viewerMayCreate) return MyQualifications.NotLinked(textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE") ?: return null)
+        fun documents(list: List<StoredDocument>) = JsonArray(list.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+        val context = JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(session.organizationId), "operatives" to documents(operatives.stored),
+            "users" to documents(storedUsers.documents), "matchUsersByEmail" to JsonPrimitive(true),
+        ))
+        // Never a second row for somebody who is on the list under another email or an old login: that needs the accounts too.
+        if (!storedUsers.serverAnswered || storedUsers.failedSources > 0) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE") ?: return null, loading = true)
+        val duplicate = operativeRowDuplicateOf(context, rowId, email) ?: return null
+        if (duplicate.value != null) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROW_DUPLICATE_MESSAGE") ?: return null)
+        return MyQualifications.Listed(emptyList(), rowId, newRowFor = person)
     }
+    val row = operatives.items.firstOrNull { it.text("id") == rowId } ?: return null
+    val items = personQualifications(listOf(row), rowId) ?: return null
+    return MyQualifications.Listed(items.map { item ->
+        val expiry = item.text("expiryIso")?.let { dayKeyInOrganizationZone(it, session.timeZone) ?: return null }
+        MyQualification(item, expiry)
+    }, rowId)
 }

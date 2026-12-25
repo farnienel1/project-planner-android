@@ -71,6 +71,23 @@ suspend fun RulebookEngine.personIdSet(person: JsonObject, roster: JsonArray): L
 suspend fun RulebookEngine.bookingIdsForAccount(account: JsonObject, operatives: JsonArray): List<String>? =
     call("bookingIdsForAccount", args(account, operatives)).valueOrNull().asStrings()
 
+/**
+ * `ownReadIdsForAccount(account, operatives, { organizationId, ownReadsOnly })` (1.170.0, P727): the ids a query for the
+ * person's own records asks for in the open company [organizationId]. [account] is [bookingIdsForAccount]'s with
+ * `homeOrganizationId`, the company stored on their users document. [ownReadsOnly] is the switch that governs the read:
+ * `enforcedReads` for bookings, `operativeOwnLeave` for leave. Rows already read are matched by [bookingIdsForAccount].
+ * iOS has no wrapper yet: `JobAccessContext.recomputeOwnBookingIds` still asks for `bookingIdsForAccount`.
+ */
+suspend fun RulebookEngine.ownReadIdsForAccount(
+    account: JsonObject,
+    operatives: JsonArray,
+    organizationId: String,
+    ownReadsOnly: Boolean,
+): List<String>? {
+    val read = JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId), "ownReadsOnly" to JsonPrimitive(ownReadsOnly)))
+    return call("ownReadIdsForAccount", args(account, operatives, read)).valueOrNull().asStrings()
+}
+
 /** [bookingIdsForAccount] for each of [accounts], in order (every call carries the operatives: [tripSizeCarrying]). Null when any had no answer. */
 suspend fun RulebookEngine.bookingIdsForAccounts(accounts: List<JsonObject>, operatives: JsonArray): List<List<String>>? {
     if (accounts.isEmpty()) return emptyList()

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // What the two pages list and write (1.158.0, P561 to P568; web `lib/canonical/clients.ts`, `operationsDocuments.ts`).
 // iOS has no wrapper for these yet: its twins are Swift, `ProjectStore.addClient` / `updateClient` / `deleteClient` /
 // `addJobType` / `removeJobType`, `ClientsView`, `ClientDetailsView.clientProjects` and `notifyClientCreated`.
+// Why a typed job type may not be added is 1.175.0 (P655); its Swift twin is `AddJobTypeView.addJobType`.
 
 private fun gateArgs(user: JsonObject?, profileLoading: Boolean) =
     JsonArray(listOf(user ?: JsonNull, JsonObject(mapOf("profileLoading" to JsonPrimitive(profileLoading)))))
@@ -107,6 +108,19 @@ suspend fun RulebookEngine.jobTypesRecoveredFromJobs(documents: List<StoredDocum
     call("jobTypesRecoveredFromJobs", JsonArray(listOf(JsonArray(documents.map {
         JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data))
     })))).valueOrNull().names()
+
+/**
+ * `jobTypeNameRefusal(typed, shown)` (1.175.0, P655): why a typed job type may not be added, or `Answered(null)` when it
+ * may. [shown]: the names the page shows ([mergeJobTypeCatalogues]: stored, on a job, or a default), so one that is only a
+ * default is refused too. The same name in other letters ("cat a") is not refused here: [jobTypesChangeWriteFields] then
+ * has nothing to write when it is stored already. iOS has no wrapper yet: `AddJobTypeView.addJobType` has the same two
+ * checks and words in Swift.
+ */
+suspend fun RulebookEngine.jobTypeNameRefusal(typed: String, shown: List<String>): Answered<String>? {
+    val answer = call("jobTypeNameRefusal", JsonArray(listOf(JsonPrimitive(typed), JsonArray(shown.map(::JsonPrimitive))))).valueOrNull() ?: return null
+    if (answer is JsonNull) return Answered(null)
+    return (answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { Answered(it) }
+}
 
 /** What a job type save writes: [Change] to `settings/jobTypes`, or [Nothing] when the stored list stays as it is. */
 sealed interface JobTypesWrite {

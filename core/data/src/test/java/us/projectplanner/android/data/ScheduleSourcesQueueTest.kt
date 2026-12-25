@@ -50,6 +50,7 @@ class ScheduleSourcesQueueTest {
         "effectivePermissions" to { _ -> json("""{"projects":true,"smallWorks":true}""") },
         "personIdSet" to { _ -> json("""["u1"]""") },
         "bookingIdsForAccount" to { _ -> json("""["u1"]""") },
+        "ownReadIdsForAccount" to { _ -> json("""["u1"]""") },
         "securitySwitchOn" to { _ -> JsonPrimitive(false) },
         "operativeOwnLeaveEnabled" to { _ -> JsonPrimitive(false) },
         "bookingQueryPlan" to { _ -> json("""{"queries":[{"collection":"bookings","kind":"all"},{"collection":"managerSiteBookings","kind":"all"}]}""") },

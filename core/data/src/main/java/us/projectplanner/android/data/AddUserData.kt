@@ -592,9 +592,9 @@ class UserAdder(
 
     private sealed interface ClaimInput {
         /** What `resolveInviteEmailClaim` is asked about an email, and [path], its claim document (`userEmailClaimPath`). */
-        class Read(val path: String, val users: List<JsonObject>, val pointer: JsonObject?) : ClaimInput
+        class Read(val path: String, val users: List<JsonObject>, val pointer: JsonObject) : ClaimInput
 
-        /** The users, or the user a claim names, could not be read in time. */
+        /** The users, the claim, or the user it names could not be read in time. */
         data object NotRead : ClaimInput
 
         /** `userEmailClaimPath` has no claim for this company and email. */
@@ -606,7 +606,8 @@ class UserAdder(
     /**
      * iOS `inviteEmailClaimInput` / web `loadInviteClaimState`: the organisation's users with this email, the
      * claim document (`userEmailClaimPath`) and the user it names (`parseUserEmailClaim`), each the server's first
-     * answer. A claim that could not be read is a null pointer (the rulebook then keeps the claim).
+     * answer. One that could not be read refuses the save ([ClaimInput.NotRead]), as web: asked without the claim and with
+     * nobody here on that email, the rulebook answers "allow", and the save would replace somebody's claim (known issue #870).
      */
     private suspend fun claimInput(organizationId: String, email: String): ClaimInput {
         val claim = engine.userEmailClaimPath(organizationId, email) ?: return ClaimInput.RulesUnavailable
@@ -616,7 +617,7 @@ class UserAdder(
             .filter { (it.data["email"] as? JsonPrimitive)?.content == email && (it.data["organizationId"] as? JsonPrimitive)?.content == organizationId }
             .map { claimUser(it.id, it.data) }
             .toMutableList()
-        val pointerRows = serverRead(listener.listenDocument(path)) ?: return ClaimInput.Read(path, existing, null)
+        val pointerRows = serverRead(listener.listenDocument(path)) ?: return ClaimInput.NotRead
         val pointerDoc = pointerRows.documents.firstOrNull()
         val pointedId = (engine.parseUserEmailClaim(pointerDoc?.data) ?: return ClaimInput.RulesUnavailable).value.orEmpty()
         // A pointer to a user that could not be read refuses the invite (web `loadInviteClaimState`): nothing is guessed.

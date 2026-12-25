@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -18,7 +19,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * The rulebook's answers for the overtime tests. `overtime-canned.json` was produced by running these same tests against
  * the packed `canonical-business.js` 1.122.2 with node: every call they make, with its exact arguments and the
  * rulebook's answer. A call that is not canned gets no answer, as an engine that is down, so a test that drifts from
- * what was recorded fails instead of guessing. [silent] functions get no answer on purpose.
+ * what was recorded fails instead of guessing. [silent] functions get no answer on purpose; [given] ones a test's own.
  */
 internal object OvertimeCanned {
     private val calls: Map<String, JsonObject> by lazy {
@@ -31,12 +32,20 @@ internal object OvertimeCanned {
 
     private fun key(function: String, constant: Boolean, args: JsonArray) = "$function|$constant|$args"
 
-    private fun answer(function: String, args: JsonArray, constant: Boolean, silent: Set<String>): RuleAnswer {
+    private fun answer(function: String, args: JsonArray, constant: Boolean, silent: Set<String>, given: Map<String, (JsonArray) -> JsonElement>): RuleAnswer {
         if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+        given[function]?.let { return RuleAnswer.Value(it(args)) }
+        if (function == "overtimePendingRequests") return RuleAnswer.Value(waiting(args))
         words(function, args)?.let { return RuleAnswer.Value(JsonPrimitive(it)) }
         val hit = calls[key(function, constant, args)] ?: return RuleAnswer.NoAnswer("not canned: $function $args")
         return RuleAnswer.Value(hit["answer"]!!)
     }
+
+    /**
+     * The requests that wait (1.175.0, after the recording): a stand-in that leaves out the answered ones only. Which days count
+     * and the order are checked against the packed rulebook in `PayePagesRulesTest`.
+     */
+    fun waiting(args: JsonArray) = JsonArray(args[0].jsonArray.filter { it.jsonObject["status"] == JsonPrimitive("pending") })
 
     /**
      * The words under a line (1.172.0, after the recording): stand-ins that only say which line and slot were asked about.
@@ -52,10 +61,10 @@ internal object OvertimeCanned {
         }
     }
 
-    fun engine(silent: Set<String> = emptySet()): RulebookEngine = object : RulebookEngine {
+    fun engine(silent: Set<String> = emptySet(), given: Map<String, (JsonArray) -> JsonElement> = emptyMap()): RulebookEngine = object : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args, false, silent)
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args, it.constant, silent) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args, false, silent, given)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args, it.constant, silent, given) }
     }
 }

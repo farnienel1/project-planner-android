@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -31,7 +30,6 @@ import us.projectplanner.android.data.DeadlineJob
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlineSave
-import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredUpload
@@ -42,6 +40,8 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.deadlineDisplays
+import us.projectplanner.android.rulebook.deadlineFormOverNewer
+import us.projectplanner.android.rulebook.deadlineFormValues
 import us.projectplanner.android.rulebook.deadlineMovedNote
 import us.projectplanner.android.rulebook.deadlineRescheduleReasonError
 import us.projectplanner.android.rulebook.deadlineRescheduleReasons
@@ -85,6 +85,30 @@ data class DeadlineFormFields(
     val reminder: Boolean = false,
 )
 
+/** The form showing [values], as `deadlineFormValues` gives them: a floor with no chip of its own goes under "Custom". */
+private fun deadlineFormFields(values: JsonObject): DeadlineFormFields {
+    fun on(name: String) = (values[name] as? JsonPrimitive)?.booleanOrNull == true
+    val floors = values.strings("locations")
+    val custom = floors.filterNot { it in DEADLINE_FLOORS }
+    return DeadlineFormFields(
+        title = values.text("title").orEmpty(),
+        detail = values.text("detail").orEmpty(),
+        floors = floors.filter { it in DEADLINE_FLOORS },
+        customFloor = custom.isNotEmpty(),
+        customFloors = custom.joinToString(", "),
+        trade = values.text("trade"),
+        hasStart = values.text("start") != null,
+        startDayKey = values.text("start"),
+        dueDayKey = values.text("due")?.takeIf { it.isNotEmpty() },
+        people = values.strings("people"),
+        critical = on("critical"),
+        reminder = on("reminder"),
+    )
+}
+
+private fun JsonObject.strings(name: String): List<String> =
+    (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+
 /** The New / Edit deadline page (iOS `DLEditDeadlineScreen`). */
 data class DeadlineFormUi(
     /** Null: a new deadline. */
@@ -101,8 +125,12 @@ data class DeadlineFormUi(
     val dueText: String = "",
     /** Why it can't be saved as it stands, in the rulebook's words; null: it can. */
     val hold: DeadlineSave? = null,
-    /** Somebody else has saved the deadline since: this copy is never saved, whatever is typed, until the form is opened on theirs. */
+    /** What the form was last filled with (`deadlineFormValues`, or `deadlineFormOverNewer`'s form); null: nothing was. */
+    val filled: JsonObject? = null,
+    /** Somebody else has saved or deleted the deadline since, and what was typed is not over theirs: this copy is never saved, whatever is typed. */
     val overtaken: DeadlineSave? = null,
+    /** `deadlineFormOverNewer`'s message, once what was typed was kept over somebody else's change; with [overtaken]: they deleted it. */
+    val said: String? = null,
     val busy: Boolean = false,
     /** The file picked and not saved yet. */
     val picked: PickedFile? = null,
@@ -114,12 +142,23 @@ data class DeadlineFormUi(
     /** The file the deadline will have, by name; null: none. */
     val fileName: String? get() = picked?.name ?: opened?.item?.text("fileName")?.takeIf { it.isNotBlank() }
 
+    /**
+     * The floors as the form was filled with them while nobody has touched them: the chips and "Custom" would put them in
+     * another order, and the first one is what older apps show. Else as picked and typed.
+     */
+    private val floors: List<String>
+        get() {
+            fun DeadlineFormFields.picked() = Triple(floors, customFloor, customFloors)
+            if (filled != null && deadlineFormFields(filled).picked() == fields.picked()) return filled.strings("locations")
+            return fields.floors + if (fields.customFloor) fields.customFloors.split(",") else emptyList()
+        }
+
     /** What is saved. The floors go as typed: the rulebook trims them and drops repeats. */
     val draft: DeadlineDraft
         get() = DeadlineDraft(
             title = fields.title,
             detail = fields.detail,
-            floors = fields.floors + if (fields.customFloor) fields.customFloors.split(",") else emptyList(),
+            floors = floors,
             trade = fields.trade,
             dueDayKey = fields.dueDayKey,
             startDayKey = if (fields.hasStart) fields.startDayKey else null,
@@ -158,7 +197,7 @@ data class DeadlineRescheduleUi(
     /** `deadlineRescheduleReasonError`: this reason needs a note. */
     val noteRequired: Boolean = false,
     val hold: DeadlineSave? = null,
-    /** As [DeadlineFormUi.overtaken]. */
+    /** Somebody else has saved the deadline since: this copy is never saved, whatever is picked, until the page is opened on theirs. */
     val overtaken: DeadlineSave? = null,
     val busy: Boolean = false,
 ) {
@@ -174,6 +213,14 @@ private val DeadlineSave.newer: DeadlineCopy?
         else -> null
     }
 
+/** Somebody else deleted it meanwhile. */
+private val DeadlineSave.deleted: Boolean
+    get() = when (this) {
+        is DeadlineSave.Refused -> deleted
+        is DeadlineSave.Unconfirmed -> deleted
+        else -> false
+    }
+
 /** What a change says when it did not go through. */
 sealed interface DeadlineAlert {
     /** The rulebook's or Firestore's own words. */
@@ -187,7 +234,7 @@ sealed interface DeadlineAlert {
     /** Sent, but no answer came back: it may be saved already, and pressing again is safe. */
     data object NotConfirmed : DeadlineAlert
 
-    /** The same, and somebody else has changed the deadline since: "Not confirmed — reload and check." */
+    /** The same, and somebody else has changed or deleted the deadline since: "Not confirmed — reload and check." */
     data object Overtaken : DeadlineAlert
 
     /** "Couldn't load the rules — try again". */
@@ -252,14 +299,15 @@ class DeadlineEditController(
 
     // MARK: - New / Edit
 
-    /** "Add deadline": due and starting today, the first trade, the reminder on, as both other apps open it. */
+    /** "Add deadline", as `deadlineFormValues` opens a new one: due and starting on the company's today, "General", the reminder on. */
     fun openNew() = open(::openNew) { state ->
         val choices = formChoices(state) ?: return@open rulesUnavailable(::openNew)
-        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@open rulesUnavailable(::openNew)
+        val values = engine.deadlineFormValues(null, nowMs(), session.timeZone) ?: return@open rulesUnavailable(::openNew)
+        val fields = deadlineFormFields(values)
         _form.value = checked(DeadlineFormUi(
             opened = null, id = newId(), job = job(state),
-            fields = DeadlineFormFields(trade = choices.trades.firstOrNull(), hasStart = true, startDayKey = today, dueDayKey = today, reminder = true),
-            trades = choices.trades, people = choices.people, siteAudit = null,
+            fields = fields, filled = values,
+            trades = (choices.trades + listOfNotNull(fields.trade)).distinct(), people = choices.people, siteAudit = null,
         )) ?: return@open rulesUnavailable(::openNew)
     }
 
@@ -269,51 +317,63 @@ class DeadlineEditController(
         _form.value = filled(state, copy) ?: return@open rulesUnavailable { openEdit(id) }
     }
 
-    /** The form again on the deadline as stored now, after somebody else changed it. What was typed goes: nothing is merged (P636). */
-    fun refreshForm() {
-        val ui = _form.value ?: return
-        val newer = ui.overtaken?.newer ?: return
-        open(::refreshForm) { state ->
-            val next = filled(state, newer) ?: return@open rulesUnavailable(::refreshForm)
-            _form.update { if (it?.overtaken === ui.overtaken) next else it }
-            dropFile(ui)
-        }
-    }
-
-    /** The form as [copy] fills it. */
-    private fun fields(copy: DeadlineCopy): DeadlineFormFields {
-        val item = copy.item
-        val floors = item.strings("locations").ifEmpty { listOfNotNull(item.text("location")) }
-        val custom = floors.filterNot { it in DEADLINE_FLOORS }
-        return DeadlineFormFields(
-            title = item.text("title").orEmpty(),
-            detail = item.text("detail").orEmpty(),
-            floors = floors.filter { it in DEADLINE_FLOORS },
-            customFloor = custom.isNotEmpty(),
-            customFloors = custom.joinToString(", "),
-            trade = item.text("trade")?.takeIf { it.isNotBlank() } ?: DeadlinesData.GENERAL_TRADE,
-            hasStart = item.text("startDayKey") != null,
-            startDayKey = item.text("startDayKey"),
-            dueDayKey = item.text("dueDayKey"),
-            people = item.strings("assigneeUserIds"),
-            critical = (item["isCritical"] as? JsonPrimitive)?.booleanOrNull == true,
-            reminder = (item["reminderDaysBefore"] ?: JsonNull) != JsonNull,
-        )
-    }
-
     /** The form, opened on [copy] of the deadline. Null: no answer. */
     private suspend fun filled(state: DeadlinesState.Ready, copy: DeadlineCopy): DeadlineFormUi? {
         val (trades, people) = formChoices(state) ?: return null
-        val fields = fields(copy)
-        val names = copy.item.strings("assignees")
-        // Somebody already on it who is no longer offered (they left, or are filed under an older id) stays, under the name stored with it.
-        val kept = copy.item.strings("assigneeUserIds").mapIndexedNotNull { at, id -> if (people.any { it.id == id }) null else DeadlinePerson(id, names.getOrNull(at).orEmpty()) }
+        val values = engine.deadlineFormValues(copy.item, nowMs(), session.timeZone) ?: return null
         return checked(DeadlineFormUi(
-            opened = copy, id = copy.item.text("id").orEmpty(), job = job(state), fields = fields,
-            trades = (trades + listOfNotNull(fields.trade)).distinct(),
+            opened = copy, id = copy.item.text("id").orEmpty(), job = job(state), fields = DeadlineFormFields(), trades = trades, people = people, siteAudit = null,
+        ).showing(values, copy))
+    }
+
+    /** The form showing [values] (`deadlineFormValues`), its next save made on [stored]. */
+    private fun DeadlineFormUi.showing(values: JsonObject, stored: DeadlineCopy): DeadlineFormUi {
+        val shown = deadlineFormFields(values)
+        val names = stored.item.strings("assignees")
+        // Somebody already on it who is no longer offered (they left, or are filed under an older id) stays, under the name stored with it.
+        val kept = stored.item.strings("assigneeUserIds").mapIndexedNotNull { at, id -> if (people.any { it.id == id }) null else DeadlinePerson(id, names.getOrNull(at).orEmpty()) }
+        val audit = values.text("auditId").orEmpty()
+        return copy(
+            opened = stored, filled = values,
+            // The start day comes back when its switch is turned on again.
+            fields = shown.copy(startDayKey = shown.startDayKey ?: fields.startDayKey),
+            trades = (trades + listOfNotNull(shown.trade)).distinct(),
             people = people + kept,
-            siteAudit = copy.item.text("siteAuditId")?.let { DeadlineAudit(it, copy.item.text("siteAuditTitle").orEmpty()) },
-        ))
+            siteAudit = if (audit.isEmpty()) null else siteAudit?.takeIf { it.id == audit } ?: DeadlineAudit(audit, stored.item.text("siteAuditTitle").orEmpty()),
+        )
+    }
+
+    /**
+     * Somebody else changed or deleted the deadline while the form was open ([result]): what was typed is kept over theirs
+     * and the form says so in the rulebook's words (`deadlineFormOverNewer`); saving again is made on theirs. One deleted
+     * can't be saved: what was typed stays to be copied. The picked file stays, up or not. No answer: nothing changes, that
+     * copy is never sent again, and it can be asked again ([refreshForm]).
+     */
+    private suspend fun keepTyped(result: DeadlineSave) {
+        val ui = _form.value ?: return
+        val newer = result.newer
+        val over = engine.deadlineFormOverNewer(ui.opened?.item, ui.draft.values(), newer?.item, session.timeZone)
+        val next = when {
+            over == null -> null
+            newer == null -> ui.copy(overtaken = result, said = over.message)
+            else -> checked(ui.showing(over.form, newer).copy(overtaken = null, said = over.message))
+        }
+        if (over == null || next == null) {
+            _form.update { it?.copy(busy = false, overtaken = result, said = null) }
+            return rulesUnavailable(::refreshForm)
+        }
+        checking?.cancel()
+        _form.value = next.copy(busy = false)
+        _alert.value = DeadlineAlert.Words(over.message)
+    }
+
+    /** Asks again what [keepTyped] had no answer for. */
+    fun refreshForm() {
+        val ui = _form.value ?: return
+        val result = ui.overtaken ?: return
+        if (ui.busy || ui.said != null) return
+        _form.value = ui.copy(busy = true)
+        saving = scope.launch { keepTyped(result) }
     }
 
     /** [block] on the deadlines shown now, when changes can be made; else why not. */
@@ -458,9 +518,11 @@ class DeadlineEditController(
                 draft.file?.let { perhapsSaved += it.url }
                 _form.value?.let(::dropFile)
                 _form.value = null
+            } else if (result.newer != null || result.deleted) {
+                keepTyped(result)
             } else {
                 // The form as it is now: a day picked just before Save has been put in words meanwhile.
-                _form.update { it?.copy(busy = false, overtaken = result.takeIf { it.newer != null }) }
+                _form.update { it?.copy(busy = false) }
                 tell(result, ::saveForm)
             }
         }
@@ -590,7 +652,7 @@ class DeadlineEditController(
             is DeadlineSave.Refused -> DeadlineAlert.Words(result.message)
             DeadlineSave.NotAllowed -> DeadlineAlert.NotAllowed
             is DeadlineSave.Failed -> DeadlineAlert.NotSaved
-            is DeadlineSave.Unconfirmed -> if (result.newer == null) DeadlineAlert.NotConfirmed else DeadlineAlert.Overtaken
+            is DeadlineSave.Unconfirmed -> if (result.newer == null && !result.deleted) DeadlineAlert.NotConfirmed else DeadlineAlert.Overtaken
             DeadlineSave.RulesUnavailable -> DeadlineAlert.RulesUnavailable(retry)
         }
     }
@@ -604,9 +666,6 @@ class DeadlineEditController(
         _alert.value = null
         (alert as? DeadlineAlert.RulesUnavailable)?.retry?.invoke()
     }
-
-    private fun JsonObject.strings(name: String): List<String> =
-        (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
 
     private companion object {
         /** An upload that sends nothing for a minute is given up, as the iPhone's (`putStallWatched`). */

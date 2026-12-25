@@ -12,6 +12,7 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.TimesheetDecisionsApply
 import us.projectplanner.android.rulebook.TimesheetLineAmount
 import us.projectplanner.android.rulebook.TimesheetMakeChanges
 import us.projectplanner.android.rulebook.canCreateTimesheetRevision
@@ -57,12 +58,11 @@ import us.projectplanner.android.rulebook.timesheetRevisionDue
 import us.projectplanner.android.rulebook.timesheetRevisionIsDraft
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetRevisionReviewerMayEditBookings
-import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotals
 import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 
-/** The sheet a reviewer decides on or signs off, and the inputs its figures came from. The sheet itself is read fresh by the saver. */
+/** The sheet a reviewer decides on or signs off, and the inputs its figures came from. The stored sheet is read fresh by the saver. */
 data class ManagerSheetRequest(
     val documentId: String,
     /** The person whose sheet it is (their users id). */
@@ -73,8 +73,11 @@ data class ManagerSheetRequest(
     val endDayKey: String,
     val inputs: OwnLabourInputs,
     val who: SheetReviewer,
-    /** The person's signature on the page (`timesheetLoadedSheet`'s `operativeSignedAt`): a sign-off stands only beside this one. */
-    val shownPersonSignedAt: String?,
+    /**
+     * The sheet as the page showed it (`timesheetLoadedSheet`): a save is made on this one, and the rulebook compares it with
+     * what is stored, so nothing another device stored since is lost or paid unseen (`timesheetSavePlan`, RULEBOOK §8 1.171.0).
+     */
+    val shown: JsonObject,
     /** The sign-off ([ManagerCorrection.signedOff]) the reviewer pressed Make changes on ([ReviewStanding.reopenable]); null: not pressed. */
     val makingChangesOn: String? = null,
 )
@@ -356,10 +359,10 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
 
     /**
      * [stored] is the document as stored, [sheet] it with its entries as `parseTimesheetEntries` reads them, [loaded]
-     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row.
+     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row, [decisions] `timesheetDecisionsApply` of [stored].
      */
     suspend fun build(
-        request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, loaded: JsonObject, viewer: JsonObject, isRevision: Boolean,
+        request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, loaded: JsonObject, viewer: JsonObject, decisions: TimesheetDecisionsApply,
         context: SheetReviewContext? = null,
     ): ManagerSheet? {
         val inputs = request.inputs
@@ -398,12 +401,13 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val change = engine.signedTimesheetChangeForPeriod(changeInput(linesInput, loaded, request.who.subjectSelfSigned)) ?: return null
         val standing = engine.reviewStanding(stored, change, request.who) ?: return null
 
-        // The line manager's decisions count here once they have signed and while they review (iOS `applyLiveReview`). Whether
-        // they count on any other sheet waits for the rulebook's own answer (P764).
-        val decisionsApply = managerSigned || standing.canReview
+        // The line manager's decisions count here while they review (iOS `applyLiveReview`), else as on the person's own sheet
+        // (iOS `reviewTotals`).
+        val applied = TimesheetDecisionsApply(decisions.onLines || standing.canReview, decisions.inTotals || standing.canReview)
         val labour = labourRules.build(
             inputs, sheet, request.startDayKey, request.endDayKey, currency,
-            managerSigned = decisionsApply, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, isRevision = isRevision,
+            managerSigned = managerSigned || standing.canReview, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, decisions = applied,
+            documentId = null,
         ) ?: return null
         // The same inputs were ready and worked out just above.
         if (labour !is SheetLabour.Ready) return null
@@ -412,9 +416,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val versions = if (context?.versions == null) null else versions(request, stored, change, exportedAtStored, context, context.versions) ?: return null
         return ManagerSheet(
             wait = null,
-            lines = lines(labour.lines, payroll, stored, decisionsApply, standing) ?: return null,
+            lines = lines(labour.lines, payroll, stored, applied.onLines, standing) ?: return null,
             totals = totals(
-                request, stored, sheet, payroll, standing, decided = decisionsApply || isRevision, exportedAtStored,
+                request, stored, sheet, payroll, standing, decided = applied.inTotals, exportedAtStored,
                 shiftCount = (worked["shiftCount"] as? JsonPrimitive)?.intOrNull ?: return null,
             ) ?: return null,
             notices = buildList {
@@ -584,18 +588,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, payroll: List<JsonObject>, standing: ReviewStanding,
         decided: Boolean, exportedAtStored: Boolean, shiftCount: Int,
     ): ManagerTotals? {
-        val copy = sheet["weeklyReportOverride"] as? JsonObject
-        val figures = when {
-            copy == null -> sheet
-            // Its bookings changed since it was signed: priced from the live bookings, never the old signed copy.
-            standing.bookingsReopened -> JsonObject(sheet - "weeklyReportOverride")
-            else -> {
-                val current = MONEY_LISTS.filter { copy[it] is JsonArray }.associateWith { name ->
-                    engine.timesheetSnapshotMoneyRowsCurrent(stored, copy.getValue(name) as JsonArray, request.documentId, exportedAtStored) ?: return null
-                }
-                JsonObject(sheet + ("weeklyReportOverride" to JsonObject(copy + current)))
-            }
-        }
+        val figures = engine.sheetForFigures(stored, sheet, request.documentId, exportedAtStored, standing.bookingsReopened) ?: return null
         val entries = ENTRY_LISTS.flatMap { (sheet[it] as? JsonArray).orEmpty() }.mapNotNull { it as? JsonObject }
         val fingerprints = engine.timesheetEntryFingerprintMap(entries) ?: return null
         val days = OwnTimesheetLabour(engine, timeZone).days(request.inputs, request.startDayKey, request.endDayKey) ?: return null
@@ -670,7 +663,6 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             "exportedAtStored" to (loaded["exportedAtStored"] ?: JsonNull),
         ))
 
-        private val MONEY_LISTS = listOf("priceWork", "expenses")
         private val ENTRY_LISTS = listOf("priceWorkEntries", "expenseEntries")
         private val MONEY_FIGURES = listOf("standardLabour", "overtimeLabour", "labour", "priceWork", "expenses", "total")
     }

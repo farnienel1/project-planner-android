@@ -4,10 +4,6 @@ For the owner. What matters most to people on site comes first. It lists what is
 real phone. Differences only in looks or wording are left out. The number in brackets is the known issue in
 `docs/ANDROID_KNOWN_ISSUES.md`.
 
-**Being built when this was written, so still on this list:** "Add" inside the qualification picker, qualifications of somebody with no staff
-profile yet, what you typed on a deadline that somebody else changed meanwhile, and "Cancel changes" on a declined expense. They are finished
-only once their pull request is merged.
-
 **Who it waits for**
 - **Web**: the rule has to be written in the shared rulebook first. A "P" number is the request already written for it.
 - **Android**: nothing is in the way; it still has to be built here.
@@ -21,7 +17,7 @@ The app lets you carry on here and doesn't warn you.
 |---|---|---|---|
 | My Timesheets | Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save is refused, on the web app too (643) | Press "Correct this timesheet" if the page offers it; if not, ask the office | Web, P661 |
 | New task | The task isn't yours unless you pick your own name; the iPhone puts you on it, the web app doesn't (782) | Pick your own name | You, then web, P767 |
-| Edit task | Two people changing the files of one task at once: the last to save wins, and what the other added comes off the task (669) | Look at the files again after saving | Web, P682 |
+| Edit task | Two people changing the files of one task at once: the last to save wins, and what the other added comes off the task (669) | Look at the files again after saving | Android: being built on rulebook 1.174.0 |
 | Site audit PDF | A photo that could not be loaded is a grey box, with no warning (77) | Look through the PDF before you send it | Web, P130 |
 | Photos on tasks, deadlines, site audits, sub contractor documents and Health & Safety | A photo in the HEIC format keeps the place where it was taken inside the file (76, 78, 669, 705) | Set the phone's camera to save JPEG | Web, P131 |
 | Variation, adding a material | Picking a material from the catalogue doesn't change the unit (514) | Check the unit before you save | Web, P593 |
@@ -39,9 +35,9 @@ The app lets you carry on here and doesn't warn you.
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
 | My Timesheets | Making your own timesheet document (699) | Use the iPhone or web app; the page says so | Web, P765 |
-| My Timesheets | An amount your line manager changed shows as you entered it until they sign the sheet off, on the iPhone too (777) | "Changed by your line manager" names the change | Android: being built (P764) |
-| My Timesheets | The "Line manager adjustments" list (401) | Once your line manager has signed, each changed line shows its old and new amount | Web, P759 |
+| My Timesheets | The "Line manager adjustments" list (401) | Each line your line manager changed shows its old and new amount | Web, P759 |
 | My Timesheets | Somebody who had another login before can see two saved timesheets for one pay run; the iPhone and web app show one (819) | Open both to see which one is right | Web, P781 |
+| My Timesheets, Review Timesheet | An old signed timesheet whose signed copy holds no days can show £0 for labour; the web app works it out again from the bookings (885) | Open it on the web app | Android |
 | My Timesheets | Without a signal it may say "Loading bookings…"; the iPhone shows the last ones it had (401, 793) | Wait for a signal; they then load by themselves | Nobody: the rule. A clearer message: Android |
 | Review Timesheet | Approving, declining or signing off without a signal; the iPhone keeps it and sends it later (152) | Wait for a signal | Nobody: the rule |
 | Review Timesheet | A new amount typed as "£12" or "1,250" is refused (408) | Type 12 or 1250 | Web, P497 |
@@ -52,7 +48,6 @@ The app lets you carry on here and doesn't warn you.
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
 | Daily Overview, My Schedule | A booking made or changed without a signal doesn't change the day, the hours or the totals until it is sent; a changed one says under it what will change. Scheduling, Book labour, Schedule booking and "Book yourself in" do count it at once (53) | Wait until it is sent | Nobody: the rule. The iPhone still changes them at once |
-| Book labour | Replacing a booking that is itself still waiting to be sent can say only that it was not saved (53) | Wait until it has gone, then change it | Web, P60 |
 | Schedule booking (sub contractors) | Booking a sub contractor without a signal (147) | Wait for a signal | Web, P188 |
 | My Schedule | "Add this week to Calendar" may not offer Google Calendar, or may add only some of the bookings: nobody has tried it on a real phone (610) | Check the week in your calendar after adding it | You: try it |
 | Book yourself in | A search box over the places (270) | Scroll the list | Web, P774 |
@@ -79,8 +74,8 @@ The app lets you carry on here and doesn't warn you.
 | New or Edit job | "Create manager" inside the form (781) | Use Add user; once they accept the invite they can be picked, as on the website | Nobody |
 | Deadline | "Must finish first" under "Knock-on effects": what this deadline itself waits on (603) | See it on the iPhone | Web, not asked yet |
 | New or Edit deadline | People are one list by name, without the people on the job first or "Select all live users" (600) | Search for the name | Web, P631 and P632 |
+| Edit deadline | Two people putting a different file on one deadline: the last one stays, on the web app too (601) | Look at the file after saving | Web, P793 |
 | New or Edit deadline | A due date before the start date is refused, as on the web app; the iPhone takes it (600) | Put the dates right | You: which one is right |
-| Edit deadline | When somebody else changed it first, what you typed is not carried over (601) | Press Refresh and type it again | Android: being built |
 
 ## Variations and materials
 
@@ -102,9 +97,8 @@ The app lets you carry on here and doesn't warn you.
 | Edit user | Somebody whose main company is another one can't be opened (734) | Use the iPhone or web app | Web, P730 |
 | Operatives, Managers, Manage users | Searching or filtering the list (251) | Scroll the list, or use the iPhone or web app | Web, P350 |
 | Add user | Sending the sign-up email again after you have left the last page (685) | Use the iPhone or web app | Web, P694 |
-| Qualifications, picking one for a person | "Add" inside the picker (657) | Add it in Organisation Qualifications, then pick it | Android: being built |
+| A person's qualifications | Somebody whose staff record is kept under an old login or another email reads "Profile not linked", as on the website; the iPhone opens it (658) | An admin opens it on the iPhone | You: whether it should open everywhere |
 | Organisation Qualifications | The ready-made list, for a company whose own list is still empty (659) | Open Qualifications once on the iPhone or web app | Web, P751 |
-| A person's qualifications | Somebody with no staff profile yet (658) | Open that person's once on the iPhone or web app | Android: being built |
 
 ## Company settings
 
@@ -128,11 +122,11 @@ The app lets you carry on here and doesn't warn you.
 
 | Screen | What happens | What to do | Waits for |
 |---|---|---|---|
+| A task's attachment or completion proof, a site audit's photo | A few old ones can't be opened: their saved link has lost its key (64) | Upload the file again | Nobody: rare, old files |
 | Home | The "Maintenance" card says "Soon" and "Coming in a future update", and can't be pressed (798) | Nothing; it isn't built on any app | You: keep it, or hide it on both |
 | My Schedule, My leave | An operative with two people records on one email doesn't see what is filed under the second one (729) | An admin moves it to the login they use, and checks the timesheet for missing days | Web, P721 |
+| My Timesheets | A timesheet signed in a second company can be short of the days booked there under an old login, and the page does not say so; the web app does the same (730) | An admin checks it for missing days | Web, P721 |
 | My Timesheets | Somebody moved from manager to operative during a pay run signs without the site bookings they had before (733) | Have them sign before you change their level | Web, P721 |
 | My Timesheets | An operative whose sign-in was replaced (a new invite) doesn't see a timesheet kept under the old one (575), and with private pay on can't open it (760). It can also be missing from their line manager's lists and export (697) | An admin checks before anybody signs that pay run again | Web, P750 |
-| My Schedule, My leave | Somebody with an old login who works in a second company will see no bookings or leave there once the website's new security switches are on (730) | Settle this before those switches are turned on | Android: being built (P727). The iPhone too |
-| Job types | A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list (633) | Leave it | Web, P655 |
+| Job types | A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list and nothing says why; the same on every app (633) | Leave it | You: whether the apps should say why |
 | Edit user | A manager can't set a person's start date (740) | An admin does it, or the web app | Web, P734 |
-| Review Timesheet | An expense or price work approved, then declined after "Make changes", stays at £0 after "Cancel changes", on the web app too (840) | Set the full amount again and sign the timesheet off again | Android: being built (P785). The iPhone still does it |

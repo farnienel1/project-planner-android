@@ -5,7 +5,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -68,6 +72,34 @@ class PayePagesRulesTest {
             ),
             engine.overtimeLineDetailTexts(listOf(line(), line(asked = shorter), line(window = null), line(start = "", end = ""))),
         )
+    }
+
+    /**
+     * Every sample of the contract (1.175.0, P97): all of a person's waiting requests, and those that share a day with a range,
+     * newest first and one with no time last; answered and withdrawn ones are out.
+     */
+    @Test fun theRequestsStillWaitingReadAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "overtimePendingRequests" }
+        assertTrue("the contract has samples with and without a range", samples.size >= 3)
+        for (sample in samples) {
+            // One argument is stored as "input", several as "args".
+            val args = sample["args"]?.jsonArray
+            val requests = (args?.get(0) ?: sample.getValue("input")).jsonArray.map { it.jsonObject }
+            val range = args?.get(1)?.jsonObject?.let { it.text("start")!! to it.text("end")!! }
+            assertEquals(sample.text("name"), sample.getValue("expected").jsonArray.map { it.jsonObject }, engine.overtimePendingRequests(requests, range))
+        }
+        assertEquals(emptyList<JsonObject>(), engine.overtimePendingRequests(emptyList(), "2026-12-01" to "2026-12-15"))
+    }
+
+    /** A page is asked about by its days, not by the bookings: a request that touches it by one day is on it. */
+    @Test fun aWaitingRequestIsOnEveryPageItSharesADayWith() = runTest {
+        val request = objOf("""{"id":"r1","status":"pending","rangeStart":"2026-11-26","rangeEnd":"2026-12-25","createdAtMs":1,"lines":[]}""")
+        suspend fun on(start: String, end: String) = engine.overtimePendingRequests(listOf(request), start to end)!!.map { it.text("id") }
+        assertEquals(listOf("r1"), on("2026-12-25", "2027-01-25"))
+        assertEquals(listOf("r1"), on("2026-10-26", "2026-11-26"))
+        assertEquals(emptyList<String>(), on("2026-12-26", "2027-01-25"))
+        assertEquals(emptyList<String>(), on("2026-10-26", "2026-11-25"))
     }
 
     @Test fun anOvertimeRequestsTitle() = runTest {

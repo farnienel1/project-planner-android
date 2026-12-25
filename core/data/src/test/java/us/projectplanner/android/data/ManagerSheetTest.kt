@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.TimesheetDecisionsApply
 
 /**
  * Review Timesheet's labour, totals and sign-off (parity A67, [ManagerSheetBuilder]) with canned rulebook answers. The real
@@ -112,12 +113,12 @@ class ManagerSheetTest {
 
     private suspend fun build(
         stored: JsonObject, rules: Map<String, (JsonArray) -> JsonElement> = answers(), inputs: OwnLabourInputs = this.inputs,
-        who: SheetReviewer = SheetReviewer(reviewer = true, subjectSelfSigned = false), late: String? = null, isRevision: Boolean = false,
+        who: SheetReviewer = SheetReviewer(reviewer = true, subjectSelfSigned = false), late: String? = null, decisions: TimesheetDecisionsApply = TimesheetDecisionsApply(onLines = true, inTotals = true),
         documentId: String = "timesheet_u1_1", context: SheetReviewContext? = null,
     ): ManagerSheet? {
         val loaded = JsonObject(stored + mapOf("exportedAtStored" to (stored["exported"] ?: flag(false))) + listOfNotNull(late?.let { "lateExtras" to Json.parseToJsonElement(it) }))
-        val request = ManagerSheetRequest(documentId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, who, "2026-12-01T09:00:00.000Z")
-        return ManagerSheetBuilder(CannedEngine(rules), "Europe/London", "GBP").build(request, stored, stored, loaded, pat, isRevision, context)
+        val request = ManagerSheetRequest(documentId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, who, shown = json("""{"operativeSignedAt":"2026-12-01T09:00:00.000Z"}"""))
+        return ManagerSheetBuilder(CannedEngine(rules), "Europe/London", "GBP").build(request, stored, stored, loaded, pat, decisions, context)
     }
 
     private val signed = json("""{"person":true}""")
@@ -158,7 +159,24 @@ class ManagerSheetTest {
         assertFalse(sheet.canReview)
         assertTrue(sheet.lines.none { it.canApprove })
         assertEquals(ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false), sheet.signOff)
-        assertEquals("not theirs to decide yet: the entries as entered", JsonPrimitive("raw"), asked.getValue("timesheetTotals").last()[0].jsonObject["extrasMode"])
+        assertEquals("a decision counts as soon as it is made", JsonPrimitive("decided"), asked.getValue("timesheetTotals").last()[0].jsonObject["extrasMode"])
+    }
+
+    /** `timesheetDecisionsApply` (1.171.0, P764), as iOS `reviewTotals`: the same figures the person sees, whoever may review. */
+    @Test fun theDecisionsShowOnASheetThatIsNotTheirsToReview() = runTest {
+        val declined = """"payrollLineReviews":{"op-b1-ot":{"decision":"declined","revisedAmount":null}}"""
+        fun mode() = asked.getValue("timesheetTotals").last()[0].jsonObject["extrasMode"]
+        val unsigned = build(json("{$declined}"))!!
+        assertFalse(unsigned.canReview)
+        assertEquals(listOf("declined", "£0.00", "£191.25"), unsigned.lines[1].let { listOf(it.decision, it.amount, it.amountWas) })
+        assertEquals(JsonPrimitive("decided"), mode())
+        // Exported with no line manager's signature: as it was exported. A revision's total is the decided one all the same.
+        val exported = json("""{"person":true,"exported":true,$declined}""")
+        val asWas = build(exported, decisions = TimesheetDecisionsApply(onLines = false, inTotals = false))!!
+        assertEquals("£191.25" to null, asWas.lines[1].let { it.amount to it.amountWas })
+        assertEquals(JsonPrimitive("raw"), mode())
+        build(exported, decisions = TimesheetDecisionsApply(onLines = false, inTotals = true))
+        assertEquals(JsonPrimitive("decided"), mode())
     }
 
     /** Not known never counts as unchanged: until the server's bookings are in, nothing may be decided or signed. */
@@ -280,7 +298,7 @@ class ManagerSheetTest {
 
     /** RULEBOOK §8 1.76.0 B1: the bookings of a revision nobody has signed yet may be changed at once. */
     @Test fun aRevisionNotSignedYetOpensItsBookings() = runTest {
-        val sheet = build(JsonObject(emptyMap()), answers("timesheetRevisionReviewerMayEditBookings" to flag(true)), isRevision = true)!!
+        val sheet = build(JsonObject(emptyMap()), answers("timesheetRevisionReviewerMayEditBookings" to flag(true)))!!
         assertEquals(BookingChanges.OPEN, sheet.changes)
         assertTrue(sheet.lines.all { it.canEditBooking && it.canRemoveBooking && !it.canApprove })
         assertEquals(SheetNotice("revedit", "You can change this revision's bookings.", info = true), sheet.notices.first())
@@ -418,7 +436,7 @@ class ManagerSheetTest {
             "timesheetRevisionIsDraft" to flag(true), "timesheetRevisionDraftState" to state, "timesheetReviewerSessionRecords" to records,
             "timesheetRevisionCancelConfirmMessage" to JsonPrimitive("Cancel REV 1?"), "signedTimesheetChangeForPeriod" to json("""{"changed":true,"bookingsChanged":true}"""),
         )
-        val sheet = build(draftSheet, rules, isRevision = true, documentId = "timesheet_u1_1_rev1", context = context("timesheet_u1_1" to exportedSheet, "timesheet_u1_1_rev1" to draftSheet, label = "REV 1"))!!
+        val sheet = build(draftSheet, rules, documentId = "timesheet_u1_1_rev1", context = context("timesheet_u1_1" to exportedSheet, "timesheet_u1_1_rev1" to draftSheet, label = "REV 1"))!!
         val draft = sheet.draft!!
         assertEquals(listOf("timesheet_u1_1", "Cancel REV 1?", "Save changes and send timesheet to Sam"), listOf(draft.previousId, draft.question, draft.draft.sendLabel))
         assertTrue(draft.draft.canSend)

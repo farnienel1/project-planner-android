@@ -220,7 +220,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val asking by refresher.refreshing.collectAsStateWithLifecycle()
             // The days too: after a change of schedule, two pay runs with the same first day share a sheet's id.
             val (start, end) = page.arg("start") to page.arg("end")
-            val read by vm.state("sheet|$doc|$person|$start|$end") { it.sheet(doc, person, start, end) }.collectAsStateWithLifecycle()
+            val read by vm.sheet(doc, person, start, end).collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
@@ -269,15 +269,15 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     ui = review.forSheet(doc),
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
                     editing = editing,
-                    onEditing = { editing = it },
-                    onEditAmount = { entry, text, onSaved -> (state as? PageState.Ready)?.value?.let { vm.editAmount(it, person, entry, text, onSaved) } },
+                    onEditing = { if (it != null) vm.reviewOpened(doc); editing = it },
+                    onEditAmount = vm::editAmount,
                 ),
                 manager = ManagerReviewActions(
                     signOpen = managerSignOpen,
-                    onSignOpen = { managerSignOpen = it },
+                    onSignOpen = { if (it) vm.reviewOpened(doc); managerSignOpen = it },
                     editing = editing,
-                    onEditing = { editing = it },
-                    onSave = { request, key, action, onSaved -> vm.managerSave(request, key, action, onSaved) },
+                    onEditing = { if (it != null) vm.reviewOpened(doc); editing = it },
+                    onSave = vm::managerSave,
                     removal = removal.forSheet(doc),
                     onAskRemoval = vm::askRemoval,
                     onRemove = vm::removeBooking,
@@ -345,9 +345,10 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
 private fun PayRangesPage(vm: PayViewModel, person: String, kind: String, openRange: (kind: String, start: String, end: String) -> Unit) {
     val nav = LocalNavigator.current
     val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
-    val waiting = if (kind != "overtime") emptyList() else {
-        val requests by vm.state("overtimeWaiting|$person") { it.overtimeWaiting(person) }.collectAsStateWithLifecycle()
-        (requests as? PageState.Ready)?.value.orEmpty()
+    // Each Try again asks the rules anew: a key of its own, as the page keeps one answer per key.
+    var waitingAttempt by remember(person) { mutableIntStateOf(0) }
+    val waiting = if (kind != "overtime") PageState.Ready(emptyList()) else {
+        vm.state("overtimeWaiting|$person|$waitingAttempt") { it.overtimeWaiting(person) }.collectAsStateWithLifecycle().value
     }
     PayRangesContent(
         state,
@@ -359,6 +360,7 @@ private fun PayRangesPage(vm: PayViewModel, person: String, kind: String, openRa
         // iOS `PayeClaimsRangeView(openAdd: true)`: the current payrun's list with the form already open.
         onAdd = { start, end -> nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end, "add" to "1") },
         waiting = waiting,
+        onRetryWaiting = { waitingAttempt++ },
     )
 }
 
@@ -1443,8 +1445,9 @@ internal fun PayRangesContent(
     onPast: () -> Unit = {},
     onCustom: () -> Unit = {},
     onAdd: (start: String, end: String) -> Unit = { _, _ -> },
-    /** Overtime only: the requests that wait for an answer, each opening its own days. */
-    waiting: List<OvertimeWaiting> = emptyList(),
+    /** Overtime only: the requests that wait for an answer, each opening its own days. No answer from the rules says so: it is not "none". */
+    waiting: PageState<List<OvertimeWaiting>> = PageState.Ready(emptyList()),
+    onRetryWaiting: () -> Unit = {},
 ) {
     PPPage(plainBar = true, title = kindTitle(kind), tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
@@ -1466,10 +1469,12 @@ internal fun PayRangesContent(
             if (add != null && ranges.current == null) {
                 item { Note(stringResource(if (kind == "expense") R.string.pay_claims_no_payday_expense else R.string.pay_claims_no_payday_price_work), "pay.ranges.add.noPayday") }
             }
-            if (waiting.isNotEmpty()) {
-                item { GroupTitle(ranges.words.waitingForApproval) }
-                items(waiting.size) { i ->
-                    val request = waiting[i]
+            val requests = (waiting as? PageState.Ready)?.value.orEmpty()
+            if (requests.isNotEmpty() || waiting == PageState.RulesUnavailable) item { GroupTitle(ranges.words.waitingForApproval) }
+            if (waiting == PageState.RulesUnavailable) item { RulesUnavailableRow("overtime.waiting", onRetryWaiting) }
+            if (requests.isNotEmpty()) {
+                items(requests.size) { i ->
+                    val request = requests[i]
                     OvertimeTile(
                         request.title, "overtime.waiting.${request.id}", { onRange(request.start, request.end) },
                         subtitle = stringResource(R.string.ot_waiting_line, request.lines),

@@ -39,6 +39,10 @@ class OrganisationSettingsEditorTest {
     private val stale = "Someone else changed the working hours while you were editing. Your change was not saved — check the latest working hours and try again."
     private val asked = mutableMapOf<String, MutableList<JsonArray>>()
 
+    private val daysRefused = "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+    private val typedDaysAnswers = mapOf("27,5" to """{"days":27.5,"message":null}""", "365" to """{"days":365,"message":null}""") +
+        listOf("", "   ", "0", "-3", "366", "400", "twenty", "NaN").associateWith { """{"days":null,"message":"$daysRefused"}""" }
+
     private val builders: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "permissionLevelOf" to { a -> JsonPrimitive(if (a[0].jsonObject["adminAccess"] == JsonPrimitive(true)) "admin" else "manager") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
@@ -105,6 +109,8 @@ class OrganisationSettingsEditorTest {
         "timesheetSubmissionNoticeCopy" to { a -> JsonPrimitive("by ${(a[0].jsonObject["deadlineDay"] as JsonPrimitive).content} for ${(a[0].jsonObject["paymentDay"] as JsonPrimitive).content}") },
         "capitalizeTimesheetWeekday" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.replaceFirstChar(Char::uppercase)) },
         "monthDayOrdinal" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.let { if (it == "0") "" else "${it}th" }) },
+        // The contract's `annualLeaveDaysPerYearCheck` samples (1.175.0): what was typed, and its answer.
+        "annualLeaveDaysPerYearCheck" to { a -> json(typedDaysAnswers.getValue((a[0] as JsonPrimitive).content)) },
         // The contract's `annualLeaveDefaultsWriteFields` cases (1.154.0): the fields, or its sentence for nine months.
         "annualLeaveDefaultsWriteFields" to { a ->
             val d = a[0].jsonObject
@@ -620,14 +626,32 @@ class OrganisationSettingsEditorTest {
         }
     }
 
+    /** Known issue #662 (b): 400 days used to be saved here, while the website refused them. */
+    @Test fun moreThanTheMostDaysAreRefusedInTheRulebooksWords() = runTest {
+        for (days in listOf("366", "400")) assertEquals(days, SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days)))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(days = "365")))
+        assertEquals(365.0, (sink.written.single().second["annualLeaveDefaults"] as Map<*, *>)["daysPerYear"])
+    }
+
+    /** An empty box is refused: it is never written, and never saved as the 25 a missing figure is read as. */
+    @Test fun aBlankBoxNeverSavesTheDefault() = runTest {
+        for (days in listOf("", "   ")) assertEquals("[$days]", SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days)))
+        assertEquals("exactly as typed", listOf("", "   "), asked.getValue("annualLeaveDaysPerYearCheck").map { (it[0] as JsonPrimitive).content })
+        assertFalse("the days are asked first", "annualLeaveDefaultsWriteFields" in asked)
+        assertTrue(sink.written.isEmpty())
+    }
+
     @Test fun leaveDefaultsNeedDaysAboveZeroAndTwelveMonths() = runTest {
-        for (days in listOf("", "0", "-1", "abc", "NaN")) assertEquals(days, SettingsSave.LeaveDaysNeeded, editor().saveLeaveDefaults(session(), leave.copy(days = days)))
+        for (days in listOf("0", "-3", "twenty", "NaN")) assertEquals(days, SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days)))
         assertEquals(
             SettingsSave.Invalid("The leave year must be 12 months: it ends the month before it starts."),
             editor().saveLeaveDefaults(session(), leave.copy(endMonth = 12)),
         )
         assertEquals(SettingsSave.NotAllowed, editor().saveLeaveDefaults(session(admin = false), leave))
-        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("annualLeaveDefaultsWriteFields"))).saveLeaveDefaults(session(), leave))
+        for (rule in listOf("annualLeaveDaysPerYearCheck", "annualLeaveDefaultsWriteFields")) {
+            assertEquals(rule, SettingsSave.RulesUnavailable, editor(engine(silent = setOf(rule))).saveLeaveDefaults(session(), leave))
+        }
         assertTrue(sink.written.isEmpty())
     }
 

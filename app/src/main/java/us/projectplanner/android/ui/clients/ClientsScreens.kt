@@ -263,7 +263,7 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
         if (data.value != null) return
         data.value = catalogue
         _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(engine, listener, session) })
-        _jobTypesEditing.value = JobTypesController(jobTypesEditor, viewModelScope, session)
+        _jobTypesEditing.value = JobTypesController(jobTypesEditor, viewModelScope, session, shown = { (jobTypes.value as? PageState.Ready)?.value })
         if (fromJobForm) {
             jobTypesGate.value = PageGate.Open
             return
@@ -502,7 +502,8 @@ fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: Cl
 
 /**
  * Job types for one state, with no live data (tests). Every name has "…" › Delete, the iPhone's swipe and Delete: no
- * question. A default, or a name a job still holds, shows again (RULEBOOK §1, P566; known issue #633, proposal P655).
+ * question. A default, or a name a job still holds, shows again at once, with nothing said (RULEBOOK §1, P566, P655;
+ * known issue #633).
  */
 @Composable
 internal fun JobTypesContent(

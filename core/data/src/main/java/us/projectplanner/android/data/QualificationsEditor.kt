@@ -12,12 +12,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.CreateDocumentFields
+import us.projectplanner.android.data.write.CreateFields
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.afterwardsScope
+import us.projectplanner.android.rulebook.CreateDocument
+import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.QualificationMaps
 import us.projectplanner.android.rulebook.QualificationNameCheck
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -33,7 +37,10 @@ import us.projectplanner.android.rulebook.parseQualificationDocument
 import us.projectplanner.android.rulebook.photoPrepareRefusal
 import us.projectplanner.android.rulebook.qualificationLibraryWrite
 import us.projectplanner.android.rulebook.qualificationNameCheck
+import us.projectplanner.android.rulebook.qualificationRowCreateDocument
 import us.projectplanner.android.rulebook.removedQualificationCertificateIds
+import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -105,7 +112,8 @@ sealed interface QualificationOutcome {
  *   what the person pressed with `mergeQualificationCertificateUrls`, `withQualificationExpiry` and
  *   `mergeOperativeQualificationWrite`, and write only where the answer differs from the row: the list when an
  *   assignment came or went, and the two maps key by key (web `patchOperativeQualifications`). A row deleted elsewhere is
- *   never made again. The fields are the ones web's rules let a person write on their own row.
+ *   never made again. The fields are the ones web's rules let a person write on their own row. Somebody with no row yet
+ *   gets one from their first save ([newRow]; web `newQualificationRow`).
  * - A date or certificate of a qualification no longer on the row is not written ([QualificationOutcome.SavedExcept]);
  *   one added again starts without the date and link an old removal may have left behind.
  * - A save waits [waitMs] (iOS `writeWaitSeconds`), then says so ([QualificationOutcome.Waiting]) and goes on in
@@ -163,8 +171,12 @@ class QualificationsEditor(
     /** `uploadRefusalMessage('qualification_certificate', 'too_large')`: a redrawn photo still over the cap. */
     suspend fun tooLarge(): String? = engine.uploadRefusalMessage(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, "too_large")
 
-    /** Saves [changes] on the `operatives` row [operativeId]. */
-    suspend fun save(session: Session, operativeId: String, changes: QualificationChanges): QualificationOutcome {
+    /**
+     * Saves [changes] on the `operatives` row [operativeId]. [newRowFor]: the person has no row yet (`qualificationRowPlan`),
+     * so this save makes it ([newRow]) with the changes on it, whole and in the same transaction; a row somebody else made
+     * meanwhile is changed like any other.
+     */
+    suspend fun save(session: Session, operativeId: String, changes: QualificationChanges, newRowFor: JsonObject? = null): QualificationOutcome {
         gateOutcome(QUALIFICATIONS_SAVE_ACTION)?.let { return it }
         // The library's own fields and the days' moments, asked before the transaction (Firestore may run it twice).
         val added = changes.added.mapNotNull { entry ->
@@ -174,7 +186,35 @@ class QualificationsEditor(
         val expiry = changes.expiry.mapValues { (_, day) ->
             day?.let { iso(engine.organizationDayStartMs(it, session.timeZone) ?: return QualificationOutcome.RulesUnavailable) }
         }
-        return bounded { settled(session, operativeId) { stored -> planned(stored, changes, added, expiry) } }
+        val create = newRowFor?.let {
+            when (val made = newRow(session, it)) {
+                is NewRow.Ready -> made.document
+                is NewRow.Stopped -> return made.outcome
+            }
+        }
+        return bounded { settled(session, operativeId, create) { stored -> planned(stored, changes, added, expiry) } }
+    }
+
+    private sealed interface NewRow {
+        class Ready(val document: CreateDocument) : NewRow
+        class Stopped(val outcome: QualificationOutcome) : NewRow
+    }
+
+    /** `qualificationRowCreateDocument` for [person], with the company's currency and its `privatePay` switch as they are now. */
+    private suspend fun newRow(session: Session, person: JsonObject): NewRow {
+        val noRules = NewRow.Stopped(QualificationOutcome.RulesUnavailable)
+        suspend fun document(path: String): Result<JsonObject?> = when (val read = reader.serverThenCache(path)) {
+            is DocumentRead.Found -> Result.success(FirestoreJson.document(read.data))
+            DocumentRead.Missing -> Result.success(null)
+            is DocumentRead.Failed -> Result.failure(read.error)
+        }
+        // Not known is not "off": pay is never put on a row by a guess.
+        val config = document("platformConfig/app").getOrElse { return NewRow.Stopped(QualificationOutcome.Failed(it.message)) }
+        val organization = document("organizations/${session.organizationId}").getOrElse { return NewRow.Stopped(QualificationOutcome.Failed(it.message)) }
+        val privatePay = engine.securitySwitchOn(config, session.organizationId, "privatePay") ?: return noRules
+        val currency = engine.resolveOrganizationCurrency(organization) ?: return noRules
+        val made = engine.qualificationRowCreateDocument(person, session.organizationId, currency, privatePay, nowMs()) as? CreateDocumentAnswer.Ok ?: return noRules
+        return NewRow.Ready(made.document)
     }
 
     /**
@@ -211,7 +251,7 @@ class QualificationsEditor(
                 return@bounded QualificationOutcome.Failed(e.message)
             }
             // A failed link whose row could not be read back keeps its file: the link may be there.
-            settled(session, operativeId, onUnlinked = { discard(session, path, ms) }) { stored -> linked(stored, qualificationId, url) }
+            settled(session, operativeId, create = null, onUnlinked = { discard(session, path, ms) }) { stored -> linked(stored, qualificationId, url) }
         }
     }
 
@@ -324,10 +364,11 @@ class QualificationsEditor(
     private suspend fun settled(
         session: Session,
         operativeId: String,
+        create: CreateDocument?,
         onUnlinked: suspend () -> Unit = {},
         plan: suspend (QualificationMaps) -> Plan?,
     ): QualificationOutcome {
-        val outcome = rowTransaction(session, operativeId, plan)
+        val outcome = rowTransaction(session, operativeId, create, plan)
         if (outcome is QualificationOutcome.Failed) return when (val landed = landed(session, operativeId, plan)) {
             is Landed.Yes -> landed.outcome.also { if (it != QualificationOutcome.Saved) onUnlinked() }
             Landed.No -> outcome.also { onUnlinked() }
@@ -364,17 +405,20 @@ class QualificationsEditor(
     private suspend fun parsedRow(session: Session, operativeId: String, stored: JsonObject): JsonObject? =
         engine.parseOperatives(listOf(StoredDocument(operativeId, stored)), session.timeZone)?.singleOrNull()
 
-    private suspend fun rowTransaction(session: Session, operativeId: String, plan: suspend (QualificationMaps) -> Plan?): QualificationOutcome {
+    /** [create]: the row to make when there is none; null: a row that is gone stays gone. */
+    private suspend fun rowTransaction(session: Session, operativeId: String, create: CreateDocument?, plan: suspend (QualificationMaps) -> Plan?): QualificationOutcome {
         val path = rowPath(session, operativeId)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path) ?: return@transaction null
-            val row = parsedRow(session, operativeId, stored) ?: noAnswer()
+            val stored = read(path)
+            if (stored == null && create == null) return@transaction null
+            val row = if (stored == null) JsonObject(emptyMap()) else parsedRow(session, operativeId, stored) ?: noAnswer()
             val before = mapsOf(row)
             val after = plan(before) ?: noAnswer()
-            writeDifference(path, difference(row, before, after.maps))
+            val changed = difference(row, before, after.maps)
+            if (stored == null) createRow(path, create ?: noAnswer(), changed) else writeDifference(path, changed)
             after
         }
-        if (result is TransactionResult.Committed) return result.value?.let(::outcomeOf) ?: gone()
+        if (result is TransactionResult.Committed) return result.value?.let { outcomeOf(it) } ?: gone()
         return outcomeOf(result)
     }
 
@@ -399,17 +443,46 @@ class QualificationsEditor(
         MapDifference(urls(row), after.certificateUrls),
     )
 
+    /** Moments written as Timestamps: each stands in the fields as a token of [tokens]. */
+    private class Moments(private val writer: TransactionWriter) {
+        val tokens = LinkedHashMap<String, Any?>()
+
+        fun of(iso: String): JsonPrimitive {
+            val at = Instant.parse(iso)
+            val token = "$TIMESTAMP_TOKEN${tokens.size}"
+            tokens[token] = writer.timestamp(at.epochSecond, at.nano)
+            return JsonPrimitive(token)
+        }
+    }
+
+    /** Assignments in their stored shape on every app: id, name, hasEndDate, and their times as Timestamps. */
+    private fun TransactionWriter.storedList(list: List<JsonObject>, moments: Moments) = JsonArray(list.map { q ->
+        JsonObject(buildMap {
+            for ((key, value) in q) when (key) {
+                "createdAtIso", "updatedAtIso", "endDateIso" -> put(key.removeSuffix("Iso"), moments.of(q.text(key) ?: noAnswer()))
+                else -> put(key, value)
+            }
+        })
+    })
+
+    /** Makes the row at [path]: [document] with what this save put on it ([difference]). Nothing put on it: no row. */
+    private fun TransactionWriter.createRow(path: String, document: CreateDocument, difference: Difference) {
+        if (difference.isEmpty) return
+        CreateDocumentFields.problem(document, path)?.let { if (it == CreateFields.NoAnswer) noAnswer() else notAllowed() }
+        val moments = Moments(this)
+        val set = LinkedHashMap<String, JsonElement>(document.set)
+        for (field in document.timestampFields) (document.set[field] as? JsonPrimitive)?.longOrNull?.let { set[field] = moments.of(iso(it)) }
+        difference.list?.let { set[LIST] = storedList(it, moments) }
+        set[EXPIRY] = JsonObject(difference.expiry.new.mapValues { moments.of(it.value) })
+        set[CERTIFICATES] = JsonObject(difference.certificates.new.mapValues { JsonPrimitive(it.value) })
+        create(path, JsonObject(set), withMetadata = true, serverTimeFields = document.serverTimeFields, tokens = moments.tokens)
+    }
+
     /** Writes [difference] on [path]. Nothing different: nothing written. */
     private fun TransactionWriter.writeDifference(path: String, difference: Difference) {
         val set = LinkedHashMap<String, JsonElement>()
         val remove = mutableListOf<String>()
-        val tokens = LinkedHashMap<String, Any?>()
-        fun moment(iso: String): JsonPrimitive {
-            val at = Instant.parse(iso)
-            val token = "$TIMESTAMP_TOKEN${tokens.size}"
-            tokens[token] = timestamp(at.epochSecond, at.nano)
-            return JsonPrimitive(token)
-        }
+        val moments = Moments(this)
         fun map(field: String, difference: MapDifference, value: (String) -> JsonPrimitive) {
             if (difference.isEmpty) return
             // A key Firestore cannot take in a field path: the whole map, read in this same transaction.
@@ -420,20 +493,10 @@ class QualificationsEditor(
             difference.changed.forEach { (key, text) -> set["$field.$key"] = value(text) }
             difference.gone.forEach { remove += "$field.$it" }
         }
-        difference.list?.let { list ->
-            set[LIST] = JsonArray(list.map { q ->
-                // The assignment's stored shape on every app: id, name, hasEndDate, and its times as Timestamps.
-                JsonObject(buildMap {
-                    for ((key, value) in q) when (key) {
-                        "createdAtIso", "updatedAtIso", "endDateIso" -> put(key.removeSuffix("Iso"), moment(q.text(key) ?: noAnswer()))
-                        else -> put(key, value)
-                    }
-                })
-            })
-        }
-        map(EXPIRY, difference.expiry, ::moment)
+        difference.list?.let { set[LIST] = storedList(it, moments) }
+        map(EXPIRY, difference.expiry, moments::of)
         map(CERTIFICATES, difference.certificates) { JsonPrimitive(it) }
-        update(path, RulebookWrite(JsonObject(set), remove), withMetadata = true, tokens = tokens)
+        update(path, RulebookWrite(JsonObject(set), remove), withMetadata = true, tokens = moments.tokens)
     }
 
     /** A reader's row (`parseOperativeDocument`, `parseQualificationDocument`) as `assignedQualificationWriteFields` reads one. */
@@ -459,11 +522,14 @@ class QualificationsEditor(
     private suspend fun gone(): QualificationOutcome =
         engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE")?.let { QualificationOutcome.Refused(it) } ?: QualificationOutcome.RulesUnavailable
 
-    private fun outcomeOf(result: TransactionResult<*>): QualificationOutcome = when (result) {
+    /** A write the security rules refused reads the rulebook's words for it (never the server's own text), as a sentence. */
+    private suspend fun outcomeOf(result: TransactionResult<*>): QualificationOutcome = when (result) {
         is TransactionResult.Committed -> QualificationOutcome.Saved
         TransactionResult.RulesUnavailable -> QualificationOutcome.RulesUnavailable
         TransactionResult.NotAllowed -> QualificationOutcome.Failed(null)
-        is TransactionResult.Failed -> QualificationOutcome.Failed(result.message)
+        is TransactionResult.Failed -> QualificationOutcome.Failed(
+            if (result.code != PERMISSION_DENIED) result.message else engine.textConstant(PERMISSION_MESSAGE)?.replaceFirstChar { it.uppercase() },
+        )
     }
 
     private suspend fun gateOutcome(actionId: String): QualificationOutcome? = when (val g = gate(actionId)) {
@@ -482,6 +548,10 @@ class QualificationsEditor(
         /** iOS `OperativeQualificationsEditorView.writeWaitSeconds`. */
         const val WRITE_WAIT_MS = 20_000L
         const val PHOTO_TYPE = "image/"
+        const val PERMISSION_DENIED = "permission-denied"
+
+        /** "you no longer have permission": the words of every other editor's refused write ([ClientEditor], [JobTypesEditor]). */
+        const val PERMISSION_MESSAGE = "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION"
         const val LIST = "qualifications"
         const val EXPIRY = "qualificationExpiryDates"
         const val CERTIFICATES = "qualificationCertificateURLs"

@@ -1221,10 +1221,10 @@ class OrgSettingsEditControllerTest {
     }
 
     @Test fun daysThatAreNoNumberAreRefusedAndTheDraftStays() = scope {
-        val (c, _) = controller(FakeSaves().apply { answer = SettingsSave.LeaveDaysNeeded })
+        val (c, _) = controller(FakeSaves().apply { answer = SettingsSave.Invalid("Enter a valid annual leave allowance (a positive number of days, up to 365).") })
         c.leave(c.currentLeave()!!.copy(days = "lots"))
         c.save(OrgSettingsSave.Leave)
-        assertEquals(OrgNote.LeaveDaysNeeded, c.state.value.notes[OrgSettingsSave.Leave])
+        assertEquals(OrgNote.Failed("Enter a valid annual leave allowance (a positive number of days, up to 365)."), c.state.value.notes[OrgSettingsSave.Leave])
         assertEquals("lots", c.state.value.leave!!.days)
     }
 

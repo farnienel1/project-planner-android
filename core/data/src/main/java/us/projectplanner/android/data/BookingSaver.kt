@@ -64,6 +64,7 @@ import us.projectplanner.android.rulebook.offlineReplaceReplayDecision
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.writeTimedOutMessage
 import java.util.UUID
 
@@ -935,9 +936,16 @@ class BookingSaver(
         BookingEnqueueResult.Queued -> BookingRequestResult.Pending(null)
         BookingEnqueueResult.OnlineOnly -> BookingRequestResult.NotSaved(engine.offlineOnlineOnlyMessage())
         BookingEnqueueResult.RulesUnavailable -> BookingRequestResult.NotSaved(null, rulesUnavailable = true)
-        // A Replace of a booking another queued Replace makes, a payload that did not read, or a create dropped: not kept.
-        BookingEnqueueResult.Conflict, BookingEnqueueResult.Unreadable, BookingEnqueueResult.DroppedLocal -> BookingRequestResult.NotSaved(null)
+        // Refused on the phone before anything is queued (RULEBOOK §2, 1.175.0, P60; iOS `enqueueReplaceBooking`).
+        BookingEnqueueResult.Conflict -> refusedWith("OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE")
+        BookingEnqueueResult.BeingSent -> refusedWith("OFFLINE_REPLACE_WHILE_SENDING_MESSAGE")
+        // A payload that did not read, or a create dropped: not kept.
+        BookingEnqueueResult.Unreadable, BookingEnqueueResult.DroppedLocal -> BookingRequestResult.NotSaved(null)
     }
+
+    /** Not saved, in the rulebook's words [constant]; without them, "Couldn't load the rules — try again". */
+    private suspend fun refusedWith(constant: String): BookingRequestResult =
+        engine.textConstant(constant)?.let { BookingRequestResult.NotSaved(it) } ?: BookingRequestResult.NotSaved(null, rulesUnavailable = true)
 
     companion object {
         /** RULEBOOK §2 `OFFLINE_ACTIONS` ids (names only; `offlineAvailability` decides). */

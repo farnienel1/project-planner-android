@@ -24,7 +24,7 @@ class JobTypesControllerTest {
         val answers = ArrayDeque<JobTypeSave>()
         val calls = mutableListOf<String>()
         override suspend fun blocked(): JobTypeSave? = blockedAnswer
-        override suspend fun add(session: Session, name: String): JobTypeSave { calls += "add $name"; return answers.removeFirst() }
+        override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave { calls += "add $name to $shown"; return answers.removeFirst() }
         override suspend fun remove(session: Session, name: String): JobTypeSave { calls += "remove $name"; return answers.removeFirst() }
     }
 
@@ -33,7 +33,8 @@ class JobTypesControllerTest {
         timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
-    private fun TestScope.controller(editing: FakeEditing) = JobTypesController(editing, backgroundScope, session)
+    private var shown: List<String>? = listOf("CAT A")
+    private fun TestScope.controller(editing: FakeEditing) = JobTypesController(editing, backgroundScope, session, shown = { shown })
 
     @Test fun aSavedNameClosesTheForm() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { answers += JobTypeSave.Saved }
@@ -42,12 +43,43 @@ class JobTypesControllerTest {
         assertFalse("greyed out without a name", c.ui.value.canAdd)
         c.type("Roofing")
         c.add()
-        assertEquals(listOf("add Roofing"), editing.calls)
+        assertEquals(listOf("add Roofing to [CAT A]"), editing.calls)
         assertNull(c.ui.value.adding)
         assertNull(c.ui.value.addProblem)
     }
 
-    @Test fun aNameThatIsThereSaysSoUntilItIsChanged() = runTest(UnconfinedTestDispatcher()) {
+    /** iOS `AddJobTypeView.addJobType`: "This job type already exists" stays under the box until the name is changed. */
+    @Test fun aNameThePageShowsSaysWhyUntilItIsChanged() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += JobTypeSave.Failed("This job type already exists") }
+        val c = controller(editing)
+        c.openAdd()
+        shown = listOf("CAT A", "CAT B") // the list as it is when Create is pressed, not when the form opened
+        c.type("CAT B")
+        c.add()
+        assertEquals(listOf("add CAT B to [CAT A, CAT B]"), editing.calls)
+        assertEquals("CAT B" to JobTypeProblem.Message("This job type already exists"), c.ui.value.adding to c.ui.value.addProblem)
+        assertTrue(c.ui.value.canAdd)
+        c.type("CAT C")
+        assertNull(c.ui.value.addProblem)
+    }
+
+    /** No list to check the name against: nothing is saved, and it can be tried again. */
+    @Test fun withoutTheListNothingIsAdded() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += JobTypeSave.Saved }
+        val c = controller(editing)
+        c.openAdd()
+        c.type("Roofing")
+        shown = null
+        c.add()
+        assertTrue(editing.calls.isEmpty())
+        assertEquals("Roofing" to JobTypeProblem.RulesUnavailable, c.ui.value.adding to c.ui.value.addProblem)
+        shown = listOf("CAT A")
+        c.add()
+        assertNull(c.ui.value.adding)
+    }
+
+    /** "cat a" with "CAT A" stored: the rulebook does not refuse the name, and the save has nothing to write. */
+    @Test fun aNameStoredInOtherLettersSaysSoUntilItIsChanged() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing().apply { answers += JobTypeSave.NothingToSave })
         c.openAdd()
         c.type("cat a")

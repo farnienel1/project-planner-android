@@ -122,7 +122,8 @@ class PayViewModel @Inject constructor(
     private var audits: PersonalSiteAuditData? = null
     private val claimControllers = HashMap<String, ClaimsController>()
     private val claimForms = HashMap<String, Pair<PayeClaimFormWork, ClaimFormController>>()
-    private val reviewState = MutableStateFlow(SheetReviewUi())
+    private val reviewSaves = ReviewSaves(viewModelScope, Feedback::saved)
+    private val reviewState = reviewSaves.state
 
     /** The Review Timesheet ✓ / ✕ in progress and the last refusal's words (A67). */
     val review: StateFlow<SheetReviewUi> = reviewState.asStateFlow()
@@ -195,7 +196,7 @@ class PayViewModel @Inject constructor(
         claimControllers.clear()
         claimForms.values.forEach { (_, form) -> form.close() }
         claimForms.clear()
-        reviewState.value = SheetReviewUi()
+        reviewSaves.clear()
         removalState.value = BookingRemovalUi()
         hoursState.value = null
         signState.value = SheetSignUi()
@@ -300,65 +301,56 @@ class PayViewModel @Inject constructor(
     }
 
     /**
-     * A reviewer's ✓ or ✕ on one price work or expense entry of [sheet] ([TimesheetEntryReviewer]: rulebook write fields,
-     * online only). One at a time; the page redraws from the listener once it is written. A refusal's words stay until
-     * the next decision.
+     * A reviewer's ✓ or ✕ on one price work or expense entry of [sheet] ([TimesheetEntryReviewer], or [managerSave] with the
+     * labour on the page), online only. One at a time ([ReviewSaves]); the page redraws from the listener once it is written.
+     * A refusal's words stay until the next decision.
      */
     fun decide(sheet: SheetDetail, entry: SheetEntry, decision: String) {
         sheet.manager?.let { return managerSave(it.request, SheetReviewUi.key(entry), ManagerAction.Decide(amountList(entry), entry.id, decision)) }
         val session = session ?: return
-        val who = sheet.review?.who ?: return
-        // One save at a time, whichever sheet it is on.
-        if (reviewState.value.busy != null) return
-        reviewState.value = SheetReviewUi(documentId = sheet.documentId, busy = SheetReviewUi.key(entry))
-        viewModelScope.launch {
-            val message = when (val outcome = reviewer.decide(session, sheet.documentId, who, entry.kind, entry.id, decision)) {
-                EntryReviewOutcome.Saved -> null
-                is EntryReviewOutcome.Offline -> outcome.message
-                EntryReviewOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
-                is EntryReviewOutcome.Gone -> outcome.message
-                EntryReviewOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_not_now)
-                is EntryReviewOutcome.Failed -> outcome.message
+        reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry)) {
+            val request = sheet.review?.request ?: return@save ReviewAnswer(context.getString(R.string.engine_failed))
+            when (val outcome = reviewer.decide(session, request, entry.kind, entry.id, decision)) {
+                EntryReviewOutcome.Saved -> ReviewAnswer(null, wrote = true)
+                EntryReviewOutcome.AlreadySaved -> ReviewAnswer(null)
+                is EntryReviewOutcome.Offline -> ReviewAnswer(outcome.message)
+                EntryReviewOutcome.RulesUnavailable -> ReviewAnswer(context.getString(R.string.engine_failed))
+                is EntryReviewOutcome.Gone -> ReviewAnswer(outcome.message)
+                is EntryReviewOutcome.Changed -> ReviewAnswer(outcome.message, closes = true)
+                EntryReviewOutcome.NoLongerDecidable -> ReviewAnswer(context.getString(R.string.pay_review_not_now))
+                is EntryReviewOutcome.Failed -> ReviewAnswer(outcome.message)
             }
-            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
-            Feedback.saved(succeeded = message == null)
         }
     }
 
     /**
      * A reviewer's new amount on one price work or expense entry of [sheet] ([TimesheetEntryAmountEditor]:
      * `timesheetReviewAmountEdit` then `timesheetSavePlan`, online only). One save at a time, as [decide]; the rule's
-     * refusal words stay until the next save.
+     * refusal words stay until the next save. [onDone] closes the box, as [managerSave]'s.
      */
-    fun editAmount(sheet: SheetDetail, personId: String, entry: SheetEntry, text: String, onSaved: () -> Unit = {}) {
-        sheet.manager?.let { return managerSave(it.request, SheetReviewUi.key(entry), ManagerAction.Amount(amountList(entry), entry.id, text), onSaved) }
+    fun editAmount(sheet: SheetDetail, entry: SheetEntry, text: String, onDone: () -> Unit = {}) {
+        sheet.manager?.let { return managerSave(it.request, SheetReviewUi.key(entry), ManagerAction.Amount(amountList(entry), entry.id, text), onDone) }
         val session = session ?: return
-        val who = sheet.review?.who ?: return
-        if (reviewState.value.busy != null) return
-        val start = sheet.startDayKey
-        val end = sheet.endDayKey
-        if (start == null || end == null) {
-            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = context.getString(R.string.engine_failed))
-            return
-        }
-        reviewState.value = SheetReviewUi(documentId = sheet.documentId, busy = SheetReviewUi.key(entry))
-        viewModelScope.launch {
-            val period = TimesheetEntryAmountEditor.Period(start, end)
-            val outcome = amountEditor.edit(session, sheet.documentId, personId, period, who, entry.kind, entry.id, text)
-            val message = when (outcome) {
-                AmountEditOutcome.Saved -> null
-                is AmountEditOutcome.Offline -> outcome.message
-                AmountEditOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
-                is AmountEditOutcome.Gone -> outcome.message
-                is AmountEditOutcome.Refused -> outcome.message
-                AmountEditOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_amount_not_now)
-                AmountEditOutcome.SignedCopyNeeded -> context.getString(R.string.pay_review_amount_signed_copy)
-                is AmountEditOutcome.Failed -> outcome.message
+        reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry), onDone) {
+            val request = sheet.review?.request ?: return@save ReviewAnswer(context.getString(R.string.engine_failed))
+            when (val outcome = amountEditor.edit(session, request, entry.kind, entry.id, text)) {
+                AmountEditOutcome.Saved -> ReviewAnswer(null, wrote = true)
+                AmountEditOutcome.AlreadySaved -> ReviewAnswer(null)
+                is AmountEditOutcome.Offline -> ReviewAnswer(outcome.message)
+                AmountEditOutcome.RulesUnavailable -> ReviewAnswer(context.getString(R.string.engine_failed))
+                is AmountEditOutcome.Gone -> ReviewAnswer(outcome.message)
+                is AmountEditOutcome.Refused -> ReviewAnswer(outcome.message)
+                is AmountEditOutcome.Changed -> ReviewAnswer(outcome.message, closes = true)
+                AmountEditOutcome.NoLongerDecidable -> ReviewAnswer(context.getString(R.string.pay_review_amount_not_now))
+                AmountEditOutcome.SignedCopyNeeded -> ReviewAnswer(context.getString(R.string.pay_review_amount_signed_copy))
+                is AmountEditOutcome.Failed -> ReviewAnswer(outcome.message)
             }
-            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message, entryKey = SheetReviewUi.key(entry))
-            Feedback.saved(succeeded = message == null)
-            if (message == null) onSaved()
         }
+    }
+
+    /** The reviewer opened a ⚙ box or the Sign Off page on the sheet [documentId] (again): as [signOpened]. */
+    fun reviewOpened(documentId: String) {
+        reviewState.value = reviewState.value.opened(documentId)
     }
 
     /** The person opened the sheet [documentId] to sign it (again): the last refusal's words are answered, unless they ask whether it was saved. */
@@ -368,15 +360,14 @@ class PayViewModel @Inject constructor(
 
     /**
      * A reviewer's save on the sheet of [request] ([ManagerTimesheetSaver]: signing off, ✓ on a labour line, and ✓ ✕ ⚙ on an
-     * entry or a late extra), online only, one at a time. [key] names what is saving; a refusal's words stay until the next
-     * save, and [onSaved] runs once the server has it.
+     * entry or a late extra), online only, one at a time ([ReviewSaves]). [key] names what is saving; a refusal's words stay
+     * until the next save. [onDone] closes what it was pressed in: once the server has it, or when the sheet changed since
+     * that opened ([ManagerSaveOutcome.Changed]), so the new figures are looked at first.
      */
-    fun managerSave(request: ManagerSheetRequest, key: String, action: ManagerAction, onSaved: () -> Unit = {}) {
+    fun managerSave(request: ManagerSheetRequest, key: String, action: ManagerAction, onDone: () -> Unit = {}) {
         val session = session ?: return
-        if (reviewState.value.busy != null) return
         val signing = action is ManagerAction.SignOff
-        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = key)
-        viewModelScope.launch {
+        reviewSaves.save(request.documentId, key, onDone) {
             val outcome = managerSaver.save(session, request, action)
             val message = managerWords(
                 outcome,
@@ -387,20 +378,25 @@ class PayViewModel @Inject constructor(
                 },
                 unconfirmed = if (signing) R.string.pay_manager_sign_unconfirmed else R.string.pay_manager_save_unconfirmed,
             )
-            reviewState.value = SheetReviewUi(documentId = request.documentId, message = message, entryKey = key)
-            Feedback.saved(FeedbackOutcomes.timesheetReview(action, outcome))
-            if (outcome == ManagerSaveOutcome.Saved) onSaved()
+            ReviewAnswer(
+                message,
+                wrote = outcome == ManagerSaveOutcome.Saved,
+                closes = outcome == ManagerSaveOutcome.Saved || outcome == ManagerSaveOutcome.AlreadySaved || outcome is ManagerSaveOutcome.Changed,
+                asksWhetherSaved = outcome == ManagerSaveOutcome.Unconfirmed,
+                feedback = FeedbackOutcomes.timesheetReview(action, outcome),
+            )
         }
     }
 
     /** What the reviewer is told of [outcome]; null: nothing. */
     private fun managerWords(outcome: ManagerSaveOutcome, notNow: Int, unconfirmed: Int): String? = when (outcome) {
-        ManagerSaveOutcome.Saved, ManagerSaveOutcome.Busy -> null
+        ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved, ManagerSaveOutcome.Busy -> null
         is ManagerSaveOutcome.BookingChanged -> outcome.message
         is ManagerSaveOutcome.Offline -> outcome.message
         ManagerSaveOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
         is ManagerSaveOutcome.NotLoaded -> outcome.message
         is ManagerSaveOutcome.Refused -> outcome.message
+        is ManagerSaveOutcome.Changed -> outcome.message
         is ManagerSaveOutcome.Gone -> outcome.message
         ManagerSaveOutcome.NotNow -> context.getString(notNow)
         ManagerSaveOutcome.DecisionsPending -> context.getString(R.string.pay_review_pending_lines)
@@ -411,7 +407,7 @@ class PayViewModel @Inject constructor(
     /** ✕ on a labour line: the rulebook's question before the booking changes ([ManagerBookingEditor.ask]), or why it cannot. */
     fun askRemoval(request: ManagerSheetRequest, line: ManagerLabourLine) {
         val session = session ?: return
-        if (reviewState.value.busy != null) return
+        if (reviewSaves.busy(request.documentId)) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(line))
         viewModelScope.launch {
             val asked = bookingEditor.ask(session, request, line)
@@ -430,7 +426,7 @@ class PayViewModel @Inject constructor(
         val open = removalState.value
         val request = open.request ?: return
         val removal = open.removal ?: return
-        if (reviewState.value.busy != null) return
+        if (reviewSaves.busy(request.documentId)) return
         removalState.value = BookingRemovalUi()
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(removal.lineId))
         viewModelScope.launch {
@@ -444,7 +440,7 @@ class PayViewModel @Inject constructor(
     /** Cancel changes, agreed to ([ReviewerChangesUndo]); [onDone] runs once everything is back as it was. */
     fun cancelChanges(request: ManagerSheetRequest, onDone: () -> Unit = {}) {
         val session = session ?: return
-        if (reviewState.value.busy != null) return
+        if (reviewSaves.busy(request.documentId)) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = CANCEL_KEY)
         viewModelScope.launch {
             val outcome = changesUndo.cancel(session, request)
@@ -466,7 +462,7 @@ class PayViewModel @Inject constructor(
 
     private fun revise(request: ManagerSheetRequest, onOpen: (String) -> Unit, act: suspend (Session) -> RevisionOutcome) {
         val session = session ?: return
-        if (reviewState.value.busy != null) return
+        if (reviewSaves.busy(request.documentId)) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = REVISION_KEY)
         viewModelScope.launch {
             val outcome = act(session)
@@ -495,7 +491,7 @@ class PayViewModel @Inject constructor(
     fun editHours(request: ManagerSheetRequest, line: ManagerLabourLine) {
         val session = session ?: return
         val engine = engine ?: return
-        if (reviewState.value.busy != null || hoursState.value != null) return
+        if (reviewSaves.busy(request.documentId) || hoursState.value != null) return
         val key = lineKey(line)
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = key)
         viewModelScope.launch {
@@ -659,6 +655,10 @@ class PayViewModel @Inject constructor(
         }
     }
 
+    /** The timesheet page: the sheet [documentId] of [personId] ([PayData.sheet]). */
+    fun sheet(documentId: String, personId: String, start: String?, end: String?): StateFlow<PageState<SheetDetail>> =
+        state("sheet|$documentId|$personId|$start|$end") { it.sheet(documentId, personId, start, end) }.also { reviewSaves.page(documentId, it) }
+
     /** The live state of one page, made once per [key] (a page and its arguments). */
     @Suppress("UNCHECKED_CAST")
     fun <T> state(key: String, make: (PayData) -> Flow<PayLoad<T>>): StateFlow<PageState<T>> =
@@ -699,9 +699,14 @@ data class SheetReviewUi(
     val message: String? = null,
     /** The entry the last ⚙ save was for ([key]): its refusal shows in that entry's open box. */
     val entryKey: String? = null,
+    /** [message] says the last save may or may not have been made: it stays until the next one. */
+    val asksWhetherSaved: Boolean = false,
 ) {
     /** This state on the page of [sheetId]: empty when it belongs to another sheet. */
     fun forSheet(sheetId: String): SheetReviewUi = if (documentId == sheetId) this else SheetReviewUi()
+
+    /** A ⚙ box or the Sign Off page of the sheet [sheetId] is opened (again): the last refusal is answered, as [SheetSignUi.opened]. */
+    fun opened(sheetId: String): SheetReviewUi = if (documentId == sheetId && busy == null && !asksWhetherSaved) SheetReviewUi() else this
 
     companion object {
         fun key(entry: SheetEntry): String = "${entry.kind}:${entry.id}"
