@@ -976,6 +976,7 @@ class DeadlineEditControllerTest {
         assertNull(once.form.value)
         assertEquals(1, uploads.sent.size)
         assertEquals(DeadlineFile("Riser plan.pdf", "https://files.test/plan"), editing.drafts.last().file)
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
     @Test fun aNewDeadlineComesBackWithItsIdAndWithoutAFileGoneFromThePhone() = runTest {
