@@ -244,6 +244,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             SheetContent(
                 state,
                 onBack = nav::back,
+                someoneElses = person != session.uid,
                 refresh = PageRefresh(asking) { refresher.refresh() },
                 sign = SheetSignActions(
                     ui = signing.forSheet(doc),
@@ -797,7 +798,8 @@ internal fun UserTimesheetsContent(
     val exportedUi = rememberExportedListUi()
     TimesheetRebuildQuestion(export)
     PPPage(
-        title = stringResource(if (ready?.seesEvery == false) R.string.pay_operative_timesheets else R.string.pay_user_timesheets),
+        // iOS `.navigationTitle("User Timesheets")` for a line manager too, whose tile says "Operative Timesheets" (InvoicingView.swift:5319, 500).
+        title = stringResource(R.string.pay_user_timesheets),
         tag = "pay.users",
         onBack = onBack,
         header = {
@@ -914,7 +916,9 @@ internal fun OpensVersion(page: Page, version: VersionToOpen?, onOpened: () -> U
  * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review
  * Timesheet: with the pay run's labour read ([SheetDetail.manager]) all of it through [manager] ([managerReviewItems]),
  * else ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off section
- * ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]).
+ * ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]). [someoneElses]
+ * sheet is called Review Timesheet from the start, before it is read (iOS `OperativeTimesheetReviewView`); the viewer's own
+ * under an older login id ([SheetDetail.signElsewhere]) is not, once that is known.
  */
 @Composable
 internal fun SheetContent(
@@ -922,6 +926,7 @@ internal fun SheetContent(
     manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(),
     document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
+    someoneElses: Boolean = false,
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
     var viewing by rememberFileViewerRequest()
@@ -935,7 +940,7 @@ internal fun SheetContent(
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     PPPage(
         systemBar = true,
-        title = stringResource(if (ready?.review != null) R.string.pay_review_title else R.string.pay_timesheet_title),
+        title = stringResource(if (ready?.review != null || someoneElses && ready?.signElsewhere != true) R.string.pay_review_title else R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
         subtitle = ready?.personName,
