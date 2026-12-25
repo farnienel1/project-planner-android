@@ -111,8 +111,8 @@ class FirebaseAccountDeletionBackend(
  *
  * The App Check token goes with it in `X-Firebase-AppCheck` when one comes, as the app's emails send it
  * ([MaterialRequestEmailPayload.APP_CHECK_HEADER]). The route does not ask for one today, and answers the same without it
- * (P149; the iPhone does not send it here yet). [open] is the phone's own HTTP client, a fake in the tests, which also wait
- * less than [appCheckWaitMs] for a token that never comes.
+ * (P149; the iPhone does not send it here yet). [open] is the phone's own HTTP client, a fake in the tests.
+ * [appCheckWaitMs] is how long a token is waited for; the tests set it shorter.
  */
 internal class WebAccountDeletionRoute(
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
