@@ -264,13 +264,18 @@ class MaterialLineEditorController(
     private fun open(opened: MaterialLineOpened?, form: MaterialLineForm) {
         sheet++
         _editor.value = MaterialLineEditorUi(opened, form, units = emptyList(), busy = true)
+        val mine = sheet
         watching?.cancel()
         watching = scope.launch {
             val units = materialUnitOptions(engine)
+            // Another sheet was opened meanwhile: a late answer never puts this line's id under what is typed in that one.
+            if (sheet != mine) return@launch
             // The fields can be typed in while the units are read: what was typed is kept, never the form as opened.
             _editor.update { ui ->
                 val typed = ui?.form ?: return@update null
-                val shown = if (opened == null && units != null) fit(typed, units) else typed
+                // A stored line keeps its unit and measure as stored, but one picked meanwhile is fitted as [pick] fits it.
+                val stored = opened != null && typed.orderUnit == opened.input.orderUnit && typed.contentMeasure == opened.input.contentMeasure
+                val shown = if (units != null && !stored) fit(typed, units) else typed
                 MaterialLineEditorUi(opened, match(shown, opened), units = units)
             }
             rank()
@@ -350,7 +355,7 @@ class MaterialLineEditorController(
             contentAmount = suggestion.contentAmount,
             contentMeasure = suggestion.contentMeasure,
         )
-        // While the units are still being read there is nothing to fit to: [open] fits a new line once they are.
+        // While the units are still being read there is nothing to fit to: [open] fits it once they are.
         ui.copy(form = ui.units?.takeIf { it.isNotEmpty() }?.let { fit(form, it) } ?: form)
     }.also { suggestCategories() }
 

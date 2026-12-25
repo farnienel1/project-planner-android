@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -410,8 +411,9 @@ private fun CoverageRow(
 
 /**
  * iOS `WarningCoverageTimeField`: an `HH:MM` field, 72 wide with the time in its middle, so two of them stand beside "Hours to
- * cover"; [label] ("From", "To") is TalkBack's only. What is typed goes to the draft once it is a time, so Save has it
- * whatever has the keyboard; leaving the field, or Done, writes it as "08:00", or puts the last time back when it is not one.
+ * cover"; [label] ("From", "To") is TalkBack's only, said with the time. What is typed goes to the draft once it is a time, so
+ * Save has it whatever has the keyboard; leaving the field, or Done, writes it as "08:00", or puts the last time back when it
+ * is not one.
  */
 @Composable
 private fun TimeField(label: String, value: String, tag: String, enabled: Boolean, onChange: (String) -> Unit) {
@@ -438,7 +440,7 @@ private fun TimeField(label: String, value: String, tag: String, enabled: Boolea
         modifier = Modifier.width(width).onFocusChanged {
             if (focused && !it.isFocused) typed = null
             focused = it.isFocused
-        }.semantics { contentDescription = label }.testTag(tag),
+        }.spokenField(label, shown).testTag(tag),
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.Page).padding(horizontal = 4.dp, vertical = 8.dp),
