@@ -96,6 +96,7 @@ import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.Routes
@@ -391,7 +392,8 @@ internal fun OrgWarningsHeading(tag: String) =
 private fun OrgHero(s: OrganisationSettings) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(17.dp)
-        val initials = s.company.abbreviation ?: s.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+        // The saved abbreviation (iOS `documentAbbreviation`); with none, the rulebook's `nameInitials` of the company's name.
+        val initials = s.company.abbreviation ?: nameInitials(s.name)
         // iOS `orgLogoBadge`: the whole logo, 6 in from the edges, on white.
         RemotePhoto(
             s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp,
@@ -405,7 +407,8 @@ private fun OrgHero(s: OrganisationSettings) {
                     initials, style = style, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1,
                     // iOS stops at 0.7, where three wide letters are cut at the largest text; here they shrink until they are whole.
                     autoSize = IosLineLimitShrink(style.fontSize, minScale = 0.5f),
-                    modifier = Modifier.testTag("organisationSettingsHub.initials").semantics { contentDescription = spoken },
+                    // Until the rulebook has answered there are no letters, and nothing to read out.
+                    modifier = Modifier.testTag("organisationSettingsHub.initials").then(if (initials.isEmpty()) Modifier else Modifier.semantics { contentDescription = spoken }),
                 )
             }
         }
@@ -545,8 +548,9 @@ internal fun OrgSettingsPageContent(
                     }
                 }
                 OrgSection.Currency -> {
-                    item { GroupTitle(stringResource(R.string.org_currency_section)) }
+                    item { GroupTitle(stringResource(R.string.org_currency_organisation)) }
                     item { SettingsCard { ValueRow("${s.currency.symbol} ${s.currency.code} — ${s.currency.title}", "", "$tag.option") } }
+                    item { SettingsFooter(stringResource(R.string.org_currency_footer), "$tag.footer") }
                     item { GroupTitle(stringResource(R.string.org_currency_preview)) }
                     item {
                         SettingsCard {

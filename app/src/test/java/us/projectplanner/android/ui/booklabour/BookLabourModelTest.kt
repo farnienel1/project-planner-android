@@ -1163,6 +1163,17 @@ class BookLabourModelTest {
         assertTrue(ui.managedJobs.isEmpty())
     }
 
+    /** iOS `ManagerSelfBookingJobListView`: the client's name under a job, not its place; none for a job with no client. */
+    @Test
+    fun bookYourselfsJobListNamesTheClient() = runTest(UnconfinedTestDispatcher()) {
+        val withClient = obj("id" to "job-2", "jobNumber" to "C2", "siteName" to "Two", "client" to obj("name" to "Acme Homes"))
+        val h = backgroundScope.selfHarness(Source(selfSnapshot().copy(projects = listOf(job, withClient))), noClash())
+        h.model.ready()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        assertEquals(listOf(null to null, null to "Acme Homes"), h.model.ready().jobs.map { it.locality to it.client })
+    }
+
     @Test
     fun bookYourselfOnOneOfMyJobsSavesAManagerScheduleBookingForTheViewer() = runTest(UnconfinedTestDispatcher()) {
         val source = Source(selfSnapshot())

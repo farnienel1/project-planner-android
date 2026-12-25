@@ -426,6 +426,24 @@ class BookLabourContentTest {
         on("bookYourself.noMyJobs").assertTextEquals("No projects or small works assigned to you.")
     }
 
+    /** iOS `BookingTarget.subtitle`: "Custom location" under the company's own places only, never in Book labour. */
+    @Test fun aPlaceOfTheCompanysOwnSaysCustomLocation() {
+        val places = listOf(BookLabourLocation("office", "Office", "office", null), BookLabourLocation("custom:Yard", "Yard", "custom", "Yard"))
+        var ui by mutableStateOf(selfReady().copy(locations = places))
+        rule.setContent { BookLabourContent(ui, BookLabourActions(), selfBooking = ui.selfBooking) }
+        on("bookLabourFlow.row.0.pickOtherLocation").assertTextEquals("Office")
+        on("bookLabourFlow.row.1.pickOtherLocation").assertTextEquals("Yard", "Custom location")
+        ui = ready(step = BookLabourStep.Other).copy(locations = places)
+        on("bookLabourFlow.row.1.pickOtherLocation").assertTextEquals("Yard")
+    }
+
+    /** iOS `ManagerSelfBookingJobListView`: the client under the job, where Book labour has the place. */
+    @Test fun bookYourselfsJobListNamesTheClient() {
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", locality = null, client = "Acme Homes")
+        rule.setContent { BookLabourContent(ready(step = BookLabourStep.Jobs(false), jobs = listOf(job), jobsTotal = 1).copy(selfBooking = true), BookLabourActions(), selfBooking = true) }
+        on("bookLabourFlow.job.job-1").assertTextEquals("C1", "One Riverside Walk", "Acme Homes")
+    }
+
     @Test fun bookYourselfUnderEachCondition() {
         rule.showUnderEachCondition(content = { BookLabourContent(selfReady(), BookLabourActions(), selfBooking = true) }) { condition ->
             on("bookYourself.myJob.job-1").assertUsable()

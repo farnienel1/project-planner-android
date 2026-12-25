@@ -104,6 +104,7 @@ import us.projectplanner.android.ui.site.SiteMapScreen
 import us.projectplanner.android.ui.site.VariationDetailScreen
 import us.projectplanner.android.ui.site.VariationTrackerScreen
 import us.projectplanner.android.ui.site.VariationsListScreen
+import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.warnings.WarningsScreen
 import us.projectplanner.android.ui.compliance.InsuranceAccreditationsScreen
 import us.projectplanner.android.ui.jobview.JobVisibilityScreen
@@ -299,6 +300,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
             onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) },
             onAddBooking = { days -> nav.open(Routes.BOOK_YOURSELF, "dayKey" to days.first(), "days" to days.joinToString(",")) },
+            onOpenLeave = { nav.showTab(MainTab.AnnualLeave.name) },
         )
         Routes.JOB_SCHEDULING -> {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).

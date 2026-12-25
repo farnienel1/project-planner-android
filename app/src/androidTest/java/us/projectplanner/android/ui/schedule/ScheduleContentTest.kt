@@ -153,6 +153,27 @@ class ScheduleContentTest {
         rule.onNodeWithText("Annual Leave - Full day").assertIsDisplayed()
     }
 
+    /** iOS `.fixedSize(vertical: true)`: a long place is shown whole, not cut to one line. */
+    @Test fun aLongPlaceIsShownWholeOnItsRow() {
+        val ui = ready(operative = false)
+        val long = "C-2026-000123-EXT Riverside Walk Apartments, Block C, second floor and the plant room"
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ui.copy(days = ui.days.map { d -> d.copy(attendance = d.attendance.map { it.copy(title = long) }) }), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { _ ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
+            rule.textOf("schedule.booking.m1.title").assertTextNotCut()
+        }
+    }
+
+    /** iOS posts `openHoliday`: the manager view's leave row opens Annual leave. */
+    @Test fun theManagerViewsLeaveRowOpensAnnualLeave() {
+        var opened = 0
+        rule.setContent { MyScheduleContent(ready(operative = false, selected = "2026-12-11"), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onOpenLeave = { opened++ }) }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11.open"))
+        rule.onNodeWithTag("schedule.leave.2026-12-11.open").performClick()
+        assertEquals(1, opened)
+    }
+
     @Test fun nobodyElseSeesALockedTile() {
         show(MyScheduleUi.Locked)
         rule.onNodeWithTag("schedule.locked").assertIsDisplayed()

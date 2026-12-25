@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
@@ -37,7 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
@@ -204,6 +205,15 @@ internal fun OrgSettingsEditContent(
     // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
     var picking by rememberSaveable { mutableStateOf(false) }
     var askItem by rememberSaveable { mutableStateOf(false) }
+    // iOS closes Currency and Company details once they are saved (`dismiss()`; Company details after 0.6 s of "Saved.").
+    // Only a Save pressed on this visit closes the page: a note left by an earlier one does not.
+    var closeWhenSaved by remember { mutableStateOf(false) }
+    val savedNow = edit.saving == null && edit.notes[page] == OrgNote.Saved && !dirty
+    LaunchedEffect(closeWhenSaved, savedNow) {
+        if (!closeWhenSaved || !savedNow) return@LaunchedEffect
+        if (section == OrgSection.Company) delay(COMPANY_SAVED_MILLIS)
+        onBack()
+    }
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         if (section == OrgSection.Warnings && picking) {
             BackHandler { picking = false }
@@ -225,7 +235,10 @@ internal fun OrgSettingsEditContent(
                     // Working hours: off while the rulebook refuses the draft (iOS `isFormValid`); its sentence is on the page.
                     dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
                     saving = edit.saving == page && !waiting,
-                    onSave = { if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page) },
+                    onSave = {
+                        closeWhenSaved = section == OrgSection.Company || section == OrgSection.Currency
+                        if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page)
+                    },
                     tag = "$tag.save",
                     blockedMessage = blocked,
                 )
@@ -378,6 +391,9 @@ private fun AbbreviationLimit(times: Int) {
 
 private const val ABBREVIATION_LIMIT_MILLIS = 1_400L
 
+/** iOS `CompanyDetailsEditView.save`: how long "Saved." is read before the page closes. */
+private const val COMPANY_SAVED_MILLIS = 600L
+
 private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String, logoUrl: String?) {
     val d = edit.company ?: base.company
     val enabled = edit.saving == null
@@ -389,7 +405,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
     item { GroupTitle(stringResource(R.string.company_details_abbreviation_title)) }
     item {
         // iOS `handleAbbreviationTyping`: the rulebook's `normalizeDocumentAbbreviation` while typing.
-        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.companyAbbreviation(it) } }
+        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled, capitals = true) { actions.companyAbbreviation(it) } }
     }
     item { SettingsFooter(stringResource(R.string.company_details_abbreviation_footer)) }
     item { GroupTitle(stringResource(R.string.company_details_office_title)) }
@@ -397,13 +413,17 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
         SettingsCard {
             SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
             CardDivider()
-            ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, onPick = actions.companyCountry)
+            ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, valueColor = MenuBlue, onPick = actions.companyCountry)
             CardDivider()
             val regions = choices?.regions
             if (regions != null && regions.isEmpty()) {
-                ValueRow(stringResource(R.string.org_company_region), stringResource(R.string.org_edit_no_regions), "$tag.region")
+                // iOS: this sentence alone, with no row to pick from.
+                Text(
+                    stringResource(R.string.org_edit_no_regions), style = SettingsText.Footnote, color = PPInk.Ink2,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.region"),
+                )
             } else {
-                ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled) { actions.company(d.copy(regionId = it)) }
+                ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled, valueColor = MenuBlue) { actions.company(d.copy(regionId = it)) }
             }
             choices?.regionPrompt?.let { SettingsFooter(it, "$tag.regionPrompt", if (choices.regionBlocksSave) PPInk.RedText else PPInk.Ink2) }
             if (d.hasOfficeAddress) {
@@ -413,7 +433,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 EditField(stringResource(R.string.org_edit_city), d.city, "$tag.city", enabled) { actions.company(d.copy(city = it)) }
                 EditField(stringResource(R.string.org_edit_county), d.county, "$tag.county", enabled) { actions.company(d.copy(county = it)) }
                 // iOS `UKPostcodeText.inputValue` while typing: the rulebook's `postcodeInputValue`.
-                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled) { actions.companyPostcode(it) }
+                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled, capitals = true) { actions.companyPostcode(it) }
             }
         }
     }
@@ -427,22 +447,17 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
 private fun LazyListScope.currencyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
     val chosen = edit.currency ?: base.currencyCode
     val options = edit.currencies ?: return
-    item { GroupTitle(stringResource(R.string.org_currency_section)) }
+    item { GroupTitle(stringResource(R.string.org_currency_organisation)) }
     item {
+        // iOS: one menu, "£ GBP — Pound sterling", with no name beside it (it is read out).
         SettingsCard {
-            options.forEachIndexed { index, option ->
-                if (index > 0) CardDivider()
-                Row(
-                    Modifier.fillMaxWidth().clickable(enabled = edit.saving == null) { actions.currency(option.code) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.option.${option.code}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("${option.symbol} ${option.code} — ${option.title}", style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                    if (option.code == chosen) Icon(Icons.Rounded.Check, contentDescription = null, tint = PPInk.Green)
-                }
-            }
+            ChoiceRow(
+                stringResource(R.string.org_currency_section), options.map { OrgChoice(it.code, "${it.symbol} ${it.code} — ${it.title}") }, chosen, "$tag.option",
+                enabled = edit.saving == null, valueColor = MenuBlue, titleShown = false, onPick = actions.currency,
+            )
         }
     }
+    item { SettingsFooter(stringResource(R.string.org_currency_footer), "$tag.footer") }
     options.firstOrNull { it.code == chosen }?.let { c ->
         item { GroupTitle(stringResource(R.string.org_currency_preview)) }
         item {
@@ -767,6 +782,8 @@ private fun EditField(
     singleLine: Boolean = true,
     padded: Boolean = true,
     minLines: Int = 1,
+    /** iOS `.textInputAutocapitalization(.characters)` with no autocorrection; else a sentence's capitals, as its fields have. */
+    capitals: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -776,7 +793,11 @@ private fun EditField(
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = keyboard,
+            capitalization = if (capitals) KeyboardCapitalization.Characters else KeyboardCapitalization.Sentences,
+            autoCorrectEnabled = if (capitals) false else null,
+        ),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = (if (padded) Modifier.padding(horizontal = 16.dp, vertical = 6.dp) else Modifier).fillMaxWidth().testTag(tag),
@@ -817,21 +838,25 @@ private fun ChoiceRow(
     chosenTitle: String? = null,
     /** iOS `dayMenuRow` and its like: the value in this colour, semibold, with the up and down arrows of a menu. */
     valueColor: Color? = null,
+    /** False: only the value is drawn, and [title] is read out before it (iOS's `Picker(title)` as a menu on its own). */
+    titleShown: Boolean = true,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val value = choices.firstOrNull { it.id == selected }?.title ?: chosenTitle ?: stringResource(R.string.org_edit_choose)
-    // A long title and its value do not fit beside each other in large text: a menu row puts the value under it.
-    val stacked = valueColor != null && LocalDensity.current.fontScale > 1.3f
+    // A long title and its value do not fit beside each other in large text, nor a long value at any size: a menu row puts
+    // the value under it.
+    val stacked = !titleShown || (valueColor != null && (LocalDensity.current.fontScale > 1.3f || value.length > LONG_MENU_VALUE))
     Box {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled && choices.isNotEmpty()) { open = true }
+                .then(if (titleShown) Modifier else Modifier.semantics { contentDescription = "$title, $value" })
                 .padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A menu's value is a word or two and stays whole: on a small phone the title wraps beside it.
             Column(if (valueColor != null) Modifier.weight(1f) else Modifier) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                if (titleShown) Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                 if (stacked) MenuValue(value, valueColor, enabled)
             }
             if (!stacked) {
@@ -848,12 +873,15 @@ private fun ChoiceRow(
     }
 }
 
+/** More letters than this in a menu's value ("England and Wales" is 17) go under its title. */
+private const val LONG_MENU_VALUE = 20
+
 /** What a menu row has chosen, with the menu's up and down arrows: [color], or grey while it cannot be opened. */
 @Composable
 private fun MenuValue(value: String, color: Color?, enabled: Boolean) {
     val shown = if (enabled && color != null) color else PPInk.Ink2
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown, modifier = Modifier.weight(1f, fill = false))
         Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = shown, modifier = Modifier.padding(start = 6.dp).size(18.dp))
     }
 }

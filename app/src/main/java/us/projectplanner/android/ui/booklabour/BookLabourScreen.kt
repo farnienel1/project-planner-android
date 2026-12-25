@@ -762,6 +762,10 @@ private fun LocationList(r: BookLabourUi.Ready, actions: BookLabourActions) {
                 leading = { IconTile(icon, tint, background, size = 32.dp) },
             ) {
                 Text(location.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                // iOS says so under the company's own places in Book yourself in only.
+                if (r.selfBooking && location.locationType == "custom") {
+                    Text(stringResource(R.string.book_yourself_custom_location), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
+                }
             }
         }
     }
@@ -839,7 +843,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
                         )
                         Text(job.siteName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                     }
-                    job.locality?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
+                    (job.client ?: job.locality)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
                 }
             }
         }
