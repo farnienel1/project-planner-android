@@ -132,6 +132,9 @@
     <string name="edit_user_paye_rate_message">This user is currently set as PAYE. If you add a day rate, then their rate will appear on the weekly report, as well as their timesheet.</string>
     <!-- Android's own words: the iPhone shows "no rate" when private pay could not be read (known issue #150). -->
     <string name="edit_user_pay_not_loaded">Their employment type and rate could not be loaded, so they can\'t be changed yet. Check your connection and tap Retry.</string>
+    <!-- Android's own words: Android closed the app behind the photo's camera or library; pay and tax numbers are never kept with the page (known issue #810). -->
+    <string name="edit_user_not_kept_title">Enter these again</string>
+    <string name="edit_user_not_kept_message">The app closed while you were editing this person. These are private, so what you entered for them was not kept: %1$s. Any other changes are still here.</string>
     <string name="edit_user_pay_already_saved_title">Already saved</string>
     <string name="edit_user_pay_already_saved_message">Someone else has just saved the same change for this person, so there is nothing left to save.</string>
 </resources>

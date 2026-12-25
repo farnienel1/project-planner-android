@@ -157,7 +157,7 @@ class PersonalAuditFormController(
                 photos = photos.mapNotNull { photo -> photo.file.source()?.let { PersonalAuditPhoto(photo.id, it, photo.title, photo.location, photo.comments, photo.takenAtMs) } },
             )
         }
-        val gone = before?.run { gone + photos.size - draft!!.photos.size } ?: 0
+        val gone = if (before == null || draft == null) 0 else before.gone + before.photos.size - draft.photos.size
         _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft(), photosGone = gone)
         load()
     }

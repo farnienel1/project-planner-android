@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PayAmount
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.profile.SensitiveDraft
 
 /**
  * The name, employment type and day rate on Edit user (parity A56) with the rulebook's canned answers: what shows, what
@@ -387,6 +388,38 @@ class EditUserPayTest {
         assertNull(editing.saves.last().pay)
         assertNull(editing.saves.last().name)
         assertTrue(editing.saves.last().retryRow)
+    }
+
+    /** Known issue #810: Android closed the app behind the photo's camera. Pay and tax numbers never go to the phone's disk. */
+    @Test fun unsavedChangesComeBackWithoutPayAndTaxNumbersAndItSaysSo() = runTest {
+        val first = start()
+        assertNull("nothing changed", first.controller.filled())
+        act(first) {
+            setFirstName("Ollie"); setMobile("07700 900200"); setToggle("materials", true); setActive(false); setLeaveDays("25"); setStartDate(null)
+            setLineManagers(listOf("m2"), none = false); setVat(SensitiveDraft(typed = "GB999")); setUtr(SensitiveDraft(removed = true)); setRate("251.75"); setEmploymentType("paye")
+        }
+        val kept = first.controller.filled()!!
+        for (private in listOf("GB999", "251.75", "paye")) assertFalse("$private in $kept", private in kept)
+
+        val again = start()
+        act(again) { reopen(kept) }
+        val asked = PayQuestion.NotKept(vat = true, utr = false, employmentType = true, rate = true)
+        assertEquals(asked, again.ui.question)
+        val back = first.ui.draft.copy(vat = SensitiveDraft(), rateText = null, employmentType = null, payeRateTold = false)
+        assertEquals("everything else is as it was", back, again.ui.draft)
+        assertEquals("the pay as stored", "200.00" to "self_employed", again.ui.pay!!.run { rateText to employmentType })
+        // Closed again before the message was read: it is said again.
+        val third = start()
+        act(third) { reopen(again.controller.filled()!!) }
+        assertEquals(asked, third.ui.question)
+
+        // Changed since (the phone was only turned): it stays.
+        act(again) { closeQuestion(); setFirstName("Oliver"); reopen(kept) }
+        assertEquals("Oliver", again.ui.draft.firstName)
+        assertNull(again.ui.question)
+        act(again) { save() }
+        assertNull("no pay is sent", again.editing.saves.single().pay)
+        assertNull("saved: nothing to keep", again.controller.filled())
     }
 
     @Test fun onlyARateCanBeTyped() {

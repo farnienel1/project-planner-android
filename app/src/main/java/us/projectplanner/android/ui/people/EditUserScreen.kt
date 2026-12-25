@@ -96,6 +96,7 @@ import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.profile.ProfilePhotoCropping
@@ -135,6 +136,8 @@ fun EditUserScreen(
     val remaining by viewModel.remaining.collectAsStateWithLifecycle()
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val photo by viewModel.photoChange.ui.collectAsStateWithLifecycle()
+    // The photo's camera and library are apps of their own: Android may close this one behind them (known issue #810).
+    KeepFilledForm(now = viewModel::filled, reopen = viewModel::reopen)
     val source = rememberProfilePhotoSource(viewModel.photoChange)
     EditUserContent(
         ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, remaining, account, viewModel.accountActions, onLeaveReport,

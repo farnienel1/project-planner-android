@@ -233,6 +233,18 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
             text = { Text(stringResource(R.string.edit_user_pay_already_saved_message), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.payAlreadySaved")) },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payAlreadySaved.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
+        is PayQuestion.NotKept -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.edit_user_not_kept_title)) },
+            text = {
+                val what = listOfNotNull(
+                    stringResource(R.string.profile_vat).takeIf { question.vat }, stringResource(R.string.profile_utr).takeIf { question.utr },
+                    stringResource(R.string.edit_user_employment_type).takeIf { question.employmentType }, stringResource(R.string.person_day_rate).takeIf { question.rate },
+                )
+                Text(stringResource(R.string.edit_user_not_kept_message, what.joinToString(", ")), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.notKept"))
+            },
+            confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.notKept.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
+        )
         is PayQuestion.ConfirmEmployment -> AlertDialog(
             onDismissRequest = actions::closeQuestion,
             title = { Text(stringResource(R.string.edit_user_employment_confirm_title)) },

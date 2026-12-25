@@ -79,6 +79,17 @@ class EditUserViewModel @Inject constructor(
 
     val actions: EditUserController? get() = controller.value
 
+    /** What the page kept when Android closed the app, until [open] has made the controller. */
+    private var kept: String? = null
+
+    /** [EditUserController.filled], for `KeepFilledForm`. */
+    fun filled(): String? = controller.value.let { if (it == null) kept else it.filled() }
+
+    fun reopen(filled: String) {
+        val open = controller.value
+        if (open == null) kept = filled else open.reopen(filled)
+    }
+
     private val accountController = MutableStateFlow<AccountActionsController?>(null)
 
     /** Password reset, app access and the leave report ([AccountActionsController]). */
@@ -109,6 +120,8 @@ class EditUserViewModel @Inject constructor(
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
         controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
+            .also { made -> kept?.let(made::reopen) }
+        kept = null
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
         )
