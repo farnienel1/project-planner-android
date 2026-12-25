@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,6 +35,13 @@ object TimesheetExportFiles {
     fun write(cache: File, fileName: String, bytes: ByteArray): File {
         val dir = shared(cache).apply { mkdirs() }
         return File(dir, File(fileName).name).apply { writeBytes(bytes) }
+    }
+
+    /** [write], or null when the phone could not keep the file (no space left). */
+    fun writeOrNull(cache: File, fileName: String, bytes: ByteArray): File? = try {
+        write(cache, fileName, bytes)
+    } catch (_: IOException) {
+        null
     }
 
     /** Removes what is older than ten minutes: a share sheet or an upload may still be reading a newer one. */

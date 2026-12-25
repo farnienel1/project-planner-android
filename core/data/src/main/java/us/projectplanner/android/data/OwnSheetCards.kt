@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.ownTimesheetCorrectionOption
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.paymentRunScheduleRows
+import us.projectplanner.android.rulebook.payrollLineReviews
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.signedTimesheetChangeDetails
 import us.projectplanner.android.rulebook.text
@@ -266,13 +267,15 @@ internal class OwnSheetCardBuilder(
     /**
      * iOS `TimesheetManagerAdjustmentSummaryCard`, once the line manager signed. [sheet]'s entries are `parseTimesheetEntries`' own.
      * No card when they declined or edited a day: the list would leave it out, and how to say a day is with the owner (#401). Their
-     * lines show the old and the new amount all the same.
+     * lines show the old and the new amount all the same. Only a decision that still counts for its line (`payrollLineReview`, as the
+     * lines ask it): one made before the booking changed hides nothing, as on the iPhone (`currentPayrollAdjustments`).
      */
     private suspend fun adjustments(input: OwnCardsInput, sheet: JsonObject): Answered<OwnSheetAdjustments>? {
         val rows = engine.timesheetEntryAdjustmentRows(sheet, input.currency) ?: return null
         if (rows.isEmpty()) return Answered(null)
-        val days = (sheet["payrollLineReviews"] as? JsonObject).orEmpty().values.map { (it as? JsonObject)?.text("decision") }
-        if (days.any { it == TimesheetEntryDecisions.DECLINED || it == "edited" }) return Answered(null)
+        val stored = input.data["payrollLineReviews"] as? JsonObject
+        val days: List<JsonElement> = if (stored.isNullOrEmpty()) emptyList() else engine.payrollLineReviews(stored, input.labour.payrollLines) ?: return null
+        if (days.any { day -> (day as? JsonObject)?.text("decision").let { it == TimesheetEntryDecisions.DECLINED || it == "edited" } }) return Answered(null)
         val fields = engine.parseTimesheetStatusFields(input.data) ?: return null
         if (!(engine.isTimesheetManagerSigned(fields) ?: return null)) return Answered(null)
         return Answered(OwnSheetAdjustments(

@@ -56,6 +56,7 @@ import us.projectplanner.android.data.OwnDocumentOutcome
 import us.projectplanner.android.data.OwnDocumentRequest
 import us.projectplanner.android.data.OwnTimesheetDocuments
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PPCard
@@ -130,13 +131,16 @@ class OwnDocumentViewModel @Inject constructor(
         state.value = OwnDocumentUi(sheet, busy = true)
         viewModelScope.launch {
             state.value = when (val made = documents.make(session, request, includeTaxIds, acceptBlankUtr)) {
-                is OwnDocumentOutcome.Ready -> OwnDocumentUi(sheet, made = withContext(Dispatchers.IO) { TimesheetExportFiles.write(context.cacheDir, made.fileName, made.bytes) })
+                is OwnDocumentOutcome.Ready -> withContext(Dispatchers.IO) { TimesheetExportFiles.writeOrNull(context.cacheDir, made.fileName, made.bytes) }
+                    ?.let { OwnDocumentUi(sheet, made = it) } ?: notMade(sheet)
                 OwnDocumentOutcome.BlankUtr -> OwnDocumentUi(sheet, blankUtr = true)
                 OwnDocumentOutcome.RulesUnavailable -> OwnDocumentUi(sheet, message = context.getString(R.string.engine_failed))
-                OwnDocumentOutcome.Failed -> OwnDocumentUi(sheet, message = context.getString(R.string.own_document_failed))
+                OwnDocumentOutcome.Failed -> notMade(sheet)
             }
         }
     }
+
+    private fun notMade(sheet: String) = OwnDocumentUi(sheet, message = context.getString(R.string.own_document_failed))
 
     fun close() {
         if (!state.value.busy) state.value = OwnDocumentUi()
@@ -170,15 +174,19 @@ internal fun rememberOwnDocument(session: Session, documentId: String): OwnDocum
  * iOS `MyTimesheetView` under the signatures: the switch for the UTR and VAT number and the green "Generate Timesheet" once it is
  * signed off, else the grey button (InvoicingView.swift:3728–3811).
  */
-internal fun LazyListScope.ownDocument(offer: OwnDocumentOffer?, actions: OwnDocumentActions) {
-    val words = actions.words
-    if (offer == null || words == null) return
+internal fun LazyListScope.ownDocument(sheet: SheetDetail, actions: OwnDocumentActions) {
+    val offer = sheet.ownDocument ?: return
+    val words = actions.words ?: return
     when (offer) {
         is OwnDocumentOffer.Ready -> item { ReadyDocument(offer, words, actions) }
         OwnDocumentOffer.RulesUnavailable -> item { DocumentNote(stringResource(R.string.engine_failed), "pay.sheet.document.why", PPInk.RedText) }
         is OwnDocumentOffer.Checking -> {
             item { GenerateButton(words.generate, enabled = false, busy = false) {} }
-            item { DocumentNote(offer.message, "pay.sheet.document.why", if (offer.failed) PPInk.RedText else PPInk.Ink2) }
+            item {
+                // The words over the sheet's Retry, as where they sign, when the bookings or pay it waits for will not come by themselves.
+                val failure = failureBehind(sheet, offer.message)?.words(sheet)
+                DocumentNote(failure ?: offer.message, "pay.sheet.document.why", if (offer.failed || failure != null) PPInk.RedText else PPInk.Ink2)
+            }
         }
         is OwnDocumentOffer.Locked -> {
             item { GenerateButton(words.generate, enabled = false, busy = false) {} }
