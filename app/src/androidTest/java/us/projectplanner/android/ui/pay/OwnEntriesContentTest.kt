@@ -167,6 +167,8 @@ class OwnEntriesContentTest {
             rule.onNodeWithTag("pay.entry.reopen.rulesUnavailable").assertIsDisplayed()
             rule.assertTextsNotCut("pay.entry.reopen.rulesUnavailable")
             done.clear()
+            rule.pressBackInDialog()
+            assertEquals("Back does not give up what was typed", emptyList<String>(), done)
             rule.onNodeWithTag("pay.entry.reopen.retry").performClick()
             rule.onNodeWithTag("pay.entry.reopen.cancel").performClick()
             assertEquals(listOf("again", "cancel"), done)
@@ -307,6 +309,16 @@ class OwnEntriesContentTest {
         scrollTo("pay.claims.form.save")
         rule.onNodeWithTag("pay.claims.form.save").assertTextEquals("Add price work").performClick()
         assertEquals(1, fake.saves)
+    }
+
+    /** A timesheet entry has no Add in the bar, so what is gone is said on the Evidence card and right above its one Save. */
+    @Test fun aReceiptThatIsGoneIsSaidRightAboveSave() {
+        val fake = FakeForm(form().copy(picksGone = 1))
+        rule.setContent { Form(fake, "expense", "Add Expense") }
+        rule.onNodeWithTag("pay.claims.form.goneTop").assertDoesNotExist()
+        scrollTo("pay.claims.form.evidence.gone")
+        scrollTo("pay.claims.form.gone")
+        rule.onNodeWithTag("pay.claims.form.gone").assertIsDisplayed()
     }
 
     /** Once Save is pressed the entry may already be on its way: there is no way out that looks like a cancel (iOS `.disabled(saving != nil)`). */

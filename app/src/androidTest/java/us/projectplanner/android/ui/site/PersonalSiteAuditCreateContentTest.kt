@@ -24,9 +24,11 @@ import us.projectplanner.android.data.PersonalAuditPhoto
 import us.projectplanner.android.data.PersonalAuditProgress
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import java.io.File
 
 /**
@@ -60,9 +62,15 @@ class PersonalSiteAuditCreateContentTest {
 
     /** Known issue #810: photos picked before Android closed the app and gone from the phone since. */
     @Test fun aFormWithoutItsPickedPhotosSaysSoAboveSave() {
-        show(ready.copy(photosGone = 1))
-        rule.onNodeWithTag("personalAuditCreate.page").performScrollToNode(hasTestTag("personalAuditCreate.photosGone"))
-        rule.onNodeWithTag("personalAuditCreate.photosGone").assertTextEquals("A photo or file you picked is no longer on this phone, so it is not on this form. Add it again.")
+        val gone = "personalAuditCreate.photosGone"
+        rule.showUnderEachCondition(content = {
+            PersonalSiteAuditCreateContent(ready.copy(photosGone = 1), onClose = {}, onEdit = {}, onEditPhoto = { _, _ -> }, onRemovePhoto = {}, onTakePhoto = {}, onChoosePhoto = {}, onSave = {})
+        }) { condition ->
+            scrollTo(gone)
+            rule.onNodeWithTag(gone).assertTextEquals("A photo or file you picked is no longer on this phone, so it is not on this form. Add it again.")
+            rule.assertTextsNotCut(gone)
+            if (condition.dark) rule.textOf(gone).assertStandsOutInDark()
+        }
     }
 
     private fun show(ui: PersonalAuditFormUi?, onSave: () -> Unit = {}, onTake: () -> Unit = {}, onChoose: () -> Unit = {}, onClose: () -> Unit = {}, onEdit: ((PersonalAuditDraft) -> PersonalAuditDraft) -> Unit = {}, onRemove: (String) -> Unit = {}) {

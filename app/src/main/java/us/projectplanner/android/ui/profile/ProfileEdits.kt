@@ -121,6 +121,13 @@ data class ProfileEdit(
      */
     fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null)
 
+    /** The line under the billing details once [vat] or [utr] is entered again: [ProfileNote.NotKept] goes on naming the other one. */
+    fun billingNoteAfter(vat: Boolean = false, utr: Boolean = false): ProfileNote? =
+        (billingNote as? ProfileNote.NotKept)?.let { it.copy(vat = it.vat && !vat, utr = it.utr && !utr) }?.takeIf { it.vat || it.utr }
+
+    /** The line that stays while a Save runs and after it: [ProfileNote.NotKept], when the Save has nothing of the billing details. */
+    fun billingNoteKept(p: MyProfile): ProfileNote? = billingNote.takeIf { it is ProfileNote.NotKept && !billingDirty(p) }
+
     /** [FilledProfile] of what is typed and not saved; null: nothing is. */
     fun filled(): FilledProfile? {
         val lost = billingNote as? ProfileNote.NotKept

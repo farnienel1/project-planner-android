@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.TaskCompleteStep
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.pressBackInDialog
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -217,6 +218,17 @@ class TaskEditContentTest {
             rule.assertTextsNotCut("task.alert.message")
             rule.onNodeWithTag("task.alert.ok").assertIsDisplayed()
         }
+    }
+
+    /** The form Android closed the app over waits behind this message: Back does not give it up. */
+    @Test fun backDoesNotGiveUpAFormWaitingForTheRules() {
+        val done = mutableListOf<String>()
+        rule.setContent { TaskAlertDialog(TaskAlert.RulesUnavailable(retry = {}), { done += "ok" }, { done += "again" }) }
+        rule.pressBackInDialog()
+        rule.onNodeWithTag("task.alert.rulesUnavailable").assertIsDisplayed()
+        assertEquals(emptyList<String>(), done)
+        rule.onNodeWithTag("task.alert.retry").performClick()
+        assertEquals(listOf("again"), done)
     }
 
     @Test fun theCompletePageNamesTheTaskAndItsJob() {

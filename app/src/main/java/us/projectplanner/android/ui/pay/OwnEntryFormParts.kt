@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.R
 import us.projectplanner.android.data.OwnEntryRef
@@ -55,7 +56,10 @@ class OwnEntryForm(val documentId: String, val entry: OwnEntryRef, val isNew: Bo
     fun filled(): String? = form.filled()?.let { Filled(entry.kind, entry.id, entry.late, isNew, it).asFilled() }
 
     /** What [filled] kept. */
-    class Before(val entry: OwnEntryRef, val isNew: Boolean, val form: String)
+    class Before(val entry: OwnEntryRef, val isNew: Boolean, val form: String) {
+        /** The picked files it kept ([ClaimFormController.picksIn]). */
+        val picks: List<File> get() = ClaimFormController.picksIn(form)
+    }
 
     companion object {
         fun before(filled: String): Before? = readFilled<Filled>(filled)?.let { Before(OwnEntryRef(it.kind, it.id, it.late), it.isNew, it.form) }
@@ -101,7 +105,8 @@ internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, entries: Ow
 /** The form brought back has no words yet (no rulebook answer): what was typed waits for Try again, as a task's does (known issue #810). */
 @Composable
 internal fun EntryFormWaiting(onRetry: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
-    onDismissRequest = onDismiss,
+    // Only Cancel gives up what was typed, never a tap beside it or Back.
+    onDismissRequest = {},
     text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("pay.entry.reopen.rulesUnavailable")) },
     confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("pay.entry.reopen.retry")) { Text(stringResource(R.string.try_again)) } },
     dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.cancel")) { Text(stringResource(R.string.pay_claims_cancel)) } },

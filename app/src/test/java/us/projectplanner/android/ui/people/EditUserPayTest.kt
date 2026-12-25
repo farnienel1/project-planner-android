@@ -422,6 +422,31 @@ class EditUserPayTest {
         assertNull("saved: nothing to keep", again.controller.filled())
     }
 
+    /** The page gives back what it kept as soon as it is drawn; the person may be opened after that. */
+    @Test fun whatWasKeptWaitsForThePersonToBeOpened() = runTest {
+        val first = start()
+        act(first) { setFirstName("Ollie") }
+        val text = first.controller.filled()!!
+
+        var opened: EditUserController? = null
+        val kept = EditUserKept { opened }
+        assertNull(kept.filled())
+        kept.reopen(text)
+        assertEquals("closed again before the person is opened: still kept", text, kept.filled())
+        val again = start()
+        opened = again.controller
+        act(again) { kept.made(this) }
+        assertEquals("Ollie", again.ui.draft.firstName)
+        // Given once: a controller made later starts clean.
+        val third = start()
+        opened = third.controller
+        act(third) { kept.made(this) }
+        assertNull(kept.filled())
+        // Already open: given to it at once.
+        act(third) { kept.reopen(text) }
+        assertEquals("Ollie", third.ui.draft.firstName)
+    }
+
     @Test fun onlyARateCanBeTyped() {
         for (ok in listOf("", "2", "220", "220.", "220.5", "22,50")) assertTrue(ok, isRateText(ok))
         for (no in listOf("-2", "abc", ".", ",5", "2.2.2", "£20", "2 0")) assertFalse(no, isRateText(no))

@@ -210,13 +210,13 @@ class MyProfileViewModel @Inject constructor(
         editState.update { if (it.saving) it else it.back(before) }
     }
 
-    fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = null) }
+    fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = it.billingNoteAfter(vat = true)) }
 
-    fun utrChanged(text: String) = editState.update { it.copy(utr = it.typed(it.utr, text), billingNote = null) }
+    fun utrChanged(text: String) = editState.update { it.copy(utr = it.typed(it.utr, text), billingNote = it.billingNoteAfter(utr = true)) }
 
-    fun vatRemoved(removed: Boolean) = editState.update { it.copy(vat = SensitiveDraft(removed = removed), billingNote = null) }
+    fun vatRemoved(removed: Boolean) = editState.update { it.copy(vat = SensitiveDraft(removed = removed), billingNote = it.billingNoteAfter(vat = true)) }
 
-    fun utrRemoved(removed: Boolean) = editState.update { it.copy(utr = SensitiveDraft(removed = removed), billingNote = null) }
+    fun utrRemoved(removed: Boolean) = editState.update { it.copy(utr = SensitiveDraft(removed = removed), billingNote = it.billingNoteAfter(utr = true)) }
 
     /**
      * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
@@ -228,7 +228,9 @@ class MyProfileViewModel @Inject constructor(
         val p = (profile.value as? AccountLoad.Ready)?.value ?: return
         val start = editState.value
         if (start.saving || !start.dirty(p)) return
-        editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
+        // A number that was not kept is still to be entered after a Save of the mobile number alone.
+        val notKept = start.billingNoteKept(p)
+        editState.update { it.copy(saving = true, mobileNote = null, billingNote = notKept) }
         val generation = discards
         viewModelScope.launch {
             var mobileDraft = start.mobile
@@ -236,7 +238,7 @@ class MyProfileViewModel @Inject constructor(
             var utr = start.utr
             var queued = start.queued
             var mobileNote: ProfileNote? = null
-            var billingNote: ProfileNote? = null
+            var billingNote: ProfileNote? = notKept
             val results = mutableListOf<OwnSave>()
             try {
                 if (start.mobileDirty(p)) {

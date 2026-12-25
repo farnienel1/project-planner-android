@@ -415,7 +415,8 @@ internal fun NewTaskButton(label: String, onClick: () -> Unit) {
 internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
     when (alert) {
         is TaskAlert.RulesUnavailable -> AlertDialog(
-            onDismissRequest = onDismiss,
+            // A form brought back waits behind it (#810): only its buttons close it, never a tap beside it or Back.
+            onDismissRequest = {},
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("task.alert.rulesUnavailable")) },
             confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("task.alert.retry")) { Text(stringResource(R.string.try_again)) } },
             dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.task_edit_ok)) } },

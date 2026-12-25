@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
+import us.projectplanner.android.rulebook.timesheetEntryGoneMessage
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
@@ -621,19 +623,37 @@ class PayViewModel @Inject constructor(
      * With no answer to its words it waits ([OwnEntriesUi.waiting]) and the sheet offers Try again.
      */
     fun reopenEntry(entries: OwnSheetEntries, filled: String) {
-        val before = OwnEntryForm.before(filled) ?: return dropWaitingEntry()
+        val before = OwnEntryForm.before(filled) ?: return forget(filled)
         openEntryForm(entries, before.entry, before.isNew, filled)
     }
 
-    /** Cancel on that Try again, or the page is left: what was typed goes. */
-    fun dropWaitingEntry() = entriesState.update { it.copy(waiting = null) }
+    /** Cancel on that Try again, or the page is left: what was typed goes, and the files picked for it. */
+    fun dropWaitingEntry() {
+        entriesState.value.waiting?.let(::forget)
+    }
+
+    private fun forget(filled: String) {
+        entriesState.update { it.copy(waiting = null) }
+        val picks = OwnEntryForm.before(filled)?.picks.orEmpty()
+        // Not in the page's scope: it may be closing, and these are people's documents.
+        if (picks.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { picks.forEach { it.delete() } }
+    }
+
+    /** The entry to change has left the sheet (deleted on another device): said on the sheet, in the rulebook's words. */
+    private fun entryGone(engine: RulebookEngine, sheetId: String, filled: String?) {
+        filled?.let(::forget)
+        viewModelScope.launch {
+            val words = engine.timesheetEntryGoneMessage() ?: context.getString(R.string.engine_failed)
+            if (!entriesState.value.busy) entriesState.value = OwnEntriesUi(sheetId, message = words)
+        }
+    }
 
     private fun openEntryForm(entries: OwnSheetEntries, entry: OwnEntryRef, isNew: Boolean, filled: String? = null) {
         val session = session ?: return
         val engine = engine ?: return
         if (entriesState.value.busy || entryFormState.value != null) return
-        val start = if (isNew) null else entries.starts[entry] ?: return dropWaitingEntry()
         val sheetId = entries.request.documentId
+        val start = if (isNew) null else entries.starts[entry] ?: return entryGone(engine, sheetId, filled)
         entriesState.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
         viewModelScope.launch {
             val look = OwnEntryFormLook.load(engine, entry.kind, editing = !isNew)

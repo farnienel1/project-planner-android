@@ -137,4 +137,18 @@ class ProfileEditTest {
         val since = ProfileEdit(mobile = "0711", vat = SensitiveDraft(typed = "GB1"))
         assertEquals(since, since.back(typed.filled()!!))
     }
+
+    /** The line names what is still to be entered again: one number entered, or the mobile saved alone, does not clear the other. */
+    @Test fun whatWasNotKeptIsSaidUntilItIsEnteredAgain() {
+        val p = profile()
+        val both = ProfileEdit(mobile = "0799", billingNote = ProfileNote.NotKept(vat = true, utr = true))
+        assertEquals(ProfileNote.NotKept(vat = false, utr = true), both.billingNoteAfter(vat = true))
+        assertEquals(ProfileNote.NotKept(vat = true, utr = false), both.billingNoteAfter(utr = true))
+        assertNull(ProfileEdit(billingNote = ProfileNote.NotKept(vat = true, utr = false)).billingNoteAfter(vat = true))
+        assertNull(ProfileEdit().billingNoteAfter(vat = true))
+
+        assertEquals("only the mobile is saved", both.billingNote, both.billingNoteKept(p))
+        assertNull("a Save of a VAT number says its own result", both.copy(vat = SensitiveDraft(typed = "GB999")).billingNoteKept(p))
+        assertNull(ProfileEdit(mobile = "0799").billingNoteKept(p))
+    }
 }
