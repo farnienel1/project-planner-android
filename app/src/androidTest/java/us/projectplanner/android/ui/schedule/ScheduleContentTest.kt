@@ -151,7 +151,38 @@ class ScheduleContentTest {
         rule.onNodeWithTag("schedule.nextWeek").performClick()
         assertEquals(listOf(7), shifts)
         rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
-        rule.onNodeWithText("Annual Leave - Full day").assertIsDisplayed()
+        // iOS `dayRow`: the words alone, no part of the day.
+        rule.onNodeWithText("Annual Leave").assertIsDisplayed()
+        rule.onNodeWithText("Annual Leave - Full day").assertDoesNotExist()
+    }
+
+    /** iOS `MyScheduleBookingStripeRow`: the "OT …" label ends the row, after the clash marker; under the times at large text. */
+    @Test fun theOvertimeLabelEndsTheRow() {
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { condition ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+            // Where each is laid out, seen or not (`boundsInRoot` is cut to the screen).
+            fun node(part: String) = rule.onNodeWithTag("schedule.booking.b1.$part", useUnmergedTree = true).fetchSemanticsNode()
+            if (condition.fontScale > 1.3f) node("subtitle").let { assertTrue("under the times", node("ot").positionInRoot.y >= it.positionInRoot.y + it.size.height) }
+            else node("marker").let { assertTrue("after the clash marker", node("ot").positionInRoot.x >= it.positionInRoot.x + it.size.width) }
+            rule.textOf("schedule.booking.b1.ot").assertTextNotCut()
+            rule.textOf("schedule.booking.b1.title").assertTextNotCut()
+        }
+    }
+
+    /** iOS `ForEach(holidayBookings)`: two leave bookings on one day are two rows, each opening Annual leave. */
+    @Test fun twoLeaveBookingsOnOneDayAreTwoRows() {
+        var opened = 0
+        val ui = ready(operative = false, selected = "2026-12-11").let { r ->
+            r.copy(days = r.days.map { if (it.dayKey == "2026-12-11") it.copy(leaveSlot = "AM 07:30–11:45", moreLeave = listOf(LeaveUi("PM 11:45–16:00", pending = true))) else it })
+        }
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onOpenLeave = { opened++ }) }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+        rule.onNodeWithText("AM 07:30–11:45", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("PM 11:45–16:00", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("schedule.leave.2026-12-11.open.2").performScrollTo().performClick()
+        assertEquals(1, opened)
     }
 
     /** iOS `.fixedSize(vertical: true)`: a long place is shown whole, not cut to one line. */

@@ -160,6 +160,41 @@ class OrgSettingsCompanyPostcodeTest {
         rule.waitUntil(5_000) { closed == 1 }
     }
 
+    /** Known issue #128: a save the server has not answered yet keeps the page open; its late "Saved." closes it. */
+    @Test fun aSaveStillWaitingForTheServerKeepsThePageOpen() {
+        var closed = 0
+        val changed = OrgEditState(mayEdit = true, gates = mapOf(OrgSettingsSave.Company to ActionGate.Enabled), company = base.company.copy(name = "Acme Two"))
+        var edit by mutableStateOf(changed)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, edit, OrgEditActions(), onBack = { closed++ }) }
+        rule.onNodeWithTag("orgSettings.company.save").performClick()
+        edit = changed.copy(saving = OrgSettingsSave.Company, notes = mapOf(OrgSettingsSave.Company to OrgNote.WaitingForServer(red = false)))
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(2_000)
+        assertEquals("no answer yet", 0, closed)
+        edit = changed.copy(company = null, notes = mapOf(OrgSettingsSave.Company to OrgNote.Saved))
+        rule.waitUntil(5_000) { closed == 1 }
+    }
+
+    /** Something typed while "Saved." is being read is not lost: the page stays open with it. */
+    @Test fun typingWhileSavedIsReadKeepsThePageOpen() {
+        var closed = 0
+        val changed = OrgEditState(mayEdit = true, gates = mapOf(OrgSettingsSave.Company to ActionGate.Enabled), company = base.company.copy(name = "Acme Two"))
+        var edit by mutableStateOf(changed)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, edit, OrgEditActions(), onBack = { closed++ }) }
+        rule.onNodeWithTag("orgSettings.company.save").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        // With the clock held still, each change is handed over at once instead of on the next idle.
+        rule.runOnIdle { edit = changed.copy(company = null, notes = mapOf(OrgSettingsSave.Company to OrgNote.Saved)); Snapshot.sendApplyNotifications() }
+        rule.mainClock.advanceTimeBy(300)
+        rule.runOnIdle { edit = changed.copy(company = base.company.copy(name = "Acme Three")); Snapshot.sendApplyNotifications() }
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(0, closed)
+        rule.onNodeWithTag("orgSettings.company.save").assertIsEnabled()
+    }
+
     /** A "Saved." left on the page by an earlier save closes nothing. */
     @Test fun anOldSavedNoteDoesNotCloseThePage() {
         var closed = 0
