@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
@@ -77,8 +78,9 @@ class LastSyncedTest {
         PlannedRows(listOf(StoredDocument("b1", json("""{"operativeId":"OP-1"}""").jsonObject)), fromCache = fromCache, failedSources = failed)
 
     private class Listener(val labour: Flow<PlannedRows>, val schedule: Flow<PlannedRows>) : PlannedListener {
+        /** Also for a plan that asks nothing, as the app's own listener: an empty answer at once, without the server. */
         private val none = flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
-        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = when (queries.single().collection) {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = when (queries.singleOrNull()?.collection) {
             "bookings" -> labour
             "managerSiteBookings" -> schedule
             else -> none
@@ -116,5 +118,29 @@ class LastSyncedTest {
         labour.value = rows(fromCache = true)
         runCurrent()
         assertEquals("the signal went: the moment stays", 2, heard)
+    }
+
+    /**
+     * An operative's plan asks for their own bookings only (`bookingQueryPlan`), so the managers' schedule is an empty list
+     * without the server. My Schedule and Home read it all the same: opened offline, they must not say "Last updated" now.
+     */
+    @Test fun aListTheServerIsNeverAskedForDoesNotCount() = runTest {
+        val own = json("""{"queries":[{"collection":"bookings","kind":"own","field":"operativeId","op":"in","values":["u1"]}]}""")
+        val labour = MutableStateFlow(rows(fromCache = true))
+        var heard = 0
+        val session = Session("u1", null, "o1", "TEST", "UTC", "operative", json("""{"id":"u1"}""").jsonObject, JsonObject(emptyMap()))
+        val org = OrganizationData(
+            CannedEngine(engine.answers + ("bookingQueryPlan" to { _: JsonArray -> own })), Listener(labour, flowOf(rows())), session,
+            flowOf(null), flowOf(listOf("1970-01-01")), backgroundScope, nowMs = { 0L }, onBookingsFromServer = { heard++ },
+        )
+        val schedule = mutableListOf<Live?>()
+        backgroundScope.launch { org.bookings.collect {} }
+        backgroundScope.launch { org.managerBookings.collect { schedule += it } }
+        runCurrent()
+        assertEquals("the managers' schedule is there, and empty", emptyList<JsonObject>(), (schedule.last() as Live.Rows).items)
+        assertEquals("nobody was asked", 0, heard)
+        labour.value = rows()
+        runCurrent()
+        assertEquals("their own bookings", 1, heard)
     }
 }

@@ -48,25 +48,27 @@ internal fun ComposeContentTestRule.assertSaysLastUpdatedOffline(tag: String, co
 class LastUpdatedLabelTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun page(offline: Boolean): @Composable () -> Unit = { LazyColumn { stateItems(PageState.Ready(Unit, offline), "page") {} } }
+    /** [readOnly]: as one of the four pages that are read only offline. */
+    private fun page(offline: Boolean, readOnly: Boolean = false): @Composable () -> Unit =
+        { LazyColumn { stateItems(PageState.Ready(Unit, offline), "page", readOnlyOffline = readOnly) {} } }
 
-    /** Any other page: only when its own rows may be old. */
+    /** Any other page: only when its own rows may be old, and never with the time of the bookings, which may not be theirs. */
     @Test fun anotherPageSaysItWhenItsRowsMayBeOld() {
         var stale by mutableStateOf(false)
         rule.setContent { CompositionLocalProvider(LocalLastUpdated provides LAST_UPDATED) { page(stale)() } }
         rule.onNodeWithTag("page.lastUpdated").assertDoesNotExist()
         rule.runOnIdle { stale = true }
-        rule.onNodeWithTag("page.lastUpdated").assertIsDisplayed().assertTextEquals(LAST_UPDATED)
+        rule.onNodeWithTag("page.lastUpdated").assertIsDisplayed().assertTextEquals("Last updated")
     }
 
     /** A read failed with the phone online, or no moment was ever kept: no time is made up. */
     @Test fun withoutAMomentThereIsNoTime() {
-        rule.setContent { page(offline = true)() }
+        rule.setContent { page(offline = true, readOnly = true)() }
         rule.onNodeWithTag("page.lastUpdated").assertIsDisplayed().assertTextEquals("Last updated")
     }
 
     @Test fun theLineIsWholeUnderEachCondition() {
-        rule.showUnderEachCondition(content = { CompositionLocalProvider(LocalLastUpdated provides LAST_UPDATED) { page(offline = true)() } }) {
+        rule.showUnderEachCondition(content = { CompositionLocalProvider(LocalLastUpdated provides LAST_UPDATED) { page(offline = true, readOnly = true)() } }) {
             rule.textOf("page.lastUpdated").assertTextNotCut()
         }
     }

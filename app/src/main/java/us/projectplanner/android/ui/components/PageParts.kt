@@ -727,15 +727,15 @@ internal fun ReasonOrRetry(
 val LocalLastUpdated = compositionLocalOf<String?> { null }
 
 /**
- * A page's rows may be old ([stale]): offline the day and time the server last answered ([LocalLastUpdated], iOS
- * `LastUpdatedOfflineLabel`), and only "Last updated" when a read failed with the phone online, as the kept moment may then not
- * be this page's. A page that is read only offline (RULEBOOK §2: Daily Overview, Warnings, Weekly report, My Schedule) says it
- * whenever the phone is offline, as on the iPhone ([readOnlyOffline]): its rows can be complete and still be old.
+ * A page's rows may be old ([stale]): "Last updated" alone, as the kept moment is that of the bookings and may not be this
+ * page's. A page that is read only offline (RULEBOOK §2: Daily Overview, Warnings, Weekly report, My Schedule) says the day and
+ * time the server last answered ([LocalLastUpdated], iOS `LastUpdatedOfflineLabel`, on these four pages only) whenever the phone
+ * is offline, as on the iPhone ([readOnlyOffline]): its rows can be complete and still be old.
  */
 @Composable
 fun LastUpdatedLabel(modifier: Modifier = Modifier, color: Color = PPInk.Ink2, stale: Boolean = true, readOnlyOffline: Boolean = false) {
-    val moment = LocalLastUpdated.current
-    if (!stale && !(readOnlyOffline && moment != null)) return
+    val moment = LocalLastUpdated.current.takeIf { readOnlyOffline }
+    if (!stale && moment == null) return
     Text(moment ?: stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = color, modifier = modifier)
 }
 
