@@ -5,15 +5,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.input.ImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -74,6 +81,15 @@ class HealthSafetySearchContentTest {
         rule.onNodeWithContentDescription("Clear search").performClick()
         assertEquals("", text)
         reach("healthSafety.rams.R1").assertExists()
+    }
+
+    /** iOS `HSSearchField`: the keyboard's key says Search; it closes the keyboard and keeps what was typed (#983). */
+    @Test fun theKeyboardsKeySaysSearchAndClosesIt() {
+        rule.setContent { Searched("rams", answers = mapOf("weld" to PageState.Ready(listOf(weld)))) }
+        reach("healthSafety.rams.search").performTextInput("weld")
+        rule.onNodeWithTag("healthSafety.rams.search").assert(hasImeAction(ImeAction.Search)).assertIsFocused().performImeAction()
+        rule.onNodeWithTag("healthSafety.rams.search").assertIsNotFocused().assertTextContains("weld")
+        reach("healthSafety.rams.R2").assertExists()
     }
 
     /** iOS: no match has the words and no button; the list's own "Upload RAMS" stays where it was. */

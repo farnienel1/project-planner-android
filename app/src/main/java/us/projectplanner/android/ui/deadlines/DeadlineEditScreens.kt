@@ -208,7 +208,7 @@ internal fun DeadlineFormContent(
             if (ui.people.isEmpty()) {
                 PPCard { Text(stringResource(R.string.deadline_form_no_people), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("deadlineForm.noPeople")) }
             } else Column {
-                SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople") { search = it }
+                SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople", searchKey = true) { search = it }
                 val shown = ui.people.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
                 if (shown.isNotEmpty()) PPCard(radius = 20.dp, tag = "deadlineForm.people") {
                     shown.forEachIndexed { index, person ->
