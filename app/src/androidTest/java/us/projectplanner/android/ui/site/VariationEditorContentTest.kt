@@ -252,8 +252,10 @@ class VariationEditorContentTest {
     @Test fun theHoursButtonsEachSetTheirHours() {
         var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber")))
         rule.setContent { VariationEditorContent(ui, actions) }
+        // The page first, by what stands under the line of buttons; then the line sideways: a scroll moves only what is nearest around it.
+        reach("variationEditor.labour.commit")
         for ((index, label) in listOf("Half day", "Full day", "Day + 2").withIndex()) {
-            reach("variationEditor.labour.hours.$index").performScrollTo().assertTextEquals(label).performClick()
+            rule.onNodeWithTag("variationEditor.labour.hours.$index").performScrollTo().assertTextEquals(label).performClick()
         }
         assertEquals(listOf("setHours(4)", "setHours(8)", "setHours(10)"), calls)
         ui = ui.copy(hourShortcuts = emptyList())
@@ -534,8 +536,9 @@ class VariationEditorContentTest {
                 "variationEditor.material.unit.box", "variationEditor.custom.cost", "variationEditor.custom.commit", "variationEditor.subcontractor.pick", "variationEditor.subcontractor.commit",
                 "variationEditor.evidence.0.remove", "variationEditor.evidence.1.remove", "variationEditor.addMoreEvidence", "variationEditor.evidence.note",
             )) reach(tag).assertUsable()
-            // In a row that scrolls sideways, as the trades above it.
-            for (index in 0..2) reach("variationEditor.labour.hours.$index").performScrollTo().assertUsable()
+            // In a row that scrolls sideways, as the trades above it: the page first, by the button under it.
+            reach("variationEditor.labour.commit")
+            for (index in 0..2) rule.onNodeWithTag("variationEditor.labour.hours.$index").performScrollTo().assertUsable()
         }
     }
 

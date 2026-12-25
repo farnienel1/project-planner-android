@@ -557,6 +557,7 @@ class DeadlineChangeScreensTest {
 
     @Test fun theFormStaysUsableOnEveryPhone() {
         val longEmail = hasText("al.op@example.test")
+        val longName = hasText("Zed Featherstonehaugh")
         rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(hold = DeadlineSave.Refused("The due date is before the start date.")), {}, {}, {}, {}, {}) }) { condition ->
             rule.onNodeWithTag("deadlineForm.close").assertUsable()
             rule.onNodeWithTag("deadlineForm.title").assertUsable().assertTextNotCut()
@@ -566,12 +567,15 @@ class DeadlineChangeScreensTest {
             // The iPhone's line under a name has no line limit (DLScreens.swift:1225), so an email wider than its place goes on on the next line.
             body.performScrollToNode(hasTestTag("deadlineForm.people"))
             rule.onNode(longEmail, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            // So has the name itself: a surname wider than the phone at the largest text goes on on the next line, and none of it is lost.
+            body.performScrollToNode(hasTestTag("deadlineForm.livePeople"))
+            rule.onNode(longName, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             // The page first, then the line of floors sideways: a scroll moves only what is nearest around it.
             body.performScrollToNode(hasTestTag("deadlineForm.floors"))
             listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.live", "deadlineForm.livePeople.title", "deadlineForm.livePeople", "deadlineForm.people.title", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
                 body.performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
-                rule.assertTextsNotCut(tag, except = longEmail)
+                rule.assertTextsNotCut(tag, except = longEmail or longName)
             }
             if (condition.dark) rule.textOf("deadlineForm.reminder").assertStandsOutInDark()
             body.performScrollToNode(hasTestTag("deadlineForm.live"))
