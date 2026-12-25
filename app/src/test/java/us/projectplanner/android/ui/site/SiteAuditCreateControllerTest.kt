@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -661,6 +662,49 @@ class SiteAuditCreateControllerTest {
         assertTrue("its file is gone", folder.walk().none { it.name.endsWith(".photo") })
         r.form.photoRefused(first)
         assertNull(r.ui.photoError)
+    }
+
+    /** Cancel lets the item's photo on its way go: it does not land on the same item opened again. */
+    @Test fun aPhotoCancelledWithItsItemStaysOut() = runTest {
+        val r = withItem()
+        val id = r.ui.draft!!.items.single().id
+        r.form.openItem(id)
+        val late = StuckCopy(picked("late.jpg"))
+        r.form.itemPhoto(id, late::copy)
+        advanceUntilIdle()
+        r.form.closeItem()
+        r.form.openItem(id)
+        advanceUntilIdle()
+        assertFalse(r.ui.photoComing)
+        assertTrue(r.ui.canSaveItem)
+        late.answer.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("camera.jpg", r.ui.item!!.fileName)
+        assertFalse(late.source.file.exists())
+    }
+
+    /** "Open without them" as a photo has just come, its save behind others: the draft opens once that has ended, with the photo in it. */
+    @Test fun aPhotoBeingSavedIsInTheDraftThatOpensWithoutTheOthers() = runTest {
+        val first = opened()
+        first.form.next()
+        val coming = CompletableDeferred<Unit>()
+        first.form.multiAdd(listOf({ picked("one.jpg") }, { coming.await(); picked("two.jpg") }))
+        advanceUntilIdle()
+        val drawn = CompletableDeferred<Unit>().also { first.drawing = it }
+        val again = Rig(this, kept = first.store)
+        again.form.open(draftId = first.kept().single().id)
+        coming.complete(Unit)
+        launch {
+            first.form.ui.first { it.draft!!.items.size == 2 }
+            again.form.openWithoutPhotos()
+        }
+        advanceUntilIdle()
+        assertTrue(again.ui.opensAfterPhotos)
+        // Each keeps the draft, one after another.
+        repeat(20) { first.form.next() }
+        drawn.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("one.jpg", "two.jpg"), again.ui.draft!!.items.map { it.fileName })
     }
 
     /** The page left while Multi-add runs, and the draft opened again: it opens with every photo, and one form writes it. */

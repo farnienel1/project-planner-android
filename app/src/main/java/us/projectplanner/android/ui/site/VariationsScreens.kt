@@ -680,7 +680,7 @@ internal fun VariationDetailContent(
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.variation_status).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                         Spacer(Modifier.height(8.dp))
-                        StatusControl(shown, enabled = !statusBusy, onStatus)
+                        StatusControl(shown, enabled = !statusBusy && !opening, onStatus)
                         Text(stringResource(R.string.variation_status_who), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 8.dp).testTag("variation.status.who"))
                     }
                 }
@@ -733,7 +733,10 @@ internal fun VariationDetailContent(
                     EvidenceGrid(shown.evidence) { file, tile ->
                         // Not on the person's own uploads, as iOS (`fileReportAllowed`).
                         val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
-                        EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), onReportFile, tile) { onOpenFile(file) }
+                        EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), { if (!opening) onReportFile(it) }, tile) {
+                            // The form comes over the page any moment: nothing opens under it, to be there again once it closes.
+                            if (!opening) onOpenFile(file)
+                        }
                     }
                 }
             }
