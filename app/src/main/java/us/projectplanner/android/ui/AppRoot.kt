@@ -98,6 +98,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.help.HelpScreen
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.people.LateInvitationAlertHost
 import us.projectplanner.android.ui.people.RosterScreen
@@ -311,9 +312,9 @@ private fun GateWithSwitch(
             // On the deactivated gate the company is left off; elsewhere it is the open ("Active") one.
             val active = organizationId?.takeIf { excludedId == null }
             SwitchOrganisationScreen(vm, user.uid, active, activeName, excludedId, onClose = { showing = false })
-        } else {
-            content({ showing = true }, { deleting = true })
         }
+        // iOS opens both as sheets: the gate's page under them stays as it was left.
+        PageUnderSheet(covered = deleting || showing) { content({ showing = true }, { deleting = true }) }
     }
 }
 
@@ -344,7 +345,8 @@ private fun GateWithDelete(
             BackHandler { switching = false }
             val vm: SwitchOrganisationViewModel = hiltViewModel(key = "gate.switch")
             SwitchOrganisationScreen(vm, user.uid, gate.session.organizationId, gate.session.organizationName, onClose = { switching = false })
-        } else {
+        }
+        PageUnderSheet(covered = deleting || switching) {
             CompositionLocalProvider(LocalViewModelStoreOwner provides outer) { content({ deleting = true }, { switching = true }) }
         }
     }
@@ -356,7 +358,8 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     if (resetting) {
         PasswordResetScreen(viewModel, initialEmail = ui.email, onClose = { resetting = false })
-    } else {
+    }
+    PageUnderSheet(covered = resetting) {
         SignInScreen(viewModel, onForgotPassword = { viewModel.startReset(); resetting = true })
     }
 }

@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.orgsettings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsOn
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
@@ -405,6 +408,20 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("warningExcludedUsersPicker.row.u3").performClick()
         assertEquals(listOf(listOf("gone"), listOf("u2", "gone", "u3")), changes)
         rule.assertNoUnnamedToggles()
+    }
+
+    /** iOS pushes the full list, so Warnings is still where it was scrolled to on the way back. */
+    @Test fun warningsComeBackWhereTheyWereAfterTheExclusionList() {
+        rule.setContent {
+            Box(Modifier.height(400.dp)) {
+                OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
+            }
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
+        rule.onNodeWithTag("orgSettings.warnings.page").assertDoesNotExist()
+        rule.onNodeWithTag("warningExcludedUsersPicker.back").performClick()
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").assertIsDisplayed()
     }
 
     /** iOS `removedUserDetail` and `excludedUsersPreview`: somebody who has left keeps their name, and is not offered again. */

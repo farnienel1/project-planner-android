@@ -147,6 +147,7 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -433,6 +434,8 @@ internal fun SiteAuditCreateContent(
     report: SiteAuditReportUi = SiteAuditReportUi(),
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
+    // iOS starts on Active, and keeps what was chosen for as long as the audit is open (`selectedProjectFilter`).
+    var jobTab by rememberSaveable { mutableStateOf("active") }
     val draft = ui.draft
     val item = ui.item
     when {
@@ -443,19 +446,27 @@ internal fun SiteAuditCreateContent(
             }
         }
         ui.step == SiteAuditStep.Submitted -> SubmittedPage(draft, sending, send, report, onClose)
-        item != null -> ItemPage(ui, item, actions, pickers)
-        picking && !ui.jobLocked -> {
-            BackHandler { picking = false }
-            JobPickerPage(projects, smallWorks, onClose = { picking = false }) { job ->
-                actions.edit { it.copy(job = SiteAuditDraftJob(job.id, job.kind, job.jobNumber, job.siteName)) }
-                picking = false
-            }
-        }
-        ui.step == SiteAuditStep.Details -> DetailsPage(ui, draft, actions, onClose) { picking = true }
-        ui.step == SiteAuditStep.Items -> ItemsPage(ui, draft, actions, pickers)
         else -> {
-            val kept = (if (draft.job?.kind == "smallWorks") smallWorks else projects) as? PageState.Ready
-            PreviewPage(ui, draft, actions, client = draft.job?.let { kept?.value?.reportJobs?.get(it.id)?.text("clientName") })
+            val choosing = item == null && picking && !ui.jobLocked
+            if (item != null) ItemPage(ui, item, actions, pickers)
+            if (choosing) {
+                BackHandler { picking = false }
+                JobPickerPage(projects, smallWorks, jobTab, onTab = { jobTab = it }, onClose = { picking = false }) { job ->
+                    actions.edit { it.copy(job = SiteAuditDraftJob(job.id, job.kind, job.jobNumber, job.siteName)) }
+                    picking = false
+                }
+            }
+            // iOS opens both as sheets: the step under them stays where it was scrolled to.
+            PageUnderSheet(covered = item != null || choosing) {
+                when (ui.step) {
+                    SiteAuditStep.Details -> DetailsPage(ui, draft, actions, onClose) { picking = true }
+                    SiteAuditStep.Items -> ItemsPage(ui, draft, actions, pickers)
+                    else -> {
+                        val kept = (if (draft.job?.kind == "smallWorks") smallWorks else projects) as? PageState.Ready
+                        PreviewPage(ui, draft, actions, client = draft.job?.let { kept?.value?.reportJobs?.get(it.id)?.text("clientName") })
+                    }
+                }
+            }
         }
     }
 }
@@ -603,10 +614,15 @@ private fun kindName(kind: String) = if (kind == "smallWorks") R.string.site_aud
 // MARK: - The job (iOS SiteAuditProjectPickerView)
 
 @Composable
-private fun JobPickerPage(projects: PageState<SiteAuditJobChoice>, smallWorks: PageState<SiteAuditJobChoice>, onClose: () -> Unit, onPick: (SiteAuditJob) -> Unit) {
+private fun JobPickerPage(
+    projects: PageState<SiteAuditJobChoice>,
+    smallWorks: PageState<SiteAuditJobChoice>,
+    tab: String,
+    onTab: (String) -> Unit,
+    onClose: () -> Unit,
+    onPick: (SiteAuditJob) -> Unit,
+) {
     var small by rememberSaveable { mutableStateOf(false) }
-    // iOS starts on Active.
-    var tab by rememberSaveable { mutableStateOf("active") }
     PPPage(title = stringResource(if (small) R.string.site_audit_small_works else R.string.site_audit_projects), tag = "siteAuditJob", onBack = onClose) {
         item {
             Chips {
@@ -614,7 +630,7 @@ private fun JobPickerPage(projects: PageState<SiteAuditJobChoice>, smallWorks: P
                 Chip(stringResource(R.string.site_audit_small_works), small, "siteAuditJob.smallWorks") { small = true }
             }
         }
-        item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(name), tab == id, "siteAuditJob.tab.$id") { tab = id } } } }
+        item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(name), tab == id, "siteAuditJob.tab.$id") { onTab(id) } } } }
         stateItems(if (small) smallWorks else projects, "siteAuditJob") { choice ->
             val jobs = if (tab == ALL_JOBS) choice.jobs else choice.jobs.filter { it.id in choice.tabs[tab].orEmpty() }
             if (jobs.isEmpty()) item {

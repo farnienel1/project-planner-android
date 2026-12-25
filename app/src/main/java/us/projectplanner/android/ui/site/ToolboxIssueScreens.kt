@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.theme.PPSystem
 import java.util.Locale
@@ -118,12 +119,17 @@ internal fun ToolboxIssueDialog(form: ToolboxIssueForm, page: PageState<ToolboxI
 @Composable
 internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions) {
     var picking by rememberSaveable { mutableStateOf(false) }
-    val ready = (page as? PageState.Ready)?.value
     if (picking) {
         BackHandler { picking = false }
         ToolboxLibraryContent(form, page, actions, onClose = { picking = false }, onPick = { talk -> actions.edit { it.copy(talk = talk) }; picking = false })
-        return
     }
+    // iOS opens the library inside the form, which stays where it was scrolled to.
+    PageUnderSheet(covered = picking) { ToolboxIssueFormPage(form, page, sending, actions, onLibrary = { picking = true }) }
+}
+
+@Composable
+private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions, onLibrary: () -> Unit) {
+    val ready = (page as? PageState.Ready)?.value
     val adding = form.adding != null
     val title = when {
         ready == null -> stringResource(if (adding) R.string.tbi_send_further else R.string.tbi_quick_issue)
@@ -146,7 +152,7 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
                             form.talk?.let { TalkCard(it.title, it.detailText, "toolboxIssue.talk") }
                                 ?: TalkCard(null, stringResource(R.string.tbi_no_talk), "toolboxIssue.noTalk")
                         }
-                        item { LinkButton(stringResource(R.string.tbi_view_library), "toolboxIssue.viewLibrary") { picking = true } }
+                        item { LinkButton(stringResource(R.string.tbi_view_library), "toolboxIssue.viewLibrary", onClick = onLibrary) }
                         item { CapsTitle(stringResource(R.string.tbi_when)) }
                         item { WhenCard(form, p, actions) }
                     }

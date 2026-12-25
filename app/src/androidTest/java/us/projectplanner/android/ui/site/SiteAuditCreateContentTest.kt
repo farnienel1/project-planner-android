@@ -151,6 +151,31 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditCreate.next").assertIsEnabled()
     }
 
+    /** iOS presents the jobs over the details, which stay where they were scrolled to; the list has the filter chosen last (`selectedProjectFilter`). */
+    @Test fun theDetailsComeBackWhereTheyWereAfterTheJobs() {
+        val r = Recorder(base.copy(draft = draft.copy(job = null)))
+        rule.setContent { Box(Modifier.height(300.dp)) { SiteAuditCreateContent(r.ui, r, onClose = {}, projects = jobs) } }
+        scroll("siteAuditCreate", "siteAuditCreate.job")
+        rule.onNodeWithTag("siteAuditCreate.job").performClick()
+        rule.onNodeWithTag("siteAuditCreate.page").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditJob.tab.all").performClick()
+        rule.onNodeWithTag("siteAuditJob.back").performClick()
+        rule.onNodeWithTag("siteAuditCreate.job").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("siteAuditJob.tab.all").assertIsSelected()
+    }
+
+    /** iOS presents an item over the items, which stay where they were scrolled to. */
+    @Test fun theItemsComeBackWhereTheyWereAfterAnItem() {
+        val items = List(40) { item.copy(id = "i$it", title = "Door $it", place = it) }
+        val r = show(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = items)))
+        scroll("siteAuditItems", "siteAuditItems.row.i30")
+        rule.runOnIdle { r.ui = r.ui.copy(item = items[30]) }
+        rule.onNodeWithTag("siteAuditItems.page").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditItem.save").assertExists()
+        rule.runOnIdle { r.ui = r.ui.copy(item = null) }
+        rule.onNodeWithTag("siteAuditItems.row.i30").assertIsDisplayed()
+    }
+
     @Test fun anEmptyListOfJobsSaysSo() {
         show(base.copy(draft = draft.copy(job = null)))
         scroll("siteAuditCreate", "siteAuditCreate.job")
