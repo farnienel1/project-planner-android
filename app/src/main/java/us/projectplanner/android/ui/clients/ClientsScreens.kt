@@ -104,6 +104,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.TwoSides
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
@@ -140,7 +141,7 @@ data class ClientDetailUi(val client: ClientUi?, val jobs: List<ClientJobUi>)
 internal fun <T, R> CatalogueState<T>.page(map: (T) -> R): PageState<R> = when (this) {
     CatalogueState.Loading -> PageState.Loading
     CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
-    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline)
+    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline, unread)
 }
 
 internal fun clientUi(c: ClientRow) = ClientUi(
@@ -367,7 +368,7 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
         actions = { if (list != null) BarAction(stringResource(R.string.client_new_title), "$tag.new", onClick = onNew) },
         header = {
             if (list != null) OverviewTitle(
-                stringResource(R.string.clients_eyebrow), "${list.size}", pluralStringResource(R.plurals.clients_count_label, list.size), tag,
+                stringResource(R.string.clients_eyebrow), figure("${list.size}", (ui as? PageState.Ready)?.unread), pluralStringResource(R.plurals.clients_count_label, list.size), tag,
                 Modifier.padding(top = 12.dp), note = stringResource(R.string.clients_subtitle),
             )
         },

@@ -372,6 +372,7 @@ class VariationsData(
                 jobStoredName = jobStoredName,
             ),
             offline,
+            unread = if (views.isEmpty()) notReadAmong(collectionRows, fallbackRows, itemRows) else null,
         )
     }
 

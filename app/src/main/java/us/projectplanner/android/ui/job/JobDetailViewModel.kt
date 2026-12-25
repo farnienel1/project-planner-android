@@ -56,7 +56,8 @@ sealed interface JobUi {
         /** `active`, `upcoming`, `completed` or `inactive`. */
         val status: String,
         val typeLabel: String?,
-        val openTasks: Int,
+        /** Null: the tasks were not read, so nobody knows. */
+        val openTasks: Int?,
         /** `worksCardProgress`, 0–100: the hero's bar and "% Complete". */
         val progress: Int,
         /** `worksCardDeadline`'s `days` when its kind is `remaining` (the "Days left" stat); null shows "—". */
@@ -137,7 +138,8 @@ class JobDetailViewModel @Inject constructor(private val lookup: PostcodeLookup)
         }
 
         /** The rulebook's `openVariationCount` (iOS `countOpenVariations`); null when it isn't known or they may not be seen. */
-        internal fun openVariations(state: SiteState<VariationsPage>): Int? = (state as? SiteState.Ready)?.value?.takeIf { it.allowed }?.openCount
+        internal fun openVariations(state: SiteState<VariationsPage>): Int? =
+            (state as? SiteState.Ready)?.takeIf { it.unread == null }?.value?.takeIf { it.allowed }?.openCount
 
         internal fun present(state: JobDetailState, openVariations: Int? = null): JobUi = when (state) {
             JobDetailState.Loading -> JobUi.Loading
@@ -154,7 +156,7 @@ class JobDetailViewModel @Inject constructor(private val lookup: PostcodeLookup)
                     client = (job["client"] as? JsonObject)?.text("name")?.takeIf { it.isNotBlank() },
                     status = state.status,
                     typeLabel = state.typeLabel,
-                    openTasks = state.badges["openTasks"] ?: 0,
+                    openTasks = state.badges["openTasks"],
                     progress = state.progress,
                     // Display only: the stat shows the rulebook's day count when it gives one, else its label.
                     daysLeft = if (state.deadline.text("kind") == "remaining") (state.deadline["days"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull else null,

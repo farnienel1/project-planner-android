@@ -32,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.DeadlineLinks
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -46,6 +47,7 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
@@ -76,6 +78,14 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadlines.tab.overdue").performClick()
         rule.onNodeWithTag("deadlines.row.d1").performClick()
         assertEquals(listOf("tab:overdue", "open:d1"), events)
+    }
+
+    /** Known issue #1221: "No deadlines yet" and "0 of 0 complete" stood here for a job this phone had never opened, without a signal. */
+    @Test fun deadlinesThatWereNotReadAreNotNone() {
+        val empty = DeadlineEmptyUi("No deadlines yet", "Add the first one.", null, null)
+        rule.setContent { WithSignal(online = false) { DeadlinesContent(ready(emptyList(), empty).copy(unread = NotRead.WAITING), {}, {}, {}) } }
+        rule.onNodeWithTag("deadlines.notRead").assertIsDisplayed()
+        for (tag in listOf("deadlines.empty", "deadlines.summary", "deadlines.tab.all")) rule.onNodeWithTag(tag).assertDoesNotExist()
     }
 
     /** iOS `PPOverviewTitle` with its `PPIconTile` (DLScreens.swift:1481–1486). */

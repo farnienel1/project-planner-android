@@ -142,7 +142,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) {
     DeadlinesUi.Loading -> PageState.Loading
     DeadlinesUi.RulesUnavailable, DeadlinesUi.NotFound -> PageState.RulesUnavailable
-    is DeadlinesUi.Ready -> PageState.Ready(this, offline)
+    is DeadlinesUi.Ready -> PageState.Ready(this, offline, unread)
 }
 
 /**
@@ -241,13 +241,16 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
                     },
                     tile = TitleTileIcon(Icons.Rounded.Event, PPFamily.Plan, 40.dp),
                 )
-                Text(
-                    list.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary,
-                    modifier = Modifier.padding(top = 12.dp).testTag("deadlines.summary"),
-                )
-                Row(Modifier.padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    list.tabs.forEach { (key, label, count) ->
-                        HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), tab == key, "deadlines.tab.$key") { choose(list.filters.choices.copy(tab = key, search = search)) }
+                // "0 of 0 complete" and "All 0" would be a guess while the deadlines were not read.
+                if (ready.unread == null) {
+                    Text(
+                        list.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary,
+                        modifier = Modifier.padding(top = 12.dp).testTag("deadlines.summary"),
+                    )
+                    Row(Modifier.padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        list.tabs.forEach { (key, label, count) ->
+                            HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), tab == key, "deadlines.tab.$key") { choose(list.filters.choices.copy(tab = key, search = search)) }
+                        }
                     }
                 }
             }

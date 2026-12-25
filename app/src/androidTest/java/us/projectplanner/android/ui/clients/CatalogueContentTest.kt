@@ -23,11 +23,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.subcontractors.FirmContent
 import us.projectplanner.android.ui.subcontractors.FirmPersonUi
@@ -57,6 +59,22 @@ class CatalogueContentTest {
     @Test fun noClientsSaysSo() {
         rule.setContent { ClientsContent(PageState.Ready(emptyList()), {}, {}) }
         rule.onNodeWithText("No Clients Added Yet").assertIsDisplayed()
+    }
+
+    /** Known issue #1221: a list this phone never read said "No Clients Added Yet" and 0. */
+    @Test fun clientsThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { ClientsContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), {}, {}) } }
+        rule.onNodeWithTag("clients.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("clients.empty").assertDoesNotExist()
+        rule.onNodeWithTag("clients.count").assertTextEquals("–")
+    }
+
+    @Test fun firmsThatWereNotReadAreNotNone() {
+        val none = PageState.Ready(SubcontractorsUi(emptyList(), canManage = true), unread = NotRead.FAILED)
+        rule.setContent { SubcontractorsContent(none, {}, {}) }
+        rule.onNodeWithTag("subcontractors.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("subcontractors.empty").assertDoesNotExist()
+        rule.onNodeWithTag("subcontractors.stat.firms.value").assertTextEquals("–")
     }
 
     private val project = ClientJobUi(WorksKind.Projects, WorkRow(

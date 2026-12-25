@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.components.LocalPhoneOnline
 
 /** `OFFLINE_ONLINE_ONLY_MESSAGE`. */
 const val NEEDS_INTERNET = "Connect to the internet to change this"
@@ -23,7 +24,7 @@ const val NEEDS_INTERNET = "Connect to the internet to change this"
 @Composable
 fun WithSignal(online: Boolean, content: @Composable () -> Unit) {
     val ask: (String) -> Flow<ActionGate> = remember(online) { { flowOf(if (online) ActionGate.Enabled else ActionGate.Disabled(NEEDS_INTERNET)) } }
-    CompositionLocalProvider(LocalOnlineOnly provides ask, content = content)
+    CompositionLocalProvider(LocalOnlineOnly provides ask, LocalPhoneOnline provides online, content = content)
 }
 
 /**
