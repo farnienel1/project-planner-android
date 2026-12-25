@@ -61,7 +61,7 @@ data class TaskCardUi(
     val overdue: Boolean,
     val checklistDone: Int,
     val checklistTotal: Int,
-    /** "P-104 · High Street" of the task's job; null when the job is not loaded. */
+    /** "P-104 High Street" of the task's job; null when the job is not loaded. */
     val jobLine: String?,
     val jobIsSmallWorks: Boolean,
     val managers: List<String>,
@@ -90,7 +90,7 @@ data class TaskCardUi(
                 overdue = words.overdue,
                 checklistDone = words.checklistDone,
                 checklistTotal = words.checklistTotal,
-                jobLine = job?.let { listOfNotNull(it.text("jobNumber"), it.text("siteName")).filter(String::isNotBlank).joinToString(" · ") },
+                jobLine = job?.let { listOfNotNull(it.text("jobNumber"), it.text("siteName")).filter(String::isNotBlank).joinToString(" ") },
                 jobIsSmallWorks = job?.text("collection") == "smallWorks",
                 managers = people?.managers.orEmpty(),
                 operatives = people?.operatives.orEmpty(),
@@ -541,7 +541,8 @@ sealed interface TaskDetailUi {
         val hasFile: Boolean,
         val fileName: String?,
         val completedBy: String?,
-        val completedDay: String?,
+        /** The day and time on the organisation's clock ("5 Dec 2026, 14:05"). */
+        val completedAt: String?,
         val completionNotes: String?,
         /**
          * The completion proof photos and files (`parseTaskDocument`'s `completionImages`, `completionFiles`), each with
@@ -556,6 +557,8 @@ sealed interface TaskDetailUi {
          */
         val fileUrl: String? = null,
         val imageUrls: List<String> = emptyList(),
+        /** When it was created, as [completedAt]. */
+        val createdAt: String? = null,
     ) : TaskDetailUi
 }
 
@@ -671,13 +674,14 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
                         hasFile = !task.text("attachedFileURL").isNullOrBlank(),
                         fileName = task.text("attachedFileName")?.takeIf { it.isNotBlank() },
                         completedBy = task.text("completedBy")?.takeIf { it.isNotBlank() },
-                        completedDay = state.completedDay,
+                        completedAt = state.completedAt,
                         completionNotes = task.text("completionNotes")?.takeIf { it.isNotBlank() },
                         completionPhotos = state.completionImages,
                         completionFiles = state.completionFiles,
                         offline = state.board.failedSources > 0,
                         fileUrl = task.text("attachedFileURL")?.takeIf { it.isNotBlank() },
                         imageUrls = (task["attachedImageURLs"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() }.orEmpty(),
+                        createdAt = state.createdAt,
                     )
                 }
             }

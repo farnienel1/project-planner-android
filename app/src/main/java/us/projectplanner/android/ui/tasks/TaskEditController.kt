@@ -88,7 +88,7 @@ data class TaskFormUi(
     val draft: TaskDraft,
     /** The draft as the page opened it: Cancel asks "Discard changes?" only when something changed. */
     val opened: TaskDraft,
-    /** "P-104 · High Street": the job the task is on (locked, as iOS opens the form from the job); null when it is not there. */
+    /** "P-104 High Street": the job the task is on (locked, as iOS opens the form from the job); null when it is not there. */
     val jobLine: String?,
     val managers: List<PersonChoice>,
     val operatives: List<PersonChoice>,
@@ -107,8 +107,13 @@ data class TaskFormUi(
     val confirmDiscard: Boolean = false,
     /** Edit only: the task as this page opened it. The save writes only what differs from it (`taskEditFields`). */
     val task: JsonObject? = null,
+    /** Edit only: `TASK_COPY.detail.delete`, where `taskAccess(role).canDelete`; null: no "Delete task" (iOS `canDeleteTask`). */
+    val deleteLabel: String? = null,
 ) {
     val changed: Boolean get() = draft != opened
+
+    /** The ticked lines' ids: this person's, else as the task was opened. */
+    val ticks: List<String> get() = draft.ticks ?: task?.let { TaskEditController.ticksOf(it) }.orEmpty()
 }
 
 /** The complete step (iOS `TaskCompletionPopupView`; RULEBOOK §34 "Complete"): ticks, notes, Save progress, Complete task. */
@@ -312,6 +317,7 @@ class TaskEditController(
         val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry)
         val limits = engine.taskFieldLimits() ?: return rulesUnavailable(retry)
         val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(retry) }
+        val deleteLabel = if (id == null || board.access["canDelete"] != true) null else engine.taskCopyGroup("detail")?.get("delete") ?: return rulesUnavailable(retry)
         // Android closed the app: what this person changed is still judged against the task as the page first opened it.
         val openedTask = before?.form?.task ?: task
         if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(retry)
@@ -328,6 +334,7 @@ class TaskEditController(
             copy = copy,
             dueText = dueText,
             task = openedTask,
+            deleteLabel = deleteLabel,
         )
     }
 
@@ -374,6 +381,21 @@ class TaskEditController(
     }
 
     fun removeItem(id: String) = _form.update { ui -> ui?.copy(draft = ui.draft.copy(items = ui.draft.items.filterNot { it.id == id })) }
+
+    /** One tap on a line's box at a time ([toggleFormTick]), so two quick taps both count. */
+    private val ticking = Mutex()
+
+    /** Edit: a checklist line's box tapped (web `TaskForm`): `taskToggleChecklistItem`. The save keeps the ticks of the lines still there. */
+    fun toggleFormTick(itemId: String) {
+        val editingId = _form.value?.editingId ?: return
+        scope.launch {
+            ticking.withLock {
+                val ui = _form.value?.takeIf { it.editingId == editingId && !it.busy } ?: return@launch
+                val ticks = engine.taskToggleChecklistItem(ui.ticks, itemId) ?: return@launch rulesUnavailable { toggleFormTick(itemId) }
+                _form.update { if (it?.editingId == editingId && !it.busy) it.copy(draft = it.draft.copy(ticks = ticks)) else it }
+            }
+        }
+    }
 
     /** The day picked in the organisation calendar (`YYYY-MM-DD`). */
     fun pickDue(dayKey: String) {
@@ -580,8 +602,11 @@ class TaskEditController(
         val ticks = before?.step?.ticks ?: strings(task, "completedItemIds")
         scope.launch {
             val retry = { openStep(current, isAssignee, before) }
-            val copy = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry)
-            if (COMPLETE_KEYS.any { it !in copy }) return@launch rulesUnavailable(retry)
+            val words = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry)
+            if (COMPLETE_KEYS.any { it !in words }) return@launch rulesUnavailable(retry)
+            // The help under the checklist is New task's own, as on the iPhone.
+            val helper = engine.taskCopyGroup("form")?.get(CHECKLIST_HELPER) ?: return@launch rulesUnavailable(retry)
+            val copy = words + (CHECKLIST_HELPER to helper)
             val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry)
             val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry)
             if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(retry)
@@ -696,6 +721,8 @@ class TaskEditController(
             Feedback.saved(FeedbackOutcomes.task(result))
             when (result) {
                 TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
+                    // "Delete task" on Edit: the form goes with its task.
+                    if (_form.value?.editingId == taskId) closeForm(saved = false)
                     toast("deleted")
                     _deleted.value = true
                 }
@@ -761,9 +788,11 @@ class TaskEditController(
             "dueDateLabel", "priorityLabel", "checklistLabel", "unsavedTitle", "unsavedBody", "discard", "keepEditing",
         )
         /** New task only. */
-        internal val NEW_KEYS = listOf("titleNew", "create", "checklistHelper")
+        internal val NEW_KEYS = listOf("titleNew", "create", CHECKLIST_HELPER)
         /** Edit task only. */
         internal val EDIT_KEYS = listOf("titleEdit", "save", "checklistEditHelper", "statusLabel", "statusCompletedHint")
+        /** `TASK_COPY.form`'s help under a checklist: "Assignees tick every item before they can complete the task." */
+        internal const val CHECKLIST_HELPER = "checklistHelper"
         /** The `TASK_COPY.complete` words the complete step shows (`TaskCompleteContent`). */
         internal val COMPLETE_KEYS = listOf("title", "notesLabel", "notesPlaceholder", "saveProgress", "confirm")
 
@@ -778,7 +807,10 @@ class TaskEditController(
             priority = task.text("priority").orEmpty(),
             items = itemsOf(task),
             status = task.text("status").orEmpty(),
+            ticks = ticksOf(task),
         )
+
+        internal fun ticksOf(task: JsonObject): List<String> = strings(task, "completedItemIds")
 
         /** The many-ids list, with the single id first when the list lacks it (iOS reads both). */
         private fun ids(task: JsonObject, many: String, one: String): List<String> {
@@ -799,7 +831,7 @@ class TaskEditController(
         private fun itemRow(item: TaskDraftItem) = JsonObject(mapOf("id" to JsonPrimitive(item.id), "title" to JsonPrimitive(item.title)))
 
         internal fun jobLine(job: JsonObject?): String? =
-            job?.let { listOfNotNull(it.text("jobNumber"), it.text("siteName")).filter(String::isNotBlank).joinToString(" · ") }?.ifBlank { null }
+            job?.let { listOfNotNull(it.text("jobNumber"), it.text("siteName")).filter(String::isNotBlank).joinToString(" ") }?.ifBlank { null }
 
         /** The id of the task whose form or complete step [filled] holds; null for New task, or when it cannot be read. */
         fun taskIdIn(filled: String): String? = readFilled<Filled>(filled)?.let { it.form?.editingId ?: it.step?.taskId }

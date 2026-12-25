@@ -72,6 +72,8 @@ data class TaskDraft(
     val id: String? = null,
     /** Null: what is attached stays as it is stored. */
     val attachments: TaskAttachments? = null,
+    /** Edit only: the ticked lines' ids (web `TaskForm`'s `ticks`); null: as the task was opened. */
+    val ticks: List<String>? = null,
 ) {
     internal val cleanItems: List<TaskDraftItem>
         get() = items.filter { it.title.isNotBlank() }.map { TaskDraftItem(it.id, it.title.trim(), it.description.trim()) }
@@ -264,7 +266,7 @@ class TaskEditor(
         invalid(draft)?.let { return it }
         val status = engine.taskEditStatus(opened.text("status").orEmpty(), draft.status) ?: return TaskSave.RulesUnavailable
         val items = draft.cleanItems.map { JsonObject(mapOf("id" to JsonPrimitive(it.id))) }
-        val ticks = engine.taskChecklistAfterEdit(items, opened.strings("completedItemIds")) ?: return TaskSave.RulesUnavailable
+        val ticks = engine.taskChecklistAfterEdit(items, draft.ticks ?: opened.strings("completedItemIds")) ?: return TaskSave.RulesUnavailable
         val attached = engine.attachedFields(draft) ?: return TaskSave.RulesUnavailable
         // The day as it was opened keeps the opened instant (web `TaskForm`), so it is no change of this person's.
         val due: Map<String, JsonElement> = if (draft.dueDayKey == opened.text("dueDayKey")) emptyMap()

@@ -619,6 +619,16 @@ class TaskEditorTest {
         assertTrue("its completion was told when it was completed", told.isEmpty())
     }
 
+    /** The boxes on Edit: the ticks sent are the form's, of the lines still there (`taskChecklistAfterEdit`). */
+    @Test fun anEditThatTicksALineSavesItsTick() = runTest {
+        val rules = rules("""{"completedItemIds":["i1","i2"]}""")
+        val sink = server()
+        val draft = storedDraft.copy(title = "Fix gate", status = "To Do", ticks = listOf("i1", "i2"))
+        val result = editor(rules, sink).update(session(), opened(), draft)
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        assertEquals(mapOf<String, JsonElement>("completedItemIds" to JsonArray(listOf("i1", "i2").map(::JsonPrimitive))), rules.edit.third)
+    }
+
     @Test fun anEditThatMovesTheDueDayWritesTheNewDayStart() = runTest {
         val dueMs = refs["newDueMs"]!!.jsonPrimitive.longOrNull!!
         val rules = rules("""{"dueDate":{"seconds":${dueMs / 1000},"nanoseconds":0}}""")

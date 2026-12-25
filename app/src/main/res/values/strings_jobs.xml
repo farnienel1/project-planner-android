@@ -83,10 +83,16 @@
     <string name="task_nobody_assigned">Nobody assigned</string>
     <string name="task_checklist_caps">CHECKLIST</string>
     <string name="task_checklist_done">%1$d of %2$d done</string>
-    <plurals name="task_attachments_caps">
-        <item quantity="one">ATTACHMENTS · %1$d file</item>
-        <item quantity="other">ATTACHMENTS · %1$d files</item>
+    <string name="task_attachments_caps">ATTACHMENTS</string>
+    <!-- After ATTACHMENTS, in small letters (iOS attachmentsSection) -->
+    <plurals name="task_attachments_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
     </plurals>
+    <string name="task_attachment_view">Tap to view</string>
+    <string name="task_more_actions">More actions</string>
+    <string name="task_activity">Activity</string>
+    <string name="task_activity_created">%1$s created this task</string>
     <string name="task_completion_caps">COMPLETION</string>
     <string name="task_completed_by">Completed by</string>
     <!-- iOS completionSummarySection shows the completion date as its own line, apart from "Completed by" -->
