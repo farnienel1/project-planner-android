@@ -9,10 +9,10 @@ import kotlinx.serialization.json.booleanOrNull
 
 // Deleting a person from Manage users / Edit user (parity A55, A56; RULEBOOK §11 "Deleting a person" 1.10.0, 1.31.0,
 // 1.59.0 "Former people on old bookings"). Web lib/canonical/userDelete.ts (`userDeleteRefusal`, `canDeleteUser`,
-// `userDeleteWrites`, `USER_DELETE_REFUSAL_MESSAGES`) and formerPeople.ts (`formerPersonRecordNeeded`,
+// `userDeleteWrites`, `userDeleteRefusalText`) and formerPeople.ts (`formerPersonRecordNeeded`,
 // `formerPersonRecordFields`, `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`).
 //
-// iOS twins: `UserStore.userDeleteRefusalMessage` (calls `userDeleteRefusal`, reads `USER_DELETE_REFUSAL_MESSAGES`),
+// iOS twins: `UserStore.userDeleteRefusalMessage` (calls `userDeleteRefusal`),
 // `UserStore.deleteUser` (calls `userDeleteWrites`), `CanonicalBusinessEngine.formerPersonRecordNeeded`,
 // `CanonicalBusinessEngine.formerPersonRecordFields` and `CanonicalBusinessEngine.formerPersonRecordSkippedMessage`
 // (`Rulebook+FormerPeopleWrites.swift`). Kotlin passes the inputs and reads the answers back; a null return is "no
@@ -26,10 +26,11 @@ private fun JsonElement?.udTexts(): List<String>? =
     (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
 
 /**
- * `userDeleteRefusal(actor, target, { roster, creatorUserId, actorManagesOperatives })`: the refusal code ("not_admin",
- * "self", "super_admin", "creator", "admin_needs_super_admin", "operatives_only"), or `Answered(null)` when the delete
- * may go ahead (`canDeleteUser`). [actor] and [target] are `UserDeletePerson`s ([userDeletePerson]); [roster] the
- * organisation's parsed users. Null without an answer. iOS: `UserStore.userDeleteRefusalMessage`.
+ * `userDeleteRefusal(actor, target, { roster, creatorUserId, actorManagesOperatives, organizationId })`: the refusal code
+ * ("not_admin", "self", "super_admin", "creator", "other_company", "admin_needs_super_admin", "operatives_only"), or
+ * `Answered(null)` when the delete may go ahead (`canDeleteUser`). [actor] and [target] are `UserDeletePerson`s
+ * ([userDeletePerson]); [roster] the organisation's parsed users; [organizationId] the open company, for "other_company"
+ * (1.179.0, P796). Null without an answer. iOS: `UserStore.userDeleteRefusalMessage`.
  */
 suspend fun RulebookEngine.userDeleteRefusal(
     actor: JsonObject,
@@ -37,11 +38,13 @@ suspend fun RulebookEngine.userDeleteRefusal(
     roster: List<JsonObject>,
     creatorUserId: String?,
     actorManagesOperatives: Boolean,
+    organizationId: String,
 ): Answered<String>? {
     val options = JsonObject(mapOf(
         "roster" to JsonArray(roster),
         "creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull),
         "actorManagesOperatives" to JsonPrimitive(actorManagesOperatives),
+        "organizationId" to JsonPrimitive(organizationId),
     ))
     return when (val answer = call("userDeleteRefusal", JsonArray(listOf(actor, target, options))).valueOrNull()) {
         null -> null
@@ -51,25 +54,28 @@ suspend fun RulebookEngine.userDeleteRefusal(
     }
 }
 
-/** `USER_DELETE_REFUSAL_MESSAGES`: the words of each [userDeleteRefusal] code. iOS reads the same constant. */
-suspend fun RulebookEngine.userDeleteRefusalMessages(): Map<String, String>? {
-    val map = constant("USER_DELETE_REFUSAL_MESSAGES").valueOrNull() as? JsonObject ?: return null
-    return map.mapValues { (_, value) -> value.udText() ?: return null }
-}
+/**
+ * `userDeleteRefusalText(refusal, firstName)` (1.179.0, P796): what a screen says for a [userDeleteRefusal] code, with the
+ * person's first name where the sentence has it. Null without an answer. iOS: `UserStore.userDeleteRefusalMessage`.
+ */
+suspend fun RulebookEngine.userDeleteRefusalText(refusal: String, firstName: String?): String? =
+    call("userDeleteRefusalText", JsonArray(listOf(JsonPrimitive(refusal), JsonPrimitive(firstName)))).valueOrNull().udText()
 
 /**
- * A `UserDeletePerson { id, email, role, formerUserIds, sameEmailUserIds, ghost }` from the person as `parseUserDocument`
+ * A `UserDeletePerson { id, email, role, formerUserIds, sameEmailUserIds, ghost, homeOrganizationId }` from the person as `parseUserDocument`
  * reads them ([person], with its `id`) and the rulebook's role for their stored document ([role]: `taskViewerRole`'s
  * `{ isSuperAdmin, isAdmin, isManager, isOperativeMode }`). Only the reader's values are copied; the rulebook reads them
- * (`personIdSet`). iOS: `UserStore.userDeletePerson` (from `AppUser`, the iOS reader's person).
+ * (`personIdSet`). [homeOrganizationId]: the company their account names, as it is stored, for the person being deleted.
+ * iOS: `UserStore.userDeletePerson` (from `AppUser`, the iOS reader's person).
  */
-fun userDeletePerson(person: JsonObject, role: JsonObject): JsonObject = JsonObject(mapOf(
+fun userDeletePerson(person: JsonObject, role: JsonObject, homeOrganizationId: JsonElement? = null): JsonObject = JsonObject(mapOf(
     "id" to (person["id"] ?: JsonNull),
     "email" to (person["email"] ?: JsonPrimitive("")),
     "role" to role,
     "formerUserIds" to (person["formerUserIds"] as? JsonArray ?: JsonArray(emptyList())),
     "sameEmailUserIds" to (person["sameEmailUserIds"] as? JsonArray ?: JsonArray(emptyList())),
     "ghost" to JsonPrimitive(person["ghost"].udBool() == true),
+    "homeOrganizationId" to (homeOrganizationId ?: JsonNull),
 ))
 
 /** One write of a [userDeleteWrites] step: `delete`, `update` (only `deleteFields`) or `set` (fields + server times). */

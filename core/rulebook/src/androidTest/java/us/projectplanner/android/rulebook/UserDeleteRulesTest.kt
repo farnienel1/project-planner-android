@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -28,15 +29,35 @@ class UserDeleteRulesTest {
     private val admin = objOf("""{"isSuperAdmin":false,"isAdmin":true,"isManager":false,"isOperativeMode":false}""")
     private val operativeRole = objOf("""{"isSuperAdmin":false,"isAdmin":false,"isManager":false,"isOperativeMode":true}""")
 
-    private fun person(id: String, email: String, role: JsonObject) = userDeletePerson(objOf("""{"id":"$id","email":"$email"}"""), role)
+    private fun person(id: String, email: String, role: JsonObject, home: String? = null) =
+        userDeletePerson(objOf("""{"id":"$id","email":"$email"}"""), role, home?.let(::JsonPrimitive))
 
     @Test fun whoMayDeleteIsTheRulebooks() = runTest {
         val a = person("a1", "a@x.test", admin)
-        assertEquals(Answered<String>(null), engine.userDeleteRefusal(a, person("o1", "o1@x.test", operativeRole), emptyList(), "a1", false))
-        assertEquals(Answered("self"), engine.userDeleteRefusal(a, a, emptyList(), "zz", false))
-        assertEquals(Answered("creator"), engine.userDeleteRefusal(a, person("c1", "c@x.test", operativeRole), emptyList(), "c1", false))
-        val messages = answered(engine.userDeleteRefusalMessages())
-        assertEquals("You cannot delete your own account here.", messages["self"])
+        assertEquals(Answered<String>(null), engine.userDeleteRefusal(a, person("o1", "o1@x.test", operativeRole), emptyList(), "a1", false, "org1"))
+        assertEquals(Answered("self"), engine.userDeleteRefusal(a, a, emptyList(), "zz", false, "org1"))
+        assertEquals(Answered("creator"), engine.userDeleteRefusal(a, person("c1", "c@x.test", operativeRole), emptyList(), "c1", false, "org1"))
+        assertEquals("You cannot delete your own account here.", engine.userDeleteRefusalText("self", "Ada"))
+        // 1.179.0 (P796): the account names another company; the open one, as before.
+        suspend fun olly(home: String) = engine.userDeleteRefusal(a, person("o1", "o1@x.test", operativeRole, home), emptyList(), "a1", false, "org1")
+        assertEquals(Answered("other_company"), olly("organizations/org2"))
+        assertEquals(Answered<String>(null), olly("org1"))
+    }
+
+    /** `userDeleteRefusal` and `userDeleteRefusalText` (1.179.0, P796): the contract's samples through the wrappers. */
+    @Test fun somebodyOfAnotherCompanyIsDeletedThereOnly() = runTest {
+        for (call in contract("userDeleteRefusal")) {
+            val (actor, target, options) = call.getValue("args").jsonArray.map { it.jsonObject }
+            val answer = engine.userDeleteRefusal(
+                actor, userDeletePerson(target, target.getValue("role").jsonObject, target["homeOrganizationId"]), emptyList(), options.text("creatorUserId"),
+                actorManagesOperatives = options["actorManagesOperatives"] == JsonPrimitive(true), organizationId = options.text("organizationId").orEmpty(),
+            )
+            assertEquals("${call["name"]}", Answered(call.getValue("expected").jsonPrimitive.contentOrNull), answer)
+        }
+        for (call in contract("userDeleteRefusalText")) {
+            val (code, name) = call.getValue("args").jsonArray.map { it.jsonPrimitive.content }
+            assertEquals("${call["name"]}", call.text("expected"), engine.userDeleteRefusalText(code, name))
+        }
     }
 
     /** `staffAccountRoleOf` (P775): every contract sample through the wrapper. */
@@ -62,7 +83,7 @@ class UserDeleteRulesTest {
     @Test fun aManagerWhoWorksAsAnOperativeIsNotAnOperativesManagersToDelete() = runTest {
         suspend fun role(user: String) = answered(engine.staffAccountRoleOf(objOf(user)))
         val mia = person("m1", "m@x.test", role("""{"id":"m1","role":"manager","permissions":{"manager":true,"operatives":true}}"""))
-        suspend fun refusal(role: JsonObject) = engine.userDeleteRefusal(mia, person("t1", "t@x.test", role), emptyList(), "c1", actorManagesOperatives = true)
+        suspend fun refusal(role: JsonObject) = engine.userDeleteRefusal(mia, person("t1", "t@x.test", role), emptyList(), "c1", actorManagesOperatives = true, organizationId = "org1")
         val max = """{"id":"t1","role":"manager","permissions":{"manager":true,"operativeMode":true}}"""
         assertEquals(Answered("operatives_only"), refusal(role(max)))
         assertEquals("the role Android passed before", Answered<String>(null), refusal(answered(engine.taskViewerRole(objOf(max)))))

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,8 +22,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PersonLeaveData
+import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.SentInvitations
@@ -62,6 +65,9 @@ internal class EditUserKept(private val controller: () -> EditUserController?) {
         waiting = null
     }
 }
+
+/** How long a photo waits for the page's person before it says it could not be sent. */
+private const val PAGE_WAIT_MILLIS = 15_000L
 
 /** Edit user for one person, live. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -120,6 +126,10 @@ class EditUserViewModel @Inject constructor(
 
     private var photoTarget: PhotoTarget? = null
 
+    /** The person as the page has them; a photo that came back with the page ([ProfilePhotoChange.reopen]) waits for it to load. */
+    private suspend fun photoOwner(): PhotoOwner? =
+        (withTimeoutOrNull(PAGE_WAIT_MILLIS) { ui.first { it != PageState.Loading } } as? PageState.Ready)?.let { PhotoOwner.of(it.value.loaded) }
+
     /**
      * The camera on the person's photo (iOS `uploadPickedProfilePhoto`). An upload goes on when the page is left, as the
      * iPhone's does.
@@ -132,7 +142,7 @@ class EditUserViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel, id: String, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (controller.value != null) return
         val sharing = whileOpen(pageOpen)
-        photoTarget = PhotoTarget(session, shared.engine, id)
+        photoTarget = PhotoTarget(session, shared.engine) { photoOwner() }
         val people = peopleData(session, shared, config, this)
         val data = EditUserData(
             shared.engine, shared.listener, session, people, shared.organization(session),

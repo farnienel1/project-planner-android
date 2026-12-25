@@ -52,6 +52,7 @@ import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.MyProfileFiguresData
 import us.projectplanner.android.data.MyProfileFiguresLists
 import us.projectplanner.android.data.MyProfileFiguresState
+import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.GroupTitle
@@ -173,7 +174,7 @@ class MyProfileViewModel @Inject constructor(
     internal val photoChange = ProfilePhotoChange(viewModelScope, photos) {
         val s = session
         val e = engine
-        if (s == null || e == null) null else PhotoTarget(s, e, s.uid)
+        if (s == null || e == null) null else PhotoTarget(s, e) { PhotoOwner.self(s) }
     }
 
     /** The Operatives row's copy after a late confirmation: it finishes even when the page has gone, as iOS's does. */

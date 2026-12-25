@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
@@ -34,7 +35,7 @@ class ProfilePhotoKeptTest {
     private object Unused : ProfilePhotoSaving {
         override suspend fun gate(): ActionGate = ActionGate.RulesUnavailable
         override suspend fun checkPicked(file: File): ProfilePhotoOutcome? = null
-        override suspend fun save(session: Session, jpeg: File, personId: String): ProfilePhotoOutcome = ProfilePhotoOutcome.RulesUnavailable
+        override suspend fun save(session: Session, jpeg: File, owner: PhotoOwner): ProfilePhotoOutcome = ProfilePhotoOutcome.RulesUnavailable
     }
 
     @Test fun thePhotoComesBackToItsSquare() {

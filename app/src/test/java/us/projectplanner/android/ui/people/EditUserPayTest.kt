@@ -125,6 +125,9 @@ class EditUserPayTest {
         assertFalse(start(ready(pay(canChange = false))).ui.pay!!.canChange)
         assertNull(start(ready(canWriteName = false)).ui.name)
         assertNull(start(ready(canEdit = false)).ui.name)
+        // Another company's person while the pay is on their account: read only, with the rulebook's sentence (1.179.0, P796).
+        val elsewhere = start(ready(pay(canChange = false).copy(elsewhereMessage = "Change this in Olly's own company."))).ui
+        assertEquals(false to "Change this in Olly's own company.", elsewhere.pay!!.let { it.canChange to it.elsewhereMessage })
         val readOnly = start(ready(pay(canChange = false)))
         act(readOnly) { setRate("300"); setEmploymentType("paye"); setFirstName("Olly") }
         assertFalse(readOnly.ui.canSave)

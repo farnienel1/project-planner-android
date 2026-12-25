@@ -68,12 +68,15 @@ internal class SuperAdminOffer(val change: SuperAdminChange?)
 
 /**
  * "Change Super Admin" on [target]'s page for [viewer]: `canChangeSuperAdmin`, then `superAdminSuccessors` over [roster] as
- * read (`parseUserDocument`), folded here (`rosterPeople`). Null: no answer.
+ * read (`parseUserDocument`), folded here (`rosterPeople`): nobody whose own company is not [organizationId], the open one.
+ * Null: no answer.
  */
-internal suspend fun superAdminOffer(engine: RulebookEngine, viewer: JsonObject, target: JsonObject, creatorUserId: String?, roster: List<JsonObject>): SuperAdminOffer? {
+internal suspend fun superAdminOffer(
+    engine: RulebookEngine, viewer: JsonObject, target: JsonObject, creatorUserId: String?, roster: List<JsonObject>, organizationId: String,
+): SuperAdminOffer? {
     if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId) ?: return null)) return SuperAdminOffer(null)
     val people = engine.rosterPeople(roster)?.people ?: return null
-    val rows = engine.superAdminSuccessors(people, viewer.text("id").orEmpty()) ?: return null
+    val rows = engine.superAdminSuccessors(people, viewer.text("id").orEmpty(), organizationId) ?: return null
     return SuperAdminOffer(SuperAdminChange(successorsOf(rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null))
 }
 
@@ -150,7 +153,7 @@ class SuperAdminTransfer(
             val stored = now.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
             val me = stored.firstOrNull { it.text("id") == session.uid } ?: return SuperAdminTransferResult.NoLongerSuperAdmin
             val roster = engine.parseUsers(now, null, session.timeZone) ?: noAnswer()
-            val change = (superAdminOffer(engine, me, me, creatorUserId, roster) ?: noAnswer()).change ?: return SuperAdminTransferResult.NoLongerSuperAdmin
+            val change = (superAdminOffer(engine, me, me, creatorUserId, roster, org) ?: noAnswer()).change ?: return SuperAdminTransferResult.NoLongerSuperAdmin
             if (change.successors.none { it.id == successorId }) return SuperAdminTransferResult.NoLongerASuccessor
             val writes = engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, stored) ?: noAnswer()
             // Somebody the rule writes who was not read here yet: read them, and ask again.

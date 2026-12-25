@@ -109,6 +109,8 @@ data class UserEdit(
     val leave: LeaveEntitlementChange? = null,
     /** The last save left the person's own roster row behind ([UserEditSave.SavedRowNotUpdated]): copy it again. */
     val retryRow: Boolean = false,
+    /** The save that left the row behind turned the person on or off here: their status goes with the copy made again. */
+    val retryActive: Boolean = false,
     /** The employment type and rate, where the viewer may change them ([EditPay.canChange]). */
     val pay: EditPayChange? = null,
     /** This company's name for the person, where `canWriteMemberName` lets the viewer change it. */
@@ -149,8 +151,9 @@ interface UserEditing {
  * 1. The line manager lock (`lineManagerChanged`, `canChangeLineManager` → `LINE_MANAGER_LOCKED_MESSAGE`) and
  *    `lineManagerRequiredError` on the person as saved, as iOS checks them first; then `payRateRequiredError`,
  *    `memberNameValidationError` and, for a changed rate, `payRateChangeWrites` (refused while the history has not loaded).
- *    Last, `homeCompanyEditRefusal` on the fields step 3 would write on `users/{uid}`: a toggle, the trade or a leave
- *    setting of a person whose own company is another one refuses the whole save, before step 2 (RULEBOOK §11).
+ *    Last, `homeCompanyEditRefusal` on the fields step 3 would write on `users/{uid}`: a toggle, the trade, a leave
+ *    setting, the mobile number or, while `privatePay` is off here, the pay of a person whose own company is another one
+ *    refuses the whole save, before step 2 (RULEBOOK §11).
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
  *    `next` holds only the toggles that changed (`permissionsWriteMap` of the stored person against the draft; each as
@@ -162,12 +165,13 @@ interface UserEditing {
  *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
  *    A changed employment type or rate goes in the same batch ([payFields], [payWrites]: the users document, the pay
  *    profile, the new history rows and, for a rate, the pay copy `operativeProfiles/{uid}`), and so does a changed name
- *    ([nameWrites]).
+ *    ([nameWrites]). While `privatePay` is on the pay leaves nothing for `users/{uid}`, which is then not written at all,
+ *    not even with the write metadata: the account of somebody of another company is not this company's to write.
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
  *    update by admins only, as web); the jobs the person stops managing (`jobManagerRemovalWrites`) come after 4b.
  * 4b. After every save that wrote the profile or Active (and on [UserEdit.retryRow]), the person's own roster row
  *    follows the record as saved ([LinkedRowCopier.copyStaffSave]: `linkedRosterRowFor`, `linkedRosterRowProfileFields`,
- *    actor `staff`; RULEBOOK §11, web `syncLinkedOperative`). One that does not go through (or is not confirmed) never
+ *    actor `staff`; RULEBOOK §11, web `syncLinkedOperative`), with the status this save gave them here (`activeHere`). One that does not go through (or is not confirmed) never
  *    stops what follows; the save ends [UserEditSave.SavedRowNotUpdated], or a later failure says the row was left.
  * 4c. A deactivated person comes off their jobs (`jobManagerRemovalWrites`), after the row copy, and the admins are told
  *    ([ManagerRemovedNotices]).
@@ -235,7 +239,8 @@ class UserEditor(
             }
         }
         // The whole record as this save leaves it, for the roster row copy (§11): the checks' draft and what else changed.
-        val saved = savedPerson(draft, edit, payWrite)
+        // It starts from their account as it is stored ([EditUserData]), which of another company's person has their status there.
+        val saved = savedPerson(draftPerson(loaded.linkedRow?.profile ?: loaded.person, edit, lineManagerRecord), edit, payWrite)
         edit.trade?.let { trade ->
             // 1.146.0 (P303): only a trade the viewer changed is judged.
             val error = engine.editUserTradeError(
@@ -304,7 +309,7 @@ class UserEditor(
         // 4b. RULEBOOK §11: after every save that wrote the profile or Active, and on a retry, the person's own roster
         // row follows the record as saved (web `syncLinkedOperative` off the profile and Active writes). A copy that
         // does not go through never stops what follows; the save then ends saying so, and a second Save tries it again.
-        val rowLeft = if (partly || edit.retryRow) copyRow(session, loaded, saved) else RowCopy.Done
+        val rowLeft = if (partly || edit.retryRow) copyRow(session, edit, saved) else RowCopy.Done
         fun after(out: UserEditSave): UserEditSave =
             if (out is UserEditSave.Failed && rowLeft is RowCopy.Left) out.copy(rowNotUpdated = true) else out
 
@@ -329,12 +334,15 @@ class UserEditor(
     }
 
     /** The person's own roster row from [saved] ([LinkedRowCopier.copyStaffSave], actor `staff`; RULEBOOK §11). */
-    private suspend fun copyRow(session: Session, loaded: EditUserState.Ready, saved: JsonObject): RowCopy {
+    private suspend fun copyRow(session: Session, edit: UserEdit, saved: JsonObject): RowCopy {
+        val loaded = edit.loaded
         // Someone with no roster row to copy (not in operative mode) is never told their entry was not updated.
         if (!LinkedRowCopier.copiesARow(saved)) return RowCopy.Done
         val copier = rowCopier ?: return RowCopy.Left(null)
         val inputs = loaded.linkedRow ?: return RowCopy.Left(null)
-        return when (val copy = copier.copyStaffSave(session, inputs, loaded.stored.text("id").orEmpty(), saved)) {
+        val activeHere = edit.active ?: loaded.active.takeIf { edit.retryActive && loaded.activeKnown }
+        val copy = copier.copyStaffSave(session, inputs, loaded.stored.text("id").orEmpty(), saved, homeOrganizationOf(loaded.stored), activeHere)
+        return when (copy) {
             LinkedRowCopyResult.NotOperative, LinkedRowCopyResult.NoRow, is LinkedRowCopyResult.RowGone,
             is LinkedRowCopyResult.NothingToWrite, is LinkedRowCopyResult.Written -> RowCopy.Done
             // Not confirmed is not done, as every other write of this editor ([outcome]).
@@ -493,19 +501,21 @@ class UserEditor(
             val before = if (pay != null) loaded.pay?.record ?: return null else loaded.stored
             val answer = engine.userProfileWriteFields(before, JsonObject(next)) ?: return null
             var write = RulebookWrite.fromAnswer(answer) ?: return null
+            if (!write.isEmpty) {
+                // §11: what is on the account is the person's own company's to change (web `prepareSaveUser`). Asked of the whole
+                // change, the pay included: with `privatePay` the rule says whether that is on the account.
+                val refusal = engine.homeCompanyEditRefusal(
+                    session.organizationId, homeOrganizationOf(loaded.stored), write.set.keys + write.remove, edit.name?.firstName ?: loaded.person.text("firstName"),
+                    loaded.pay?.privatePay, loaded.isSelf,
+                ) ?: return null
+                refusal.value?.let { return ProfileOps.Refused(it) }
+            }
             if (pay != null) {
                 val split = payWrites(engine, writer, session, id, loaded.pay?.privatePay ?: return null, write, pay, payCopy, newId) ?: return null
                 write = split.onUser
                 ops += split.ops
             }
-            if (!write.isEmpty) {
-                // 1.174.0 §11: what is on the account is the person's own company's to change (web `prepareSaveUser`).
-                val refusal = engine.homeCompanyEditRefusal(
-                    session.organizationId, homeOrganizationOf(loaded.stored), write.set.keys + write.remove, edit.name?.firstName ?: loaded.person.text("firstName"),
-                ) ?: return null
-                refusal.value?.let { return ProfileOps.Refused(it) }
-                ops.add(0, BatchWrite.UpdateDocument("$USERS/$id", write, withMetadata = true, tokens = pay?.tokens.orEmpty()))
-            }
+            if (!write.isEmpty) ops.add(0, BatchWrite.UpdateDocument("$USERS/$id", write, withMetadata = true, tokens = pay?.tokens.orEmpty()))
         }
         return ProfileOps.Ops(ops)
     }
