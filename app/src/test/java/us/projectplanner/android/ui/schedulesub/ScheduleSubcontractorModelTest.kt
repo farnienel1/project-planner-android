@@ -557,6 +557,24 @@ class ScheduleSubcontractorModelTest {
         assertEquals(listOf(listOf(MONDAY)), h.closed)
     }
 
+    /** The search field keeps its own words, so the list behind the alert is still the one searched for. */
+    @Test
+    fun theSearchStaysBehindASavesAlert() = runTest(UnconfinedTestDispatcher()) {
+        val pending = finished(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone.", clears = true)
+        val h = backgroundScope.harness(saver = Saver(pending))
+        h.model.ready()
+        h.model.search("volt")
+        h.model.selectFirm("F2")
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(SubAlert.Outcome(pending), h.model.alert.value)
+        val ui = h.model.ready()
+        assertNull("the firm booked is not kept", ui.firmName)
+        assertEquals("volt", ui.search)
+        assertEquals(listOf("F2"), ui.firms.map { it.id })
+    }
+
     @Test
     fun offlineConfirmIsGreyedWithTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
         val saver = Saver()

@@ -520,7 +520,8 @@ class ScheduleSubcontractorModel(
             return
         }
         bookedDays = report.keptDays
-        draft.update { Draft() }
+        // The search stays, as its field does, behind the alert that closes the page.
+        draft.update { Draft(search = it.search) }
         if (outcome.kind == BookingSaveOutcomeText.CONFIRMED) onClose(bookedDays) else post(SubAlert.Outcome(outcome))
     }
 

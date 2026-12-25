@@ -323,6 +323,9 @@ private fun GridRow(row: GridRowUi, todayKey: String, onTile: (String, String) -
 /** The tiles' kinds in the order of the rulebook's legend words (`JOB_SCHEDULE_LEGEND`), for the colour beside each. */
 private val LEGEND_TONES = listOf("standard", "split", "otOnly", "leave", "halfDay")
 
+/** Each word of the rulebook's [legend] with the kind of tile it stands for; null for a word this app doesn't know. */
+internal fun legendTones(legend: List<String>): List<Pair<String, String?>> = legend.mapIndexed { i, word -> word to LEGEND_TONES.getOrNull(i) }
+
 /** Colours by the rulebook's tone; every word on the tile is the rulebook's. */
 @Composable
 private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
@@ -354,7 +357,7 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
 @Composable
 private fun Legend(legend: List<String>) {
     FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).testTag("jobgrid.legend"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        legend.forEachIndexed { i, label -> LegendItem(label, LEGEND_TONES.getOrNull(i)) }
+        for ((word, tone) in legendTones(legend)) LegendItem(word, tone)
         // A requested day is drawn in the leave colour, with "AL?" on it.
         LegendItem(stringResource(R.string.jobgrid_leave_requested), "leave", id = "requested")
     }
