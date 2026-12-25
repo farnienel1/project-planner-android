@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -28,6 +30,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.CompanyChoices
 import us.projectplanner.android.data.CompanyDetailsView
 import us.projectplanner.android.data.CompanyDraft
+import us.projectplanner.android.data.CurrencyChoice
 import us.projectplanner.android.data.CurrencyView
 import us.projectplanner.android.data.CutOffDraft
 import us.projectplanner.android.data.CutOffView
@@ -130,6 +133,65 @@ class OrgSettingsCompanyPostcodeTest {
         rule.onNodeWithTag("orgSettings.company.save").assertIsEnabled()
         assertEquals(PPInk.Ink2, promptColour())
     }
+
+    /** iOS: a country with no bank-holiday calendar shows this sentence alone. */
+    @Test fun aCountryWithNoCalendarShowsOnlyTheSentence() {
+        val choices = CompanyChoices(listOf(OrgChoice("GB", "United Kingdom")), emptyList(), null, regionBlocksSave = false)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, OrgEditState(mayEdit = true, companyChoices = choices), OrgEditActions(), onBack = {}) }
+        rule.onNodeWithTag("orgSettings.company.page").performScrollToNode(hasTestTag("orgSettings.company.region"))
+        rule.onNodeWithTag("orgSettings.company.region").assertTextEquals("No bank-holiday calendar is listed for this country.")
+    }
+
+    // MARK: After a save (iOS `dismiss()`)
+
+    /** iOS `CompanyDetailsEditView.save`: "Saved." for 0.6 s, then the page closes. */
+    @Test fun companyDetailsClosesOnceItIsSaved() {
+        var closed = 0
+        val changed = OrgEditState(mayEdit = true, gates = mapOf(OrgSettingsSave.Company to ActionGate.Enabled), company = base.company.copy(name = "Acme Two"))
+        var edit by mutableStateOf(changed)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, edit, OrgEditActions(), onBack = { closed++ }) }
+        rule.onNodeWithTag("orgSettings.company.save").performClick()
+        rule.waitForIdle()
+        assertEquals("not before the answer", 0, closed)
+        edit = changed.copy(notes = mapOf(OrgSettingsSave.Company to OrgNote.Failed("No signal")))
+        rule.waitForIdle()
+        assertEquals("a refused save stays", 0, closed)
+        edit = changed.copy(company = null, notes = mapOf(OrgSettingsSave.Company to OrgNote.Saved))
+        rule.waitUntil(5_000) { closed == 1 }
+    }
+
+    /** A "Saved." left on the page by an earlier save closes nothing. */
+    @Test fun anOldSavedNoteDoesNotCloseThePage() {
+        var closed = 0
+        val saved = OrgEditState(mayEdit = true, notes = mapOf(OrgSettingsSave.Currency to OrgNote.Saved), currencies = currencies)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Currency, settings, saved, OrgEditActions(), onBack = { closed++ }) }
+        rule.waitForIdle()
+        assertEquals(0, closed)
+    }
+
+    private val currencies = listOf(CurrencyChoice("GBP", "British pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
+
+    /** iOS `OrganisationCurrencyView`: one menu, the sentence under it, and the page closes once it is saved. */
+    @Test fun theCurrencyIsPickedFromOneMenuAndThePageClosesOnceSaved() {
+        val picked = mutableListOf<String>()
+        var closed = 0
+        val first = OrgEditState(mayEdit = true, gates = mapOf(OrgSettingsSave.Currency to ActionGate.Enabled), currencies = currencies)
+        var edit by mutableStateOf(first)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Currency, settings, edit, OrgEditActions(currency = { picked += it }), onBack = { closed++ }) }
+        rule.onNodeWithText("ORGANISATION CURRENCY").assertExists()
+        rule.onNodeWithTag("orgSettings.currency.option").assertTextEquals("£ GBP — British pound").assertContentDescriptionEquals("Currency, £ GBP — British pound").performClick()
+        rule.onNodeWithTag("orgSettings.currency.option.EUR").performClick()
+        assertEquals(listOf("EUR"), picked)
+        rule.onNodeWithTag("orgSettings.currency.footer").assertTextEquals("Used for rates, reports, and invoicing defaults. Country and address are set in Company details.")
+        edit = first.copy(currency = "EUR")
+        rule.onNodeWithTag("orgSettings.currency.save").performClick()
+        edit = first.copy(notes = mapOf(OrgSettingsSave.Currency to OrgNote.Saved))
+        rule.waitUntil(5_000) { closed == 1 }
+    }
+
+    @Test fun theCurrencyMenuFitsEveryPhone() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(OrgSection.Currency, settings, OrgEditState(mayEdit = true, currencies = currencies), OrgEditActions(), onBack = {})
+    }) { _ -> rule.onNodeWithTag("orgSettings.currency.option").assertUsable() }
 
     private fun promptColour(): Color {
         val laid = mutableListOf<TextLayoutResult>()

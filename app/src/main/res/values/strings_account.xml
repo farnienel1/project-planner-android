@@ -182,6 +182,8 @@
 
     <!-- Currency (iOS OrganisationCurrencyView, read only) -->
     <string name="org_currency_section">Currency</string>
+    <string name="org_currency_organisation">Organisation currency</string>
+    <string name="org_currency_footer">Used for rates, reports, and invoicing defaults. Country and address are set in Company details.</string>
     <string name="org_currency_preview">Preview</string>
     <string name="org_currency_symbol">Symbol</string>
     <string name="org_currency_code">Code</string>

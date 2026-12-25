@@ -160,6 +160,17 @@ class OrgHubDetailsContentTest {
         }
     }
 
+    /** No saved abbreviation: the rulebook's `nameInitials` of the company's name, not the page's own count of letters. */
+    @Test fun withNoAbbreviationTheRulebooksLettersShow() {
+        val asked = mutableListOf<String>()
+        val initials = NameInitials { names -> asked += names; names.associateWith { "ZQ" } }
+        rule.setContent {
+            CompositionLocalProvider(LocalNameInitials provides initials) { Hub(settings.copy(name = "Acme Build Services", company = settings.company.copy(abbreviation = null))) }
+        }
+        rule.onNodeWithTag("organisationSettingsHub.initials").assertTextEquals("ZQ").assertContentDescriptionEquals("Company initials, ZQ")
+        assertTrue("the rulebook is asked for the company's name", "Acme Build Services" in asked)
+    }
+
     /** iOS `ownerLine`: "—" has its circle too, and "· you" is plain beside the bold name. */
     @Test fun theOwnerLineReadsAsOnTheIphone() {
         var owner by mutableStateOf<OwnerLine?>(OwnerLine("Ann Boss", isYou = true))
