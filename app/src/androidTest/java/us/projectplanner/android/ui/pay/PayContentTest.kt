@@ -385,13 +385,13 @@ class PayContentTest {
         rule.onNodeWithTag("pay.review.managerSignatureBox").assertIsDisplayed()
     }
 
-    /** iOS `RulebookDates.dateTime`: each signature says the day and the time, in the organisation's zone. */
+    /** iOS `RulebookDates.dateTime`: each signature says the day and the time, in the organisation's zone (July: 08:00 UTC is 09:00 in London). */
     @Test fun aSignatureSaysWhenItWasSigned() {
-        val signed = reviewSheet(canDecide = false, managerSigned = true).copy(operativeSignedAtMs = 1_796_634_000_000.0, managerSignedAtMs = 1_796_720_400_000.0, timeZone = "Europe/London")
+        val signed = reviewSheet(canDecide = false, managerSigned = true).copy(operativeSignedAtMs = 1_783_411_200_000.0, managerSignedAtMs = 1_783_497_600_000.0, timeZone = "Europe/London")
         rule.setContent { SheetContent(PageState.Ready(signed), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.managerSigned"))
-        rule.onNodeWithTag("pay.review.operativeSigned").assertTextContains("Ollie Op · 7 Dec 2026, 09:00", substring = true)
-        rule.onNodeWithTag("pay.review.managerSigned").assertTextEquals("Manager approved: Mia Manager · 8 Dec 2026, 09:00")
+        rule.onNodeWithTag("pay.review.operativeSigned").assertTextContains("Ollie Op · 7 Jul 2026, 09:00", substring = true)
+        rule.onNodeWithTag("pay.review.managerSigned").assertTextEquals("Manager approved: Mia Manager · 8 Jul 2026, 09:00")
     }
 
     @Test fun aSignedOffSheetOffersNoDecisions() {
