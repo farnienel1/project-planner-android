@@ -35,6 +35,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.payrollTimePolicyTimeline
 import us.projectplanner.android.rulebook.valueOrNull
 import java.net.InetSocketAddress
@@ -170,6 +171,28 @@ class OrganisationSettingsEmulatorTest {
 
     private suspend fun policy(org: JsonObject): JsonObject =
         TestEngine.engine.payrollTimePolicyTimeline(org, "2026-12-11", ZONE)!!["current"]!!.jsonObject
+
+    /** P111 (e): the map goes to the address found, stays with a save that leaves it alone, and else to the country's capital. */
+    @Test fun theCompanysMapFollowsItsAddress() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        val (admin, _, _) = setUp(auth, db)
+        val asked = mutableListOf<String>()
+        var found: FoundPlace? = FoundPlace(53.4808, -2.2426)
+        val e = OrganisationSettingsEditor(
+            TestEngine.engine, writer(db), OfflineGate(TestEngine.engine), MutableStateFlow(true),
+            addresses = { address, country -> asked += "$address ($country)"; found },
+        )
+        suspend fun savedNow() = TestEngine.engine.parseCompanyDetails(FirestoreJson.document(stored(db).data.orEmpty()))!!
+        suspend fun centre() = stored(db).let { it.getDouble("defaultLatitude") to it.getDouble("defaultLongitude") }
+        val company = CompanyDraft(name = "Settings rules", hasOfficeAddress = true, line1 = "2 Deansgate", city = "Manchester", postcode = "M3 1AZ", countryCode = "GB", regionId = "GB-ENG-WLS")
+        assertEquals(SettingsSave.Saved, step("saving an address") { e.saveCompany(admin, savedNow(), company) })
+        assertEquals(53.4808 to -2.2426, centre())
+        assertEquals(SettingsSave.Saved, step("saving a new name") { e.saveCompany(admin, savedNow(), company.copy(name = "Settings rules Ltd")) })
+        assertEquals("the address was not looked up again", listOf("2 Deansgate, Manchester, M3 1AZ (GB)"), asked)
+        found = null
+        assertEquals(SettingsSave.Saved, step("saving an address nobody finds") { e.saveCompany(admin, savedNow(), company.copy(line1 = "9 Nowhere")) })
+        assertEquals("London", 51.5074 to -0.1278, centre())
+    }
 
     @Test fun anAdminSavesEveryPage() = runBlocking<Unit> {
         val (auth, db) = firebase()

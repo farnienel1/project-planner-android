@@ -91,6 +91,25 @@ suspend fun RulebookEngine.companyDetailsValidationError(input: JsonObject): Ans
 suspend fun RulebookEngine.companyDetailsWriteFields(input: JsonObject): JsonObject? =
     answer("companyDetailsWriteFields", input) as? JsonObject
 
+/**
+ * `companyMapCentreStays(details, stored)`: true when a save leaves the company's map where it is, with nothing looked up
+ * and nothing written. [details] is the `CompanyDetailsInput` of the save, [stored] `parseCompanyDetails` of the live
+ * organisation. iOS: none yet, it looks the address up on every save (`CompanyDetailsEditView.resolveMapCenter`).
+ */
+suspend fun RulebookEngine.companyMapCentreStays(details: JsonObject, stored: JsonObject): Boolean? =
+    (answer("companyMapCentreStays", details, stored) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+/** `companyMapCentreQuery(details)`: the address to look up for the company's map; none without an office address. iOS: `resolveMapCenter`'s `query`. */
+suspend fun RulebookEngine.companyMapCentreQuery(details: JsonObject): Answered<String>? =
+    message("companyMapCentreQuery", details)
+
+/**
+ * `companyMapCentre({ geocoded, countryCode })`: `{ latitude, longitude }` to store: the place found, else the capital of
+ * the company's country. iOS: `CompanyDetailsEditView.resolveMapCenter`.
+ */
+suspend fun RulebookEngine.companyMapCentre(geocoded: JsonObject?, countryCode: String): JsonObject? =
+    answer("companyMapCentre", JsonObject(mapOf("geocoded" to (geocoded ?: JsonNull), "countryCode" to JsonPrimitive(countryCode)))) as? JsonObject
+
 // MARK: - Currency (iOS OrganisationCurrencyView, FirebaseBackend.updateOrganizationCurrencyCode)
 
 /** `CURRENCY_OPTIONS`: `[{ code, title, symbol }]` in the rulebook's order. iOS: `OrganizationCurrencyCatalog.all` (`RulebookFoundation.swift`). */

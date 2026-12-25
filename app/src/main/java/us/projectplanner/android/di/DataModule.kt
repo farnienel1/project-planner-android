@@ -1478,7 +1478,9 @@ object DataModule {
         connectivity: Connectivity,
         uploader: StorageUploader,
         links: FileLinks,
-    ): OrgSettingsSaves = OrganisationSettingsEditor(engine, writer, gate, connectivity.isOnline, uploader = uploader, links = links)
+        addresses: AddressSearch,
+    ): OrgSettingsSaves =
+        OrganisationSettingsEditor(engine, writer, gate, connectivity.isOnline, uploader = uploader, links = links, addresses = addresses)
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton

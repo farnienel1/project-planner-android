@@ -390,6 +390,56 @@ class OrganisationSettingsEditorTest {
         assertTrue("never a merge", sink.sets.isEmpty())
     }
 
+    // MARK: the company's map (P111 e)
+
+    private val asksFor = mutableListOf<Pair<String, String>>()
+
+    private fun mapRules(stays: Boolean = false, query: String? = "1 High St, Leeds, LS1 1AA"): Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "companyMapCentreStays" to { _ -> JsonPrimitive(stays) },
+        "companyMapCentreQuery" to { _ -> query?.let(::JsonPrimitive) ?: JsonNull },
+        "companyMapCentre" to { a ->
+            val asked = a[0].jsonObject
+            assertEquals("GB", asked["countryCode"]!!.jsonPrimitive.content)
+            asked["geocoded"] as? JsonObject ?: json("""{"latitude":51.5074,"longitude":-0.1278}""")
+        },
+    )
+
+    private fun mapEditor(rules: Map<String, (JsonArray) -> JsonElement>, found: FoundPlace?): OrganisationSettingsEditor {
+        val e = CannedEngine((cannedOfflineRules + builders + rules).mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } })
+        val search = AddressSearch { address, country -> asksFor += address to country; found }
+        return OrganisationSettingsEditor(e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(e), online, nowMs = { 0L }, addresses = search)
+    }
+
+    private fun centreGiven() = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject.let { it["defaultLatitude"] to it["defaultLongitude"] }
+
+    @Test fun theOfficeAddressIsLookedUpInTheCompanysCountryAndItsPlaceGoesToTheBuilder() = runTest {
+        assertEquals(SettingsSave.Saved, mapEditor(mapRules(), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company))
+        assertEquals(listOf("1 High St, Leeds, LS1 1AA" to "GB"), asksFor)
+        assertEquals(JsonPrimitive(53.79) to JsonPrimitive(-1.54), centreGiven())
+    }
+
+    @Test fun anAddressNotFoundOrNoneAtAllGivesTheRulebooksCapital() = runTest {
+        mapEditor(mapRules(), null).saveCompany(session(), saved, company)
+        assertEquals(JsonPrimitive(51.5074) to JsonPrimitive(-0.1278), centreGiven())
+        asked.clear(); asksFor.clear()
+        mapEditor(mapRules(query = null), FoundPlace(1.0, 1.0)).saveCompany(session(), saved, company)
+        assertTrue("nothing to look up", asksFor.isEmpty())
+        assertEquals(JsonPrimitive(51.5074) to JsonPrimitive(-0.1278), centreGiven())
+    }
+
+    @Test fun aSaveThatLeavesTheAddressAloneLooksNothingUpAndLeavesTheMap() = runTest {
+        assertEquals(SettingsSave.Saved, mapEditor(mapRules(stays = true), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company))
+        assertTrue(asksFor.isEmpty())
+        assertEquals(null to null, centreGiven())
+    }
+
+    @Test fun withoutAnAnswerAboutTheMapNothingIsSaved() = runTest {
+        for (rule in mapRules().keys) {
+            assertEquals(rule, SettingsSave.RulesUnavailable, mapEditor(mapRules() - rule, FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company))
+        }
+        assertTrue(sink.written.isEmpty())
+    }
+
     @Test fun theBuilderGetsThePostcodeAsTypedAndTheSavedCountryAsPrevious() = runTest {
         editor().saveCompany(session(), saved, company)
         val input = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject
