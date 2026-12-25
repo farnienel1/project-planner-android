@@ -23,6 +23,17 @@
     <string name="people_operatives_none_inactive">No Inactive Operatives</string>
     <string name="people_operatives_none_pending">No Pending Operatives</string>
 
+    <!-- Search and filter (iOS operativeSearchField, manageUsersSearchField); the sheets' own words are the rulebook's -->
+    <string name="people_search_admins">Search admins by name</string>
+    <string name="people_search_managers">Search managers by name</string>
+    <string name="people_search_operatives">Search operatives by name</string>
+    <string name="people_search_clear">Clear search</string>
+    <string name="people_no_matches">No matches for “%1$s”</string>
+    <string name="people_no_matches_detail">Try another spelling, first name, surname, or email.</string>
+    <string name="people_filter">Filter</string>
+    <string name="people_filter_clear">Clear</string>
+    <string name="people_filter_done">Done</string>
+
     <!-- Manage Users -->
     <string name="people_manage_users_title">Manage Users</string>
     <string name="people_manage_operatives_title">Manage Operatives</string>

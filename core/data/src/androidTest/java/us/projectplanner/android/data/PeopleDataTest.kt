@@ -649,4 +649,65 @@ class PeopleDataTest {
     @Test fun someoneNotInTheRosterIsNotFound() = runTest(timeout = 120.seconds) {
         assertEquals(PersonState.NotFound(offline = false), person("ada", "nobody"))
     }
+
+    // MARK: - Finding a person (A58, #251)
+
+    /** Two more operatives and a manager whose pay a manager with Operatives may not see; start dates and pay on their own records. */
+    private fun findable() = stored().let { base ->
+        base + mapOf(
+            "users" to base.getValue("users") + listOf(
+                doc("olly", "organizationId" to "orgA", "role" to "operative", "firstName" to "Olly", "surname" to "Annand", "email" to "olly@example.test", "passwordSet" to true, "isActive" to true, "dayRate" to 90, "payBasis" to "day", "permissions" to mapOf("operativeMode" to true)),
+                doc("max", "organizationId" to "orgA", "role" to "manager", "firstName" to "Max", "surname" to "Major", "mobileNumber" to "07700 900123", "passwordSet" to true, "isActive" to true, "dayRate" to 150, "payBasis" to "day", "permissions" to mapOf("manager" to true)),
+            ),
+            "operatives" to listOf(
+                doc("op-ollie", "firstName" to "Ollie", "lastName" to "Op", "linkedUserId" to "ollie", "isActive" to true, "startDate" to Timestamp(Instant.parse("2026-01-12T12:00:00Z").epochSecond, 0), "qualifications" to listOf(mapOf("id" to "cscs", "name" to "CSCS"))),
+                doc("op-olly", "firstName" to "Olly", "lastName" to "Annand", "linkedUserId" to "olly", "isActive" to true, "startDate" to Timestamp(Instant.parse("2025-02-03T12:00:00Z").epochSecond, 0)),
+            ),
+        )
+    }
+
+    private suspend fun answer(uid: String, ask: PeopleAsk, docs: Map<String, List<StoredDocument>> = findable(), config: JsonObject? = null, manageUsers: Boolean = false): Pair<PeopleAnswer, FoundPeople.Ready> {
+        val people = data(uid, docs, config)
+        val got = (if (manageUsers) people.manageUsers(flowOf(ask)) else people.roster(flowOf(ask))).first { it.people !is PeopleState.Loading && it.found != FoundPeople.Loading }
+        assertTrue("got ${got.found}", got.found is FoundPeople.Ready)
+        return got to got.found as FoundPeople.Ready
+    }
+
+    private fun FoundPeople.Ready.ids() = rows.map { it.person.text("id") }
+
+    @Test fun theSearchAndTheFilterFindPeopleOnTheirPages() = runTest(timeout = 120.seconds) {
+        val operatives = PeopleAsk("operatives", "active", search = "")
+        val (all, everybody) = answer("ada", operatives)
+        assertEquals(listOf("gus", "ollie", "olly"), everybody.ids())
+        assertEquals(null, everybody.line)
+        assertEquals("Filter", all.sheet?.title)
+        assertEquals(listOf("ollie", "olly"), answer("ada", operatives.copy(search = "ol")).second.ids())
+        assertEquals("every word", listOf("olly"), answer("ada", operatives.copy(search = "ann olly")).second.ids())
+        // The filter looks at the staff record's start date, on the company's day, and at its qualifications.
+        val dated = answer("ada", operatives.copy(field = "startDate", text = "12 Jan 2026")).second
+        assertEquals(listOf("ollie") to "Filter: Start Date - 12 Jan 2026", dated.ids() to dated.line)
+        assertEquals(listOf("ollie"), answer("ada", operatives.copy(field = "qualifications", text = "cscs")).second.ids())
+        assertEquals("the search first, then the filter", emptyList<String>(), answer("ada", operatives.copy(search = "olly", field = "qualifications", text = "cscs")).second.ids())
+        assertEquals("Pending: everybody stays in", listOf("pat"), answer("ada", operatives.copy(segment = "pending", field = "qualifications", text = "cscs")).second.ids())
+        // Managers: the first field when none is chosen, and the phone number.
+        val managers = PeopleAsk("managers", "active")
+        assertEquals(listOf("max"), answer("ada", managers.copy(text = "ma")).second.ids())
+        assertEquals(listOf("max"), answer("ada", managers.copy(field = "mobileNumber", text = "900123")).second.ids())
+        // Manage users has the search alone; somebody who is not an administrator is on Operatives there.
+        val (used, found) = answer("ada", PeopleAsk("managers", "active", search = "major"), manageUsers = true)
+        assertEquals(listOf("max") to null, found.ids() to used.sheet)
+        assertEquals(listOf("ollie", "olly"), answer("mia", PeopleAsk("admins", "active", search = "ol"), manageUsers = true).second.ids())
+    }
+
+    @Test fun theRateFilterFindsOnlyPeopleWhosePayTheViewerMaySee() = runTest(timeout = 120.seconds) {
+        val rate = PeopleAsk("operatives", "active", search = "", field = "dayRate", text = "150")
+        assertEquals(listOf("ollie"), answer("ada", rate).second.ids())
+        assertEquals("a manager with Operatives sees an operative's", listOf("ollie"), answer("mia", rate).second.ids())
+        // Max has no Operatives permission: nobody's rate is his to look for.
+        assertEquals(emptyList<String>(), answer("max", rate).second.ids())
+        // With private pay on, the pay profile's rate is the one that counts, not the one still on the users document.
+        val withProfile = findable() + ("payProfiles" to listOf(doc("ollie", "payBasis" to "day", "dayRate" to 180)))
+        assertEquals(emptyList<String>(), answer("ada", rate, withProfile, privatePay).second.ids())
+        assertEquals(listOf("ollie"), answer("ada", rate.copy(text = "180"), withProfile, privatePay).second.ids())
+    }
 }

@@ -1,6 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,6 +24,7 @@ import us.projectplanner.android.rulebook.StoredDocument
  * "Resend sign-up email" (P694): which invitations are read, what the rulebook is given, and which one goes again. The answers
  * are the contract's own (`CrossPlatformContract.json`); the real engine is asked in `AddUserRulesTest` on the emulator.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SignUpEmailTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
@@ -40,10 +45,12 @@ class SignUpEmailTest {
 
     private val picked = json("""{"id":"newer","role":"manager","firstName":"Sam","createdAtMs":1797500000000}""")
     private val pickedFrom = mutableListOf<JsonArray>()
+    private val lookedUp = mutableListOf<JsonArray>()
 
     private fun answers(pick: JsonElement = picked) = mapOf<String, (JsonArray) -> JsonElement>(
         "staffAccountRoleOf" to { _ -> json("""{"isSuperAdmin":false,"isAdmin":true,"isManager":true,"isOperativeMode":false}""") },
-        "invitationListConstraints" to { _ ->
+        "invitationListConstraints" to { args ->
+            lookedUp += args
             Json.parseToJsonElement("""[[["organizationId","org1"],["email","Sam@x.test"]],[["organizationId","org1"],["email","sam@x.test"]]]""")
         },
         "invitationReadErrorIsSkippable" to { args -> JsonPrimitive(args[0] == JsonPrimitive("permission-denied")) },
@@ -60,8 +67,8 @@ class SignUpEmailTest {
     private val sent = mutableListOf<UnsentInvite>()
 
     private suspend fun resend(
-        reads: Reads = Reads(found), rules: Map<String, (JsonArray) -> JsonElement> = answers(), online: Boolean = true, problem: String? = null,
-    ) = SignUpEmailResender(CannedEngine(rules), reads, { sent += it; problem }, MutableStateFlow(online)).resendSignUpEmail(session, " Sam@x.test ")
+        reads: Reads = Reads(found), rules: Map<String, (JsonArray) -> JsonElement> = answers(), online: Boolean = true, problem: String? = null, viewer: Session = session,
+    ) = SignUpEmailResender(CannedEngine(rules), reads, { sent += it; problem }, MutableStateFlow(online)).resendSignUpEmail(viewer, " Sam@x.test ") {}
 
     /** Every spelling is asked for, each invitation is given to the rulebook once with its date in milliseconds, and its pick goes. */
     @Test
@@ -72,10 +79,54 @@ class SignUpEmailTest {
             listOf("Sam@x.test", "sam@x.test").map { "invitations" to listOf("organizationId" to "org1", "email" to it) },
             reads.asked,
         )
+        assertEquals(json("""{"organizationId":"org1","email":"Sam@x.test","senderIds":["a1","a@x.test"],"actorManagesOperatives":false}"""), lookedUp.single().single())
         val rows = pickedFrom.single().map { it.jsonObject }
         assertEquals(listOf("older", "newer", "undated").map(::JsonPrimitive), rows.map { it["id"] })
         assertEquals(listOf(JsonPrimitive(1797000000000), JsonPrimitive(1797500000000), null), rows.map { it.getValue("data").jsonObject["createdAt"] })
         assertEquals(listOf(UnsentInvite("org1", "sam@x.test", "newer")), sent)
+    }
+
+    /** An Operatives manager may list only what they sent themselves, by their uid or their sign-in email; the rulebook is told. */
+    @Test
+    fun anOperativesManagersOwnInvitationsAreLookedUp() = runTest {
+        val may = json("""{"id":"m1","email":"Mia@x.test","role":"manager"}""")
+        val mia = session.copy(uid = "m1", email = "mia@x.test", permissionLevel = "manager", user = may, userDocument = may)
+        val manager = mapOf<String, (JsonArray) -> JsonElement>(
+            "staffAccountRoleOf" to { _ -> json("""{"isSuperAdmin":false,"isAdmin":false,"isManager":true,"isOperativeMode":false}""") },
+            "canManageOperatives" to { args -> JsonPrimitive(args[0] == may) },
+        )
+        assertEquals(SignUpEmailResult.Sent, resend(rules = answers() + manager, viewer = mia))
+        assertEquals(
+            json("""{"organizationId":"org1","email":"Sam@x.test","senderIds":["m1","mia@x.test","Mia@x.test"],"actorManagesOperatives":true}"""),
+            lookedUp.single().single(),
+        )
+        sent.clear()
+        assertEquals("not known whether they are one", SignUpEmailResult.RulesUnavailable, resend(rules = answers() + manager - "canManageOperatives", viewer = mia))
+        assertTrue(sent.isEmpty())
+    }
+
+    /** Asked from Manage users and then from Edit user while the first is on its way: one email, and the last to ask tells it. */
+    @Test
+    fun oneAtATimeForEachAddressInACompany() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val passedOn = mutableListOf<String>()
+        val everyRead = object : UserDeleteReads {
+            override suspend fun document(path: String): ServerRead<JsonObject?> = error("no document is read")
+            override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?) = found[0]
+        }
+        val resender = SignUpEmailResender(CannedEngine(answers()), everyRead, { sent += it; hold.await(); "500" }, MutableStateFlow(true))
+        val first = async { resender.resendSignUpEmail(session, "Sam@x.test") { passedOn += "first" } }
+        runCurrent()
+        val second = async { resender.resendSignUpEmail(session, " sam@X.test") { passedOn += "second" } }
+        val elsewhere = async { resender.resendSignUpEmail(session.copy(organizationId = "org2"), "Sam@x.test") { passedOn += "org2" } }
+        val another = async { resender.resendSignUpEmail(session, "lee@x.test") { passedOn += "lee" } }
+        runCurrent()
+        assertEquals(listOf("org1 sam@x.test", "org2 sam@x.test", "org1 lee@x.test"), sent.map { "${it.organizationId} ${it.email}" })
+        hold.complete(Unit)
+        assertEquals(List(4) { SignUpEmailResult.NotSent("500") }, listOf(first, second, elsewhere, another).map { it.await() })
+        assertEquals(listOf("first"), passedOn)
+        resender.resendSignUpEmail(session, "Sam@x.test") {}
+        assertEquals("once it has come, it can be sent again", 4, sent.size)
     }
 
     @Test
@@ -96,6 +147,7 @@ class SignUpEmailTest {
     @Test
     fun anEmailThatDidNotGoIsSaid() = runTest {
         assertEquals(SignUpEmailResult.NotSent("500"), resend(problem = "500"))
+        assertEquals("it may have gone: never \"not sent\"", SignUpEmailResult.Unconfirmed, resend(problem = INVITE_EMAIL_UNCONFIRMED))
     }
 
     @Test

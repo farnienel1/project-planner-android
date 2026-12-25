@@ -50,6 +50,12 @@ suspend fun RulebookEngine.operativeRowsForPerson(person: JsonObject, operatives
         args(JsonObject(mapOf("person" to person, "operatives" to JsonArray(operatives), "roster" to JsonArray(roster)))),
     ).valueOrNull().objects()
 
+/** [operativeRowsForPerson] for each of [people], in order, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.operativeRowsForPeople(people: List<JsonObject>, operatives: List<JsonObject>, roster: List<JsonObject>): List<List<JsonObject>>? =
+    batchInTrips(people.map {
+        RuleCall("operativeRowsForPerson", args(JsonObject(mapOf("person" to it, "operatives" to JsonArray(operatives), "roster" to JsonArray(roster)))))
+    }).map { it.valueOrNull().objects() ?: return null }
+
 /**
  * `personQualifications({ rows, preferredRowId })`: one entry per qualification id (without case) across the person's
  * rows, `{ id, name, expiryIso, certificateUrl, operativeId }`. iOS: `CanonicalBusinessEngine.personQualifications`. The
@@ -60,6 +66,11 @@ suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferre
         "personQualifications",
         args(JsonObject(mapOf("rows" to JsonArray(rows), "preferredRowId" to (preferredRowId?.let(::JsonPrimitive) ?: JsonNull)))),
     ).valueOrNull().objects()
+
+/** [personQualifications] of each person's own rows ([rowsOf], in order) with no preferred row, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.peoplesQualifications(rowsOf: List<List<JsonObject>>): List<List<JsonObject>>? =
+    batchInTrips(rowsOf.map { RuleCall("personQualifications", args(JsonObject(mapOf("rows" to JsonArray(it), "preferredRowId" to JsonNull)))) })
+        .map { it.valueOrNull().objects() ?: return null }
 
 // MARK: - Changing a person's qualifications (parity A59)
 

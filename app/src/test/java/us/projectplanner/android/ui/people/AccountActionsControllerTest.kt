@@ -90,6 +90,7 @@ class AccountActionsControllerTest {
         override fun resetNotSent(why: String) = "not sent: $why"
         override fun signUpSent(email: String, row: SignUpEmailRow) = "$row sent to $email"
         override fun signUpNotSent(why: String) = "sign-up not sent: $why"
+        override val signUpUnconfirmed = "MAY HAVE GONE"
         override fun invited(email: String) = "invited $email"
         override fun emailNotSent(why: String) = "email not sent: $why"
         override fun superAdminPassedOn(name: String) = "passed on to $name"
@@ -162,7 +163,7 @@ class AccountActionsControllerTest {
     /** iOS `canShowCredentialActions`: one of the two emails, by whether they have set a password; none for a ghost. */
     @Test
     fun whoIsOfferedTheSignUpEmailAgain() = runTest {
-        val signUp = SignUpEmailResending { _, _ -> SignUpEmailResult.Sent }
+        val signUp = SignUpEmailResending { _, _, _ -> SignUpEmailResult.Sent }
         fun row(state: EditUserState.Ready) = start(state, signUp = signUp).ui.signUpEmail
         assertNull(row(ready()))
         assertEquals(SignUpEmailRow.SIGN_UP, row(ready(passwordSet = false)))
@@ -178,22 +179,68 @@ class AccountActionsControllerTest {
         for ((result, said) in listOf(
             SignUpEmailResult.Sent to "SIGN_UP sent to o1@x.test",
             SignUpEmailResult.NotSent("500") to "sign-up not sent: 500",
+            SignUpEmailResult.Unconfirmed to "MAY HAVE GONE",
             SignUpEmailResult.NoInvitation("NO OPEN INVITATION") to "NO OPEN INVITATION",
             SignUpEmailResult.RulesUnavailable to "RULES",
             SignUpEmailResult.Offline to "ONLINE ONLY",
         )) {
             val asked = mutableListOf<String>()
-            val run = start(ready(passwordSet = false), signUp = SignUpEmailResending { _, email -> asked += email; result })
+            val run = start(ready(passwordSet = false), signUp = SignUpEmailResending { _, email, _ -> asked += email; result })
             run.controller.resendSignUpEmail()
             runCurrent()
             assertEquals(said, run.ui.note)
             assertFalse(run.ui.busy)
             assertEquals(listOf("o1@x.test"), asked)
         }
-        val signedUp = start(ready(), signUp = SignUpEmailResending { _, _ -> error("they have set a password") })
+        val signedUp = start(ready(), signUp = SignUpEmailResending { _, _, _ -> error("they have set a password") })
         signedUp.controller.resendSignUpEmail()
         runCurrent()
         assertNull(signedUp.ui.note)
+    }
+
+    @Test
+    fun aSecondTapSendsNoSecondSignUpEmail() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        var asked = 0
+        val run = start(ready(passwordSet = false), signUp = SignUpEmailResending { _, _, _ -> asked++; hold.await(); SignUpEmailResult.Sent })
+        run.controller.resendSignUpEmail()
+        run.controller.resendSignUpEmail()
+        runCurrent()
+        assertTrue(run.ui.busy)
+        run.controller.resendSignUpEmail()
+        hold.complete(Unit)
+        runCurrent()
+        assertEquals(1 to "SIGN_UP sent to o1@x.test", asked to run.ui.note)
+        run.controller.resendSignUpEmail()
+        runCurrent()
+        assertEquals("once it has come, it can be sent again", 2, asked)
+    }
+
+    /** The page left before the answer: a failure is told over the page the person is on, unless a later ask tells it. */
+    @Test
+    fun aSignUpEmailThatFailsAfterThePageIsLeftIsToldWithWhoseItWas() = runTest {
+        val failed = SignUpEmailResult.NotSent("500")
+        for ((case, result) in listOf("left" to failed, "session over" to failed, "open" to failed, "asked again" to failed, "sent" to SignUpEmailResult.Sent)) {
+            val hold = CompletableDeferred<Unit>()
+            val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+            var open = true
+            val late = mutableListOf<Triple<String, String, UnsentInvite?>>()
+            val c = AccountActionsController(
+                scope, session, Engine(true), MutableStateFlow(ready(passwordSet = false)), Giving(given), { AuthResult.Done }, MutableStateFlow(true), Words,
+                pageOpen = { open }, late = { person, said, invite -> late += Triple(person, said, invite) },
+                signUp = SignUpEmailResending { _, _, passedOn -> hold.await(); if (case == "asked again") passedOn(); result },
+            )
+            runCurrent()
+            c.resendSignUpEmail()
+            runCurrent()
+            if (case != "open") open = false
+            if (case == "session over") scope.cancel()
+            hold.complete(Unit)
+            runCurrent()
+            val told = listOf(Triple<String, String, UnsentInvite?>("Gus Ghost", "sign-up not sent: 500", null))
+            assertEquals(case, if (case == "left" || case == "session over") told else emptyList<Triple<String, String, UnsentInvite?>>(), late)
+            scope.cancel()
+        }
     }
 
     @Test

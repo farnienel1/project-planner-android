@@ -13,7 +13,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 
 /**
- * The question before a person is deleted, the same on Edit user and Manage users (P483): the rulebook's words
+ * The question before a person is deleted, the same on Edit user, Manage users and Operatives (P483): the rulebook's words
  * (`deleteUserQuestion`). [question] null: it gave none, so there is Try again ([onRetry]) and no Delete. [enabled] is Delete's.
  */
 @Composable
