@@ -427,7 +427,7 @@ class WarningsContentTest {
     /** The unbooked check could not run (bank holidays or leave unreadable, or no answer): "–" and no "No active warnings". */
     @Test fun anUnbookedCheckThatCouldNotRunIsNeverNone() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("unbooked labour", "annual leave")))
-        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: unbooked labour, annual leave. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some warnings were not checked: unbooked labour, annual leave. Tap Refresh to try again.")
         rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · –")
         rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · –")
         rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
@@ -848,13 +848,13 @@ class WarningsContentTest {
 
     @Test fun checksThatCouldNotRunAreSaidAndTheOtherRowsStay() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("material cut-off")))
-        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: material cut-off. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some warnings were not checked: material cut-off. Tap Refresh to try again.")
         rule.onNodeWithTag("warnings.hero").assertIsDisplayed()
     }
 
     @Test fun anEmptyListWithChecksThatCouldNotRunNeverReadsAsAllClearAlone() {
         show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, skipped = listOf("operative clashes", "manager clashes")))
-        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: operative clashes, manager clashes. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some warnings were not checked: operative clashes, manager clashes. Tap Refresh to try again.")
         // No tick and "No active warnings" under it: that would be a guess.
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
     }
