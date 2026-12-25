@@ -84,6 +84,7 @@ class DeadlineAttachScreensTest {
         assertEquals(listOf("done"), events)
         shown = AttachableAudits.Ready(emptyList())
         rule.onNodeWithText("Create a site audit on this job first, then attach it here.").assertExists()
+        rule.onNodeWithTag("attachAudit.empty.icon").assertExists()
         shown = AttachableAudits.NotLoaded
         rule.onNodeWithText("The site audits for this job haven't loaded yet. They appear when you're back online.").assertExists()
         shown = AttachableAudits.RulesUnavailable

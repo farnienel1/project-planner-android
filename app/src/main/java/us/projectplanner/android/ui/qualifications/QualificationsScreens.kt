@@ -304,7 +304,7 @@ internal fun QualificationLibraryContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LibraryRowText(row, Modifier.weight(1f))
-                        // iOS `templateRow`: the row opens the template's form.
+                        // iOS `QualificationLibraryBrowser.row`: a chevron, as the row opens the entry's form.
                         if (keeper.allowed) Box(Modifier.padding(start = 10.dp).testTag("qualifications.row.${row.key}.chevron")) { IosRowChevron() }
                     }
                 }

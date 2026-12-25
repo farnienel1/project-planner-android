@@ -67,6 +67,7 @@ import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
@@ -130,7 +131,11 @@ internal fun UploadYourOwn(modifier: Modifier, onClick: () -> Unit) {
     ) {
         Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = HS.Violet)
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.hsu_upload_your_own), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Violet), textAlign = TextAlign.Center)
+        val style = MaterialTheme.typography.labelLarge
+        Text(
+            stringResource(R.string.hsu_upload_your_own), style = style, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Violet), textAlign = TextAlign.Center,
+            autoSize = WholeWordsAutoSize(style.fontSize, minScale = 0.7f, lines = 3),
+        )
     }
 }
 

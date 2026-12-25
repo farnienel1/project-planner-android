@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -401,6 +403,8 @@ internal object HS {
      * [PPInk.GreenTint]; dark mode is iOS's own dark teal.
      */
     val TealText: Color get() = ppDynamic(Color(0xFF0B7A70), Color(0xFF2BD3C1))
+    /** iOS `HS.tealBg`, under a `.brand` badge ("In progress" on a deadline). */
+    val TealBg: Color get() = ppDynamic(Color(0xFFE2F6F4), Color(0xFF0E3230))
     /** A filled teal button behind white text (iOS `HSFilledButton(tone: .teal)`), darkened to 4.5:1 for its label. */
     val TealButton: Color get() = Color(0xFF0B7A70)
     /** A filled blue button behind white text (iOS `HSFilledButton(tone: .blue)`), darkened to 4.5:1 in both modes. */
@@ -414,6 +418,8 @@ internal object HS {
     val VioletBg: Color get() = ppDynamic(Color(0xFFEFE8FC), Color(0xFF241F45))
     val Blue: Color get() = ppDynamic(Color(0xFF2F6BFF), Color(0xFF6B95FF))
     val BlueBg: Color get() = ppDynamic(Color(0xFFE9F0FF), Color(0xFF16244A))
+    /** iOS `HS.inkSoft`. */
+    val InkSoft: Color get() = ppDynamic(Color(0xFF2A3646), Color(0xFFD6DEE9))
     /**
      * iOS `HS.navy` as an icon colour: its dark value (`#0D1622`) would vanish on the dark tile, so dark mode uses iOS
      * `HS.ink`'s dark value instead.
@@ -631,7 +637,7 @@ internal fun HealthSafetyContent(
             }
             if (page != null) {
                 // iOS `HSSegmented` scrolls sideways: four manager tabs do not fit a small phone at the largest text.
-                Row(Modifier.padding(top = 14.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(top = 14.dp).fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tabs.forEach { key ->
                         val label = stringResource(
                             when (key) {
@@ -654,7 +660,7 @@ internal fun HealthSafetyContent(
                         val ink = if (selected) PPInkLight.Ink else Color.White
                         Row(
                             Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
-                                .clickable(role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
+                                .selectable(selected, role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(tabIcon(key), contentDescription = null, tint = ink, modifier = Modifier.size(15.dp))

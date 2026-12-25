@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,9 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +101,7 @@ import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.BesideOrUnder
+import us.projectplanner.android.ui.components.DashedRing
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.GroupTitle
@@ -235,13 +233,7 @@ private fun StatusSymbol(tone: String, ink: Color) {
     when (tone) {
         "green" -> Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ink, modifier = size)
         "blue" -> Icon(Icons.Rounded.ShowChart, contentDescription = null, tint = ink, modifier = size)
-        // `circle.dashed`: no Material symbol, so a dashed ring.
-        else -> Canvas(size) {
-            val stroke = 1.2.dp.toPx()
-            drawCircle(
-                ink, radius = this.size.minDimension / 2 - stroke, style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.6.dp.toPx(), 1.4.dp.toPx()))),
-            )
-        }
+        else -> DashedRing(ink, size)
     }
 }
 

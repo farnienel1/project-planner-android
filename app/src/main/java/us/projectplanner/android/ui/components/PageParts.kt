@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,6 +61,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -831,6 +835,14 @@ fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp
     }
 }
 
+/** SF `circle.dashed`, which Material has no symbol for: a dashed ring as big as its box (a task's "To do", a deadline's "Not started"). */
+@Composable
+fun DashedRing(ink: Color, modifier: Modifier) = Canvas(modifier) {
+    val side = size.minDimension
+    val stroke = side * 0.12f
+    drawCircle(ink, radius = side / 2 - stroke, style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(side * 0.16f, side * 0.14f))))
+}
+
 /**
  * iOS `PPIconTile` (`PPDesign/PPIconTile.swift:22–31`): a rounded square (radius 29 % of the side) filled with the
  * [family]'s top-to-bottom gradient, a white glyph and a 0.5 hairline of white at 22 %. [size] is iOS's own default,
@@ -1079,7 +1091,7 @@ fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPC
         modifier = Modifier.clip(CircleShape)
             .background(if (onNavy) { if (selected) Color.White else PPColor.OnNavyFill } else { if (selected) PPInk.BrandFill else PPInk.Card })
             .then(if (!onNavy && !selected) Modifier.border(0.5.dp, PPSystem.Separator, CircleShape) else Modifier)
-            .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
+            .selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
     )
 }
 

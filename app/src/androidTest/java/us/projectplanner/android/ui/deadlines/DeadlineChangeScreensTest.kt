@@ -4,13 +4,16 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -32,6 +35,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
@@ -158,8 +163,10 @@ class DeadlineChangeScreensTest {
         rule.setContent { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions()) }
         rule.onNodeWithTag("deadline.saveProgress").assertDoesNotExist()
         rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
-        rule.onNodeWithTag("deadline.progress.25").assertIsOn()
-        rule.onNodeWithTag("deadline.progress.75").performClick()
+        // TalkBack hears one choice of five, not five boxes to tick.
+        rule.onNodeWithTag("deadline.progress.25").assertIsSelected()
+        rule.onNodeWithTag("deadline.progress.75").performClick().assertIsSelected()
+        rule.onNodeWithTag("deadline.progress.25").assertIsNotSelected()
         rule.onNodeWithTag("deadline.saveProgress").performScrollTo().performClick()
         rule.onNodeWithTag("deadline.reschedule").performClick()
         rule.onNodeWithTag("deadline.complete").performClick()
@@ -176,6 +183,14 @@ class DeadlineChangeScreensTest {
             assertEquals("one line", steps[0].top.value, it.top.value, 0.6f)
             assertEquals("one width", steps[0].width.value, it.width.value, 1.1f)
         }
+    }
+
+    /** The largest text at which the steps and the two buttons still stand side by side, on a small phone: no word is broken or cut. */
+    @Test fun theStepsAndButtonsKeepTheirWordsWholeSideBySide() {
+        rule.setContent { OnPhone(1.3f, dark = false, size = SmallPhoneSize) { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions()) } }
+        rule.assertTextsNotCut("deadline.actions")
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+        rule.assertTextsNotCut("deadline.progress.picker")
     }
 
     @Test fun aFinishedOneCanBeReopenedOrMoved() {
@@ -198,6 +213,9 @@ class DeadlineChangeScreensTest {
         rule.setContent { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions(gate)) }
         rule.onNodeWithTag("deadline.actions.blocked").assertTextEquals("You need to be online to do this.")
         rule.onNodeWithTag("deadline.reschedule").assertIsNotEnabled()
+        // iOS `HSGhostButton`: its amber edge stays, so it still looks like a button.
+        val drawn = rule.onNodeWithTag("deadline.reschedule").captureToImage().toPixelMap()
+        assertTrue("an amber edge", (0 until drawn.height / 3).any { y -> drawn[drawn.width / 2, y].let { it.red - it.blue > 0.06f } })
         rule.onNodeWithTag("deadline.complete").assertIsNotEnabled()
         rule.onNodeWithTag("deadline.edit").assertIsNotEnabled().performClick()
         gate = DeadlineGate(DeadlineSave.RulesUnavailable)
