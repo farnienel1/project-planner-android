@@ -85,7 +85,7 @@ class MainMenuDetailsBuilder(
      */
     private suspend fun qualificationRows(operatives: List<JsonObject>): List<JsonObject>? {
         qualificationCache?.takeIf { it.first == operatives }?.let { return it.second }
-        val rows = operatives.map { engine.qualificationExpiryOperative(it) ?: return null }
+        val rows = engine.qualificationExpiryOperatives(operatives) ?: return null
         qualificationCache = operatives to rows
         return rows
     }

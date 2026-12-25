@@ -48,6 +48,7 @@ import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.QualificationChip
 import us.projectplanner.android.data.QualificationDraftRow
 import us.projectplanner.android.data.UploadSource
@@ -60,6 +61,7 @@ import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.pressBack
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
@@ -742,5 +744,15 @@ class QualificationsContentTest {
             reach("qualifications", "row.Q1").assertUsable()
             rule.onNodeWithTag("qualifications.add").assertUsable()
         }
+    }
+
+    /** Known issue #1227: the library this phone had never read was "No Qualifications Added Yet". */
+    @Test fun aLibraryThatWasNotReadIsNotAnEmptyOne() {
+        rule.setContent {
+            WithSignal(online = false) { QualificationLibraryContent(library(rows = emptyList(), total = 0).copy(unread = NotRead.WAITING), "", onBack = {}, onSearch = {}, onChip = {}) }
+        }
+        rule.onNodeWithTag("qualifications.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.count").assertTextEquals("–")
+        rule.onNodeWithTag("qualifications.empty").assertDoesNotExist()
     }
 }

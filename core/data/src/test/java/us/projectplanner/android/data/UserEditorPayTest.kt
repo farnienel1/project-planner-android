@@ -82,7 +82,7 @@ class UserEditorPayTest {
         "remove" to JsonArray(next.filter { (key, value) -> value == JsonNull && key in before }.keys.map(::JsonPrimitive)),
     ))
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedIdentityRules + mapOf(
         "lineManagerRequiredError" to { _ -> JsonNull },
         "payRateRequiredError" to { a ->
             val input = a[0].jsonObject
@@ -137,16 +137,6 @@ class UserEditorPayTest {
         "payProfilePath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/payProfiles/${a[1].jsonPrimitive.content}") },
         "PAY_RATE_HISTORY_COLLECTION" to { _ -> JsonPrimitive("operativeDayRateHistory") },
         "memberNameValidationError" to { a -> if (a[0].jsonObject["firstName"] == JsonPrimitive("")) JsonPrimitive("Enter a first name.") else JsonNull },
-        "memberNameEditPlan" to { a ->
-            val input = a[0].jsonObject
-            JsonObject(mapOf("writeEntry" to JsonPrimitive(true), "writeAccount" to JsonPrimitive(input["homeOrganizationId"] == input["organizationId"])))
-        },
-        "memberNameWriteFields" to { a ->
-            val input = a[0].jsonObject
-            fun trimmed(key: String) = JsonPrimitive(input.getValue(key).jsonPrimitive.content.trim())
-            JsonObject(mapOf("firstName" to trimmed("firstName"), "surname" to trimmed("surname"), "updatedBy" to input.getValue("writerUserId"), "updatedFrom" to input.getValue("platform")))
-        },
-        "memberNamePath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/memberNames/${a[1].jsonPrimitive.content}") },
     )
 
     private val stored = json("""{"id":"U1","firstName":"Rae","surname":"Lee","lastName":"Lee","name":"Rae Lee","displayName":"Rae Lee","isActive":true,"organizationId":"org1","payBasis":"day","dayRate":200,"employmentType":"self_employed"}""")
@@ -179,7 +169,7 @@ class UserEditorPayTest {
     private suspend fun save(edit: UserEdit, engine: RecordingEngine = this.engine, listener: PlannedListener = PayCopyListener(flowOf(noCopy))) =
         UserEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), listener, MutableStateFlow(true), readWaitMillis = 1_000,
-            nowMs = { 1798110000000L }, newId = { "row1" },
+            nowMs = { 1798110000000L }, newId = { "row1" }, reads = AddressReads(),
         ).save(session, edit)
 
     private val metadata = setOf("updatedAt", "updatedBy", "updatedFrom")
@@ -409,7 +399,7 @@ class UserEditorPayTest {
         val needed = listOf(
             "payRateRequiredError", "dayKeyInOrganizationZone", "organizationDayStartMs", "applyEmploymentTypeChange", "payRateChangeWrites", "exclusiveRates", "operativeProfileWriteFields",
             "userProfileWriteFields", "sharedDocumentPayWrite", "payProfileWriteFieldsFromProfileWrite", "payProfilePath", "PAY_RATE_HISTORY_COLLECTION",
-            "memberNameValidationError", "memberNameEditPlan", "memberNameWriteFields", "memberNamePath", "homeCompanyEditRefusal",
+            "memberNameValidationError", "memberNameWriterManagesOperative", "personIdentityWrites", "homeCompanyEditRefusal",
         )
         for (missing in needed) assertEquals(missing, UserEditSave.RulesUnavailable, save(all, RecordingEngine(answers - missing)))
         assertTrue(sink.written.isEmpty())

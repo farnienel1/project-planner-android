@@ -42,13 +42,15 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
-import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostToggleVisible
+import us.projectplanner.android.rulebook.homeQuickActionEligible
+import us.projectplanner.android.rulebook.homeQuickActionOptions
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.MenuCatalog
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.Instant
@@ -197,15 +199,25 @@ private fun platformConfigSnapshots(shared: SessionDataViewModel, config: Platfo
         }
 
 /**
+ * Whether the person may add people here: the rulebook's answer for "Add user" in the menu and on Home (`canAddPeople` behind
+ * `staff-add-user`), so "+" never opens a form whose invitation the security rules refuse: they take an Operatives manager's
+ * only in their own company, with the permission stored on their account (known issue #1350). iOS shows "+" to whoever may see
+ * the page (`canViewOperatives`). Null without an answer.
+ */
+internal suspend fun mayAddPeople(engine: RulebookEngine, session: Session): Boolean? = engine.homeQuickActionEligible(
+    MenuCatalog.ADD_USER_TILE, session.userDocument, homeQuickActionOptions(profileLoading = false, organizationId = session.organizationId),
+)
+
+/**
  * Whether the Add entry shows (Manage Users "Add", Operatives "+"), from the rulebook. Invites are on
- * ([UserAdder.INVITES_ON], since 1.128.0, web P229): an admin or `canManageOperatives(viewer)` (iOS `canAddUsers`).
+ * ([UserAdder.INVITES_ON], since 1.128.0, web P229): an admin, or whoever has "Add user" in the menu ([mayAddPeople]).
  * Were they switched off, only a ghost could be added, so it would be `ghostToggleVisible(canCreateGhost(viewer),
  * ghostAccountsEnabled(platformConfig, org))`, iOS `canShowGhostToggle`. No answer: no entry.
  */
 internal fun addEntryAvailable(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository): Flow<Boolean> {
     val engine = shared.engine
     if (UserAdder.INVITES_ON) {
-        return flow { emit(session.permissionLevel == AddUserData.ADMIN || engine.canManageOperatives(session.userDocument) == true) }
+        return flow { emit(session.permissionLevel == AddUserData.ADMIN || mayAddPeople(engine, session) == true) }
     }
     val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
     return platformConfigSnapshots(shared, config).map { snapshot ->
@@ -218,7 +230,7 @@ internal fun addEntryAvailable(session: Session, shared: SessionDataViewModel, c
 private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.failedSources > 0 }, ready: (PeopleState.Ready) -> T): PageState<T> = when (this) {
     PeopleState.Loading -> PageState.Loading
     PeopleState.RulesUnavailable -> PageState.RulesUnavailable
-    is PeopleState.Ready -> PageState.Ready(ready(this), offline(this))
+    is PeopleState.Ready -> PageState.Ready(ready(this), offline(this), unread)
 }
 
 /** A page's state from what its search and filter found; offline too when the filter had only the phone's copy to look at. */

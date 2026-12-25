@@ -56,7 +56,7 @@ class PeopleDataTest {
         "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
         "users" to listOf(
             doc("ada", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true, "isActive" to true),
-            doc("mia", "organizationId" to "orgA", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operatives" to true)),
+            doc("mia", "organizationId" to "orgA", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true, "isActive" to true, "manager" to true, "operatives" to true, "permissions" to mapOf("manager" to true, "operatives" to true)),
             doc(
                 "ollie", "organizationId" to "orgA", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true, "isActive" to true,
                 "assignedManagerUserIds" to listOf("mia"), "payBasis" to "day", "dayRate" to 150, "employmentType" to "self_employed",
@@ -87,13 +87,16 @@ class PeopleDataTest {
         private val held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
         override val retryAsks: Flow<Unit>? = null,
         private val read: MutableList<String>? = null,
+        /** The users list was not read and this phone has none of it: so many reads of it failed (0: no signal). */
+        private val usersNotRead: Int? = null,
     ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             read?.addAll(queries.map { it.collection })
             return if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
             else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         }
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenUsers(organizationId: String) =
+            flowOf(usersNotRead?.let { PlannedRows(emptyList(), fromCache = true, failedSources = it, serverAnswered = it > 0) } ?: PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = flow {
             held[path]?.await()
@@ -115,6 +118,7 @@ class PeopleDataTest {
         rules: RulebookEngine = engine,
         asks: Flow<Unit>? = null,
         read: MutableList<String>? = null,
+        usersNotRead: Int? = null,
     ): Pair<PeopleData, EditUserData> {
         val account = (docs.getValue("users") + docs["users/$uid"].orEmpty()).first { it.id == uid }.data
         // In a second company the session has the rulebook's copy of them, as the app's own.
@@ -126,7 +130,7 @@ class PeopleDataTest {
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw, otherCompany = otherCompany)
-        val listener = Listener(docs, failing, held, asks, read)
+        val listener = Listener(docs, failing, held, asks, read, usersNotRead)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(rules, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
         val people = PeopleData(rules, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
@@ -145,6 +149,14 @@ class PeopleDataTest {
     }
 
     private fun PeopleState.Ready.ids(kind: String) = lists.getValue(kind).map { it.person.text("id") }
+
+    /** Known issue #1227: Users, Managers and Operatives that were not read are not empty lists. */
+    @Test fun peopleWhoWereNotReadAreNotNobody() = runTest(timeout = 120.seconds) {
+        for ((failed, said) in listOf(null to null, 0 to NotRead.WAITING, 1 to NotRead.FAILED)) {
+            val state = pages("ada", stored(), usersNotRead = failed).first.people.first { it !is PeopleState.Loading }
+            assertEquals("failed reads: $failed", said, (state as PeopleState.Ready).unread)
+        }
+    }
 
     @Test fun theListsAreTheRulebooks() = runTest(timeout = 120.seconds) {
         val s = people("ada")
@@ -220,6 +232,7 @@ class PeopleDataTest {
             .first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertTrue(ollie.sensitive is SensitiveFields.Shown)
         assertEquals(listOf(true, true, true, true), listOf(ollie.canChangePhoto, ollie.canChangeMobile, ollie.canDelete, ollie.deleteAllowed))
+        assertTrue("an administrator changes their email too (1.182.0, P776)", ollie.canChangeEmail)
         assertEquals(false, ollie.linkedRow!!.privatePay)
         assertEquals(true to null, ollie.pay!!.let { it.canChange to it.elsewhereMessage })
     }
@@ -293,6 +306,7 @@ class PeopleDataTest {
         val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to false, vi.canEdit to vi.activeKnown)
         assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
+        assertEquals(false, vi.canChangeEmail)
         assertEquals("only to read", false to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
     }
 
@@ -434,6 +448,18 @@ class PeopleDataTest {
         assertEquals(whole, offered.first { !it.isNullOrEmpty() })
         asking.cancel()
         reading.cancel()
+    }
+
+    /**
+     * Known issue #1350: the security rules take an Operatives manager's changes only when Manager and Operatives are stored on
+     * her account itself. Stored in its `permissions` alone, she is offered no change that would be refused.
+     */
+    @Test fun anOperativesManagerTheSecurityRulesRefuseIsOfferedNoChange() = runTest(timeout = 120.seconds) {
+        val users = withEmails().map { if (it.id == "mia") StoredDocument(it.id, JsonObject(it.data - "manager" - "operatives")) else it }
+        val (people, edit) = pages("mia", stored() + ("users" to users))
+        val ollie = edit.state("ollie").first { it is EditUserState.Ready } as EditUserState.Ready
+        assertEquals(Triple(false, false, false), Triple(ollie.canEdit, ollie.canDelete, ollie.deleteAllowed))
+        assertNull(withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { people.passwordResettable.first { it.isNotEmpty() } } })
     }
 
     /**

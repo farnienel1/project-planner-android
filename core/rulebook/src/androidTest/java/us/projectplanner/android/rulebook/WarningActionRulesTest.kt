@@ -99,6 +99,8 @@ class WarningActionRulesTest {
             obj("qualificationId" to "cscs", "name" to "CSCS", "expiryIso" to "2026-12-05T00:00:00.000Z"),
             obj("qualificationId" to "ipaf", "name" to "IPAF", "expiryIso" to "2026-12-20T00:00:00.000Z"),
         ), expiries)
+        val none = JsonObject(op + mapOf("id" to JsonPrimitive("op2"), "qualifications" to JsonArray(emptyList())))
+        assertEquals("a list, in order", listOf(emptyList<JsonObject>(), expiries), engine.assignedQualificationExpiriesEach(listOf(none, op)))
         val rows = answered(engine.qualificationExpiryRows(JsonObject(mapOf(
             "referenceIso" to JsonPrimitive("2026-12-08T10:00:00.000Z"),
             "timeZone" to JsonPrimitive("Europe/London"),

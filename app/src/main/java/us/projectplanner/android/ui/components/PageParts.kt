@@ -53,9 +53,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import us.projectplanner.android.BuildConfig
@@ -824,17 +828,29 @@ fun <T> LazyListScope.stateItems(
     }
 }
 
+/** How long a list may load with a signal before the page says it could not: a weak signal, or a wifi that asks to sign in. */
+const val NOT_READ_WAIT_MS = 10_000L
+
 /**
  * In place of a list's "No … yet" while nobody knows what is in it: still loading with a signal, "Not loaded yet" without one,
- * and "Could not load this list" with Try again when the read failed.
+ * and "Could not load this list" with Try again when the read failed or nothing has come for [NOT_READ_WAIT_MS]. The list goes
+ * on being read meanwhile: it stands here as soon as it comes.
  */
 @Composable
 fun NotReadCard(why: NotRead, tag: String) {
-    if (why == NotRead.WAITING && LocalPhoneOnline.current) {
-        LoadingRow(tag)
-        return
+    val loading = why == NotRead.WAITING && LocalPhoneOnline.current
+    if (loading) {
+        var waited by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(NOT_READ_WAIT_MS)
+            waited = true
+        }
+        if (!waited) {
+            LoadingRow(tag)
+            return
+        }
     }
-    val failed = why == NotRead.FAILED
+    val failed = why == NotRead.FAILED || loading
     PPCard(radius = 20.dp, tag = "$tag.notRead") {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconTile(if (failed) Icons.Rounded.Warning else Icons.Rounded.WifiOff, PPInk.Slate, PPInk.SlateTint, size = 54.dp)

@@ -263,6 +263,12 @@ suspend fun RulebookEngine.currencySymbol(currencyCode: String): String? =
 suspend fun RulebookEngine.isJobManager(viewer: JsonObject, job: JsonObject, managers: List<JsonObject>): Boolean? =
     call("isJobManager", args(viewer, job, JsonArray(managers))).valueOrNull().boolOrNull()
 
+/** [isJobManager] for each of [jobs], in order, in trips sized by the managers each call carries; null when any had no answer. */
+suspend fun RulebookEngine.isJobManagerEach(viewer: JsonObject, jobs: List<JsonObject>, managers: List<JsonObject>): List<Boolean>? {
+    val all = JsonArray(managers)
+    return batchInTrips(jobs.map { RuleCall("isJobManager", args(viewer, it, all)) }, tripSizeCarrying(all)).map { it.valueOrNull().boolOrNull() ?: return null }
+}
+
 /**
  * `canRenumberVariations(role, { managesJob })`: who changes the tracker's order and unlocks it (admins and super admins;
  * a manager of this job; never in operative mode). iOS: `CanonicalBusinessEngine.canRenumberVariations`

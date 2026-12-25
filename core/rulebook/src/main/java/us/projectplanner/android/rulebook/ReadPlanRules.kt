@@ -361,6 +361,32 @@ suspend fun RulebookEngine.batchInTrips(calls: List<RuleCall>, perTrip: Int = RE
 data class StoredDocument(val id: String, val data: JsonObject)
 
 /**
+ * What one live list's reader answered for each of its documents, so that a change of one document asks for that one only:
+ * a company with 8,000 bookings had every one of them read again each time one was made (known issue #1420). An answer is
+ * used again only for the same document, unchanged, by the same reader with the same trailing arguments (`timeZone`, the
+ * leave defaults); a reader looks at nothing else, no clock included. "No answer" is never kept, and a document that left
+ * the list is forgotten with it. One of these per list, held for as long as the list is. Plumbing, not a rule.
+ */
+class KeptReads {
+    private class Kept(val reader: String, val trailing: List<JsonElement>, val byId: Map<String, Pair<StoredDocument, RuleAnswer>>)
+
+    @Volatile private var kept: Kept? = null
+
+    /** The answer already held for each of [documents], in order; null where the reader is to be asked. */
+    internal fun answersTo(reader: String, documents: List<StoredDocument>, trailing: List<JsonElement>): List<RuleAnswer?> {
+        val held = kept?.takeIf { it.reader == reader && it.trailing == trailing }?.byId.orEmpty()
+        return documents.map { document -> held[document.id]?.takeIf { it.first == document }?.second }
+    }
+
+    /** [answers] to [documents], in order, instead of what was held. */
+    internal fun keep(reader: String, documents: List<StoredDocument>, trailing: List<JsonElement>, answers: List<RuleAnswer>) {
+        val byId = HashMap<String, Pair<StoredDocument, RuleAnswer>>()
+        documents.forEachIndexed { i, document -> if (answers[i] is RuleAnswer.Value) byId[document.id] = document to answers[i] }
+        kept = Kept(reader, trailing, byId)
+    }
+}
+
+/**
  * Runs one rulebook reader over many documents, in trips of [READ_EACH_PER_TRIP]: `reader(id, data, ...trailing)` per document.
  * Null when the engine had no answer for any of them (the list would be incomplete). A document the reader
  * rejects (returns null) is left out, as on iOS and web.
@@ -370,16 +396,23 @@ data class StoredDocument(val id: String, val data: JsonObject)
  * figure or a wrong check that nobody sees (known issue #827). [leaveOutOdd] is only for a list that feeds neither
  * (tasks, materials, site audits…): there that document is left out and the rest stay (known issue #824), and it is
  * still no answer when nothing else was read ([restWasRead]).
+ *
+ * [kept]: a live list's own answers, asked for again only where a document changed ([KeptReads]).
  */
 suspend fun RulebookEngine.readEach(
     reader: String,
     documents: List<StoredDocument>,
     trailing: List<JsonElement> = emptyList(),
     leaveOutOdd: Boolean = false,
+    kept: KeptReads? = null,
 ): List<JsonObject>? {
     if (documents.isEmpty()) return emptyList()
+    val held = kept?.answersTo(reader, documents, trailing) ?: documents.map { null }
+    val unread = documents.filterIndexed { i, _ -> held[i] == null }
     // In trips of READ_EACH_PER_TRIP, so one trip stays well inside the engine's per-call time limit.
-    val answers = batchInTrips(documents.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
+    val asked = batchInTrips(unread.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) }).iterator()
+    val answers = held.map { it ?: asked.next() }
+    kept?.keep(reader, documents, trailing, answers)
     if (leaveOutOdd && !answers.restWasRead(reader)) return null
     return answers.mapNotNull { answer ->
         if (leaveOutOdd && answer.threw) return@mapNotNull null
@@ -406,39 +439,40 @@ private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitiv
  * `parseBookingDocument(id, data, { timeZone })` → its `booking` when `ok`. A document that fails to read is left
  * out, as iOS `BookingStore` does. iOS: `CanonicalBusinessEngine.parseBookingDocument`.
  */
-suspend fun RulebookEngine.parseBookings(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseBookingDocument", documents, listOf(zone(timeZone)))?.okRows("booking")
+suspend fun RulebookEngine.parseBookings(documents: List<StoredDocument>, timeZone: String, kept: KeptReads? = null): List<JsonObject>? =
+    readEach("parseBookingDocument", documents, listOf(zone(timeZone)), kept = kept)?.okRows("booking")
 
 /** `parseManagerSiteBookingDocument(id, data, { timeZone })` → `booking` when `ok`. */
-suspend fun RulebookEngine.parseManagerSiteBookings(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseManagerSiteBookingDocument", documents, listOf(zone(timeZone)))?.okRows("booking")
+suspend fun RulebookEngine.parseManagerSiteBookings(documents: List<StoredDocument>, timeZone: String, kept: KeptReads? = null): List<JsonObject>? =
+    readEach("parseManagerSiteBookingDocument", documents, listOf(zone(timeZone)), kept = kept)?.okRows("booking")
 
 private fun List<JsonObject>.okRows(field: String): List<JsonObject> =
     mapNotNull { row -> if (row["ok"].asBool() == true) row[field] as? JsonObject else null }
 
 /** `parseSubcontractorBookingDocument(id, data, { timeZone })`. */
-suspend fun RulebookEngine.parseSubcontractorBookings(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseSubcontractorBookingDocument", documents, listOf(zone(timeZone)))
+suspend fun RulebookEngine.parseSubcontractorBookings(documents: List<StoredDocument>, timeZone: String, kept: KeptReads? = null): List<JsonObject>? =
+    readEach("parseSubcontractorBookingDocument", documents, listOf(zone(timeZone)), kept = kept)
 
 /** `parseSubcontractorDocument(id, data)`. */
 suspend fun RulebookEngine.parseSubcontractors(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseSubcontractorDocument", documents)
 
 /** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. */
-suspend fun RulebookEngine.parseJobs(documents: List<StoredDocument>, collection: String, timeZone: String): List<JsonObject>? =
+suspend fun RulebookEngine.parseJobs(documents: List<StoredDocument>, collection: String, timeZone: String, kept: KeptReads? = null): List<JsonObject>? =
     readEach(
         "parseJobDocument",
         documents,
         listOf(JsonObject(mapOf("kind" to JsonPrimitive(collection), "timeZone" to JsonPrimitive(timeZone)))),
+        kept = kept,
     )
 
 /** `parseOperativeDocument(id, data, timeZone)`. */
-suspend fun RulebookEngine.parseOperatives(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseOperativeDocument", documents, listOf(JsonPrimitive(timeZone)))
+suspend fun RulebookEngine.parseOperatives(documents: List<StoredDocument>, timeZone: String, kept: KeptReads? = null): List<JsonObject>? =
+    readEach("parseOperativeDocument", documents, listOf(JsonPrimitive(timeZone)), kept = kept)
 
 /** `parseManagerDocument(id, data)`. */
-suspend fun RulebookEngine.parseManagers(documents: List<StoredDocument>): List<JsonObject>? =
-    readEach("parseManagerDocument", documents)
+suspend fun RulebookEngine.parseManagers(documents: List<StoredDocument>, kept: KeptReads? = null): List<JsonObject>? =
+    readEach("parseManagerDocument", documents, kept = kept)
 
 /**
  * `parseHolidayDocuments(docs, timeZone)`: the whole leave list in one call (the reader looks across documents).

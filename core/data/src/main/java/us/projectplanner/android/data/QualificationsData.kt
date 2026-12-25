@@ -78,7 +78,7 @@ class QualificationLibraryData(
             val rows = docs.zip(records) { doc, record -> QualificationRecord(doc.id, record, doc.data) }.sortedBy { it.record.text("name").orEmpty() }
             val chips = chips(rows) ?: return@mapLatest ReadState.RulesUnavailable
             val all = engine.qualificationFilterAll() ?: return@mapLatest ReadState.RulesUnavailable
-            ReadState.Ready(Loaded(rows, chips, all, live.documents.map { it.id }.toSet()), live.fromCache, live.failedSources)
+            ReadState.Ready(Loaded(rows, chips, all, live.documents.map { it.id }.toSet()), live.fromCache, live.failedSources, live.notRead())
         }
         .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
@@ -115,6 +115,7 @@ class QualificationLibraryData(
                     QualificationLibrary(loaded.rows.size, chips, chosen, hits.mapNotNull { rows.getOrNull(it) }),
                     state.fromCache,
                     state.failedSources,
+                    state.unread,
                 )
             }
         }

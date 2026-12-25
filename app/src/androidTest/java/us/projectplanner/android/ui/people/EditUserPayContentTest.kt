@@ -52,6 +52,7 @@ class EditUserPayContentTest {
         override fun setFirstName(text: String) { calls += "first $text" }
         override fun setSurname(text: String) { calls += "surname $text" }
         override fun setMobile(text: String) { calls += "mobile $text" }
+        override fun setEmail(text: String) { calls += "email $text" }
         override fun setEmploymentType(type: String) { calls += "type $type" }
         override fun setRate(text: String) { calls += "rate $text" }
         override fun closeQuestion() { calls += "close" }
@@ -64,6 +65,7 @@ class EditUserPayContentTest {
     private fun Rows(pay: EditPayUi) = Surface(color = PPInk.Card) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             NameRows(NameEdit("Olly", "Op"), EditUserDraft(), "Acme Build", enabled = true, actions, "editUser")
+            EmailRow("olly@x.test", EditUserDraft(), enabled = true, actions, "editUser")
             MobileRow("07700 900100", EditUserDraft(), enabled = true, actions, "editUser")
             EmploymentRows(pay, enabled = true, actions, "editUser")
             RateField(pay, enabled = true, actions, "editUser")
@@ -76,6 +78,7 @@ class EditUserPayContentTest {
         rule.onNodeWithTag("editUser.firstName").assertTextContains("Olly").performTextReplacement("Ollie")
         rule.onNodeWithTag("editUser.surname").assertTextContains("Op").performTextReplacement("Opp")
         rule.onNodeWithTag("editUser.nameNote").assertTextEquals("The name Acme Build uses for them. Their other companies keep their own.")
+        rule.onNodeWithTag("editUser.email").performScrollTo().assertTextContains("olly@x.test").performTextReplacement("olly.op@x.test")
         rule.onNodeWithTag("editUser.mobile").performScrollTo().assertTextContains("07700 900100").performTextReplacement("07700 900123")
         rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertTextContains("Self-Employed").performClick()
         rule.onNodeWithTag("editUser.employment.paye").performClick()
@@ -86,7 +89,7 @@ class EditUserPayContentTest {
             rule.onNodeWithTag("editUser.dayRate.field").assertTextContains(typed)
         }
         assertEquals(
-            listOf("first Ollie", "surname Opp", "mobile 07700 900123", "type paye", "rate 220", "rate 1,250.00", "rate £1,250", "rate abc"), calls,
+            listOf("first Ollie", "surname Opp", "email olly.op@x.test", "mobile 07700 900123", "type paye", "rate 220", "rate 1,250.00", "rate £1,250", "rate abc"), calls,
         )
     }
 
@@ -102,6 +105,7 @@ class EditUserPayContentTest {
     /** TalkBack says what stands in each field after its label. */
     @Test fun eachFieldIsSaidWithItsLabel() {
         rule.setContent { Rows(pay) }
+        rule.onNodeWithTag("editUser.email").performScrollTo().assertContentDescriptionEquals("Email, olly@x.test")
         rule.onNodeWithTag("editUser.mobile").performScrollTo().assertContentDescriptionEquals("Mobile number, 07700 900100")
         val rate = rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().assertContentDescriptionEquals("Day rate, 200.00")
         rate.performTextReplacement("220")
@@ -205,7 +209,7 @@ class EditUserPayContentTest {
     @Test fun theRowsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { Rows(pay.copy(rateError = required)) }) { condition ->
             rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertUsable()
-            for (tag in listOf("editUser.firstName", "editUser.surname", "editUser.mobile", "editUser.dayRate.field")) rule.onNodeWithTag(tag).performScrollTo()
+            for (tag in listOf("editUser.firstName", "editUser.surname", "editUser.email", "editUser.mobile", "editUser.dayRate.field")) rule.onNodeWithTag(tag).performScrollTo()
             for (tag in listOf("editUser.nameNote", "editUser.payRateRequired", "editUser.payBasisNote")) {
                 rule.onNodeWithTag(tag).performScrollTo()
                 rule.textOf(tag).assertTextNotCut()

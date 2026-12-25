@@ -71,6 +71,7 @@ class InboxTargetTest {
             listOf(Page(Routes.USER_TIMESHEETS, mapOf("list" to "Signed", "person" to "u2", "week" to "1796601600000", "dayKey" to "2026-12-07"))),
             over("timesheetTeamSigned", "userId" to "u2", "dayKey" to "2026-12-07", week = 1_796_601_600_000),
         )
+        assertEquals("nobody named: the list, no sheet on top (1.182.0, P830)", listOf(Page(Routes.USER_TIMESHEETS, mapOf("list" to "Signed"))), over("timesheetTeamSigned"))
         assertEquals("the signed-in person's own", listOf(Page(Routes.NOTICE_OVERTIME)), over("overtimeMine"))
         assertEquals(
             listOf(Page(Routes.NOTICE_OVERTIME, mapOf("person" to "u2", "request" to "r1", "dayKey" to "2026-12-07"))),

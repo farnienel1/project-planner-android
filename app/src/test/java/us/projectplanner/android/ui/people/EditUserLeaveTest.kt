@@ -222,6 +222,7 @@ class EditUserLeaveTest {
         assertEquals(LeaveRemaining.RulesUnavailable, LeaveRemaining.of(DaysEngine(null), balance("""{"hasAllowance":true,"remaining":1}""")))
         assertEquals(LeaveRemaining.AdjustmentsFailed, LeaveRemaining.of(engine, LeaveBalance.AdjustmentsFailed))
         assertEquals(LeaveRemaining.HolidaysMissing, LeaveRemaining.of(engine, LeaveBalance.HolidaysMissing))
+        assertEquals(LeaveRemaining.LeaveNotRead, LeaveRemaining.of(engine, LeaveBalance.LeaveNotRead))
         assertEquals(LeaveRemaining.Counting, LeaveRemaining.of(engine, LeaveBalance.Loading))
     }
 

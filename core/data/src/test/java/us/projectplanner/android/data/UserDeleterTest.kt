@@ -112,6 +112,10 @@ class UserDeleterTest {
                 JsonPrimitive(id !in notTheirs)
             },
             "personRosterRowLink" to { args -> args[0].jsonObject["data"]!!.jsonObject["linkedUserId"] ?: JsonPrimitive("") },
+            // 1.182.0 (P812): where the company's claim on their email is, and whose it says it is.
+            "userEmailClaimPath" to { args -> args[1].jsonPrimitive.content.let { if (it.isEmpty()) JsonNull else JsonPrimitive("organizations/org1/userEmails/$it") } },
+            "parseUserEmailClaim" to { args -> (args[0] as? JsonObject)?.get("userId") ?: JsonNull },
+            "USER_DELETE_EMAIL_UNREAD_MESSAGE" to { _ -> JsonPrimitive("Nothing was deleted: the email was not checked.") },
             "invitationListConstraints" to { _ -> c["invitationListConstraints"]!! },
             "invitationReadErrorIsSkippable" to { args -> JsonPrimitive(args[0] == JsonPrimitive("permission-denied")) },
             "formerPersonRecordNeeded" to { _ -> JsonPrimitive(recordNeeded) },
@@ -333,7 +337,7 @@ class UserDeleterTest {
     fun aRowFiledUnderTheirOwnIdGoes() = runTest {
         val s = setup(reads = defaultReads().with(documents = mapOf("organizations/org1/operatives/o1" to json("""{"firstName":"Olly"}"""))))
         assertEquals(listOf("r1", "o1"), planned(s).rowIds("operativeRows"))
-        assertEquals(listOf("users/o1", "organizations/org1/operatives/o1", "organizations/org1/managers/o1"), s.reads.opened)
+        assertEquals(listOf("users/o1", "organizations/org1/userEmails/o1@x.test", "organizations/org1/operatives/o1", "organizations/org1/managers/o1"), s.reads.opened)
     }
 
     /** What the rule says is not theirs stays, and nothing filed under it is touched. */
@@ -374,6 +378,37 @@ class UserDeleterTest {
             planned(s, loaded().copy(person = JsonObject(operative + ("email" to JsonPrimitive(shown)))))["user"]!!.jsonObject["email"]!!.jsonPrimitive.content
         assertEquals("the one on screen", "olly@x.test", email(shown = " Olly@X.test "))
         assertEquals("none on screen: the stored one", "old@x.test", email(shown = ""))
+    }
+
+    /** 1.182.0 (P812): the plan is told whose the company's claim on their email is, and every account of the company, theirs too. */
+    @Test
+    fun thePlanIsToldWhoseTheClaimOnTheirEmailIs() = runTest {
+        val claim = "organizations/org1/userEmails/o1@x.test"
+        suspend fun told(documents: Map<String, JsonObject?>, page: EditUserState.Ready = loaded().copy(rosterWhole = true)) =
+            planned(setup(reads = defaultReads().with(documents = documents)), page).let { it["emailClaimUserId"] to it["accountIds"] }
+        val everyone = JsonArray(listOf(JsonPrimitive("a1"), JsonPrimitive("o1")))
+        assertEquals("a colleague's", JsonPrimitive("kim") to everyone, told(mapOf(claim to json("""{"userId":"kim"}"""))))
+        assertEquals("no claim on it", JsonNull to everyone, told(emptyMap()))
+        assertEquals("the server's whole list is not in: no list", JsonPrimitive("kim") to JsonNull, told(mapOf(claim to json("""{"userId":"kim"}""")), loaded()))
+        // No email, no claim: nothing is asked for.
+        val none = setup(reads = defaultReads().with(documents = mapOf("users/o1" to json("""{"email":""}"""))))
+        assertEquals(JsonNull, planned(none, loaded().copy(person = JsonObject(operative + ("email" to JsonPrimitive("")))))["emailClaimUserId"])
+        assertFalse(none.reads.opened.any { "userEmails" in it })
+    }
+
+    /** When whose it is cannot be read, nobody is deleted, in the rulebook's words. */
+    @Test
+    fun withTheClaimOnTheirEmailUnreadNothingIsDeleted() = runTest {
+        val unread = setup(reads = defaultReads().with(failing = setOf("organizations/org1/userEmails/o1@x.test")))
+        assertEquals(UserDeleteResult.Failed("Nothing was deleted: the email was not checked."), unread.deleter.delete(session, loaded()))
+        assertEquals(emptyList<Any>(), unread.sink.batches + unread.sink.committed)
+        for (rule in listOf("userEmailClaimPath", "parseUserEmailClaim")) {
+            val s = setup()
+            val engine = CannedEngine(s.engine.answers - rule)
+            val deleter = UserDeleter(engine, FirestoreWriter(engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(mutableListOf()), MutableStateFlow(true))
+            assertEquals(rule, UserDeleteResult.RulesUnavailable, deleter.delete(session, loaded()))
+            assertEquals(rule, emptyList<Any>(), s.sink.batches + s.sink.committed)
+        }
     }
 
     /** Their open invitations are found by the same email: with none on screen they were not asked for, and stayed open. */

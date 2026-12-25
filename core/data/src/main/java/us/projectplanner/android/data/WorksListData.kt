@@ -80,6 +80,8 @@ sealed interface WorksListState {
         val operativeMode: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The jobs were not read and the phone holds none ([NotRead]): "no projects" and every count of 0 would be a guess. */
+        val unread: NotRead? = null,
         /** The ⚙ My list picker's inputs; null without a My list or while the saved list is not known (Save waits). */
         val picker: MyWorksPicker? = null,
         /** `canCreateJob(viewer, kind)`: the header's "+" (iOS `canCreateProject` / `canCreateSmallWorks`, A40). */
@@ -344,6 +346,8 @@ class WorksListData(
             operativeMode = operativeMode,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            // Of this kind only: the other collection's jobs do not say that there are none here.
+            unread = jobs.copy(items = members).notRead(),
             picker = picker,
             canCreate = canCreate,
             unmatched = unmatched,

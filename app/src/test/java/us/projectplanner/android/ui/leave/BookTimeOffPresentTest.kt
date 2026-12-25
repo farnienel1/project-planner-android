@@ -60,7 +60,7 @@ class BookTimeOffPresentTest {
     }
 
     @Test fun nothingSavedKeepsEveryPick() {
-        listOf(LeaveRequestResult.Refused("taken"), LeaveRequestResult.Failed(null), LeaveRequestResult.RulesUnavailable, LeaveRequestResult.OnlineOnly("x"))
+        listOf(LeaveRequestResult.Refused("taken"), LeaveRequestResult.Failed(null), LeaveRequestResult.RulesUnavailable, LeaveRequestResult.OnlineOnly("x"), LeaveRequestResult.LeaveNotRead)
             .forEach { assertEquals(it.toString(), picks, AnnualLeaveViewModel.picksAfter(it, picks)) }
     }
 

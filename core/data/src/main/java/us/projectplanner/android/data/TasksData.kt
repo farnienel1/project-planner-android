@@ -394,7 +394,7 @@ class TasksData(
         val managersById = managers.associateBy { it.text("id")?.lowercase() }
         val operativesById = operatives.associateBy { it.text("id")?.lowercase() }
         val usersById = users.associateBy { it.text("id")?.lowercase() }
-        return tasks.associate { task ->
+        val perTask = tasks.map { task ->
             fun ids(many: String, one: String) = ((task[many] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()) +
                 listOfNotNull(task.text(one))
             val seen = HashSet<String>()
@@ -410,7 +410,13 @@ class TasksData(
                 val person = keys[key] ?: "id:$key"
                 if (seen.add(person)) { picked += false to (operativesById[key] ?: usersById[key]); pickedKeys += person }
             }
-            val names = engine.taskAssigneeDisplay(picked.map { it.second }) ?: return null
+            picked to pickedKeys
+        }
+        // Everybody on every task in one go, not a question to the rules for each task (known issue #1421).
+        val answers = (engine.taskAssigneeDisplay(perTask.flatMap { (picked, _) -> picked.map { it.second } }) ?: return null).iterator()
+        return tasks.zip(perTask).associate { (task, people) ->
+            val (picked, pickedKeys) = people
+            val names = picked.map { answers.next() }
             val all = picked.zip(names)
             task.text("id").orEmpty() to TaskPeople(
                 managers = all.filter { it.first.first }.map { it.second.first },

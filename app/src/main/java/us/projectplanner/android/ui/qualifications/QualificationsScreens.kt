@@ -79,6 +79,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.SearchField
@@ -165,6 +166,7 @@ internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String, 
                 rows = lib.rows.map(::libraryRow),
             ),
             offline = state.failedSources > 0,
+            unread = state.unread,
         )
     }
 }
@@ -323,15 +325,17 @@ internal fun QualificationLibraryContent(
         headerStays = keepsMoreThanTheBar(),
         actions = {
             if (keeper.allowed) {
-                TextButton(onClick = onAdd, enabled = keeper.enabled && ready != null, modifier = Modifier.testTag("qualifications.add")) {
-                    Text(stringResource(R.string.qualifications_add), color = if (keeper.enabled && ready != null) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+                // Not before the library is read: the name is checked against it.
+                val canAdd = keeper.enabled && (ui as? PageState.Ready)?.let { it.unread == null } == true
+                TextButton(onClick = onAdd, enabled = canAdd, modifier = Modifier.testTag("qualifications.add")) {
+                    Text(stringResource(R.string.qualifications_add), color = if (canAdd) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
         header = {
             if (ready != null) {
                 OverviewTitle(
-                    stringResource(R.string.qualifications_org_eyebrow), "${ready.total}",
+                    stringResource(R.string.qualifications_org_eyebrow), figure("${ready.total}", (ui as? PageState.Ready)?.unread),
                     stringResource(if (ready.total == 1) R.string.qualifications_template else R.string.qualifications_templates), "qualifications", Modifier.padding(top = 14.dp),
                 )
             }

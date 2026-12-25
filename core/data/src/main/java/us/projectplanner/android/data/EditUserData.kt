@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.lineManagerOptions
 import us.projectplanner.android.rulebook.lineManagerSelectedIds
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
+import us.projectplanner.android.rulebook.operativesManagerWritesAccepted
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.organizationMemberActive
 import us.projectplanner.android.rulebook.permissionLevelOf
@@ -203,10 +204,18 @@ sealed interface EditUserState {
          * whose own company is another one the save refuses it (`homeCompanyEditRefusal`, [UserEditor]), as the iPhone's does.
          */
         val canChangeMobile: Boolean = false,
+        /**
+         * Their email is typed here: somebody else with the app, for whoever `editUserAccess` lets write as an administrator
+         * (web's page; `firestore.rules` refuse it from a manager). Your own sign-in address is confirmed first, which is not
+         * built (known issue #1431).
+         */
+        val canChangeEmail: Boolean = false,
         /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
         val superAdminChange: SuperAdminChange? = null,
         /** False: this viewer may not read whether the person is active here ([ActiveHere.NotTold]), so the page does not say. */
         val activeKnown: Boolean = true,
+        /** [storedRoster] is every account of the company as the server has it ([StoredRoster.whole]): `userDeleteWrites`' `accountIds`. */
+        val rosterWhole: Boolean = false,
     ) : EditUserState
 }
 
@@ -237,6 +246,25 @@ internal sealed interface ActiveHere {
 
     /** Not known: the page shows [state] and guesses nothing. */
     data class Waiting(val state: EditUserState) : ActiveHere
+}
+
+/**
+ * `editUserAccess`, and nothing where the security rules would refuse the save (known issue #1350). The rule gives an Operatives
+ * manager an operative of the open company; the security rules take that change only from a manager whose own company it is and
+ * whose permissions are stored on their account (`operativesManagerWritesAccepted`). Web asks both (`canEditTargetUser`). An
+ * administrator, the creator included, writes as one (`sections.adminMembershipWrite`). Null: one of the two had no answer.
+ */
+internal suspend fun RulebookEngine.editUserAccessHere(
+    viewer: JsonObject,
+    target: JsonObject,
+    creatorUserId: String?,
+    organizationId: String,
+    invitation: SentInvitation? = null,
+): EditUserAccess? {
+    val access = editUserAccess(viewer, target, creatorUserId, organizationId, invitation) ?: return null
+    if (!access.canEdit || access.sections.adminMembershipWrite) return access
+    val accepted = operativesManagerWritesAccepted(viewer, organizationId) ?: return null
+    return if (accepted) access else access.copy(canEdit = false, sections = EditUserSections.NONE)
 }
 
 /**
@@ -322,7 +350,7 @@ class EditUserData(
             val people = roster.rows.documents.map(::withId)
             val person = people.firstOrNull { it.text("id") == id }
             StoredPeople(
-                person, people, visiting = id in roster.visitingIds,
+                person, people, visiting = id in roster.visitingIds, whole = roster.whole,
                 elsewhere = person?.let { engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(it)) },
             )
         }
@@ -376,9 +404,10 @@ class EditUserData(
 
     /**
      * [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [visiting]: on it
-     * by their membership of this company; [elsewhere]: `ownCompanyIsAnother` for them (null: nobody, or no answer).
+     * by their membership of this company; [whole]: as [StoredRoster]; [elsewhere]: `ownCompanyIsAnother` for them (null:
+     * nobody, or no answer).
      */
-    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean, val elsewhere: Boolean?)
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean, val whole: Boolean, val elsewhere: Boolean?)
 
     /** The signed-in person as `editUserAccess` takes them. */
     private val viewerRow = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
@@ -386,7 +415,7 @@ class EditUserData(
     /** `editUserAccess` for [person] before the page is built; null while either is not read, or with no answer. */
     private suspend fun accessTo(person: JsonObject?, organization: Live): EditUserAccess? {
         val company = (organization as? Live.Rows)?.items?.firstOrNull() ?: return null
-        return engine.editUserAccess(viewerRow, person ?: return null, company.text("creatorUserId"), session.organizationId)
+        return engine.editUserAccessHere(viewerRow, person ?: return null, company.text("creatorUserId"), session.organizationId)
     }
 
     /**
@@ -434,7 +463,7 @@ class EditUserData(
         val creatorDoc = organization.items.firstOrNull()
             ?: return withoutOrganization(organization.fromCache, organization.failedSources, summary.offline)
         val creatorUserId = creatorDoc.text("creatorUserId")
-        val access = engine.editUserAccess(viewerRow, stored, creatorUserId, session.organizationId, inputs.rowInputs.invitation) ?: return unavailable
+        val access = engine.editUserAccessHere(viewerRow, stored, creatorUserId, session.organizationId, inputs.rowInputs.invitation) ?: return unavailable
         // 1.147.0 (P282): the Super Admin card and wording are the rulebook's, the creator included (as iOS).
         val superAdmin = access.targetIsSuperAdmin
 
@@ -544,6 +573,7 @@ class EditUserData(
             sensitive = sensitive,
             active = here == ActiveHere.NotTold || (person.flag("isActive") ?: return unavailable),
             activeKnown = here != ActiveHere.NotTold,
+            rosterWhole = people.whole,
             lineManagerLockedMessage = engine.textConstant("LINE_MANAGER_LOCKED_MESSAGE") ?: return unavailable,
             adminLockedMessage = engine.textConstant("ADMIN_LOCKED_PERMISSION_MESSAGE") ?: return unavailable,
             nameRefusedMessage = engine.textConstant("MEMBER_NAME_REFUSED_MESSAGE") ?: return unavailable,
@@ -563,6 +593,8 @@ class EditUserData(
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,
             canChangeMobile = access.canEdit && person.flag("ghost") != true,
+            // Not of a person at home in another company: the security rules let only an admin of that company change it.
+            canChangeEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && !away && person.flag("ghost") != true,
         )
     }
 

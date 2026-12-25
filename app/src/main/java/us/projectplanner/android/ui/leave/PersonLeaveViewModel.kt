@@ -711,6 +711,7 @@ class PersonLeaveViewModel @Inject constructor(
                         trade = state.row?.tradeLabel.orEmpty(),
                     ),
                     offline = state.failedSources > 0,
+                    unread = state.leaveUnread,
                 )
             }
         }

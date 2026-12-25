@@ -156,6 +156,20 @@ class PasswordResetSenderTest {
         assertEquals("the website gives its own email 20 s, then sends Firebase's", 45_000, used.readTimeout)
     }
 
+    /** The same client reads from the website for the insurance share links ([WebComplianceShareWebsite]). */
+    @Test fun aReadIsAPlainGetWithTheSignInTokenAndNothingSent() = runBlocking {
+        lateinit var used: FakeConnection
+        val route = WebPasswordResetRoute(open = { url -> FakeConnection(url, 200, """{"links":[]}""").also { used = it } }, endpoint = "https://projectplanner.us/api/compliance/share-links?organizationId=org-1")
+        assertEquals(PasswordResetAnswer.Response(200, """{"links":[]}"""), route.get("token-1"))
+        assertEquals("GET", used.requestMethod)
+        assertEquals("organizationId=org-1", used.url.query)
+        assertEquals(mapOf("Authorization" to "Bearer token-1"), used.headers)
+        assertEquals(0, used.sent.size())
+        assertFalse(used.doOutput)
+        assertFalse(used.instanceFollowRedirects)
+        assertTrue(used.closed)
+    }
+
     @Test fun aRequestThatNeverLeftIsOfflineAndOneThatBrokeIsUnclear() = runBlocking {
         assertEquals(PasswordResetAnswer.NoConnection, ask { FakeConnection(it, failure = UnknownHostException()) }.first)
         assertEquals(PasswordResetAnswer.Unclear, ask { FakeConnection(it, failure = SocketTimeoutException()) }.first)

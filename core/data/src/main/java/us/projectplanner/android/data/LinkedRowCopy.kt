@@ -175,12 +175,13 @@ class LinkedRowCopier(
      * signed-in email; the claims for the person's email). [homeOrganizationId] is the company their account names
      * ([homeOrganizationOf]) and [activeHere] the status this save gave them in the open company, null when it did not
      * change it: of somebody whose own company is another one, `linkedRosterRowProfileFields` copies that status only, and
-     * no pay (1.179.0, P796).
+     * no pay (1.179.0, P796). [previousEmail]: the email they had before this save, when it changed: their row is still on it.
      */
     suspend fun copyStaffSave(
         session: Session, inputs: LinkedRowInputs, personId: String, profile: JsonObject, homeOrganizationId: JsonElement?, activeHere: Boolean?,
+        previousEmail: String? = null,
     ): LinkedRowCopyResult =
-        copy(session, inputs, personId, profile, homeOrganizationId, activeHere, LinkedRowActor.STAFF, signedIn = null, trigger = SyncWriteTrigger.USER_ACTION)
+        copy(session, inputs, personId, profile, homeOrganizationId, activeHere, LinkedRowActor.STAFF, signedIn = null, trigger = SyncWriteTrigger.USER_ACTION, previousEmail)
 
     private suspend fun copy(
         session: Session,
@@ -192,6 +193,7 @@ class LinkedRowCopier(
         actor: LinkedRowActor,
         signedIn: String?,
         trigger: String,
+        previousEmail: String? = null,
     ): LinkedRowCopyResult {
         if (!copiesARow(profileData)) return LinkedRowCopyResult.NotOperative
         val organizationId = session.organizationId
@@ -218,7 +220,7 @@ class LinkedRowCopier(
             )))
         }
 
-        val claims = when (val read = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL))))) {
+        val claims = when (val read = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL), previousEmail)))) {
             is LinkedRowClaims.Read -> read.claims
             LinkedRowClaims.RulesUnavailable -> return LinkedRowCopyResult.RulesUnavailable
         }
@@ -230,9 +232,7 @@ class LinkedRowCopier(
             emailClaims = claims,
             actor = actor,
             signedInEmail = signedIn,
-            // Web passes the previous email on a staff save that changed it; neither My Profile's phone nor Edit user's
-            // trade changes the email.
-            previousEmail = null,
+            previousEmail = previousEmail,
         )) {
             null -> return LinkedRowCopyResult.RulesUnavailable
             LinkedRosterRow.None -> return LinkedRowCopyResult.NoRow

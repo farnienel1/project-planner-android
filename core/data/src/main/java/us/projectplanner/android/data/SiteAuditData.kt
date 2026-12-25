@@ -319,6 +319,7 @@ class SiteAuditJobsData(
                         reportJobs = state.visible.mapNotNull { row -> siteAuditReportJob(row)?.let { row.text("id").orEmpty() to it } }.toMap(),
                     ),
                     offline = state.failedSources > 0,
+                    unread = state.unread,
                 )
             }
         }
@@ -338,6 +339,7 @@ class SiteAuditJobsData(
                         is WorksListState.Ready -> SiteState.Ready(
                             SiteAuditBrowse(state.jobs(), state.counts, state.tabs.ids(), operative = false),
                             offline = state.failedSources > 0,
+                            unread = state.unread,
                         )
                     }
                 }
@@ -367,7 +369,7 @@ class SiteAuditJobsData(
             }
             // Not only [list]'s jobs: those of the audits they wrote too.
             val addresses = engine.addressesAsShown(theirs, "siteAddress") ?: return@mapLatest SiteState.RulesUnavailable
-            SiteState.Ready(SiteAuditBrowse(theirs.zip(addresses, ::job), counts, tabs.tabs.ids(), operative = true), offline = seen.failedSources > 0 || written.failedSources > 0)
+            SiteState.Ready(SiteAuditBrowse(theirs.zip(addresses, ::job), counts, tabs.tabs.ids(), operative = true), offline = seen.failedSources > 0 || written.failedSources > 0, unread = if (theirs.isEmpty()) seen.unread else null)
         }
     }
 

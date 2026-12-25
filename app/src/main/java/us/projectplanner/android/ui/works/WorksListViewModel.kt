@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import us.projectplanner.android.data.MyWorksPicker
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.Session
@@ -71,6 +72,8 @@ sealed interface WorksUi {
         val tabHasJobs: Boolean,
         val showClient: Boolean,
         val offline: Boolean,
+        /** The jobs were not read ([NotRead]): the page never says there are none, and its counts are dashes. */
+        val unread: NotRead? = null,
         /** What the last ⚙ My list save said, shown under the chips; null for nothing. */
         val pickerNote: PickerNote? = null,
         /** `canCreateJob`: the header's "+" opens Create project / Create small works (A40). */
@@ -438,7 +441,7 @@ class WorksListViewModel @Inject constructor(
                 myTabLabel = state.myTabLabel,
                 myEmptyTitle = state.myEmptyTitle,
                 myEmptyAction = state.myEmptyAction,
-                mineCount = state.mine?.size,
+                mineCount = state.mine?.size.takeIf { state.unread == null },
                 counts = state.counts,
                 rows = jobs?.let { all ->
                     val kept = engine.worksListSearch(all, text) ?: return WorksUi.RulesUnavailable
@@ -451,6 +454,7 @@ class WorksListViewModel @Inject constructor(
                 tabHasJobs = !jobs.isNullOrEmpty(),
                 showClient = !state.operativeMode,
                 offline = state.failedSources > 0,
+                unread = state.unread,
                 pickerNote = said,
                 canCreate = state.canCreate && JobEditFlags.ENABLED,
                 unmatched = state.unmatched,

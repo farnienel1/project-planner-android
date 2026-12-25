@@ -104,12 +104,12 @@ class UserDeleterRulesEmulatorTest {
     }
 
     /** Edit user opened on [stored], as far as a delete reads it. */
-    private suspend fun opened(stored: JsonObject): EditUserState.Ready {
+    private suspend fun opened(stored: JsonObject, colleagues: List<JsonObject> = emptyList()): EditUserState.Ready {
         val id = stored.text("id")!!
         val person = engine.parseUserDocument(id, JsonObject(stored - "id"), null, WriterRulesRig.ZONE)!!
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "—", ProfilePay.Hidden, emptyList(), false, 0, false),
-            stored = stored, person = person, roster = rig().roster() + person, storedRoster = listOf(stored), members = members(id),
+            stored = stored, person = person, roster = rig().roster() + person, storedRoster = listOf(stored) + colleagues, members = members(id),
             level = "operative", isSelf = false, viewerIsAdmin = false, ghost = false, superAdmin = false, canEdit = true,
             sections = EditUserSections(false, true, false, true, false, true, false),
             canChangeLineManager = false, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(),
@@ -117,12 +117,12 @@ class UserDeleterRulesEmulatorTest {
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
             outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("", "", "", on = true), sensitive = SensitiveFields.HeldByAdmin(""),
             active = true, lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "", onlineOnlyMessage = "", pendingSyncLabel = "",
-            offline = false,
+            offline = false, rosterWhole = true,
         )
     }
 
     /** [who] deletes [person] with the app's own parts; the notices have been sent (or refused) by the time this returns. */
-    private suspend fun delete(who: WriterRulesRig.Person, person: JsonObject): UserDeleteResult {
+    private suspend fun delete(who: WriterRulesRig.Person, person: JsonObject, colleagues: List<JsonObject> = emptyList()): UserDeleteResult {
         val writer = rig().writer(who.db)
         val reader = FirestoreDocumentReader(who.db)
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -132,7 +132,7 @@ class UserDeleterRulesEmulatorTest {
             engine, writer, FirestoreUserDeleteReads(engine, who.db), NoJobs, MutableStateFlow(true),
             deletedNotices = OperativeDeletedNotifier(engine, rosters, notices, scope),
         )
-        val result = deleter.delete(rig().session(who), opened(person))
+        val result = deleter.delete(rig().session(who), opened(person, colleagues))
         scope.coroutineContext.job.children.toList().joinAll()
         return result
     }
@@ -176,6 +176,21 @@ class UserDeleterRulesEmulatorTest {
         assertEquals("the other admin is told, once", told(by = ada), inbox(bea, id))
         assertTrue("not the one who did it", inbox(ada, id).isEmpty())
         assertTrue("nor a manager", inbox(mia, id).isEmpty())
+    }
+
+    /** 1.182.0 (P812): two people on one address. The company's claim on it is Kim's, and stays hers when Olly is deleted. */
+    @Test fun aSharedEmailStaysWithTheOneItNames() = runBlocking<Unit> {
+        val olly = operative("shared")
+        val id = olly.text("id")!!
+        val kim = JsonObject(olly - "id" + ("firstName" to JsonPrimitive("Kim")))
+        rig().seed("users", "kim-$id", kim)
+        rig().seed("organizations/${rig().org}/userEmails", olly.text("email")!!, rigObj("userId" to "kim-$id"))
+
+        val result = delete(ada, olly, colleagues = listOf(JsonObject(kim + ("id" to JsonPrimitive("kim-$id")))))
+        assertTrue("$result", result is UserDeleteResult.Deleted)
+        assertFalse("the account is gone", id in accounts())
+        assertTrue("hers is not", "kim-$id" in accounts())
+        assertEquals("kim-$id", claim(olly))
     }
 
     /** RULEBOOK §11, 1.31.0: the account step is several single writes, and `managers` rows are for admins alone. */

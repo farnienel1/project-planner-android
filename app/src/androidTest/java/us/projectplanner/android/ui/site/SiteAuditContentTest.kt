@@ -579,4 +579,13 @@ class SiteAuditContentTest {
         rule.setContent { PersonalSiteAuditContent(PageState.RulesUnavailable, "pa1", onBack = {}) }
         rule.onNodeWithTag("personalAudit.rulesUnavailable").assertIsDisplayed()
     }
+
+    /** Known issue #1227: "0" and "No Projects" stood here for jobs this phone had never read. */
+    @Test fun jobsToAuditThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { SiteAuditJobsContent(PageState.Ready(SiteAuditBrowse(), unread = NotRead.WAITING), "projects", onBack = {}, onOpen = {}) } }
+        rule.onNodeWithTag("siteAuditJobs.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditJobs.count", useUnmergedTree = true).assertTextEquals("–")
+        rule.onNodeWithTag("siteAuditJobs.stat.active.value", useUnmergedTree = true).assertTextEquals("–")
+        rule.onNodeWithTag("siteAuditJobs.empty").assertDoesNotExist()
+    }
 }

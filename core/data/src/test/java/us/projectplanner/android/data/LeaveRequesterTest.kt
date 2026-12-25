@@ -206,6 +206,19 @@ class LeaveRequesterTest {
         assertTrue(told.isEmpty())
     }
 
+    /**
+     * Known issue #1227: whether a day is taken cannot be asked of leave that was not read, so with a signal nothing is sent.
+     * Without one the request waits, and is checked against the server's leave before it is sent.
+     */
+    @Test fun leaveThatWasNotReadSendsNothingWithASignal() = runTest {
+        val unread = basis().copy(leaveUnread = NotRead.WAITING)
+        assertEquals(LeaveRequestResult.LeaveNotRead, requester().submit(unread, picks))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(told.isEmpty())
+        online.value = false
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), requester().submit(unread, picks))
+    }
+
     @Test fun theAllowanceWarningNeverStopsTheRequest() = runTest {
         warning = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left (after booked and pending), but this selection needs 2 days. You can still send it, and your line manager can allow it."
         assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = false), requester().submit(basis(), picks))

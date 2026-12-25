@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.session
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,6 +91,7 @@ class SessionDataViewModel @Inject constructor(
         val org = OrganizationData(
             engine, listener, session, platformConfig, neededDays, viewModelScope,
             onBookingsFromServer = { lastSynced.mark(session.organizationId) },
+            readsOn = Dispatchers.Default,
         )
         replayReads?.let(replayContext::closed)
         val reads = SessionListsReplayReads(

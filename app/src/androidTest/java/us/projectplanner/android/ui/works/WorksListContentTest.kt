@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -21,6 +22,7 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.offline.WithSignal
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performScrollToNode
 
 @RunWith(AndroidJUnit4::class)
@@ -434,5 +437,16 @@ class WorksListContentTest {
         rule.onNodeWithTag("projects.retry").performClick()
         rule.onNodeWithTag("projects.retry").assertDoesNotExist()
         rule.onNodeWithTag("projects.loading").assertExists()
+    }
+
+    /** Known issue #1227: "No projects found" and counts of 0 stood here for projects this phone had never read. */
+    @Test fun projectsThatWereNotReadAreNotNone() {
+        val none = ready(rows = emptyList(), mineCount = null).copy(counts = emptyMap(), unread = NotRead.WAITING)
+        rule.setContent { WithSignal(online = false) { WorksListContent(WorksKind.Projects, none, onChoose = {}, onSearch = {}) } }
+        rule.onNodeWithTag("projects.tile.active").assert(hasContentDescription("Active, –"))
+        rule.onNodeWithTag("projects.list").performScrollToNode(hasTestTag("projects.notRead"))
+        rule.onNodeWithTag("projects.notRead").assertIsDisplayed()
+        rule.onNodeWithText("No projects found").assertDoesNotExist()
+        rule.onNodeWithText("All · 0").assertDoesNotExist()
     }
 }

@@ -43,6 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveDayColours
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
@@ -51,6 +52,7 @@ import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.theme.PPFont
@@ -672,5 +674,23 @@ class AnnualLeaveContentTest {
             rule.onNodeWithTag(tag).performClick()
         }
         assertEquals(2, asks)
+    }
+
+    /** Known issue #1227: leave this phone had never read was "nothing upcoming" and nobody away. */
+    @Test fun leaveThatWasNotReadIsNotNoLeave() {
+        var ui by mutableStateOf(ready().copy(leaveUnread = NotRead.WAITING, upcoming = emptyList(), requests = emptyList(), waiting = emptyList(), waitingCount = 0))
+        rule.setContent { WithSignal(online = false) { AnnualLeaveContent(ui, onPage = {}, onMonth = {}) } }
+        scrollTo("leave.notRead")
+        rule.onNodeWithTag("leave.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("leave.upcoming.empty").assertDoesNotExist()
+        rule.onNodeWithTag("leave.requests.empty").assertDoesNotExist()
+        rule.onNodeWithText(upcomingWords.title).assertDoesNotExist()
+        rule.runOnIdle { ui = ui.copy(page = LeavePage.Team) }
+        rule.onNodeWithTag("leave.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("leave.awayToday").assertDoesNotExist()
+        rule.onNodeWithTag("leave.teamCalendar").assertDoesNotExist()
+        rule.onNodeWithTag("leave.waiting.empty").assertDoesNotExist()
+        scrollTo("leave.person.ollie")
+        rule.onNodeWithTag("leave.person.ollie").assertExists()
     }
 }

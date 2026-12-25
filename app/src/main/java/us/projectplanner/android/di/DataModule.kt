@@ -77,7 +77,9 @@ import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.ComplianceEditor
+import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipper
+import us.projectplanner.android.data.WebComplianceShareWebsite
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.OrganisationSettingsEditor
@@ -873,6 +875,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
+        reads: UserDeleteReads,
     ): UserEditor = UserEditor(
         engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier,
         removed = ManagerRemovedNotices(
@@ -880,6 +883,7 @@ object DataModule {
             rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
             notices = notices,
         ),
+        reads = reads,
     )
 
     /**
@@ -1402,6 +1406,11 @@ object DataModule {
             engine, links, HttpDownloader(), gate, connectivity.isOnline,
             workFolder = { File(context.cacheDir, "compliance-zip") }, shareFolder = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) },
         )
+
+    /** Share links of insurance & accreditations (iOS `OrgComplianceShareClient`), made by the website's server. Online only (`compliance.share`). */
+    @Provides @Singleton
+    fun provideComplianceSharer(engine: RulebookEngine, gate: OfflineGate, connectivity: Connectivity): ComplianceSharer =
+        ComplianceSharer(engine, gate, connectivity.isOnline, WebComplianceShareWebsite.of(Firebase.auth))
 
     /** A sub contractor's Insurance and RAMS documents (parity A46, wave 6 slice 4a; iOS `FirebaseBackend+SubcontractorDocuments.swift`): online only. */
     @Provides @Singleton

@@ -40,6 +40,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ClaimReportRow
 import us.projectplanner.android.data.ClaimRow
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.PayRange
@@ -76,6 +77,7 @@ import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.data.PayDay
+import us.projectplanner.android.ui.offline.WithSignal
 
 @RunWith(AndroidJUnit4::class)
 class PayContentTest {
@@ -1018,5 +1020,13 @@ class PayContentTest {
         val layouts = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
         return layouts.first().lineCount
+    }
+
+    /** Known issue #1227: claims this phone had never read were "none in this period". */
+    @Test fun claimsThatWereNotReadAreNotNone() {
+        val claims = PayeClaims("Pat Paye", true, true, emptyList(), "£0.00", "26 Nov – 25 Dec")
+        rule.setContent { WithSignal(online = false) { PayeClaimsContent(PageState.Ready(claims, unread = NotRead.WAITING), "priceWork", onBack = {}, words = PageState.Ready(claimWords())) } }
+        rule.onNodeWithTag("pay.claims.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.empty").assertDoesNotExist()
     }
 }

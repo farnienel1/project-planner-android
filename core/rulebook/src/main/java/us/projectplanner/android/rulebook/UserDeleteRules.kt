@@ -100,8 +100,10 @@ data class UserDeleteStep(val step: String, val writes: List<UserDeleteWrite>)
 
 /**
  * `userDeleteWrites(input)`: the ordered delete plan (RULEBOOK §11). [input] is `{ orgId, user, actorUserId, platform,
- * roster, bookings, managerSiteBookings, operativeRows, managerRows, invitations, listedInMembers,
- * actorManagesOperatives, nowIso, tz, formerPerson, formerRows }`, as iOS `UserStore.userDeleteInput` builds it. An
+ * roster, bookings, managerSiteBookings, operativeRows, managerRows, invitations, emailClaimUserId, accountIds,
+ * listedInMembers, actorManagesOperatives, nowIso, tz, formerPerson, formerRows }`, as iOS `UserStore.userDeleteInput`
+ * builds it. `emailClaimUserId` (1.182.0, P812): whose the company's claim on their email is, null for nobody's; `accountIds`:
+ * every account of the company, the person's too (a list without them counts as none). An
  * empty list is the rulebook's "nothing can be deleted" (an unusable organisation or person id). Null without an
  * answer, or when any write has a shape this app does not know. iOS: `UserStore.deleteUser`.
  */

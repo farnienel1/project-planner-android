@@ -220,6 +220,8 @@ class PayTimesheetWrappersTest {
             ),
             engine.parseTimesheetStatusFields(objOf("{}")),
         )
+        val sheets = listOf(objOf("{}"), objOf("""{"operativeSignedAt":"2026-12-07T08:00:00Z","operativeSignedByName":"Sam"}"""))
+        assertEquals("a list, in order", sheets.map { engine.parseTimesheetStatusFields(it) }, engine.parseTimesheetStatusFieldsEach(sheets))
     }
 
     @Test fun priceWorkExpensesAndTotalsOfASheet() = runTest {

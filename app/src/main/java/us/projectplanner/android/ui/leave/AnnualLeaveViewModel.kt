@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.leave
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AnnualLeaveData
 import us.projectplanner.android.data.AnnualLeaveReads
 import us.projectplanner.android.data.AnnualLeaveState
@@ -35,6 +37,7 @@ import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LeaveSelectionPreview
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.TeamFigures
 import us.projectplanner.android.data.TeamLeaveBasis
 import us.projectplanner.android.data.TeamListQuery
@@ -131,6 +134,11 @@ data class BookTimeOffUi(
     val chips: List<LeavePickChip>,
     val preview: BookPreviewUi,
     val saving: Boolean,
+    /**
+     * The person's leave was not read, so no day can be checked against it: with a signal nothing is sent; without one the
+     * request waits and is checked before it goes (RULEBOOK §9 "Checking a leave request").
+     */
+    val leaveUnread: NotRead? = null,
 )
 
 /** What a day tap says instead of picking it (iOS `bankHolidayAlertTitle` / `bankHolidayTooltip` sheet). */
@@ -145,8 +153,8 @@ sealed interface BookMessage {
     /** "Annual leave booked for N days." or "Annual leave request submitted for N days." ([days] = days picked). */
     data class Done(val selfBooked: Boolean, val days: Int) : BookMessage
 
-    /** The "Error" alert: [text] the rulebook's or the server's words; null for "Couldn't load the rules — try again". */
-    data class Error(val text: String?) : BookMessage
+    /** The "Error" alert: [text] the rulebook's or the server's words; null for [words], by default "Couldn't load the rules — try again". */
+    data class Error(val text: String?, @param:StringRes val words: Int = R.string.engine_failed) : BookMessage
 
     /** Once the page has closed only why it was not saved is still told: the toast goes with its page (iOS `successMessage`). */
     fun forNextVisit(): BookMessage? = this as? Error
@@ -281,6 +289,9 @@ sealed interface BalanceUi {
     data object HolidaysMissing : BalanceUi
     data object AdjustmentsFailed : BalanceUi
 
+    /** The leave was not read: nothing here, the page's own card says why. */
+    data object LeaveNotRead : BalanceUi
+
     /** Waiting for the pay record, the adjustments or the bank holidays (the rest of the page is already shown). */
     data object Loading : BalanceUi
 
@@ -360,6 +371,8 @@ sealed interface LeaveUi {
         val offline: Boolean,
         /** The leave could not be read (iOS `holidayStore.errorMessage`): the card with Retry, in place of "Last updated". */
         val leaveFailed: Boolean = false,
+        /** The leave was not read and the phone holds none ([NotRead]): no list, calendar or figure here says "none". */
+        val leaveUnread: NotRead? = null,
         /** Some leave is held, so the page has something to show while it is asked for again. */
         val leaveHeld: Boolean = true,
         val balance: BalanceUi? = null,
@@ -567,6 +580,7 @@ class AnnualLeaveViewModel @Inject constructor(
         is LeaveRequestResult.OnlineOnly -> BookMessage.Error(result.message)
         is LeaveRequestResult.Failed -> BookMessage.Error(result.message)
         is LeaveRequestResult.PartlySent -> errorFor(result.problem)
+        LeaveRequestResult.LeaveNotRead -> BookMessage.Error(null, R.string.leave_book_not_read)
         is LeaveRequestResult.Sent, LeaveRequestResult.RulesUnavailable -> BookMessage.Error(null)
     }
 
@@ -611,6 +625,7 @@ class AnnualLeaveViewModel @Inject constructor(
                             chips = chips(picked),
                             preview = summary,
                             saving = busy,
+                            leaveUnread = basis.leaveUnread,
                         )
                     },
                     bookUnavailable = request == null,
@@ -651,6 +666,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 teamHero = teamHero(state.team, team.figures),
                 offline = state.failedSources > 0,
                 leaveFailed = state.leaveFailed,
+                leaveUnread = state.leaveUnread,
                 leaveHeld = state.leaveHeld,
                 balance = balance(state.balance),
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
@@ -692,7 +708,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 },
                 rulesUnavailable = part.listing === NO_LISTING,
                 teamIsEmpty = people.isEmpty(),
-                balancesMissing = figures?.missing == true,
+                // Leave that was not read has the page's own card instead.
+                balancesMissing = figures?.missing == true && basis?.leaveRead != false,
                 balancesUnavailable = part.figures == TeamFigures.RulesUnavailable,
             )
         }
@@ -823,6 +840,7 @@ class AnnualLeaveViewModel @Inject constructor(
         internal fun balance(balance: LeaveBalance): BalanceUi = when (balance) {
             LeaveBalance.HolidaysMissing -> BalanceUi.HolidaysMissing
             LeaveBalance.AdjustmentsFailed -> BalanceUi.AdjustmentsFailed
+            LeaveBalance.LeaveNotRead -> BalanceUi.LeaveNotRead
             LeaveBalance.Loading -> BalanceUi.Loading
             is LeaveBalance.Shown -> hero(balance) ?: BalanceUi.RulesUnavailable
         }

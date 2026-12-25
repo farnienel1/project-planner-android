@@ -185,10 +185,14 @@ class QuickAddController(
         val decisions: Map<String, String> = emptyMap(),
         val saving: Boolean = false,
         val message: QuickAddMessage? = null,
-    )
+    ) {
+        /** The same slot, times and decisions: what was planned for [other] stands for this one. The save takes the notes as they are then. */
+        fun plansAs(other: Draft) = pick == other.pick && start == other.start && end == other.end && decisions == other.decisions
+    }
 
-    /** What the last build planned on, for Save. */
+    /** What the last build planned on, for Save. [draft]: the choices it was worked out for. */
     private class Planned(
+        val draft: Draft,
         val snapshot: ScheduleBookingSnapshot,
         val person: QuickAddPerson,
         val choice: ScheduleHoursChoice,
@@ -315,7 +319,7 @@ class QuickAddController(
             replaceEnabled = online || engine.offlineAvailability(REPLACE_ACTION) == OfflineAvailability.ALLOWED_OFFLINE,
             bookedLegend = engine.bookingAlreadyBookedLabel() ?: return null,
         )
-        planned = if (plan != null && choice != null) Planned(snap, person, choice, plan, heading) else null
+        planned = if (plan != null && choice != null) Planned(d, snap, person, choice, plan, heading) else null
         val message = d.message
             ?: timesError?.let { QuickAddMessage.Text(it) }
             ?: if (planUnavailable) QuickAddMessage.RulesUnavailable else null
@@ -384,6 +388,11 @@ class QuickAddController(
         val ready = ui.value as? QuickAddUi.Ready ?: return
         if (!ready.canSave) return
         val p = planned ?: return
+        val d = draft.value
+        // One save at a time: a second tap before the sheet rebuilds does nothing (as the wizard's `confirm`).
+        if (d.saving) return
+        // The sheet is worked out a moment after each tap: no slot, time or decision is saved that was not the one tapped last.
+        if (!d.plansAs(p.draft)) return
         if (p.plan.unresolvedRequestIds.isNotEmpty()) {
             Feedback.play(FeedbackEvent.ACTION_REFUSED)
             draft.update { it.copy(message = QuickAddMessage.Text(p.heading)) }
@@ -391,9 +400,6 @@ class QuickAddController(
         }
         // iOS: the only day was dropped, so nothing is booked.
         if (p.plan.droppedDays.isNotEmpty()) return cancel()
-        // One save at a time: a second tap before the sheet rebuilds does nothing (as the wizard's `confirm`).
-        val d = draft.value
-        if (d.saving) return
         if (!draft.compareAndSet(d, d.copy(saving = true, message = null))) return
         saveScope.launch {
             // A booking page left while it was saving may still be writing: its days are read after it, so none is booked twice.

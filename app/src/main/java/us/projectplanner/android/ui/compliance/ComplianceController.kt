@@ -21,6 +21,9 @@ import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ComplianceSectionView
+import us.projectplanner.android.data.ComplianceShareLinkRow
+import us.projectplanner.android.data.ComplianceShareResult
+import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipItem
 import us.projectplanner.android.data.ComplianceZipOutcome
 import us.projectplanner.android.data.ComplianceZipper
@@ -28,6 +31,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.ComplianceShareLink
 import us.projectplanner.android.rulebook.OrgComplianceDetails
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
@@ -129,23 +133,40 @@ data class ComplianceUi(
     val saveOffline: String? = null,
     /** The same for Download zip (`compliance.zip`). */
     val zipOffline: String? = null,
+    /** The same for making and turning off a share link (`compliance.share`). */
+    val shareOffline: String? = null,
     /** The offline table had no answer: every change is greyed with "Couldn't load the rules — try again". */
     val gateUnavailable: Boolean = false,
+    /** A link is being made or turned off. */
+    val sharing: Boolean = false,
+    /** The link made last, with its address: given once, so kept only here, in memory, until the page closes. */
+    val createdLink: ComplianceShareLink? = null,
+    /** The links that are on (iOS "Active share links"). */
+    val links: List<ComplianceShareLinkRow> = emptyList(),
+    /** The links were read since the page opened: before that their number is not known, and isn't shown. */
+    val linksRead: Boolean = false,
+    /** Why the links could not be read, or one not turned off (iOS `linksError`). */
+    val linksProblem: ComplianceProblem? = null,
 ) {
     val mayChange: Boolean get() = saveOffline == null && !gateUnavailable
-    val mayZip: Boolean get() = zipOffline == null && !gateUnavailable && !zipping
+
+    /** The zip and the links wait for each other (iOS: one `working` for both). */
+    val mayZip: Boolean get() = zipOffline == null && !gateUnavailable && !zipping && !sharing
+    val linksReachable: Boolean get() = shareOffline == null && !gateUnavailable
+    val mayShare: Boolean get() = linksReachable && !zipping && !sharing
 }
 
 /**
- * Upload, Edit details, Replace file, Remove and Download zip on Insurance & accreditations (parity A47; iOS
+ * Upload, Edit details, Replace file, Remove, Download zip and share links on Insurance & accreditations (parity A47; iOS
  * `InsuranceAccreditationsView` and its `OrgComplianceDocumentForm`). It keeps what is typed, picked and ticked; every
- * check and write is the rulebook's, through [ComplianceEditor] and [ComplianceZipper]. Nothing is uploaded until Save.
- * Share links are not here (web P110, owner Q41).
+ * check and write is the rulebook's, through [ComplianceEditor], [ComplianceZipper] and [ComplianceSharer]. Nothing is
+ * uploaded until Save.
  */
 class ComplianceController(
     private val engine: RulebookEngine,
     private val editor: ComplianceEditor,
     private val zipper: ComplianceZipper,
+    private val sharer: ComplianceSharer,
     private val session: Session,
     private val scope: CoroutineScope,
     /** Removes a picked photo's location (`stripPhotoLocation`, as the claims form), by the rulebook-checked type. */
@@ -174,18 +195,20 @@ class ComplianceController(
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun watchGate(online: Flow<Boolean>, asked: Flow<Unit>?) =
         online.mapLatest { gates() }
-            .startedAgain(asked) { (save, zip) -> save == ActionGate.RulesUnavailable || zip == ActionGate.RulesUnavailable }
+            .startedAgain(asked) { ActionGate.RulesUnavailable in it.toList() }
             .collect { shown(it) }
 
-    private suspend fun gates(): Pair<ActionGate, ActionGate> = editor.gate(ComplianceActions.SAVE) to zipper.gate()
+    /** Of the changes, the zip and the share links. */
+    private suspend fun gates(): Triple<ActionGate, ActionGate, ActionGate> = Triple(editor.gate(ComplianceActions.SAVE), zipper.gate(), sharer.gate())
 
-    private fun shown(gates: Pair<ActionGate, ActionGate>) {
-        val (save, zip) = gates
+    private fun shown(gates: Triple<ActionGate, ActionGate, ActionGate>) {
+        val (save, zip, share) = gates
         _ui.update {
             it.copy(
                 saveOffline = (save as? ActionGate.Disabled)?.message,
                 zipOffline = (zip as? ActionGate.Disabled)?.message,
-                gateUnavailable = save == ActionGate.RulesUnavailable || zip == ActionGate.RulesUnavailable,
+                shareOffline = (share as? ActionGate.Disabled)?.message,
+                gateUnavailable = ActionGate.RulesUnavailable in gates.toList(),
             )
         }
     }
@@ -403,10 +426,12 @@ class ComplianceController(
         _ui.update { it.copy(form = null) }
     }
 
-    /** The page has closed: the form, the Remove question and the ticks go with it. A form being saved stays until its answer has come. */
+    /** The page has closed: the form, the Remove question, the ticks and the links go with it. A form being saved stays until its answer has come. */
     fun pageClosed() {
+        visit++
+        loadingLinks?.cancel()
         if (_ui.value.form != null && saving?.isActive != true) closeForm()
-        _ui.update { it.copy(removing = null, selected = emptySet()) }
+        _ui.update { it.copy(removing = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksProblem = null) }
     }
 
     /** The page is gone ([scope] is cancelled): stop a save and delete the picks on this thread. */
@@ -461,7 +486,7 @@ class ComplianceController(
     /** Download zip: the ticked documents through [ComplianceZipper]; a ready zip goes to the share sheet once. */
     fun downloadZip(page: CompliancePage) {
         val chosen = chosen(page)
-        if (chosen.isEmpty() || _ui.value.zipping) return
+        if (chosen.isEmpty() || _ui.value.zipping || _ui.value.sharing) return
         _ui.update { it.copy(zipping = true, problem = null) }
         scope.launch {
             val outcome = zipper.zip(chosen.map { ComplianceZipItem(it.path, it.fileName, it.title) }, page.todayKey)
@@ -482,6 +507,77 @@ class ComplianceController(
 
     /** The zip was handed to the share sheet. */
     fun zipShared() = _ui.update { it.copy(zip = null) }
+
+    // MARK: - Share links
+
+    private var loadingLinks: Job? = null
+
+    /** Counts the page's visits: an address that comes after the page closed is not kept for the next one. */
+    private var visit = 0
+
+    /**
+     * Reads the links that are on (iOS `loadLinks`): when the page opens, once the connection is back, and after a change.
+     * [quiet]: only a list that came is shown, and [notOff]'s problem stays while that link is still in it. While the links
+     * can't be reached the website is not asked: a list read before stays, and without one the page says why there is none.
+     */
+    fun loadLinks(quiet: Boolean = false, notOff: String? = null) {
+        loadingLinks?.cancel()
+        loadingLinks = scope.launch {
+            if ((quiet || _ui.value.linksRead) && sharer.gate() != ActionGate.Enabled) return@launch
+            val result = sharer.list(session)
+            _ui.update {
+                when {
+                    result is ComplianceShareResult.Done ->
+                        it.copy(links = result.value, linksRead = true, linksProblem = it.linksProblem?.takeIf { notOff != null && result.value.any { row -> row.id == notOff } })
+                    quiet -> it
+                    else -> it.copy(linksProblem = problemOf(result))
+                }
+            }
+        }
+    }
+
+    /** Create share link (iOS `createLink`): the ticked documents, which stay ticked. What went wrong is said where the zip says it. */
+    fun createLink(page: CompliancePage) {
+        val chosen = chosen(page)
+        if (chosen.isEmpty() || !_ui.value.mayShare) return
+        _ui.update { it.copy(sharing = true, problem = null) }
+        val asked = visit
+        scope.launch {
+            val result = sharer.create(session, page.documents, chosen.map(::key))
+            Feedback.saved(result is ComplianceShareResult.Done)
+            _ui.update {
+                if (result is ComplianceShareResult.Done) it.copy(sharing = false, createdLink = result.value.takeIf { visit == asked })
+                else it.copy(sharing = false, problem = problemOf(result))
+            }
+            if (result is ComplianceShareResult.Done) loadLinks()
+            // Without a clear answer it is never said to be made, but it may be there and on: the list then has it, to turn off.
+            else if (result is ComplianceShareResult.Said && result.maybeDone) loadLinks(quiet = true)
+        }
+    }
+
+    /** Turn off (iOS `revoke`, which asks no question first). */
+    fun turnOffLink(link: ComplianceShareLinkRow) {
+        if (!_ui.value.mayShare) return
+        _ui.update { it.copy(sharing = true) }
+        scope.launch {
+            val result = sharer.revoke(session, link.id)
+            val off = result is ComplianceShareResult.Done
+            Feedback.saved(off)
+            _ui.update { ui ->
+                if (off) ui.copy(sharing = false, createdLink = ui.createdLink?.takeIf { it.id != link.id }, links = ui.links.filter { it.id != link.id }, linksProblem = null)
+                else ui.copy(sharing = false, linksProblem = problemOf(result))
+            }
+            if (off) loadLinks()
+            // It may be off all the same: the list says so.
+            else if (result is ComplianceShareResult.Said && result.maybeDone) loadLinks(quiet = true, notOff = link.id)
+        }
+    }
+
+    private fun problemOf(result: ComplianceShareResult<*>): ComplianceProblem? = when (result) {
+        is ComplianceShareResult.Done<*> -> null
+        is ComplianceShareResult.Said -> ComplianceProblem.Words(result.message)
+        ComplianceShareResult.RulesUnavailable -> ComplianceProblem.RulesUnavailable
+    }
 
     fun dismissProblem() = _ui.update { it.copy(problem = null) }
 

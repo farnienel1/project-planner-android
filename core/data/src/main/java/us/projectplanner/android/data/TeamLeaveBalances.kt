@@ -141,7 +141,10 @@ internal object TeamLeave {
         holidays: List<HolidayStatus?>,
         records: Map<String, List<JsonObject>>,
         nonWorking: List<String>,
+        /** False: the leave was not read, so every balance is missing. */
+        leaveRead: Boolean = true,
     ): TeamBalances? {
+        if (!leaveRead) return TeamBalances(emptyMap(), settled = true, missing = subjects.isNotEmpty())
         if (adjustments.any { it is LeaveAdjustments.RulesUnavailable }) return null
         var loading = false
         var missing = false

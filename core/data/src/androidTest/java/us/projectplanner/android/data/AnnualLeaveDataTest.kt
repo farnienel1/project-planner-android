@@ -162,6 +162,18 @@ class AnnualLeaveDataTest {
         assertEquals(false, ready(Listener(stored())).leaveFailed)
     }
 
+    /** Known issue #1227: leave this phone never read was "nothing upcoming" and a whole allowance left. */
+    @Test fun leaveThatWasNotReadIsNotNoLeave() = runTest(timeout = 120.seconds) {
+        val noSignal = Listener(stored(), cacheFirst = setOf("holidayBookings"), offline = true)
+        for ((listener, said) in listOf(noSignal to NotRead.WAITING, Listener(stored(), failing = setOf("holidayBookings")) to NotRead.FAILED, Listener(stored()) to null)) {
+            val s = data("ollie", listener = listener).state(0).first(::settled) as AnnualLeaveState.Ready
+            assertEquals(said, s.leaveUnread)
+            assertEquals("$said", said != null, s.balance == LeaveBalance.LeaveNotRead)
+            assertEquals(said, s.request!!.leaveUnread)
+            if (said != null) assertEquals("the form has no balance to say what is left of", null, s.request!!.balance)
+        }
+    }
+
     private fun kind(state: AnnualLeaveState.Ready, key: String) = state.dayKinds.getValue(key).text("kind")
 
     @Test fun myLeaveIsMineWithItsDays() = runTest(timeout = 120.seconds) {

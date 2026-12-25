@@ -103,6 +103,8 @@ sealed interface PeopleState {
         val organizationHasNoUsers: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The organisation's people were not read ([NotRead]): nobody on a list is then not known. */
+        val unread: NotRead? = null,
         /** People whose user type was only partly saved (`accountTypeSyncState`). */
         val accountTypeSync: AccountTypeSyncNotice = AccountTypeSyncNotice.Loading,
         /** Self-employed people with no pay rate (`usersMissingPayRate`), once the pay they show is known. */
@@ -437,7 +439,10 @@ class PeopleData(
         val people = stored.filter { it.id in withEmail }.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
         val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
         val may = engine.mayEditUsers(viewer, people, company.text("creatorUserId"), session.organizationId) ?: return null
-        return people.filterIndexed { index, _ -> may[index] }.mapNotNull { it.text("id") }.toSet()
+        val editable = people.filterIndexed { index, _ -> may[index] }
+        // Whether the security rules take the viewer's changes is about the viewer, the same for each of them: asked once.
+        val access = engine.editUserAccessHere(viewer, editable.firstOrNull() ?: return emptySet(), company.text("creatorUserId"), session.organizationId) ?: return null
+        return if (access.canEdit) editable.mapNotNull { it.text("id") }.toSet() else emptySet()
     }
 
     /** The active people on the lists, in list order (as iOS `rosterListed(organizationUsers, segment: .active)`). */
@@ -478,6 +483,7 @@ class PeopleData(
             organizationHasNoUsers = users.items.isEmpty() && !users.fromCache,
             fromCache = users.fromCache || claims.fromCache,
             failedSources = users.failedSources,
+            unread = users.notRead(),
         )
     }
 
