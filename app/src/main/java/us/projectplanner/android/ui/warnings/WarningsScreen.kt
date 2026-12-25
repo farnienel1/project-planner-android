@@ -311,9 +311,10 @@ internal fun WarningsContent(
                         else -> true
                     }
                 }
-                if (rows.isEmpty() && SKIPPED_BY_FILTER[filter]?.any { r.notRun(it) } != true) {
-                    // A check that could not run is named in the note above; "none" under it would be a guess. The words are
-                    // about this chip only: "No active warnings" stood under "3 ACTIVE ISSUES". The iPhone shows nothing here.
+                if (rows.isEmpty() && !r.offline && SKIPPED_BY_FILTER[filter]?.any { r.notRun(it) } != true) {
+                    // A check that could not run is named in the note above; "none" under it would be a guess, and so it would
+                    // from this phone's copy alone or with a list that could not be read. The words are about this chip only:
+                    // "No active warnings" stood under "3 ACTIVE ISSUES". The iPhone shows nothing here.
                     item { EmptyCard(stringResource(R.string.warnings_empty_filter), "warnings.empty") }
                 }
                 // A day's unbooked people share one card (`unbookedWarningDays`), drawn where the first of them sorts.
@@ -789,9 +790,12 @@ private val SKIPPED_BY_FILTER = mapOf(
     FILTER_QUALIFICATIONS to listOf(WarningsData.CHECK_QUALIFICATIONS, WarningsData.CHECK_UNVERIFIED),
 )
 
-/** The chip's count, or "–" ([unknown]) while one of its checks has not run. */
+/**
+ * The chip's count, or "–" ([unknown]) while one of its checks has not run, and never "0" from this phone's copy alone or
+ * with a list that could not be read (as Home's chip).
+ */
 private fun WarningsUi.Ready.chipCount(filter: String, count: Int, unknown: String): String =
-    if (SKIPPED_BY_FILTER[filter].orEmpty().any { notRun(it) }) unknown else count.toString()
+    if ((count == 0 && offline) || SKIPPED_BY_FILTER[filter].orEmpty().any { notRun(it) }) unknown else count.toString()
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)

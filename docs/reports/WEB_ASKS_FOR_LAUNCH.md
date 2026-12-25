@@ -120,7 +120,7 @@ None of these holds a core flow up. The web chat reads the files itself, so the 
 |---|---|---|---|---|---|
 | 40 | P471 | The signed toolbox talk PDF. | — (#371) | `docs/reports/WEB_PROMPT_P470_P473.md` | — |
 | 42 | P473 | H&S uploads and Quick actions. | — (#372, #374) | `docs/reports/WEB_PROMPT_P470_P473.md` | — |
-| 45 | P465 | H&S words and timings the iPhone keeps in Swift. | — (#365) | none: write it from the known issue | — |
+| 45 | P465 | Warnings: the words and timings of its wait for the server, which the iPhone keeps in Swift, and what to say when nothing is active but not every list was read. | — (#365) | none: write it from the known issue (`docs/rows/warnings-unknown.md`, last column) | — |
 
 ### Release 4 — Access and people (pay / access correctness)
 

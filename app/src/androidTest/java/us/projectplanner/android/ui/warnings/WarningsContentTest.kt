@@ -1033,6 +1033,16 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old"))
     }
 
+    /** Something is active, but only in this phone's copy: a kind with nothing in it says "–", never "0" or "No warnings of this kind." */
+    @Test fun aKindWithNothingInTheCacheAloneIsNotNone() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, true))
+        rule.onNodeWithTag("warnings.filter.clashes").assertTextEquals("Clashes · 1")
+        listOf("unbooked" to "Unbooked", "annualLeave" to "Annual leave", "materials" to "Materials", "qualifications" to "Qualifications").forEach { (chip, name) ->
+            rule.onNodeWithTag("warnings.filter.$chip").performScrollTo().assertTextEquals("$name · –").performClick().assertIsSelected()
+            rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        }
+    }
+
     @Test fun nothingKnownYetStaysReadableUnderEachCondition() {
         rule.showUnderEachCondition(content = {
             WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, true, words = words), onClose = {}, onSort = {}, actions = actions)
