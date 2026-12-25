@@ -242,6 +242,7 @@ class ClaimsControllerTest {
         }
         val read = ClaimWords.load(rulebook, "expense")!!
         assertEquals("heading for expense", read.formEvidenceHeading)
+        assertEquals("the empty page's sentence is the rulebook's, per kind", "EXPENSES_EMPTY_MESSAGE" to "PRICE_WORK_EMPTY_MESSAGE", read.emptyMessage to ClaimWords.load(rulebook, "priceWork")!!.emptyMessage)
         assertEquals(
             listOf(ClaimCard.DETAILS, ClaimCard.DETAILS, ClaimCard.DATES, ClaimCard.APPROVER, ClaimCard.AMOUNT, ClaimCard.EVIDENCE, null),
             listOf(

@@ -412,7 +412,7 @@ private fun MaterialLineCard(line: MaterialLineUi, onEdit: (() -> Unit)? = null,
                     Spacer(Modifier.height(8.dp))
                     // iOS `HStack(spacing: 6)` (MaterialsProjectListUI.swift:135–141): the status pill and the meta, sharing the width.
                     IosHStack(spacing = 6.dp) {
-                        StatusPill(line.status, "materials.line.${line.id}.status")
+                        StatusPill(line.status, line.statusLabel, "materials.line.${line.id}.status")
                         val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
                         else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
                         // iOS `MaterialsLineCard` meta (MaterialsProjectListUI.swift:135–138): one line, then "…".
@@ -463,13 +463,12 @@ private fun subtitle(line: MaterialLineUi): String? {
 }
 
 /**
- * iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. The
- * quote and order fills are the deep fills ([PPInk.BrandFill], [PPInk.GreenFill]) so the white words read at 4.5:1
+ * iOS `MaterialsStatusPill`: the status's name ([label], the rulebook's) in upper case; draft muted on well, quote white
+ * on primary, order white on success. The quote and order fills are the deep fills ([PPInk.BrandFill], [PPInk.GreenFill]) so the white words read at 4.5:1
  * (iOS's green was 3.0:1 light / 2.1 dark, its dark brand 3.2; known issue #23).
  */
 @Composable
-internal fun StatusPill(status: String, tag: String) {
-    val label = materialStatusLabel(status)
+internal fun StatusPill(status: String, label: String, tag: String) {
     val (fg, bg) = when (status) {
         "sentForQuote" -> Color.White to PPInk.BrandFill
         "ordered" -> Color.White to PPInk.GreenFill
@@ -479,14 +478,6 @@ internal fun StatusPill(status: String, tag: String) {
         label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg,
         modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 8.dp, vertical = 4.dp).testTag(tag),
     )
-}
-
-/** The line reader's status (`parseMaterialLineDocument`: draft, sentForQuote, ordered) in words (iOS `MaterialStatus.displayLabel`). */
-@Composable
-internal fun materialStatusLabel(status: String): String = when (status) {
-    "sentForQuote" -> stringResource(R.string.materials_status_sent_for_quote)
-    "ordered" -> stringResource(R.string.materials_status_ordered)
-    else -> stringResource(R.string.materials_status_draft)
 }
 
 // MARK: - Quote & order history

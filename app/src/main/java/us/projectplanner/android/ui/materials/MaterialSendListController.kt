@@ -137,8 +137,8 @@ data class DeliveryUi(
 /** iOS's "Multiple wholesalers" alert: `MATERIAL_ORDER_ONE_WHOLESALER_TITLE` and `materialOrderWholesalerCheck`'s message. */
 data class OneWholesalerAlert(val title: String, val message: String)
 
-/** One line of the "Review materials" sheet (iOS `materialRow`): the line reader's name, `quantityText` and status. */
-data class ReviewLine(val id: String, val name: String, val quantity: String, val status: String)
+/** One line of the "Review materials" sheet (iOS `materialRow`): the line reader's name, `quantityText` and what its status is called (`MATERIAL_STATUS_LABELS`). */
+data class ReviewLine(val id: String, val name: String, val quantity: String, val statusLabel: String)
 
 /**
  * iOS `MaterialsResendIncludeExcludeSheet` ("Review materials"): the lines `partitionMaterialsForResend` put in each
@@ -412,7 +412,7 @@ class MaterialSendListController(
             if (headline == null || subheadline == null || copy == null) return@launch stop(MaterialSendResult.RulesUnavailable)
             val byId = lines.associateBy { it.text("id") }
             fun rows(ids: List<String>) = ids.mapNotNull { id ->
-                byId[id]?.let { ReviewLine(id, it.text("material").orEmpty(), it.text("quantityText").orEmpty(), it.text("status").orEmpty()) }
+                byId[id]?.let { ReviewLine(id, it.text("material").orEmpty(), it.text("quantityText").orEmpty(), list.statusLabels[it.text("status")].orEmpty()) }
             }
             pending = input
             _email.update {

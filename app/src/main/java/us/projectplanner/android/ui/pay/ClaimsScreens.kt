@@ -257,15 +257,15 @@ internal fun PayeClaimsContent(
                 !claims.visible -> item { ClaimNote(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
                 payFailed != null -> item { ClaimNote(payFailedText(payFailed, claims.personName), "pay.claims.payFailed") }
                 !claims.paye -> {
-                    claims.timesheets?.let { timesheetClaimItems(it, { stringResource(emptyClaims(kind)) }, ready?.legacyReceiptNote, actions.onViewFile) }
-                    // Only the note on an old receipt needs the words.
-                    if (words == PageState.RulesUnavailable && claims.timesheets?.rows?.any { it.receiptOnlyNoted } == true) {
+                    claims.timesheets?.let { timesheetClaimItems(it, ready?.emptyMessage, ready?.legacyReceiptNote, actions.onViewFile) }
+                    // Only an empty page and the note on an old receipt need the words.
+                    if (words == PageState.RulesUnavailable && claims.timesheets?.let { t -> !t.failed && (t.rows.isEmpty() || t.rows.any { it.receiptOnlyNoted }) } == true) {
                         item { RulesUnavailableRow("pay.claims.words", actions.onRetryWords) }
                     }
                 }
                 else -> {
                     if (claims.rows.isEmpty()) {
-                        item { EmptyCard(stringResource(emptyClaims(kind)), "pay.claims.empty") }
+                        ready?.let { item { EmptyCard(it.emptyMessage, "pay.claims.empty") } }
                     } else {
                         claims.rows.forEach { row ->
                             item { ClaimRowCard(row, claims.reviewer && !ui.busy, ui.decisions[row.id], ui.outcomeLabels[row.id], actions) }
@@ -280,7 +280,7 @@ internal fun PayeClaimsContent(
                             )
                         }
                     }
-                    if (words == PageState.RulesUnavailable && (claims.writable || claims.reviewer)) {
+                    if (words == PageState.RulesUnavailable && (claims.writable || claims.reviewer || claims.rows.isEmpty())) {
                         item { RulesUnavailableRow("pay.claims.words", actions.onRetryWords) }
                     }
                     if (ready != null && claims.reviewer && claims.rows.isNotEmpty()) {
@@ -309,8 +309,6 @@ internal fun PayeClaimsContent(
         }
     }
 }
-
-private fun emptyClaims(kind: String): Int = if (kind == "expense") R.string.pay_claims_empty_expenses else R.string.pay_claims_empty_price_work
 
 /** iOS's Approve and Generate report: green with white words, grey while there is nothing to do. */
 @Composable

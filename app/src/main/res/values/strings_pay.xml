@@ -160,8 +160,6 @@
     <string name="pay_claims_cannot_see">You cannot see this person\'s %1$s.</string>
     <string name="pay_claims_total">Total %1$s</string>
     <string name="pay_claims_adds_themselves">%1$s adds these themselves.</string>
-    <string name="pay_claims_empty_price_work">No price work in this range.</string>
-    <string name="pay_claims_empty_expenses">No expenses in this range.</string>
 
     <!-- A69 price work and expenses: the screen's own words, copied from iOS PayeClaimsViews / ClaimEvidenceEditor.
          Rule words (labels, messages, evidence words, the report) come from the rulebook. -->

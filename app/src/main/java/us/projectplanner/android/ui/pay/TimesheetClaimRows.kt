@@ -39,16 +39,17 @@ internal fun evidenceName(entry: JsonObject): String {
 }
 
 /**
- * A self-employed person's price work or expenses, read only (iOS `PayeClaimsRangeView.timesheetList`). [legacyReceiptNote]
- * is `CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE`; null until the page's words have loaded.
+ * A self-employed person's price work or expenses, read only (iOS `PayeClaimsRangeView.timesheetList`). [empty]
+ * (`PRICE_WORK_EMPTY_MESSAGE`, `EXPENSES_EMPTY_MESSAGE`) and [legacyReceiptNote] (`CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE`) are
+ * null until the page's words have loaded.
  */
-internal fun LazyListScope.timesheetClaimItems(claims: TimesheetClaims, empty: @Composable () -> String, legacyReceiptNote: String?, onOpen: (FileViewerRequest) -> Unit) {
+internal fun LazyListScope.timesheetClaimItems(claims: TimesheetClaims, empty: String?, legacyReceiptNote: String?, onOpen: (FileViewerRequest) -> Unit) {
     if (claims.failed) {
         item { ClaimNote(stringResource(R.string.pay_claims_timesheets_failed), "pay.claims.timesheets.failed") }
         return
     }
     if (claims.rows.isEmpty()) {
-        item { EmptyCard(empty(), "pay.claims.timesheets.empty") }
+        empty?.let { item { EmptyCard(it, "pay.claims.timesheets.empty") } }
         return
     }
     claims.rows.forEachIndexed { i, row -> item { TimesheetClaimCard(row, "pay.claims.timesheets.$i", legacyReceiptNote, onOpen) } }

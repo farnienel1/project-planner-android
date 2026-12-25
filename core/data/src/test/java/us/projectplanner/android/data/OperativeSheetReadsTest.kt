@@ -129,6 +129,7 @@ class OperativeSheetReadsTest {
         "lineManagerIds" to { list(listOf("mia")) },
         "timesheetWriterIsReviewer" to { JsonPrimitive(false) },
         "rateHistoryQueryPlan" to { json("""{"kind":"all"}""") },
+        "PAY_RATE_HISTORY_COLLECTION" to { JsonPrimitive("operativeDayRateHistory") },
         "parseTimesheetStatusFields" to { json("{}") },
         "timesheetDecisionsApply" to { json("""{"onLines":true,"inTotals":true}""") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
@@ -569,6 +570,15 @@ class OperativeSheetReadsTest {
         assertEquals(SheetLabour.Waiting(LOADING, failed = false, payFailed = PayInputFailed.HISTORY), ownSheet(sam, "sam").value.labour)
         retries.askAndWait()
         assertTrue(ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
+    }
+
+    /** The pay history is read from the list the rulebook names (known issue #405); with no name, no pay is guessed. */
+    @Test fun withNoNameForThePayHistoryTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {
+        val sam = pages("sam", Rules("sam", true), true, rules - "PAY_RATE_HISTORY_COLLECTION")
+        val sheet = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").first { load ->
+            load == PayLoad.RulesUnavailable || (load as? PayLoad.Ready)?.value?.labour.let { it != null && it != SheetLabour.Waiting(LOADING, failed = false) }
+        }
+        assertEquals(PayLoad.RulesUnavailable, sheet)
     }
 
     /** Known issue #793. Fails without the fix: with no signal nothing told the page that "Loading…" would never end. */

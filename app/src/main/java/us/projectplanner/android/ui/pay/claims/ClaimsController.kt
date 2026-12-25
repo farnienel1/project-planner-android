@@ -61,6 +61,8 @@ data class ClaimWords(
     val formEvidenceHeading: String = evidenceHeading,
     /** The rulebook's message → the card of the form it is about ([ClaimCard]). */
     val messageCards: Map<String, ClaimCard> = emptyMap(),
+    /** The page with nothing on it: "No price work in this range." (`PRICE_WORK_EMPTY_MESSAGE`, `EXPENSES_EMPTY_MESSAGE`). */
+    val emptyMessage: String = "",
 ) {
     /** The card [message] belongs on; null: under the whole form. */
     fun cardOf(message: String): ClaimCard? = messageCards[message]
@@ -115,6 +117,7 @@ data class ClaimWords(
                 unreadableNote = t("PAYE_CLAIM_EVIDENCE_UNREADABLE_NOTE") ?: return null,
                 levelLabels = levels.mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { k to it } }.toMap(),
                 formEvidenceHeading = engine.claimEvidenceHeadingText(kind) ?: return null,
+                emptyMessage = t(if (pw) "PRICE_WORK_EMPTY_MESSAGE" else "EXPENSES_EMPTY_MESSAGE") ?: return null,
                 messageCards = MESSAGE_CARDS.entries.associate { (name, card) -> (t(name) ?: return null) to card },
             )
         }

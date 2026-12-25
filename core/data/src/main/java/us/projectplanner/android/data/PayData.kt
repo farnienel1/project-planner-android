@@ -262,9 +262,6 @@ data class UserTimesheets(
 internal fun ownsSheet(myIds: List<String>, personId: String): Boolean =
     personId.isNotBlank() && myIds.any { it.trim().equals(personId.trim(), ignoreCase = true) }
 
-/** The pay-rate history collection (a path, as `UserDeleter`; the rulebook names no constant for it). */
-private const val RATE_HISTORY = "operativeDayRateHistory"
-
 /** The collections of labour and manager site bookings, as the rulebook's `bookingQueryPlan` names them. */
 private const val LABOUR_BOOKINGS = "bookings"
 private const val SITE_BOOKINGS = "managerSiteBookings"
@@ -1638,12 +1635,13 @@ class PayData(
     ): Flow<OwnLabourRead> {
         val reviewing = subject !== viewer
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), people, privatePay) ?: return flowOf(OwnLabourRead.RulesUnavailable)
+        val history = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return flowOf(OwnLabourRead.RulesUnavailable)
         val historyQueries = when (plan.text("kind")) {
-            "all" -> listOf(PlannedQuery.All(RATE_HISTORY))
+            "all" -> listOf(PlannedQuery.All(history))
             // On the own sheet their users ids only: its subject is the viewer, never a catalogue operative row.
-            "people" -> live(RATE_HISTORY, "userId", (plan["userIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()) +
+            "people" -> live(history, "userId", (plan["userIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()) +
                 if (!reviewing) emptyList()
-                else live(RATE_HISTORY, "operativeId", (plan["operativeIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty())
+                else live(history, "operativeId", (plan["operativeIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty())
             else -> return flowOf(OwnLabourRead.RulesUnavailable)
         }
         // Never the viewer's own bookings on somebody else's sheet, and never "none" for a list the viewer may not read.

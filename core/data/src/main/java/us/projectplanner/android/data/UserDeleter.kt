@@ -188,11 +188,12 @@ class UserDeleter(
             leaveByUser == null || leaveByOperative == null -> null
             else -> 0
         }
+        val payHistory = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return UserDeleteResult.RulesUnavailable
         val keepFormer = engine.formerPersonRecordNeeded(mapOf(
             "bookings" to labourFound,
             "managerSiteBookings" to siteFound,
             "leaveRecords" to leave,
-            "payHistoryRows" to anyUnder(org, PAY_HISTORY, USER_ID, allIds),
+            "payHistoryRows" to anyUnder(org, payHistory, USER_ID, allIds),
             "timesheets" to anyUnder(org, SETTINGS, USER_ID, allIds),
         )) ?: return UserDeleteResult.RulesUnavailable
 
@@ -364,7 +365,6 @@ class UserDeleter(
         private const val BOOKINGS = "bookings"
         private const val MANAGER_SITE_BOOKINGS = "managerSiteBookings"
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
-        private const val PAY_HISTORY = "operativeDayRateHistory"
         private const val SETTINGS = "settings"
         private const val INVITATIONS = "invitations"
         private const val OPERATIVE_ID = "operativeId"

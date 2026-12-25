@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 /*
  * Typed calls for what the organisation's data is read from (rulebook §17 "Reads are enforced", §9, §27): who the
@@ -193,6 +194,13 @@ internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
 }
 
 /**
+ * `notificationInboxQueryPlan(uid)` (1.170.0, P718): the signed-in person's newest notifications, how many of them and in
+ * which order. iOS: its own number in Swift (`NotificationService.startNotificationsListenerIfNeeded`).
+ */
+suspend fun RulebookEngine.notificationInboxQueryPlan(uid: String): List<PlannedQuery>? =
+    plannedQueries(call("notificationInboxQueryPlan", args(JsonPrimitive(uid))).valueOrNull())
+
+/**
  * `jobQueryPlan(viewer, { documentIds, enforced })`: the job reads (`projects`, `smallWorks`). [documentIds] are the
  * job ids an operative reads by: their own bookings', tasks' and deadlines' ([operativeJobIds]); staff read every job
  * whatever is given. iOS: `FirebaseBackend.jobReadSources`.
@@ -242,13 +250,6 @@ suspend fun RulebookEngine.leaveQueryPlan(
     val every = ((plan as? JsonObject)?.get("readsEveryLeave") as? JsonPrimitive)?.booleanOrNull ?: return null
     return LeaveReadPlan(plannedQueries(plan) ?: return null, every)
 }
-
-/**
- * `notificationInboxQueryPlan(uid)`: the signed-in person's newest `notifications` (rulebook §1, 1.170.0, P718), for the inbox,
- * the bell and the app icon's number. iOS keeps the same read in its own code (`NotificationService.startNotificationsListenerIfNeeded`).
- */
-suspend fun RulebookEngine.notificationInboxQueryPlan(uid: String): List<PlannedQuery>? =
-    plannedQueries(call("notificationInboxQueryPlan", args(JsonPrimitive(uid))).valueOrNull())
 
 // MARK: - How far back bookings are downloaded (rulebook §1)
 

@@ -10,31 +10,34 @@ import us.projectplanner.android.data.AnnualLeaveState
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveRecordRow
-import us.projectplanner.android.rulebook.LeavePersonRow
-import us.projectplanner.android.rulebook.LeavePersonRows
-import us.projectplanner.android.rulebook.TeamLeaveSoon
+import us.projectplanner.android.rulebook.LeavePhoneList
+import us.projectplanner.android.rulebook.LeavePhoneLists
+import us.projectplanner.android.rulebook.LeavePhoneRow
 import us.projectplanner.android.rulebook.OwnLeaveRowAction
+import us.projectplanner.android.rulebook.TeamLeaveSoon
 
 /**
- * Parity A61, "Upcoming leave" and "Your requests" from the rulebook's own answer: the rows are `leaveRowsForPerson`'s
- * first case in CrossPlatformContract.json (rulebook 1.145.0), as it gives them. Kotlin adds only each record's note,
- * "Pending sync" and action; it filters, orders and words nothing.
+ * Parity A61, "Upcoming leave" and "Your requests" from the rulebook's own answer: rows as `leavePhoneLists` gives them in
+ * CrossPlatformContract.json (rulebook 1.176.0, "asks for leave"). Kotlin adds only "Pending sync"; it filters, orders and
+ * words nothing.
  */
 class OwnLeaveListsPresentTest {
-    private val approved = LeavePersonRow("a", "Thu 24 Dec – Tue 29 Dec · 2 days", "Thu 24 Dec – Tue 29 Dec", 2.0, "Full day", "approved", "Approved", "green")
-    private val pending = LeavePersonRow("b", "Mon 4 Jan", "Mon 4 Jan", 0.5, "AM", "pending", "Awaiting approval", "amber")
-    private val cancelling = LeavePersonRow("c", "Wed 30 Dec", "Wed 30 Dec", 0.5, "PM", "cancelling", "Cancellation pending", "amber")
-    private val declined = LeavePersonRow("d", "Wed 23 Dec", "Wed 23 Dec", 1.0, "Full day", "rejected", "Declined", "red")
+    private val approved = LeavePhoneRow("a", "Tue 8 Dec – Wed 9 Dec · 2 days", "Full day", "approved", "Approved", "green", OwnLeaveRowAction.REQUEST_CANCELLATION, "", "")
+    private val pending = LeavePhoneRow("am1", "Wed 16 Dec · AM", "AM", "pending", "Pending approval", "amber", OwnLeaveRowAction.NONE, "", "")
+    private val asked = LeavePhoneRow(
+        "asked", "Wed 23 Dec – Tue 29 Dec · 5 days", "Full day", "cancelling", "Cancellation requested", "green", OwnLeaveRowAction.NONE, "Cancellation pending manager approval", "",
+    )
+    private val declined = LeavePhoneRow("declined", "Tue 29 Dec", "Full day", "rejected", "Rejected", "red", OwnLeaveRowAction.NONE, "", "Manager note: Too busy")
 
-    private fun record(id: String, note: String? = null, queued: Boolean = false, action: String = OwnLeaveRowAction.NONE) =
-        LeaveRecordRow(JsonObject(mapOf("id" to JsonPrimitive(id))), 1.0, note, queued, action)
+    private fun list(vararg rows: LeavePhoneRow) = LeavePhoneList("Title", "Note", "Empty", rows.toList())
+    private fun record(id: String, queued: Boolean = false) = LeaveRecordRow(JsonObject(mapOf("id" to JsonPrimitive(id))), 1.0, queued)
 
     private fun state(
-        lists: LeavePersonRows = LeavePersonRows(listOf(approved, cancelling, pending), listOf(pending, cancelling), listOf(declined), emptyList()),
-        // The reader's order, with a finished record ("e") that is in none of the lists.
-        mine: List<LeaveRecordRow> = listOf("a", "b", "c", "d", "e").map { record(it) },
+        lists: LeavePhoneLists = LeavePhoneLists(list(approved, pending, asked), list(declined, asked, pending)),
+        // The reader's order, with a finished record ("over") that is in none of the lists.
+        mine: List<LeaveRecordRow> = listOf("over", "a", "am1", "asked", "declined").map { record(it) },
     ) = AnnualLeaveState.Ready(
-        todayKey = "2026-12-23", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = mine, monthKey = "2026-12", dayKinds = emptyMap(),
+        todayKey = "2026-12-08", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = mine, monthKey = "2026-12", dayKinds = emptyMap(),
         teamVisible = false, teamPeople = emptyList(), waiting = emptyList(), teamEmptyMessage = "", teamMonthKey = "2026-12", teamDays = emptyMap(),
         teamDayColours = emptyMap(), teamDayTitles = emptyMap(), teamSoon = TeamLeaveSoon(emptyList(), emptyList(), 0, 0, "0 soon"), yearLabel = "", waitingWords = emptyMap(), alsoOff = emptyMap(),
         users = emptyList(), balance = LeaveBalance.Loading, bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0,
@@ -43,53 +46,50 @@ class OwnLeaveListsPresentTest {
 
     @Test fun upcomingIsTheRulebooksListInItsOrderAndWords() {
         val rows = AnnualLeaveViewModel.upcoming(state())
-        assertEquals(listOf("a", "c", "b"), rows.map { it.id })
-        assertEquals(LeaveListRow("a", "Thu 24 Dec – Tue 29 Dec · 2 days", "Full day", "approved", "Approved", "green"), rows[0])
-        assertEquals(listOf("Approved", "Cancellation pending", "Awaiting approval"), rows.map { it.statusText })
+        assertEquals(listOf("a", "am1", "asked"), rows.map { it.id })
+        assertEquals(LeaveListRow("a", "Tue 8 Dec – Wed 9 Dec · 2 days", "Full day", "approved", "Approved", "green", canRequestCancellation = true), rows[0])
+        assertEquals(listOf("Approved", "Pending approval", "Cancellation requested"), rows.map { it.statusText })
+        val turned = state(LeavePhoneLists(list(asked, approved), list()))
+        assertEquals("Kotlin sorts nothing", listOf("asked", "a"), AnnualLeaveViewModel.upcoming(turned).map { it.id })
     }
 
-    /** What waits, then what was declined, each as the rulebook ordered it: Kotlin sorts nothing. */
-    @Test fun yourRequestsIsWhatWaitsThenWhatWasDeclined() {
-        assertEquals(listOf("b", "c", "d"), AnnualLeaveViewModel.requests(state()).map { it.id })
-        val turned = LeavePersonRows(emptyList(), listOf(cancelling, pending), listOf(declined, approved), emptyList())
-        assertEquals(listOf("c", "b", "d", "a"), AnnualLeaveViewModel.requests(state(turned)).map { it.id })
+    /** One list, latest first, as the rulebook orders it. Fails without the fix: Android put what was declined after what waits. */
+    @Test fun yourRequestsIsTheRulebooksListInItsOrder() {
+        assertEquals(listOf("declined", "asked", "am1"), AnnualLeaveViewModel.requests(state()).map { it.id })
+        val turned = state(LeavePhoneLists(list(), list(pending, asked, declined)))
+        assertEquals(listOf("am1", "asked", "declined"), AnnualLeaveViewModel.requests(turned).map { it.id })
     }
 
-    /** A declined record still asking to cancel is in both of the rulebook's lists: one row, as on the iPhone. */
-    @Test fun aRecordInBothListsShowsOnce() {
-        val both = LeavePersonRows(emptyList(), listOf(cancelling), listOf(cancelling, declined), emptyList())
-        assertEquals(listOf("c", "d"), AnnualLeaveViewModel.requests(state(both)).map { it.id })
-    }
-
-    /** "Request cancellation" and "Remove" only where `ownLeaveRowAction` offers them (P272, P300), and only on Upcoming. */
+    /** "Request cancellation" and "Remove" only where the row's `action` offers them (P272, P300). */
     @Test fun aRowOffersOnlyWhatTheRulebookAnswered() {
-        val s = state(mine = listOf(record("a", action = OwnLeaveRowAction.REQUEST_CANCELLATION), record("b", action = OwnLeaveRowAction.REMOVE), record("c")))
+        val s = state(LeavePhoneLists(list(approved, pending.copy(action = OwnLeaveRowAction.REMOVE), asked), list(declined, asked, pending)))
         val upcoming = AnnualLeaveViewModel.upcoming(s).associateBy { it.id }
         assertTrue(upcoming.getValue("a").canRequestCancellation)
         assertFalse(upcoming.getValue("a").canRemove)
-        assertTrue(upcoming.getValue("b").canRemove)
-        assertFalse(upcoming.getValue("b").canRequestCancellation)
-        assertFalse(upcoming.getValue("c").canRequestCancellation || upcoming.getValue("c").canRemove)
+        assertTrue(upcoming.getValue("am1").canRemove)
+        assertFalse(upcoming.getValue("am1").canRequestCancellation)
+        assertFalse(upcoming.getValue("asked").canRequestCancellation || upcoming.getValue("asked").canRemove)
         assertTrue(AnnualLeaveViewModel.requests(s).none { it.canRequestCancellation || it.canRemove })
     }
 
     /** Known issue #382: a request still queued on this phone can be removed like any other (it is never sent). */
-    @Test fun aQueuedRequestHasNoRemove() {
-        val s = state(mine = listOf(record("b", queued = true, action = OwnLeaveRowAction.REMOVE)))
-        assertTrue(AnnualLeaveViewModel.upcoming(s).first { it.id == "b" }.canRemove)
+    @Test fun aQueuedRequestCanBeRemoved() {
+        val s = state(LeavePhoneLists(list(pending.copy(action = OwnLeaveRowAction.REMOVE)), list(pending)), mine = listOf(record("am1", queued = true)))
+        assertTrue(AnnualLeaveViewModel.upcoming(s).single().canRemove)
     }
 
     @Test fun pendingSyncIsAskedForEachRowWithWhetherItIsQueued() {
-        val s = state(mine = listOf(record("a"), record("b", queued = true), record("c"), record("d")))
-        val label = { id: String, queued: Boolean -> if (queued || id == "c") "Pending sync" else null }
+        val s = state(mine = listOf(record("a"), record("am1", queued = true), record("asked"), record("declined")))
+        val label = { id: String, queued: Boolean -> if (queued || id == "asked") "Pending sync" else null }
         assertEquals(listOf(null, "Pending sync", "Pending sync"), AnnualLeaveViewModel.upcoming(s, label).map { it.pendingSync })
-        assertEquals(listOf("Pending sync", "Pending sync", null), AnnualLeaveViewModel.requests(s, label).map { it.pendingSync })
+        assertEquals(listOf(null, "Pending sync", "Pending sync"), AnnualLeaveViewModel.requests(s, label).map { it.pendingSync })
     }
 
-    /** The manager's note (`leaveDecisionNoteText`, 1.133.0 P159) whatever the status, as iOS: no status check in Kotlin. */
-    @Test fun eachRowKeepsItsRecordsNote() {
-        val s = state(mine = listOf(record("a", "Manager note: Enjoy it"), record("b", "Manager note: Left from before"), record("c"), record("d", "Manager note: Too many off that week")))
-        assertEquals(listOf("Manager note: Enjoy it", null, "Manager note: Left from before"), AnnualLeaveViewModel.upcoming(s).map { it.note })
-        assertEquals(listOf("Manager note: Left from before", null, "Manager note: Too many off that week"), AnnualLeaveViewModel.requests(s).map { it.note })
+    /** The manager's note (1.133.0 P159) and who a cancellation waits for, as given; an empty one shows nothing. */
+    @Test fun eachRowKeepsTheRulebooksNoteAndWaitingWords() {
+        val requests = AnnualLeaveViewModel.requests(state())
+        assertEquals(listOf("Manager note: Too busy", null, null), requests.map { it.note })
+        assertEquals(listOf(null, "Cancellation pending manager approval", null), requests.map { it.waiting })
+        assertEquals(listOf(null, null, "Cancellation pending manager approval"), AnnualLeaveViewModel.upcoming(state()).map { it.waiting })
     }
 }

@@ -60,6 +60,8 @@ class MaterialSendListControllerTest {
         wholesalers = listJson["wholesalers"]!!.jsonArray.map { it.jsonObject },
         countryCode = listJson["countryCode"]!!.jsonPrimitive.content,
         deliveryAt = listJson["deliveryAt"]!!.jsonPrimitive.content,
+        // `MATERIAL_STATUS_LABELS`, as the rulebook gives it (1.176.0).
+        statusLabels = mapOf("draft" to "Draft", "sentForQuote" to "Sent for quote", "ordered" to "Ordered"),
     )
     private val sender = canned["sender"]!!.jsonObject.let {
         WhatsAppSender(it["organisationName"]!!.jsonPrimitive.content, it["userName"]!!.jsonPrimitive.content, it["timeZone"]!!.jsonPrimitive.content)
@@ -683,8 +685,8 @@ class MaterialSendListControllerTest {
         assertEquals("Choose which previously sent items to include in this order.", review.subheadline)
         assertEquals("Review materials", review.copy.title)
         assertEquals(emptyList<ReviewLine>(), review.alreadyQuoted)
-        assertEquals(listOf(ReviewLine("m2", "Back box", "10no", "ordered")), review.alreadyOrdered)
-        assertEquals(listOf(ReviewLine("m1", "Pipe", "2no lengths", "draft")), review.fresh)
+        assertEquals(listOf(ReviewLine("m2", "Back box", "10no", "Ordered")), review.alreadyOrdered)
+        assertEquals(listOf(ReviewLine("m1", "Pipe", "2no lengths", "Draft")), review.fresh)
         assertEquals(listOf("m2", "m1"), review.chosen)
         assertFalse(c.email.value.sending)
 

@@ -288,7 +288,7 @@ class BookTimeOffContentTest {
     }
 
     @Test fun aRequestStillQueuedSaysPendingSync() {
-        show(ready().copy(requests = listOf(LeaveListRow("h9", "Thu 17 Dec", "AM", "pending", "Awaiting approval", "amber", pendingSync = "Pending sync"))))
+        show(ready().copy(requests = listOf(LeaveListRow("h9", "Thu 17 Dec · AM", "AM", "pending", "Pending approval", "amber", pendingSync = "Pending sync"))))
         scrollTo("leave.request.h9")
         rule.onNodeWithTag("leave.request.h9.pendingSync").assertIsDisplayed()
         rule.onNodeWithText("Pending sync").assertIsDisplayed()

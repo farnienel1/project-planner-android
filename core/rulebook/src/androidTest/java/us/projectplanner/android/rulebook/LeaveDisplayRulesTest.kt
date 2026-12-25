@@ -49,6 +49,16 @@ class LeaveDisplayRulesTest {
         }
     }
 
+    @Test fun myLeavesListsAreTheContracts() = runTest {
+        for (c in cases("leavePhoneLists", 3)) {
+            val i = c.input()
+            assertEquals(
+                name(c), want(::readLeavePhoneLists, c),
+                engine.leavePhoneLists(i.objects("records"), i.text("todayDayKey")!!, i.text("timeZone")!!, i.keys("nonWorkingDayKeys"), i.flag("selfBooks")),
+            )
+        }
+    }
+
     @Test fun aPersonsPageListsAreTheContracts() = runTest {
         for (c in cases("leavePersonPageLists", 1)) {
             val i = c.input()

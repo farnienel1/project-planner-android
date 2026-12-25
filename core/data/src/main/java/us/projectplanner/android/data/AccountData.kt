@@ -16,7 +16,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageMaterialCatalogue
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
@@ -28,6 +27,7 @@ import us.projectplanner.android.rulebook.employmentLabels
 import us.projectplanner.android.rulebook.employmentTypeOnDay
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.notificationInboxQueryPlan
 import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
@@ -462,7 +462,7 @@ class AccountData(
         listener.askRounds(),
     ) { rows, viewer, _ -> rows to viewer }
         .mapLatest { (stored, viewer) ->
-            if (viewer is ViewerState.RulesUnavailable) return@mapLatest InboxRead.RulesUnavailable
+            if (stored == null || viewer is ViewerState.RulesUnavailable) return@mapLatest InboxRead.RulesUnavailable
             if (viewer !is ViewerState.Ready) return@mapLatest InboxRead.Loading
             val ids = (viewer.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
                 ?: return@mapLatest InboxRead.RulesUnavailable
