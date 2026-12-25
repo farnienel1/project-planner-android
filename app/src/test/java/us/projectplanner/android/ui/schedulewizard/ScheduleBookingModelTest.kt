@@ -244,6 +244,21 @@ open class ScheduleBookingModelTest {
         assertEquals(listOf(WizardSlotUi("FULL DAY", false), WizardSlotUi("CUSTOM", true)), ui.slots)
     }
 
+    /** The job's address stands on top as its own page shows it (`tidyUkPostcodesInText`, iOS `displaySiteAddress`), never as stored; a blank one is left out. */
+    @Test
+    fun theJobsAddressHasItsPostcodeTidied() = runTest(UnconfinedTestDispatcher()) {
+        val rules = SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS
+        // The answer JobEditRulesTest gets from the packed script.
+        val tidy = """tidyUkPostcodesInText ["1 High St, London sw1× 9hr"]""" to """"1 High St, London SW1X 9HR""""
+        suspend fun shown(address: String, answers: Map<String, String>): ScheduleBookingUi {
+            val source = Source().apply { state.value = snapshot().let { ScheduleBookingState.Ready(it.copy(job = JsonObject(it.job + ("siteAddress" to JsonPrimitive(address))))) } }
+            return backgroundScope.harness(source, noClash(), engine = Canned(answers)).model.ui.first { it != ScheduleBookingUi.Loading }
+        }
+        assertEquals("1 High St, London SW1X 9HR", (shown("1 High St, London sw1× 9hr", rules + tidy) as ScheduleBookingUi.Ready).address)
+        assertNull((shown(" ", rules) as ScheduleBookingUi.Ready).address)
+        assertEquals("no answer", ScheduleBookingUi.RulesUnavailable, shown("1 High St, London sw1× 9hr", rules))
+    }
+
     @Test
     fun withNoWorkingHoursStoredFullDayIsOnUnderTheOrganisationsPolicy() = runTest(UnconfinedTestDispatcher()) {
         val source = Source().apply { noStoredState = true }

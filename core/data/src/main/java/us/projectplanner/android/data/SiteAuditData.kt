@@ -312,7 +312,7 @@ class SiteAuditJobsData(
                 true -> SiteState.Ready(
                     SiteAuditJobChoice(
                         allowed = true,
-                        jobs = state.visible.map(::job),
+                        jobs = state.jobs(),
                         tabs = state.tabs.ids(),
                         reportJobs = state.visible.mapNotNull { row -> siteAuditReportJob(row)?.let { row.text("id").orEmpty() to it } }.toMap(),
                     ),
@@ -333,7 +333,7 @@ class SiteAuditJobsData(
                         WorksListState.Loading -> SiteState.Loading
                         WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
                         is WorksListState.Ready -> SiteState.Ready(
-                            SiteAuditBrowse(state.visible.map(::job), state.counts, state.tabs.ids(), operative = false),
+                            SiteAuditBrowse(state.jobs(), state.counts, state.tabs.ids(), operative = false),
                             offline = state.failedSources > 0,
                         )
                     }
@@ -362,15 +362,19 @@ class SiteAuditJobsData(
             val counts = PICKER_TABS.associateWith { key ->
                 (tabs.counts[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return@mapLatest SiteState.RulesUnavailable
             }
-            SiteState.Ready(SiteAuditBrowse(theirs.map(::job), counts, tabs.tabs.ids(), operative = true), offline = seen.failedSources > 0 || written.failedSources > 0)
+            // Not only [list]'s jobs: those of the audits they wrote too.
+            val addresses = engine.addressesAsShown(theirs, "siteAddress") ?: return@mapLatest SiteState.RulesUnavailable
+            SiteState.Ready(SiteAuditBrowse(theirs.zip(addresses, ::job), counts, tabs.tabs.ids(), operative = true), offline = seen.failedSources > 0 || written.failedSources > 0)
         }
     }
 
     private fun Map<String, List<JsonObject>>.ids(): Map<String, Set<String>> = mapValues { (_, jobs) -> jobs.mapNotNull { it.text("id") }.toSet() }
 
-    private fun job(row: JsonObject) = SiteAuditJob(
-        id = row.text("id").orEmpty(), kind = kind, jobNumber = row.text("jobNumber").orEmpty(), siteName = row.text("siteName").orEmpty(),
-        address = row.text("siteAddress")?.takeIf { it.isNotBlank() },
+    private fun WorksListState.Ready.jobs(): List<SiteAuditJob> = visible.map { row -> job(row, addresses[row.text("id").orEmpty()]) }
+
+    /** [address]: its `siteAddress` as shown (`tidyUkPostcodesInText`; iOS `displaySiteAddress` on both lists' cards); null for a blank one. */
+    private fun job(row: JsonObject, address: String?) = SiteAuditJob(
+        id = row.text("id").orEmpty(), kind = kind, jobNumber = row.text("jobNumber").orEmpty(), siteName = row.text("siteName").orEmpty(), address = address,
     )
 
     private companion object {

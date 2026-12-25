@@ -47,6 +47,14 @@ data class ClientRow(val client: JsonObject, val address: String?)
 /** One of a client's jobs with its Projects list card (`worksCards`) and address (`tidyUkPostcodesInText`, null when blank). */
 data class ClientJob(val job: JsonObject, val card: WorksCard, val address: String?)
 
+/** Each of [rows]' [key] as a page shows it: through `tidyUkPostcodesInText` (iOS `UKPostcodeText.tidyAddress`), null for a blank one. Null without an answer. */
+internal suspend fun RulebookEngine.addressesAsShown(rows: List<JsonObject>, key: String): List<String?>? {
+    val stored = rows.map { row -> row.text(key)?.trim()?.ifEmpty { null } }
+    val texts = stored.filterNotNull().distinct()
+    val shown = texts.zip(tidyUkPostcodesInTexts(texts) ?: return null).toMap()
+    return stored.map { text -> text?.let(shown::getValue) }
+}
+
 /** One client and the jobs of theirs this person sees (`clientJobs`). */
 data class ClientEntry(val client: ClientRow, val jobs: List<ClientJob>)
 
@@ -114,15 +122,7 @@ class WorkCatalogueData(
 
     /** The clients with their addresses as shown; null without an answer. */
     private suspend fun shown(clients: List<JsonObject>): List<ClientRow>? =
-        addresses(clients, "address")?.let { clients.zip(it, ::ClientRow) }
-
-    /** Each row's [key] through `tidyUkPostcodesInText` (iOS `UKPostcodeText.tidyAddress`): null for a blank one. */
-    private suspend fun addresses(rows: List<JsonObject>, key: String): List<String?>? {
-        val stored = rows.map { row -> row.text(key)?.trim()?.ifEmpty { null } }
-        val tidied = engine.tidyUkPostcodesInTexts(stored.filterNotNull().distinct()) ?: return null
-        val byText = stored.filterNotNull().distinct().zip(tidied).toMap()
-        return stored.map { text -> text?.let(byText::getValue) }
-    }
+        engine.addressesAsShown(clients, "address")?.let { clients.zip(it, ::ClientRow) }
 
     /** Every client, in order. */
     val clients: Flow<CatalogueState<List<ClientRow>>> = clientRows
@@ -176,7 +176,7 @@ class WorkCatalogueData(
     /** Each job as the Projects list draws it (iOS `ProjectDetailRowView`): `worksCards` with this [roster]'s managers. */
     private suspend fun cards(jobs: List<JsonObject>, now: String, roster: JsonObject): List<ClientJob>? {
         val cards = engine.worksCards(jobs, now, session.timeZone, roster, cardAnswers) ?: return null
-        val addresses = addresses(jobs, "siteAddress") ?: return null
+        val addresses = engine.addressesAsShown(jobs, "siteAddress") ?: return null
         return jobs.mapIndexed { index, job -> ClientJob(job, cards[index], addresses[index]) }
     }
 
