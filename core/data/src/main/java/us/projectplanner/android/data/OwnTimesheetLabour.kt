@@ -138,6 +138,8 @@ sealed interface SheetLabour {
         val held: Waiting? = null,
         /** The signed copy was frozen with no labour lines ([signedCopyNeedsRebuild]): the totals are the live bookings'. */
         val copyBeingRebuilt: Boolean = false,
+        /** The line manager's decisions count in [totals] (`timesheetDecisionsApply(…).inTotals`); the person's document is made the same way. */
+        val decidedInTotals: Boolean = false,
     ) : SheetLabour
 }
 
@@ -436,6 +438,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             // Never saved from what the phone has.
             copyBeingRebuilt = figures.beingRebuilt && held == null,
             held = held,
+            decidedInTotals = decisions.inTotals,
         )
     }
 

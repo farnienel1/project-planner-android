@@ -287,6 +287,8 @@ suspend fun RulebookEngine.payeClaimEvidencePages(report: JsonObject): List<Json
 data class PayeClaimReportCaptions(
     val company: String, val name: String, val generated: String, val period: String, val items: String, val evidence: String,
     val date: String, val jobNumber: String, val amount: String, val approvedBy: String,
+    /** On the evidence pages after a timesheet, in place of [approvedBy]. */
+    val agreedWith: String,
 )
 
 /** `PAYE_CLAIM_REPORT_CAPTIONS` (P94); null when a caption is missing. iOS writes them in `PayeClaimReportPDF.drawSummary`. */
@@ -299,6 +301,7 @@ suspend fun RulebookEngine.payeClaimReportCaptions(): PayeClaimReportCaptions? {
         items = caption("items") ?: return null, evidence = caption("evidence") ?: return null,
         date = caption("date") ?: return null, jobNumber = caption("jobNumber") ?: return null,
         amount = caption("amount") ?: return null, approvedBy = caption("approvedBy") ?: return null,
+        agreedWith = caption("agreedWith") ?: return null,
     )
 }
 

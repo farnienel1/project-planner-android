@@ -105,7 +105,6 @@ class OwnSheetCardsContentTest {
         rule.setContent { SheetContent(PageState.Ready(sheet(cards)), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.statusCard.kicker", useUnmergedTree = true).assertTextEquals("YOUR TURN")
         rule.onNodeWithTag("pay.sheet.statusCard.text", useUnmergedTree = true).assertTextEquals("Your turn: sign again — 4 bookings changed")
-        none("pay.sheet.statusCard.elsewhere")
         val status = rule.onNodeWithTag("pay.sheet.statusCard").getUnclippedBoundsInRoot()
         assertTrue("the changes follow whose turn it is", rule.onNodeWithTag("pay.sheet.changes").getUnclippedBoundsInRoot().top >= status.bottom)
         none("pay.sheet.changes.row.3")
@@ -188,7 +187,7 @@ class OwnSheetCardsContentTest {
         to("pay.sheet.leave.notLoaded").assertTextEquals("Annual leave could not be loaded, so a day off may be missing here. Check your connection, then reopen this page.")
     }
 
-    @Test fun aSheetWaitsForNoCardAndSaysWhatIsDoneElsewhere() {
+    @Test fun aSheetWaitsForNoCard() {
         var shown by mutableStateOf(sheet(null, SheetPayRuns(null, null)))
         rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.notice.change").assertIsDisplayed()
@@ -197,12 +196,6 @@ class OwnSheetCardsContentTest {
         to("pay.sheet.labour.empty").assertExists()
         to("pay.sheet.payRuns.noRules").assertTextEquals("Couldn't load the rules — try again")
         none("pay.sheet.payRuns.note")
-        shown = sheet(OwnSheetCards(status = OwnSheetStatus("Signed off", "done", generatePrompt = "Next: generate your timesheet")))
-        rule.waitForIdle()
-        // The card reads as one, so the page is scrolled to the card and its lines found inside.
-        to("pay.sheet.statusCard").assertExists()
-        rule.onNodeWithTag("pay.sheet.statusCard.kicker", useUnmergedTree = true).assertTextEquals("NEXT: GENERATE YOUR TIMESHEET")
-        rule.onNodeWithTag("pay.sheet.statusCard.elsewhere", useUnmergedTree = true).assertTextEquals("Use the iPhone or web app for this.")
         shown = sheet(OwnSheetCards(rulesUnavailable = true))
         rule.waitForIdle()
         to("pay.sheet.cards.failed").assertExists()

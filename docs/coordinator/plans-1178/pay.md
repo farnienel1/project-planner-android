@@ -33,22 +33,18 @@ Tests: `TimesheetSignedNotifierTest`: `theOtherLineManagersAreTold`, `oneLineMan
 Tests: `OwnSheetCardsTest.theAdjustmentsAreTheRulebooks`, `nothingAdjustedIsNoCard`; `OwnSheetCardsContentTest.theAdjustmentsCardStandsUnderTheirChanges` and the card in the phone conditions; `TimesheetOwnerEntriesRulesTest` for the real answers.
 
 ## 4. A65, 1.180.0: `timesheetGenerateLockedText` (P765, #699)
-Take from `use-rulebook-1167`: **`c3248066` then `e83d6ab2`, nothing else** (the rest of that branch came in with `ready-1167`). It was never compiled.
-| Its file | What to do |
+Done on branch `generate-timesheet` (from `ready-pay`): `c3248066` and `e83d6ab2` brought over, the conflicts settled, the evidence pages drawn by `ClaimReportPages.drawAfter`. Never compiled, no test run. **It goes into no batch before the function is on web main.** Left:
+| Step | Where |
 |---|---|
-| New: `UI/pay/OwnDocumentParts.kt`, `UI/pay/OwnTimesheetPdf.kt`, `UI/pay/claims/EvidencePagesPdf.kt`, `DATA/OwnTimesheetDocuments.kt`, `RULES/OwnTimesheetDocumentRules.kt`, three test files | Take whole |
-| `PayRules.kt`, `PayData.kt` (4 conflicts) | Keep ours: its own "do the decisions count" is `timesheetDecisionsApply` now (P764). Take only `ownDocument` and what fills it |
-| `UI/pay/claims/ClaimReportPdf.kt` (3 conflicts) | It moves the evidence pages into `EvidencePagesPdf.kt`; ours changed them since. Move ours |
-| `PayScreens.kt`, `OwnSheetCardParts.kt` (1 each) | Keep the one top card (`timesheetTopCard`) and hand `StatusGenerateButton` in as its `below`; `own_status_elsewhere` goes. The second button stays under the signatures |
-| `docs/reports/WEB_PROMPT_P765.md` | Keep ours |
-| Its rows file | Do not take; #778 (the differences from the iPhone) is copied by hand, less what 1.180.0 settles |
-Then `OwnDocumentOffers.offer` (`OwnTimesheetDocuments.kt`): `OwnDocumentLock` and its four strings go; the grey button's line is `timesheetGenerateLockedText`.
-Tests: its own three files, `OwnSheetCardsContentTest` (the status card's button), `OwnTimesheetDocumentsTest.theGreyButtonsLineIsTheRulebooks`, and a PDF made on an emulator with a photo and a PDF as evidence.
+| Wrapper | `RULES/OwnTimesheetDocumentRules.kt` |
+| Data | `DATA/OwnTimesheetDocuments.kt`: `OwnDocumentOffer.Locked` (a data object now) takes the rule's `message`; `OwnDocumentOffers.offer` asks it once in place of its own three questions, if the rule answers `allowed` too |
+| Draw | `UI/pay/OwnDocumentParts.kt` `ownDocument`: `DocumentNote(message, "pay.sheet.document.why")` under the grey button |
+Tests: `OwnTimesheetDocumentsTest.theGreyButtonsLineIsTheRulebooks`, the line in `OwnDocumentContentTest.beforeItIsSignedOffTheButtonIsGrey`, the wrapper in `OwnTimesheetDocumentRulesTest`, and a PDF made on an emulator with a photo and a PDF as evidence.
 
 ## 5. Done on `ready-pay` without any new rule
 A65: the payment runs card lists every run and payout as web and the iPhone; one top card. A67: the same top card, signatures with their time, no line manager's part for somebody who signs for themselves, no "Once exported…" note while the sheet can be corrected. A76: step 3's two choices.
 
 ## 6. What still stands after 1.180.0
 - **A65:** nothing known is missing. Builds, screen tests, review, the owner's phone.
-- **A67:** P670 (which parts of the page are open is joined in each app's own code; nobody sees a difference), P497 (typed "£12" or "1,250"), P498, and P795, a question for the owner. None of the three releases answers them.
+- **A67:** P670 (which parts of the page are open; web closes a decided late extra, the iPhone and Android do not) and P498 (what the ⚙ box opens with and calls "Original"): `docs/reports/WEB_PROMPT_P670_P498.md`; P778 (typed "£12" or "1,250"; P497 was the same question) and P795, both with the owner. None of the three releases answers them.
 - **A76:** nothing known is missing; written choices stay in #73 (8), #506, #663.
