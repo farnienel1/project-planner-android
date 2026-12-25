@@ -37,8 +37,11 @@ sealed interface CatalogueState<out T> {
     /** The engine had no answer: "Couldn't load the rules — try again". Never a guess. */
     data object RulesUnavailable : CatalogueState<Nothing>
 
-    /** [offline]: the server did not answer within the wait and what shows is the phone's cache (the offline banner). */
-    data class Ready<T>(val value: T, val fromCache: Boolean, val failedSources: Int, val offline: Boolean = false) : CatalogueState<T>
+    /**
+     * [offline]: the server did not answer within the wait and what shows is the phone's cache (the offline banner).
+     * [unread]: the list (clients, firms) has nothing in it and was not read ([NotRead]).
+     */
+    data class Ready<T>(val value: T, val fromCache: Boolean, val failedSources: Int, val offline: Boolean = false, val unread: NotRead? = null) : CatalogueState<T>
 }
 
 /** One client (`parseClientDocument`) and their address as the pages show it (`tidyUkPostcodesInText`); null when blank. */
@@ -129,7 +132,7 @@ class WorkCatalogueData(
         .mapLatest { rows ->
             when (rows) {
                 Live.RulesUnavailable -> CatalogueState.RulesUnavailable
-                is Live.Rows -> shown(rows.items)?.let { CatalogueState.Ready(it, rows.fromCache, rows.failedSources) } ?: CatalogueState.RulesUnavailable
+                is Live.Rows -> shown(rows.items)?.let { CatalogueState.Ready(it, rows.fromCache, rows.failedSources, unread = rows.notRead()) } ?: CatalogueState.RulesUnavailable
             }
         }
         .startedAgain(org.asked) { it == CatalogueState.RulesUnavailable }
@@ -211,7 +214,7 @@ class WorkCatalogueData(
             if (firms is Live.RulesUnavailable) return@mapLatest CatalogueState.RulesUnavailable
             firms as Live.Rows
             val manage = engine.canManageSubcontractors(session.userDocument) ?: return@mapLatest CatalogueState.RulesUnavailable
-            CatalogueState.Ready(SubcontractorsPage(firms.items, manage, firms.stored), firms.fromCache, firms.failedSources)
+            CatalogueState.Ready(SubcontractorsPage(firms.items, manage, firms.stored), firms.fromCache, firms.failedSources, unread = firms.notRead())
         }
         .startedAgain(org.asked) { it == CatalogueState.RulesUnavailable }
         .distinctUntilChanged()

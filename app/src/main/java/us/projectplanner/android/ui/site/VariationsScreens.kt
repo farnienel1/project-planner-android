@@ -125,6 +125,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
@@ -409,10 +410,11 @@ private fun VariationsListPage(
                 eyebrow = page?.job?.let { jobLine(it.jobNumber, it.siteName) }, subtitle = stringResource(R.string.variations_subtitle),
             )
             if (page != null && page.allowed) {
+                val unread = (state as? PageState.Ready)?.unread
                 HeaderStats(
                     listOfNotNull(
-                        Triple(page.variations.size.toString(), stringResource(R.string.variations_stat_count), false),
-                        Triple(SiteText.hours(page.hours), stringResource(R.string.variations_stat_hours), false),
+                        Triple(figure(page.variations.size.toString(), unread), stringResource(R.string.variations_stat_count), false),
+                        Triple(figure(SiteText.hours(page.hours), unread), stringResource(R.string.variations_stat_hours), false),
                         page.cost?.let { Triple(it, stringResource(R.string.variations_stat_cost), false) },
                     ),
                     tag = "variations.stats",

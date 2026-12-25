@@ -35,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.MaterialLineInput
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.ui.OnPhone
@@ -53,6 +54,7 @@ import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -164,6 +166,23 @@ class MaterialsContentTest {
         show(ready(lines = emptyList()))
         rule.onNodeWithText("No materials for 8 Dec 2026").assertIsDisplayed()
         rule.onNodeWithText("Add what you need delivered on this day.").assertIsDisplayed()
+    }
+
+    /** Known issue #1221: "No materials for this day" stood here for a job this phone had never opened, without a signal. */
+    @Test fun materialsThatWereNotReadAreNotNone() {
+        val none = ready(lines = emptyList()).copy(unread = NotRead.WAITING)
+        rule.setContent { WithSignal(online = false) { JobMaterialsContent(none, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}) } }
+        rule.onNodeWithTag("materials.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("materials.empty").assertDoesNotExist()
+        rule.onNodeWithTag("materials.week.count").assertDoesNotExist()
+        rule.onNodeWithText("0 items", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun wholesalersThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { WholesalersContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), onBack = {}, onWholesaler = {}) } }
+        rule.onNodeWithTag("wholesalers.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("wholesalers.empty").assertDoesNotExist()
+        rule.onNodeWithTag("wholesalers.count").assertDoesNotExist()
     }
 
     @Test fun anEmptyDayForAnOperative() {

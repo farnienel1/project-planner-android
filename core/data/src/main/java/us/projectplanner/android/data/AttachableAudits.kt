@@ -58,7 +58,7 @@ fun attachableAudits(
         viewer.distinctUntilChanged(), ::Pair,
     ).transformLatest { (rows, who) ->
         if (rows == null) emit(AttachableAudits.RulesUnavailable)
-        else if (rows.documents.isEmpty() && (rows.failedSources > 0 || !rows.serverAnswered)) {
+        else if (rows.notRead() != null) {
             // Offline with nothing kept, the listener only ever gives this. The server's answer cancels the wait.
             if (rows.failedSources == 0) {
                 emit(AttachableAudits.Loading)

@@ -3,6 +3,13 @@
      parallel work never edits the same file. -->
 <resources>
     <string name="loading">Loading…</string>
+    <!-- In place of any list's "No … yet" while the list was not read: no signal and none kept on this phone, then a failed read. -->
+    <string name="list_not_read">Not loaded yet</string>
+    <string name="list_not_read_message">This list hasn\'t loaded on this phone. Anything in it appears when you\'re back online.</string>
+    <string name="list_not_read_failed">Could not load this list</string>
+    <string name="list_not_read_failed_message">Check your connection and try again.</string>
+    <!-- A figure of a list that was not read. -->
+    <string name="figure_not_known">–</string>
     <string name="menu_section_navigate">Navigate</string>
     <string name="menu_section_tools">Tools</string>
     <string name="menu_section_team">Team</string>

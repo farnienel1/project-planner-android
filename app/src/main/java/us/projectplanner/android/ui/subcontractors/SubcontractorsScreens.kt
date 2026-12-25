@@ -108,6 +108,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -376,7 +377,7 @@ class SubcontractorsViewModel @Inject constructor(
     private fun <T, R> CatalogueState<T>.toPage(map: (T) -> R): PageState<R> = when (this) {
         CatalogueState.Loading -> PageState.Loading
         CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
-        is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline)
+        is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline, unread)
     }
 }
 
@@ -473,12 +474,13 @@ internal fun SubcontractorsContent(
         header = {
             if (ready != null) {
                 NavyEyebrow(stringResource(R.string.subcontractors_eyebrow), Modifier.padding(top = 12.dp, bottom = 14.dp))
+                val unread = (ui as? PageState.Ready)?.unread
                 val firms = ready.firms.size
                 val people = ready.firms.sumOf { it.people.size }
                 NavyStats(
                     listOf(
-                        NavyStat("$firms", pluralStringResource(R.plurals.subcontractors_firms, firms), "$tag.stat.firms"),
-                        NavyStat("$people", pluralStringResource(R.plurals.subcontractors_operatives, people), "$tag.stat.operatives"),
+                        NavyStat(figure("$firms", unread), pluralStringResource(R.plurals.subcontractors_firms, firms), "$tag.stat.firms"),
+                        NavyStat(figure("$people", unread), pluralStringResource(R.plurals.subcontractors_operatives, people), "$tag.stat.operatives"),
                     ),
                 )
                 FirmSearch(query, onSearch, "$tag.search")

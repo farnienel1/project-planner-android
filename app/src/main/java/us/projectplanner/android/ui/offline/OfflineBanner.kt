@@ -53,6 +53,7 @@ import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.LocalLastUpdated
+import us.projectplanner.android.ui.components.LocalPhoneOnline
 import us.projectplanner.android.ui.settings.SettingsText
 
 /** iOS's banner tints (system `.blue`, `.red`, light or dark with the app): blue while sending, red when changes stopped trying. */
@@ -178,7 +179,7 @@ fun OfflineFrame(
             Modifier
                 .weight(1f)
                 .then(if (shows) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
-        ) { CompositionLocalProvider(LocalLastUpdated provides lastUpdated, LocalOnlineOnly provides onlineOnly, content = content) }
+        ) { CompositionLocalProvider(LocalLastUpdated provides lastUpdated, LocalPhoneOnline provides ui.online, LocalOnlineOnly provides onlineOnly, content = content) }
     }
     // The sheet and the refusal alert wait while the app lock is over the app, so they never sit above it.
     if (showingQueue && !LocalAppLockCovering.current) {

@@ -18,6 +18,8 @@ sealed interface SiteState<out T> {
         val value: T,
         /** A source failed and is retrying: the page shows its offline "Last updated" line. */
         val offline: Boolean,
+        /** The page's own list has nothing in it and was not read ([NotRead]): never "No … yet", never 0. */
+        val unread: NotRead? = null,
     ) : SiteState<T>
 }
 

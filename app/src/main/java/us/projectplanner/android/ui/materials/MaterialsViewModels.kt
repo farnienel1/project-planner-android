@@ -307,6 +307,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
                     cutOff = m.cutOff,
                 ),
                 offline = state.failedSources > 0,
+                unread = state.unread,
             )
         }
     }
@@ -734,7 +735,7 @@ class WholesalersViewModel @Inject constructor(private val editing: WholesalerEd
 
     /** The header's counts, null until the list is read. */
     val totals: StateFlow<WholesalerTotals?> = listed
-        .map { state -> (state as? ReadState.Ready)?.value?.all?.map { wholesaler(it) }?.let { all -> WholesalerTotals(all.size, all.sumOf { it.contacts.size }) } }
+        .map { state -> (state as? ReadState.Ready)?.takeIf { it.unread == null }?.value?.all?.map { wholesaler(it) }?.let { all -> WholesalerTotals(all.size, all.sumOf { it.contacts.size }) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The wholesalers that match the search. */
@@ -743,7 +744,7 @@ class WholesalersViewModel @Inject constructor(private val editing: WholesalerEd
             when (state) {
                 ReadState.Loading -> PageState.Loading
                 ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                is ReadState.Ready -> PageState.Ready(state.value.matches.map { wholesaler(it) }, offline = state.failedSources > 0)
+                is ReadState.Ready -> PageState.Ready(state.value.matches.map { wholesaler(it) }, offline = state.failedSources > 0, unread = state.unread)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)

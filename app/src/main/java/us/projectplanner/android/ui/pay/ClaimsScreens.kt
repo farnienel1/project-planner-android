@@ -98,6 +98,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -897,7 +898,9 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.claims.audits.create"),
                         ) { Text(s.value.createLabel) }
                     }
-                    if (s.value.audits.isEmpty()) item { EmptyCard(stringResource(R.string.pay_claims_no_audits), "pay.claims.audits.empty") }
+                    val unread = s.unread
+                    if (unread != null) item { NotReadCard(unread, "pay.claims.audits") }
+                    else if (s.value.audits.isEmpty()) item { EmptyCard(stringResource(R.string.pay_claims_no_audits), "pay.claims.audits.empty") }
                     s.value.audits.forEach { audit ->
                         item {
                             PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.claims.audits.${audit.id}", onClick = { onPick(audit) }) {

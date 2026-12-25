@@ -81,6 +81,11 @@ class SiteDataTest {
     private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
         /** What a query the rules may refuse answers instead (null: its stored documents). */
         var unlessRefused: PlannedRows? = null
+
+        /** Of a collection or a document's path: null, it is read; else this phone has nothing of it, and so many reads of it failed (0: no signal). */
+        var notRead: (String) -> Int? = { null }
+        private fun rows(source: String, documents: List<StoredDocument>): PlannedRows =
+            notRead(source)?.let { PlannedRows(emptyList(), fromCache = true, failedSources = it, serverAnswered = it > 0) } ?: PlannedRows(documents, false, 0)
         override fun listenUnlessRefused(organizationId: String, query: PlannedQuery): Flow<PlannedRows> =
             unlessRefused?.let { flowOf(it) } ?: listen(organizationId, listOf(query))
         private fun matches(query: PlannedQuery, doc: StoredDocument) = when (query) {
@@ -89,10 +94,10 @@ class SiteDataTest {
             else -> true
         }
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(PlannedRows(queries.flatMap { q -> stored[q.collection].orEmpty().filter { matches(q, it) } }.distinctBy { it.id }, false, 0))
+            flowOf(rows(queries.firstOrNull()?.collection.orEmpty(), queries.flatMap { q -> stored[q.collection].orEmpty().filter { matches(q, it) } }.distinctBy { it.id }))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
-        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(rows(path, stored[path].orEmpty()))
     }
 
     private suspend fun session(uid: String, docs: Map<String, List<StoredDocument>>): Session {
@@ -120,6 +125,55 @@ class SiteDataTest {
         val state = flow.first { it !is SiteState.Loading }
         assertTrue("got $state", state is SiteState.Ready)
         return (state as SiteState.Ready).value
+    }
+
+    private suspend fun <T> unread(flow: Flow<SiteState<T>>): NotRead? = (flow.first { it !is SiteState.Loading } as SiteState.Ready).unread
+
+    /** [page] of a job with nothing stored for it: read by the server it is empty; not read (no signal, a failed read of what [mine] names) it says so. */
+    private suspend fun unreadIsNotEmpty(name: String, mine: (String) -> Boolean, page: suspend (World) -> NotRead?) {
+        for ((failed, said) in listOf(null to null, 0 to NotRead.WAITING, 1 to NotRead.FAILED)) {
+            val w = world()
+            w.listener.notRead = { source -> failed?.takeIf { mine(source) } }
+            assertEquals("$name, failed reads: $failed", said, page(w))
+        }
+    }
+
+    /** Known issue #1221: a job's page never opened before the signal went said "No deadlines yet", "No variations" and the like. */
+    @Test fun aJobsPageThatWasNotReadIsNotAnEmptyOne() = runTest(timeout = 120.seconds) {
+        unreadIsNotEmpty("Variations", { it == "variations" || it == "settings" || it.endsWith("/settings/variations_p-now") }) {
+            unread(VariationsData(engine, it.org, it.listener, it.session, "p-now", "projects", it.scope).page)
+        }
+        unreadIsNotEmpty("Site audits", { it == "siteAudits" }) { unread(SiteAuditData(engine, it.org, it.listener, it.session, "p-now", "projects", it.scope).page) }
+        unreadIsNotEmpty("Personal site audits", { it == "personalSiteAudits" }) { unread(PersonalSiteAuditData(engine, it.listener, it.session, it.scope).page) }
+        unreadIsNotEmpty("Health & Safety", { "/settings/" in it }) { unread(HealthSafetyData(engine, it.org, it.listener, it.session, "p-now", "projects", it.scope).page) }
+        unreadIsNotEmpty("Deadlines", { "/settings/" in it }) { w ->
+            (DeadlinesData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading } as DeadlinesState.Ready).unread
+        }
+        unreadIsNotEmpty("Materials", { it == "materials" }) { w ->
+            (JobMaterialsData(engine, w.org, w.listener, w.session, "p-now", w.scope, now).state(0, null).first { it !is ReadState.Loading } as ReadState.Ready).unread
+        }
+        unreadIsNotEmpty("Tasks", { it == "tasks" }) { w ->
+            (TasksData(engine, w.org, w.session, w.scope, nowMs = now).board.first { it !is TaskBoardState.Loading } as TaskBoardState.Ready).tasksUnread
+        }
+    }
+
+    /** The same for the organisation's clients, firms and wholesalers. */
+    @Test fun theOrganisationsListsThatWereNotReadAreNotEmptyOnes() = runTest(timeout = 120.seconds) {
+        suspend fun <T> unread(flow: Flow<CatalogueState<T>>) = (flow.first { it !is CatalogueState.Loading } as CatalogueState.Ready).unread
+        unreadIsNotEmpty("Clients", { it == "clients" }) { w -> unread(WorkCatalogueData(engine, w.org, w.listener, w.session, w.scope, nowMs = now).clients) }
+        unreadIsNotEmpty("Subcontractors", { it == "subcontractors" }) { w -> unread(WorkCatalogueData(engine, w.org, w.listener, w.session, w.scope, nowMs = now).subcontractors) }
+        unreadIsNotEmpty("Wholesalers", { it == "wholesalers" }) { w ->
+            (WholesalersData(engine, w.listener, w.session, w.scope).list.first { it !is ReadState.Loading } as ReadState.Ready).unread
+        }
+    }
+
+    /** One of a list's places could not be read and the others have nothing: nobody knows. What another place has is shown. */
+    @Test fun oneUnreadPlaceOfTheVariationsIsEnough() = runTest(timeout = 120.seconds) {
+        for ((stored, said) in listOf(emptyMap<String, List<StoredDocument>>() to NotRead.FAILED, variations to null)) {
+            val w = world(stored)
+            w.listener.notRead = { source -> 1.takeIf { source.endsWith("/settings/variations_p-now") } }
+            assertEquals(said, unread(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page))
+        }
     }
 
     /** The Site audit hub's projects on the test's day (the picker's Active / Upcoming / Completed). */

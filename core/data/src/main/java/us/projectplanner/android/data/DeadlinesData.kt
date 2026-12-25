@@ -139,6 +139,8 @@ sealed interface DeadlinesState {
         val failedSources: Int,
         /** Every deadline of the job as `parseDeadlineItem` read it, also those this person does not see: only for [reminderLines]. */
         val everyItem: List<JsonObject> = emptyList(),
+        /** The job's deadlines were not read ([NotRead]): "No deadlines yet" and "0 of 0 complete" would be a guess. */
+        val unread: NotRead? = null,
     ) : DeadlinesState
 }
 
@@ -252,6 +254,7 @@ class DeadlinesData(
             fromCache = rows.fromCache || jobs.fromCache || users.fromCache,
             failedSources = rows.failedSources + jobs.failedSources + users.failedSources,
             everyItem = read.map { it.item },
+            unread = rows.notRead(),
         )
     }
 
