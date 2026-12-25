@@ -180,7 +180,7 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
     if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
     items(view.lines.size) { i -> LineCard(view.lines[i], ui, c) }
     if (page.lines.isNotEmpty()) {
-        item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, PayFormat.hours(page.total)), "overtime.lines.total", PPInk.Ink) }
+        item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, page.totalText), "overtime.lines.total", PPInk.Ink) }
     }
     if (!page.mine) {
         items(view.cards.size) { i -> RequestCard(view.cards[i], page, ui, c, labels) }
@@ -473,7 +473,7 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
                     Icons.Rounded.Stop, PPFamily.Plan,
                 ) { end = it }
                 RowDivider()
-                val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
+                val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, target.start.rateTexts[it].orEmpty()) }
                 Picker(
                     stringResource(R.string.ot_cog_rate),
                     multiplier,
@@ -546,9 +546,6 @@ internal fun clockChoices(including: String, offersMidnight: Boolean = false): L
     val offered = if (offersMidnight) QUARTER_HOURS + MIDNIGHT else QUARTER_HOURS
     return if (including in offered) offered else listOf(including) + offered
 }
-
-/** A rate step as iOS `ScheduleCoverageFormat.hours` writes it: up to two decimals, no trailing zeros. */
-private fun rateText(rate: Double): String = String.format(Locale.UK, "%.2f", rate).trimEnd('0').trimEnd('.')
 
 /**
  * iOS `Picker(title, selection:)` in a form: one control, the whole row, that TalkBack reads with its title and value

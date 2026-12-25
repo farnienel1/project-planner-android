@@ -773,7 +773,7 @@ class PayContentTest {
     }
 
     @Test fun someoneTheViewerCannotSeeShowsNoLines() {
-        rule.setContent { OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), 0.0, "", "")), onBack = {}) }
+        rule.setContent { OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), "", "", "")), onBack = {}) }
         rule.onNodeWithTag("pay.lines.notVisible").assertIsDisplayed()
     }
 

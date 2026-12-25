@@ -64,6 +64,11 @@ class TimesheetReviewRulesTest {
         assertEquals(JsonNull, engine.parseTimesheetEntryReviews(sheet))
     }
 
+    /** Half a penny goes up; 1.005 is just under one, so it does not. */
+    @Test fun moneyIsRoundedToPenniesByTheRulebook() = runTest {
+        assertEquals(listOf(22.13, 22.14, 1.0, 200.0), listOf(22.125, 22.135, 1.005, 200.0).map { answered(engine.roundPennies(it)) })
+    }
+
     @Test fun reviewWriteFieldsAreTheRulebooks() = runTest {
         val parsed = answered(engine.parseTimesheetEntries(docId, sheet, "Europe/London", "org1"))
         val rows = listOf("priceWorkEntries", "expenseEntries").flatMap { name -> parsed.getValue(name).jsonArray.map { it.jsonObject } }

@@ -1757,7 +1757,7 @@ internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () ->
                 item { EmptyCard(page.emptyMessage, "pay.lines.empty") }
                 return@stateItems
             }
-            item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, PayFormat.hours(page.total)), "pay.lines.total", PPInk.Ink) }
+            item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, page.totalText), "pay.lines.total", PPInk.Ink) }
             items(page.lines.size) { i ->
                 val line = page.lines[i]
                 PPCard(tag = "pay.lines.row.${line.id}") {

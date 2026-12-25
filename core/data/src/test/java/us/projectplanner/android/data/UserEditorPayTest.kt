@@ -155,7 +155,7 @@ class UserEditorPayTest {
     private fun pay(
         canChange: Boolean = true, privatePay: Boolean = false, amount: Double? = 200.0, basis: String = "day", history: List<JsonObject>? = emptyList(),
     ) = EditPay(
-        terms = EmploymentTerms("self_employed"), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), canChange = canChange,
+        terms = EmploymentTerms("self_employed"), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), rateShown = amount, canChange = canChange,
         privatePay = privatePay, record = stored, currencySymbol = "£", saveNote = "", history = history,
     )
 

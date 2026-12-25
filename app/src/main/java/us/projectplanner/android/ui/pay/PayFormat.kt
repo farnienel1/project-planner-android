@@ -8,7 +8,7 @@ import java.util.Locale
 
 /**
  * Display only, for the formats the rulebook has no function for (iOS formats these in Swift too:
- * `TimesheetListDisplay.compactPayRun` / `exportedStamp`, `ScheduleCoverageFormat.hours`, the signature dates).
+ * `TimesheetListDisplay.compactPayRun` / `exportedStamp`, the signature dates).
  * PAYE payrun days are the rulebook's `formatPayePayrunDay`, formatted in `PayData`.
  * Day keys and moments as the iPhone writes them (`TimesheetListDisplay`). The day keys come from the
  * rulebook; a moment is shown in the organisation's zone, never the phone's. Nothing here decides a date.
@@ -42,11 +42,5 @@ internal object PayFormat {
         val sameYear = parse(todayKey)?.year == at.year
         val day = if (sameYear) "${at.dayOfMonth} ${months[at.monthValue - 1]}" else "${at.dayOfMonth} ${months[at.monthValue - 1]} ${at.year}"
         return "%s, %02d:%02d".format(Locale.UK, day, at.hour, at.minute)
-    }
-
-    /** "5.25h" (the rulebook's hours, without trailing zeros). */
-    fun hours(value: Double): String {
-        val text = "%.2f".format(Locale.UK, value).trimEnd('0').trimEnd('.')
-        return "${text}h"
     }
 }

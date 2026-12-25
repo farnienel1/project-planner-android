@@ -56,6 +56,7 @@ import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.arePayeAccounts
 import us.projectplanner.android.rulebook.organizationDayStartMs
@@ -127,6 +128,7 @@ import us.projectplanner.android.rulebook.payePayrunPeriod
 import us.projectplanner.android.rulebook.personIdSets
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.roundPennies
 import us.projectplanner.android.rulebook.resolveTimesheetPeriod
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.seesEveryUserTimesheet
@@ -308,8 +310,9 @@ data class SheetEntry(
     val evidenceCount: String = "",
     val decidedAmount: String? = null,
     /**
-     * The amount the reviewer's ⚙ box opens with (iOS / web: the revised amount, else the entry's own); null when pay is
-     * hidden. [editAmountText] is it formatted (`formatMoney`), the box's "Original:" line.
+     * The amount the reviewer's ⚙ box opens with (iOS / web: the revised amount, else the entry's own), in the rulebook's
+     * whole pence (`roundPennies`); null when pay is hidden. [editAmountText] is it formatted (`formatMoney`), the box's
+     * "Original:" line.
      */
     val editAmount: Double? = null,
     val editAmountText: String? = null,
@@ -549,7 +552,8 @@ data class OvertimeLines(
     val visible: Boolean,
     /** `payeRangeText`. */
     val rangeTitle: String,
-    val lines: List<OvertimeLineRow>, val total: Double, val totalLabel: String, val emptyMessage: String)
+    /** [totalText]: `overtimeLinesTotal` as `formatOverviewHours` writes it, "2.25h". */
+    val lines: List<OvertimeLineRow>, val totalText: String, val totalLabel: String, val emptyMessage: String)
 
 data class ClaimRow(
     val id: String,
@@ -1850,6 +1854,8 @@ class PayData(
                 // One changed since it was declined pays nothing on any sheet (RULEBOOK §8, T10), so it always shows so.
                 engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = decisions.onLines || waiting)?.single() ?: return null
             } else null
+            // One changed since it was declined opens on its own new amount, never the £0 of the old decision.
+            val opensAt = if (!payVisible) null else if (waiting) amount else revised ?: amount
             SheetEntry(
                 id = row.text("id").orEmpty(),
                 title = row.text("title").orEmpty(),
@@ -1863,9 +1869,8 @@ class PayData(
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
                 decidedAmount = money(decided),
-                // One changed since it was declined opens on its own new amount, never the £0 of the old decision.
-                editAmount = if (!payVisible) null else if (waiting) amount else revised ?: amount,
-                editAmountText = if (!payVisible) null else money(if (waiting) amount else revised ?: amount),
+                editAmount = opensAt?.let { engine.roundPennies(it) ?: return null },
+                editAmountText = money(opensAt),
                 shownAmount = money(shown?.amount),
                 shownAmountWas = money(shown?.was),
                 declinedWaiting = if (waiting) engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL") ?: return null else null,
@@ -2217,7 +2222,7 @@ class PayData(
         return base.then { b ->
             val person = personOf(b, personId)
             val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
-            val hidden = OvertimeLines(name(person, personId), false, title, emptyList(), 0.0, "", "")
+            val hidden = OvertimeLines(name(person, personId), false, title, emptyList(), "", "", "")
             overtimeOf(b, personId, hidden, hidden) { overtimeLines(b, person, personId, title, start, end, kept) }
         }.distinctUntilChanged()
     }
@@ -2272,7 +2277,7 @@ class PayData(
             "names" to names,
             "jobs" to JsonArray(overtimeJobRows(jobs)),
         ))) ?: return unavailable
-        val total = engine.overtimeLinesTotal(lines) ?: return unavailable
+        val total = engine.formatOverviewHours(engine.overtimeLinesTotal(lines) ?: return unavailable) ?: return unavailable
         return PayLoad.Ready(
             OvertimeLines(
                 personName = name(person, personId),
@@ -2289,7 +2294,7 @@ class PayData(
                         figures = (line["figures"] as? JsonObject)?.text("text").orEmpty(),
                     )
                 },
-                total = total,
+                totalText = "${total}h",
                 totalLabel = totalLabel,
                 emptyMessage = empty,
             ),

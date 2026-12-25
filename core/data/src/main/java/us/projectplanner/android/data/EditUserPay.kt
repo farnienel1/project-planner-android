@@ -51,6 +51,7 @@ import us.projectplanner.android.rulebook.payRateRequiredError
 import us.projectplanner.android.rulebook.personRateHistoryIds
 import us.projectplanner.android.rulebook.rateHistoryQueryPlan
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.roundPennies
 import us.projectplanner.android.rulebook.sharedDocumentPayWrite
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -79,6 +80,8 @@ data class EditPay(
      * here, the rule answers with the rate on their account: [EditUserData] shows no pay for them until P811 is answered.
      */
     val amount: PayAmount,
+    /** The amount the rate box opens with: the stored one in the rulebook's whole pence (`roundPennies`); null for none. */
+    val rateShown: Double?,
     /** `canChangePersonPay` for this viewer and person, where they may edit the page, and no [elsewhereMessage]. */
     val canChange: Boolean,
     val privatePay: Boolean,
@@ -217,10 +220,12 @@ internal suspend fun editPay(
     val elsewhere = engine.homeCompanyEditRefusal(
         session.organizationId, homeOrganizationOf(stored), RATE_KEYS + EMPLOYMENT_TYPE, person.text("firstName"), source.privatePay, isSelf = id == session.uid,
     ) ?: return null
+    val rate = start.number("rate")
     return EditPay(
         terms = terms,
         employmentDate = engine.employmentEffectiveLabel(terms, today, zone) ?: return null,
-        amount = PayAmount(start.number("rate"), if (pay.text("payBasis") == HOURLY) HOURLY else DAY),
+        amount = PayAmount(rate, if (pay.text("payBasis") == HOURLY) HOURLY else DAY),
+        rateShown = rate?.let { engine.roundPennies(it) ?: return null },
         canChange = mayChange && elsewhere.value == null,
         privatePay = source.privatePay,
         record = record,

@@ -225,7 +225,7 @@ class UserEditorRulesEmulatorTest {
     private suspend fun openedWithPay(stored: JsonObject): EditUserState.Ready {
         val start = engine.payEditorStartingValues(stored, null, true)!!
         val pay = EditPay(
-            terms = EmploymentTerms("self_employed"), employmentDate = "", amount = PayAmount(null, "day"), canChange = true, privatePay = true,
+            terms = EmploymentTerms("self_employed"), employmentDate = "", amount = PayAmount(null, "day"), rateShown = null, canChange = true, privatePay = true,
             record = start["record"] as JsonObject, currencySymbol = "£", saveNote = "", history = emptyList(),
         )
         return opened(stored).copy(pay = pay)

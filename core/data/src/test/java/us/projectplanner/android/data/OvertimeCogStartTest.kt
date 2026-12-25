@@ -41,6 +41,7 @@ class OvertimeCogStartTest {
                 "overtimeRateControl" -> control
                 "bookingWheelTimes" -> wheels
                 "overtimeCogStart" -> opens
+                "formatOverviewHours" -> (it.args.single() as JsonPrimitive).content.let { hours -> others["hours $hours"] ?: JsonPrimitive(hours.removeSuffix(".0")) }
                 else -> others[it.function]
             }
             answer?.let { value -> RuleAnswer.Value(value) } ?: RuleAnswer.NoAnswer("test: ${it.function}")
@@ -72,8 +73,20 @@ class OvertimeCogStartTest {
             sent.args,
         )
         assertEquals(JsonArray(listOf(input(null))), engine.asked.single { it.function == "overtimeCogStart" }.args)
-        assertEquals(OvertimeCogStart("07:00", "18:00", 2.0, "Organisation (×1.5)", listOf(1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0)), start)
+        assertEquals(OvertimeCogStart("07:00", "18:00", 2.0, "Organisation (×1.5)", steps, steps.associateWith { "$it".removeSuffix(".0") }), start)
     }
+
+    /** The rates read as the rulebook writes them (`formatOverviewHours`; its own answers, node), a stored one that is no step too: 1.005 is "1", not "1.01". */
+    @Test fun everyRateIsWrittenByTheRulebook() = runTest {
+        for ((stored, text) in listOf(22.125 to "22.13", 22.135 to "22.14", 1.005 to "1")) {
+            val engine = Recording(control, wheels("07:00", "18:00"), opens("07:00", "18:00", stored), mapOf("hours $stored" to JsonPrimitive(text)))
+            val start = OvertimeChoices(engine).cogStart(page, booking, null)!!
+            assertEquals(steps + stored, start.rateTexts.keys.toList())
+            assertEquals(listOf(text, "1.25"), listOf(start.rateTexts[stored], start.rateTexts[1.25]))
+        }
+    }
+
+    private val steps = listOf(1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0)
 
     private val control = obj(
         """{"show":true,"organizationMultiplier":1.5,"organizationLabel":"Organisation (×1.5)","customMultiplier":2,

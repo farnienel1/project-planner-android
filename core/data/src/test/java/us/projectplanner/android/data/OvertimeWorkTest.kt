@@ -169,9 +169,21 @@ class OvertimeWorkTest {
     }
 
     @Test fun noWordsNoPage() = runTest {
-        for (function in listOf("overtimeLineDetailText", "overtimeRequestLineText", "overtimePendingRequests")) {
+        for (function in listOf("overtimeLineDetailText", "overtimeRequestLineText", "overtimePendingRequests", "formatOverviewHours")) {
             val w = world("lee", OvertimeCanned.engine(silent = setOf(function)))
             assertEquals(function, PayLoad.RulesUnavailable, load(w, "sam", listOf(r1)))
+        }
+    }
+
+    /** The total is written by the rulebook (`formatOverviewHours`; its own answers, node): 1.005 is "1", not "1.01". */
+    @Test fun theTotalIsWrittenByTheRulebook() = runTest {
+        assertEquals("12.5h", page(world("sam"), "sam", emptyList()).totalText)
+        for ((total, text) in listOf(22.125 to "22.13", 22.135 to "22.14", 1.005 to "1")) {
+            val given = mapOf<String, (JsonArray) -> JsonElement>(
+                "overtimeLinesTotal" to { JsonPrimitive(total) },
+                "formatOverviewHours" to { a -> JsonPrimitive(if (a[0] == JsonPrimitive(total)) text else "not asked about the total: $a") },
+            )
+            assertEquals("${text}h", page(world("sam", OvertimeCanned.engine(given = given)), "sam", emptyList()).totalText)
         }
     }
 

@@ -135,6 +135,7 @@ class OwnPayTypeTest {
         "OVERTIME_NO_LINES_MESSAGE" to { JsonPrimitive("There is no overtime in this range.") },
         "payeOvertimeLines" to { empty },
         "overtimeLinesTotal" to { JsonPrimitive(0) },
+        "formatOverviewHours" to { JsonPrimitive("0") },
         "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
         "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
         "jobQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"projects"},{"kind":"all","collection":"smallWorks"}]}""") },

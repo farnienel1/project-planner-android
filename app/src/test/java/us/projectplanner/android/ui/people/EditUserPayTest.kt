@@ -45,8 +45,8 @@ class EditUserPayTest {
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", json("{}"), json("{}"))
     private val required = "Set a day rate or hourly rate — self-employed people are paid from it."
 
-    private fun pay(type: String = "self_employed", amount: Double? = 200.0, basis: String = "day", canChange: Boolean = true) = EditPay(
-        terms = EmploymentTerms(type), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), canChange = canChange,
+    private fun pay(type: String = "self_employed", amount: Double? = 200.0, basis: String = "day", canChange: Boolean = true, shown: Double? = amount) = EditPay(
+        terms = EmploymentTerms(type), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), rateShown = shown, canChange = canChange,
         privatePay = false, record = json("{}"), currencySymbol = "£", saveNote = "NOTE", previousRates = listOf(PreviousRate("11 May 2026", "£200.00")),
         history = emptyList(),
     )
@@ -459,5 +459,14 @@ class EditUserPayTest {
         assertEquals("200.00", EditUserController.rateField(200.0))
         assertEquals("22.50", EditUserController.rateField(22.5))
         assertEquals("", EditUserController.rateField(null))
+    }
+
+    /** The box opens on the rulebook's pennies (`roundPennies`: 22.13 and 22.14 for these), not on Kotlin's rounding of the stored rate. */
+    @Test fun theRateFieldOpensOnTheRulebooksPennies() = runTest {
+        for ((stored, pennies, text) in listOf(Triple(22.125, 22.13, "22.13"), Triple(22.135, 22.14, "22.14"), Triple(1.005, 1.0, "1.00"))) {
+            val run = start(ready(pay(amount = stored, shown = pennies)))
+            assertEquals(text, run.ui.pay!!.rateText)
+            assertFalse("the stored rate stays as it is", run.ui.canSave)
+        }
     }
 }

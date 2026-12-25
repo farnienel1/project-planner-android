@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -121,6 +122,8 @@ private fun answers(
     "parseMultipliedHoursText" to { _ -> JsonNull },
     "liveDayRateOvertimeText" to { _ -> json("""{"text":"$OT_TEXT"}""") },
     "multipliedHoursText" to { _ -> JsonPrimitive("3h × 2 = 6h") },
+    // The canned lines are whole hours.
+    "formatOverviewHours" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.removeSuffix(".0")) },
     "timesheetDaysForPerson" to { _ -> JsonArray(listOf(JsonPrimitive("2026-11-02"))) },
     "timesheetEntryFingerprintMap" to { _ -> JsonObject(emptyMap()) },
     "timesheetTotalsShown" to { a -> totalsShown(owner(a[0].jsonObject).jsonObject, a[0].jsonObject["managerHasSigned"] == JsonPrimitive(true)) },
@@ -481,9 +484,15 @@ class OwnTimesheetLabourTest {
         assertFalse(ownsSheet(listOf("UID-Sam"), ""))
     }
 
-    @Test fun hoursReadWithoutTrailingZeros() {
-        assertEquals("8h", OwnTimesheetLabour.hoursText(8.0))
-        assertEquals("5.25h", OwnTimesheetLabour.hoursText(5.25))
-        assertEquals("7.5h", OwnTimesheetLabour.hoursText(7.5))
+    /** A line's hours are written by the rulebook (`formatOverviewHours`; its own answers, node): 1.005 is "1h", not "1.01h". */
+    @Test fun aLinesHoursAreWrittenByTheRulebook() = runTest {
+        for ((hours, text) in listOf(5.25 to "5.25", 22.125 to "22.13", 22.135 to "22.14", 1.005 to "1")) {
+            val worked = json(LINES).jsonObject.let { all ->
+                JsonObject(all + ("lines" to JsonArray(all.getValue("lines").jsonArray.map { JsonObject(it.jsonObject + ("paidHours" to JsonPrimitive(hours))) })))
+            }
+            val rules = answers(lines = "$worked") + ("formatOverviewHours" to { a: JsonArray -> JsonPrimitive(if (a[0] == JsonPrimitive(hours)) text else "not the line's hours: $a") })
+            assertEquals("${text}h", (build(LabourCanned(rules)) as SheetLabour.Ready).lines.first().hours)
+            assertNull("no answer is never a guess", build(LabourCanned(rules - "formatOverviewHours")))
+        }
     }
 }

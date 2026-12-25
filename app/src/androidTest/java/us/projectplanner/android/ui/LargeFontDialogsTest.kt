@@ -198,7 +198,7 @@ class LargeFontDialogsTest {
 
     @Test fun overtimeCogSheetsBarTitleDoesntRunIntoCancelOrSave() {
         val item = OvertimeLineItem(text("bookingId" to "b1"), text("id" to "b1"), "request")
-        val target = OvertimeCogTarget(text("id" to "b1"), "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)))
+        val target = OvertimeCogTarget(text("id" to "b1"), "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 2.0 to "2")))
         compose.setContent { LargeFontWindows { OvertimeWorkContent(overtime(cog = target), Actions(calls), onBack = {}) } }
         compose.waitForIdle()
         assertDrawnAtTwice("Change hours or overtime rate")
@@ -228,7 +228,7 @@ class LargeFontDialogsTest {
     /** At twice the font size the ⚙ sheet's rate can still be reached, its menu shows every rate, and a pick is saved. */
     @Test fun overtimeCogSheetsRateMenuCanStillBeReachedAndPicked() {
         val item = OvertimeLineItem(text("bookingId" to "b1"), text("id" to "b1"), "request")
-        val target = OvertimeCogTarget(text("id" to "b1"), "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)))
+        val target = OvertimeCogTarget(text("id" to "b1"), "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 2.0 to "2")))
         compose.setContent { LargeFontWindows { OvertimeWorkContent(overtime(cog = target), Actions(calls), onBack = {}) } }
         compose.waitForIdle()
         compose.onNodeWithTag("overtime.cog.rate").scrollIntoReach().assertIsDisplayed().performClick()

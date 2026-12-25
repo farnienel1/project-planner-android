@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.payrollLineReviews
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.priceWorkJobNumberText
 import us.projectplanner.android.rulebook.reviewedLateExtraLabel
+import us.projectplanner.android.rulebook.roundPennies
 import us.projectplanner.android.rulebook.signedTimesheetActions
 import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
 import us.projectplanner.android.rulebook.text
@@ -650,7 +651,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                     agreedManagerName = row.text("agreedManagerName").orEmpty(),
                     evidenceCount = engine.claimEvidenceCountText(files.size) ?: return null,
                     decidedAmount = money[1],
-                    editAmount = revised ?: own,
+                    editAmount = engine.roundPennies(revised ?: own) ?: return null,
                     editAmountText = money[2],
                     evidence = files,
                     legacyReceipt = receipt,
