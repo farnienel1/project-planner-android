@@ -126,6 +126,7 @@ interface AccountActionWords {
     fun resetNotSent(why: String): String
     fun signUpSent(email: String, row: SignUpEmailRow): String
     fun signUpNotSent(why: String): String
+    val signUpUnconfirmed: String
     fun invited(email: String): String
     fun emailNotSent(why: String): String
     fun superAdminPassedOn(name: String): String
@@ -142,6 +143,7 @@ internal class ResourceAccountActionWords(private val resources: android.content
     override fun signUpSent(email: String, row: SignUpEmailRow) =
         resources.getString(if (row == SignUpEmailRow.SIGN_UP) R.string.manage_users_sign_up_sent else R.string.account_actions_sign_up_admin_sent, email)
     override fun signUpNotSent(why: String) = resources.getString(R.string.account_actions_sign_up_not_sent, why)
+    override val signUpUnconfirmed get() = resources.getString(R.string.account_actions_sign_up_unconfirmed)
     override fun invited(email: String) = resources.getString(R.string.account_actions_invited, email)
     override fun emailNotSent(why: String) = resources.getString(R.string.account_actions_email_not_sent, why)
     override fun superAdminPassedOn(name: String) = resources.getString(R.string.super_admin_passed_on, name)
@@ -246,8 +248,12 @@ class AccountActionsController(
         val resending = signUp ?: return
         val row = ui.value.signUpEmail ?: return
         once {
+            // Asked again meanwhile, from here opened anew or from Manage users: the answer is told there.
+            var passedOn = false
             // Once started it finishes, as the iPhone's; the page left meanwhile, a failure is told over the page the person is on.
-            val problem = withContext(NonCancellable) { signUpProblem(resending.resendSignUpEmail(session, email)).also { why -> tellIfLeft(page, why, null) } }
+            val problem = withContext(NonCancellable) {
+                signUpProblem(resending.resendSignUpEmail(session, email) { passedOn = true }).also { why -> if (!passedOn) tellIfLeft(page, why, null) }
+            }
             Feedback.saved(problem == null)
             it.copy(note = problem ?: words.signUpSent(email, row), unsent = null)
         }
@@ -260,6 +266,7 @@ class AccountActionsController(
         SignUpEmailResult.RulesUnavailable -> words.rules
         is SignUpEmailResult.NoInvitation -> result.message
         is SignUpEmailResult.NotSent -> words.signUpNotSent(result.why)
+        SignUpEmailResult.Unconfirmed -> words.signUpUnconfirmed
     }
 
     override fun openAppAccess() {

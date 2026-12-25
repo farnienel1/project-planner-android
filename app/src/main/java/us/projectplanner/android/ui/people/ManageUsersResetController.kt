@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AuthResult
@@ -33,6 +34,7 @@ interface RowResetWords {
     fun notSent(why: String): String
     fun signUpSent(email: String): String
     fun signUpNotSent(why: String): String
+    val signUpUnconfirmed: String
     val rules: String
     suspend fun offline(): String
 }
@@ -47,10 +49,12 @@ class ManageUsersResetController(
     offered: Flow<Set<String>>,
     private val reset: suspend (userId: String) -> AuthResult,
     signUpOffered: Flow<Set<String>>,
-    private val signUp: suspend (String) -> SignUpEmailResult,
+    private val signUp: suspend (email: String, passedOn: () -> Unit) -> SignUpEmailResult,
     private val online: StateFlow<Boolean>,
     private val words: RowResetWords,
     sharing: SharingStarted = SharingStarted.WhileSubscribed(5_000),
+    /** Once the page has closed: whose sign-up email did not go, and why ([LateInvitations]). */
+    private val late: (person: String, why: String) -> Unit = { _, _ -> },
 ) {
     private val state = MutableStateFlow(RowResetUi())
     val ui: StateFlow<RowResetUi> = combine(offered, signUpOffered, state) { ids, pending, now -> now.copy(offered = ids, signUpOffered = pending) }
@@ -64,14 +68,20 @@ class ManageUsersResetController(
         }
     }
 
-    /** Once started it finishes, also when the page closes meanwhile, as the iPhone's. */
-    fun resendSignUp(id: String, email: String) = once(id, email, { it.signUpOffered }) { address ->
-        when (val result = withContext(NonCancellable) { signUp(address) }) {
-            SignUpEmailResult.Sent -> true to words.signUpSent(address)
-            SignUpEmailResult.Offline -> false to words.offline()
-            SignUpEmailResult.RulesUnavailable -> false to words.rules
-            is SignUpEmailResult.NoInvitation -> false to result.message
-            is SignUpEmailResult.NotSent -> false to words.signUpNotSent(result.why)
+    /** Once started it finishes, as the iPhone's; the page closed meanwhile, a failure is told over the page the person is on. */
+    fun resendSignUp(id: String, email: String, name: String) = once(id, email, { it.signUpOffered }) { address ->
+        // Asked again meanwhile, from Edit user or from here opened anew: the answer is told there.
+        var passedOn = false
+        withContext(NonCancellable) {
+            val answer = when (val result = signUp(address) { passedOn = true }) {
+                SignUpEmailResult.Sent -> true to words.signUpSent(address)
+                SignUpEmailResult.Offline -> false to words.offline()
+                SignUpEmailResult.RulesUnavailable -> false to words.rules
+                is SignUpEmailResult.NoInvitation -> false to result.message
+                is SignUpEmailResult.NotSent -> false to words.signUpNotSent(result.why)
+                SignUpEmailResult.Unconfirmed -> false to words.signUpUnconfirmed
+            }
+            answer.also { (sent, said) -> if (!sent && !passedOn && !scope.isActive) late(name, said) }
         }
     }
 

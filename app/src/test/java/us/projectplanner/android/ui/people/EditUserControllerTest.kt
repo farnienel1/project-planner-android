@@ -105,7 +105,12 @@ class EditUserControllerTest {
         override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = managers
         /** Null: no answer. */
         var question: DeleteUserQuestion? = DeleteUserQuestion("TITLE", "DELETE THEM?", "KEEP", "GO")
-        override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = question
+        /** Held until completed, when set: the rulebook still answering. */
+        var questionHold: CompletableDeferred<Unit>? = null
+        override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? {
+            questionHold?.await()
+            return question
+        }
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = required
         override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? {
             typeKinds += kind
@@ -636,6 +641,25 @@ class EditUserControllerTest {
         run.controller.cancelDelete()
         runCurrent()
         assertFalse(run.ui.confirmDelete)
+        assertTrue(deleting.deleted.isEmpty())
+    }
+
+    /** Cancelled while the rulebook is still answering: its question does not open afterwards, and there is nothing to press Delete on. */
+    @Test
+    fun aQuestionCancelledOnItsWayNeverOpens() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        val hold = CompletableDeferred<Unit>()
+        run.rules.questionHold = hold
+        run.controller.askDelete()
+        runCurrent()
+        assertFalse(run.ui.confirmDelete)
+        run.controller.cancelDelete()
+        hold.complete(Unit)
+        runCurrent()
+        assertFalse(run.ui.confirmDelete)
+        run.controller.confirmDelete()
+        runCurrent()
         assertTrue(deleting.deleted.isEmpty())
     }
 

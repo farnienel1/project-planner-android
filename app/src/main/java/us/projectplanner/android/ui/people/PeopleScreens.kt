@@ -463,7 +463,7 @@ fun ManageUsersScreen(
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson, offlineMessage = offlineMessage,
         rowDelete = deleteActions?.binding(rowDelete, online),
-        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = it::send, onSignUp = it::resendSignUp, onShown = it::saidShown) },
+        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = it::send, onSignUp = { row -> it.resendSignUp(row.id, row.email, row.name) }, onShown = it::saidShown) },
         find = viewModel.find,
     )
     deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
@@ -488,7 +488,7 @@ internal data class RowResetBinding(
     val ui: RowResetUi,
     val online: Boolean,
     val onSend: (String, String) -> Unit,
-    val onSignUp: (String, String) -> Unit,
+    val onSignUp: (PersonRowUi) -> Unit,
     val onShown: () -> Unit,
 )
 
@@ -510,19 +510,19 @@ private fun RowResetDialog(binding: RowResetBinding) {
 /** iOS `keyActionButton`: a purple key, for somebody who has set a password. */
 @Composable
 private fun ResetKey(row: PersonRowUi, binding: RowResetBinding, tag: String) =
-    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset", binding.onSend)
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset") { binding.onSend(row.id, row.email) }
 
 /** iOS `signUpActionButton`: a blue envelope, for a manager or an operative who has not. */
 @Composable
 private fun SignUpEnvelope(row: PersonRowUi, binding: RowResetBinding, tag: String) =
-    RowEmailButton(row, binding, stringResource(R.string.manage_users_sign_up_label), Icons.Rounded.MarkEmailUnread, PPInk.Blue, PPInk.Blue, PPInk.BlueTint, "$tag.row.${row.id}.resendSignUp", binding.onSignUp)
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_sign_up_label), Icons.Rounded.MarkEmailUnread, PPInk.Blue, PPInk.Blue, PPInk.BlueTint, "$tag.row.${row.id}.resendSignUp") { binding.onSignUp(row) }
 
 /** Both of them: a 30-point chip, a wheel while its email is on its way; off offline or while one is sent. */
 @Composable
-private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: String, icon: ImageVector, wheel: Color, ink: Color, tint: Color, tag: String, onSend: (String, String) -> Unit) {
+private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: String, icon: ImageVector, wheel: Color, ink: Color, tint: Color, tag: String, onSend: () -> Unit) {
     val enabled = binding.online && binding.ui.sending == null
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).clickable(enabled = enabled, role = Role.Button) { onSend(row.id, row.email) }
+        Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onSend)
             .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
