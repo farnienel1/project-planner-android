@@ -200,6 +200,7 @@ class FeedbackDecisionTest {
         assertEquals(offline, FeedbackOutcomes.siteAudit(SiteAuditSubmit.Kept))
         assertEquals(refused, FeedbackOutcomes.siteAudit(SiteAuditSubmit.NotKept))
         assertEquals(savedHaptic, FeedbackOutcomes.siteAudit(SiteAuditSubmit.Saved))
+        assertEquals(savedHaptic, FeedbackOutcomes.siteAudit(SiteAuditSubmit.SavedExcept("lost")))
         assertEquals(refused, FeedbackOutcomes.siteAudit(SiteAuditSubmit.NotSaved(null)))
         assertEquals(savedHaptic, FeedbackOutcomes.fileReport(FileReportOutcome.Sent))
         assertEquals(offline, FeedbackOutcomes.fileReport(FileReportOutcome.PendingSync))

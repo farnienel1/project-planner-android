@@ -44,6 +44,7 @@ import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.ComplianceShareLink
+import us.projectplanner.android.rulebook.ComplianceShareLinkLine
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -171,7 +172,7 @@ class ComplianceControllerTest {
             if (a[1] == JsonPrimitive(200)) obj("kind" to "ok", "message" to null, "link" to body?.get("link"), "links" to body?.get("links"))
             else obj("kind" to "tryAgain", "message" to "That did not work. Try again.", "link" to null, "links" to null)
         },
-        "complianceShareLinkStatusText" to { _ -> JsonNull },
+        "orgComplianceShareLinkRowText" to { _ -> obj("text" to "1 document · Opened 1 time", "title" to "1 document", "detail" to "Opened 1 time", "warning" to null) },
     )
 
     /** What the website is asked for ("create", "list", "revoke"), the links it has, and whether it answers. */
@@ -587,7 +588,7 @@ class ComplianceControllerTest {
         val made = r.controller.ui.value
         assertEquals("a second tap makes no second link", listOf("create", "list"), website)
         assertEquals(ComplianceShareLink("link-1", address), made.createdLink)
-        assertEquals(listOf(ComplianceShareLinkRow("link-1", 1, null)), made.links)
+        assertEquals(listOf(ComplianceShareLinkRow("link-1", ComplianceShareLinkLine("1 document", "Opened 1 time", null))), made.links)
         assertFalse(made.sharing)
         assertEquals("the ticks stay, as on iOS", setOf("insurance:e1"), made.selected)
         r.controller.turnOffLink(made.links.single())

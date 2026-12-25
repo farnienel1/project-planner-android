@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.ComplianceShareCard
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageOrganizationCompliance
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
@@ -27,6 +28,7 @@ import us.projectplanner.android.rulebook.orgComplianceCoverTexts
 import us.projectplanner.android.rulebook.orgComplianceDocumentPath
 import us.projectplanner.android.rulebook.orgComplianceExpiryStatuses
 import us.projectplanner.android.rulebook.orgComplianceHubSubtitle
+import us.projectplanner.android.rulebook.orgComplianceShareCreatedCard
 import us.projectplanner.android.rulebook.orgComplianceShareLinkDays
 import us.projectplanner.android.rulebook.orgComplianceSortedEntries
 import us.projectplanner.android.rulebook.orgComplianceTexts
@@ -114,6 +116,8 @@ data class CompliancePage(
     val documents: JsonObject = JsonObject(emptyMap()),
     /** `ORG_COMPLIANCE_SHARE_LINK_DAYS`: how long a share link works. */
     val shareLinkDays: Int = 0,
+    /** `ORG_COMPLIANCE_SHARE_CREATED_CARD`: the words of the card of a link just made. */
+    val shareCard: ComplianceShareCard = ComplianceShareCard("", "", ""),
 )
 
 /**
@@ -218,6 +222,7 @@ class ComplianceData(
         val counts = engine.orgComplianceCounts(documents, today) ?: return no
         val hubSubtitle = engine.orgComplianceHubSubtitle(counts.raw) ?: return no
         val shareLinkDays = engine.orgComplianceShareLinkDays() ?: return no
+        val shareCard = engine.orgComplianceShareCreatedCard() ?: return no
         val views = sections.map { section ->
             val key = section.text("key") ?: return no
             val stored = (documents[key] as? JsonArray)?.map { it as? JsonObject ?: return no } ?: emptyList()
@@ -267,7 +272,7 @@ class ComplianceData(
             shell.copy(
                 counts = ComplianceCounts(counts.total, counts.expiringSoon, counts.expired, counts.attention),
                 hubSubtitle = hubSubtitle, sections = views, todayKey = today,
-                documents = documents, shareLinkDays = shareLinkDays,
+                documents = documents, shareLinkDays = shareLinkDays, shareCard = shareCard,
             ),
             offline = offline,
         )

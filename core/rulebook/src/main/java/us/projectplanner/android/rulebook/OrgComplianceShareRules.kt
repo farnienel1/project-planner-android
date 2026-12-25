@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
 // Share links of the organisation's insurance & accreditations (RULEBOOK §31, P110): which documents may go in, what the
-// website's server is asked, what its answer means and why a link stopped (web `lib/canonical/orgCompliance.ts` and
+// website's server is asked, what its answer means and the words of a link (web `lib/canonical/orgCompliance.ts` and
 // `orgComplianceShareLinks.ts`). iOS: `Rulebook+OrgCompliance.swift` (`orgComplianceShareSelection`) and
 // `OrgComplianceShareClient.swift`, whose requests and answers are still its own code. Kotlin only passes inputs and
 // returns answers; a null return means the engine had no answer: "Couldn't load the rules — try again".
@@ -98,15 +98,27 @@ suspend fun RulebookEngine.orgComplianceShareOutcome(route: ComplianceShareRoute
     )
 }
 
-/** `complianceShareLinkStatusText(link)` for each of [links], in their order: why it stopped, or null for one that works. */
-suspend fun RulebookEngine.complianceShareLinkStatusTexts(links: List<JsonObject>): List<String?>? =
-    batchInTrips(links.map { RuleCall("complianceShareLinkStatusText", args(it)) }).map { answer ->
-        when (val text = answer.valueOrNull()) {
-            null -> return null
-            is JsonNull -> null
-            else -> text.textOrNull() ?: return null
-        }
+/** A listed link's line: "3 documents", "Expires 18 Dec 2026, 14:05 · Opened 2 times", and why it stopped (null while it works). */
+data class ComplianceShareLinkLine(val title: String, val detail: String, val warning: String?)
+
+/**
+ * `orgComplianceShareLinkRowText(link, timeZone)` for each of [links], in their order, in the organisation's [timeZone]: its
+ * three parts, for a row of more than one line. iOS: `linkDetail` in `InsuranceAccreditationsView.swift` (Swift).
+ */
+suspend fun RulebookEngine.orgComplianceShareLinkRowTexts(links: List<JsonObject>, timeZone: String): List<ComplianceShareLinkLine>? =
+    batchInTrips(links.map { RuleCall("orgComplianceShareLinkRowText", args(it, JsonPrimitive(timeZone))) }).map { answer ->
+        val row = answer.valueOrNull() as? JsonObject ?: return null
+        ComplianceShareLinkLine(row["title"].textOrNull() ?: return null, row["detail"].textOrNull() ?: return null, row["warning"].textOrNull())
     }
+
+/** The words of the card shown after a link is made. */
+data class ComplianceShareCard(val heading: String, val copy: String, val share: String)
+
+/** `ORG_COMPLIANCE_SHARE_CREATED_CARD`. iOS: written out in `InsuranceAccreditationsView.swift`. */
+suspend fun RulebookEngine.orgComplianceShareCreatedCard(): ComplianceShareCard? {
+    val card = constant("ORG_COMPLIANCE_SHARE_CREATED_CARD").valueOrNull() as? JsonObject ?: return null
+    return ComplianceShareCard(card["heading"].textOrNull() ?: return null, card["copy"].textOrNull() ?: return null, card["share"].textOrNull() ?: return null)
+}
 
 /** `ORG_COMPLIANCE_SHARE_LINK_DAYS`: how long a link works. */
 suspend fun RulebookEngine.orgComplianceShareLinkDays(): Int? =

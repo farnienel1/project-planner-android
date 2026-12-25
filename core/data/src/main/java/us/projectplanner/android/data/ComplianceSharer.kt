@@ -6,16 +6,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.ComplianceShareLink
+import us.projectplanner.android.rulebook.ComplianceShareLinkLine
 import us.projectplanner.android.rulebook.ComplianceShareOutcome
 import us.projectplanner.android.rulebook.ComplianceShareRequest
 import us.projectplanner.android.rulebook.ComplianceShareRoute
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.complianceShareLinkStatusTexts
+import us.projectplanner.android.rulebook.orgComplianceShareLinkRowTexts
 import us.projectplanner.android.rulebook.orgComplianceShareOutcome
 import us.projectplanner.android.rulebook.orgComplianceShareRequest
 import us.projectplanner.android.rulebook.orgComplianceShareSelection
@@ -25,10 +25,8 @@ import us.projectplanner.android.rulebook.text
 data class ComplianceShareLinkRow(
     /** The server's own id of the link, for turning it off. */
     val id: String,
-    /** How many documents it shares. */
-    val documentCount: Int,
-    /** `complianceShareLinkStatusText`: why it stopped; null while it works. */
-    val stopped: String?,
+    /** What its row says (`orgComplianceShareLinkRowText`), in the organisation's time zone. */
+    val line: ComplianceShareLinkLine,
 )
 
 /** What came of asking for something about share links. */
@@ -82,8 +80,8 @@ class ComplianceSharer(
     /** The links that are on, as the server orders them (the rulebook: "the lists show the active ones"; the state is the server's). */
     suspend fun list(session: Session): ComplianceShareResult<List<ComplianceShareLinkRow>> = ask(session, ComplianceShareRoute.LIST) { outcome ->
         val active = outcome.links.orEmpty().filter { it.text("state") == "active" }
-        val stopped = engine.complianceShareLinkStatusTexts(active) ?: return@ask null
-        active.mapIndexed { i, link -> ComplianceShareLinkRow(link.text("id").orEmpty(), (link["documents"] as? JsonArray)?.size ?: 0, stopped[i]) }
+        val lines = engine.orgComplianceShareLinkRowTexts(active, session.timeZone) ?: return@ask null
+        active.zip(lines) { link, line -> ComplianceShareLinkRow(link.text("id").orEmpty(), line) }
     }
 
     /** Turns the link with this [id] off. */

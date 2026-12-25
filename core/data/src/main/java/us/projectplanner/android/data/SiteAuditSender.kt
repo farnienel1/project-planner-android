@@ -75,6 +75,9 @@ sealed interface SiteAuditSubmit {
     /** A changed audit is on the server ([SiteAuditSending.change]). */
     data object Saved : SiteAuditSubmit
 
+    /** As [Saved], but not what this person changed on an item somebody else took off meanwhile: [message] says so, in the rulebook's words. */
+    data class SavedExcept(val message: String) : SiteAuditSubmit
+
     /** A changed audit did not reach the server: [message] in its words, if any. What was changed is still in the form. */
     data class NotSaved(val message: String?) : SiteAuditSubmit
 }
@@ -202,7 +205,8 @@ interface SiteAuditSending {
  * for later: what `offlineAvailability` answers for an action its table does not name, "onlineOnly". `siteAuditEditError`
  * checks it, new photos go up under names of their own, and one transaction writes [siteAuditChange] over the audit read
  * again from the server, if `canEditSiteAudit` still says so. An audit deleted meanwhile is never made again. The photos
- * of a change that was not saved are deleted as above.
+ * of a change that was not saved are deleted as above; one lost with an item a colleague took off is told
+ * (`siteAuditDroppedItemsText`).
  */
 class SiteAuditSender(
     private val engine: RulebookEngine,
@@ -571,7 +575,7 @@ class SiteAuditSender(
                 }
             }
         }
-        if (result == SiteAuditSubmit.Saved) store.remove(SiteAuditDraftOwner(session), draft.id)
+        if (result == SiteAuditSubmit.Saved || result is SiteAuditSubmit.SavedExcept) store.remove(SiteAuditDraftOwner(session), draft.id)
         return result
     }
 
@@ -582,10 +586,10 @@ class SiteAuditSender(
             // Deleted meanwhile: never made again.
             val stored = read(path) ?: return@transaction SiteAuditSubmit.Refused(engine.textConstant(MISSING_MESSAGE) ?: noAnswer())
             if (!(engine.mayChangeSiteAudits(session, listOf(stored))?.single() ?: noAnswer())) return@transaction SiteAuditSubmit.NotAllowed
-            val write = engine.siteAuditChange(session, stored, opened, next) ?: noAnswer()
-            val (set, tokens) = StoredRows.tokenized(write.set) { seconds, nanos -> timestamp(seconds, nanos) }
-            update(path, RulebookWrite(set as JsonObject, write.remove), withMetadata = true, tokens = tokens)
-            SiteAuditSubmit.Saved
+            val change = engine.siteAuditChange(session, stored, opened, next) ?: noAnswer()
+            val (set, tokens) = StoredRows.tokenized(change.write.set) { seconds, nanos -> timestamp(seconds, nanos) }
+            update(path, RulebookWrite(set as JsonObject, change.write.remove), withMetadata = true, tokens = tokens)
+            change.dropped?.let { SiteAuditSubmit.SavedExcept(it) } ?: SiteAuditSubmit.Saved
         }
         return when (result) {
             is TransactionResult.Committed -> result.value

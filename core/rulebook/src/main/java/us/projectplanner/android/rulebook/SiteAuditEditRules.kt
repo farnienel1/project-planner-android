@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
-// Who hides and who changes a job's saved site audit, and what a change writes (RULEBOOK §29, P701 and P702; web
+// Who hides and who changes a job's saved site audit, and what a change writes (RULEBOOK §29, P701, P702 and P836; web
 // `lib/canonical/siteAuditEdit.ts`). On the iPhone this is still Swift (`UserStore.canManageSiteAuditOperativeVisibility`,
 // `canEditSiteAudit` in `SiteAuditView.swift`), so each names that. Kotlin only passes inputs and returns answers.
 
@@ -78,24 +78,58 @@ suspend fun RulebookEngine.siteAuditEditError(opened: SiteAuditEdit, next: SiteA
         else -> answer.asText()?.let { Answered(it) }
     }
 
-/** `siteAuditEditFields`' answer: the changed [fields], and the day to write as `date` when that was changed. */
-data class SiteAuditEditFields(val fields: JsonObject, val dateKey: String?)
-
 /**
- * `siteAuditEditFields({ auditId, stored, opened, next, user })`: only what this person changed since they opened it, over
- * the audit as it is [stored] now, for [siteAuditWriteFields]. No iOS wrapper yet.
+ * One item with its photo, as the form holds it: `SiteAuditEditPhotoItem`. [imageUrl]: the photo's address, once it is
+ * uploaded. [imageCapturedAt] and [createdAt] are given for a photo taken in this form only: the rule reads a photo it
+ * is told nothing new about as the stored one.
  */
-suspend fun RulebookEngine.siteAuditEditFields(auditId: String, stored: JsonObject, opened: SiteAuditEdit, next: SiteAuditEdit, user: JsonObject): SiteAuditEditFields? {
-    val input = JsonObject(mapOf("auditId" to JsonPrimitive(auditId), "stored" to stored, "opened" to opened.json(), "next" to next.json(), "user" to user))
-    val answer = call("siteAuditEditFields", args(input)).valueOrNull() as? JsonObject ?: return null
-    val day = answer["dateKey"] ?: return null
-    return SiteAuditEditFields(answer["fields"] as? JsonObject ?: return null, if (day == JsonNull) null else day.asText() ?: return null)
+data class SiteAuditEditPhotoItem(val words: SiteAuditEditItem, val imageUrl: String?, val imageCapturedAt: JsonElement? = null, val createdAt: JsonElement? = null) {
+    internal fun json() = JsonObject(
+        words.json() + mapOf("imageURL" to JsonPrimitive(imageUrl), "imageCapturedAt" to (imageCapturedAt ?: JsonNull), "createdAt" to (createdAt ?: JsonNull)),
+    )
 }
 
-/** `mergeStoredRows(stored, next)`: each next row laid over its stored one, in [next]'s order. iOS: `CanonicalBusinessEngine.mergeStoredRows` (`siteAuditPayload`). */
-suspend fun RulebookEngine.mergeStoredRows(stored: JsonArray, next: JsonArray): JsonArray? =
-    call("mergeStoredRows", args(stored, next)).valueOrNull() as? JsonArray
+/**
+ * `siteAuditEditFields`' answer: the changed [fields], the day to write as `date` when that was changed, and the items this
+ * person changed that somebody else took off meanwhile, for [siteAuditDroppedItemsText].
+ */
+data class SiteAuditEditFields(val fields: JsonObject, val dateKey: String?, val droppedItemIds: List<String> = emptyList())
 
-/** `derivedRowId(auditId, 'items', index, [title, location])`: the id every reader gives a photo stored without one, at [index]. iOS: inside `parseSiteAuditDocument`. */
-suspend fun RulebookEngine.siteAuditDerivedItemId(auditId: String, index: Int, title: String, location: String): String? =
-    call("derivedRowId", args(JsonPrimitive(auditId), JsonPrimitive("items"), JsonPrimitive(index), args(JsonPrimitive(title), JsonPrimitive(location)))).valueOrNull().asText()
+/**
+ * `siteAuditEditFields({ auditId, stored, opened, next, user, itemsOpened, itemsNow })`: only what this person changed since
+ * they opened it, over the audit as it is [stored] now, for [siteAuditWriteFields]. With [itemsOpened] and [itemsNow] (every
+ * item as the form opened, and as it stands now; P836) `items` is the whole list to store. iOS: `submitAudit` (Swift).
+ */
+suspend fun RulebookEngine.siteAuditEditFields(
+    auditId: String,
+    stored: JsonObject,
+    opened: SiteAuditEdit,
+    next: SiteAuditEdit,
+    user: JsonObject,
+    itemsOpened: List<SiteAuditEditPhotoItem>? = null,
+    itemsNow: List<SiteAuditEditPhotoItem>? = null,
+): SiteAuditEditFields? {
+    val input = buildMap<String, JsonElement> {
+        put("auditId", JsonPrimitive(auditId))
+        put("stored", stored)
+        put("opened", opened.json())
+        put("next", next.json())
+        put("user", user)
+        itemsOpened?.let { items -> put("itemsOpened", JsonArray(items.map { it.json() })) }
+        itemsNow?.let { items -> put("itemsNow", JsonArray(items.map { it.json() })) }
+    }
+    val answer = call("siteAuditEditFields", args(JsonObject(input))).valueOrNull() as? JsonObject ?: return null
+    val day = answer["dateKey"] ?: return null
+    return SiteAuditEditFields(
+        fields = answer["fields"] as? JsonObject ?: return null,
+        dateKey = if (day == JsonNull) null else day.asText() ?: return null,
+        droppedItemIds = (answer["droppedItemIds"] as? JsonArray)?.map { it.asText() ?: return null }.orEmpty(),
+    )
+}
+
+/** `siteAuditDroppedItemsText(droppedItemIds)`: what the page says after the save; `.value` null when no change was lost. No iOS wrapper yet. */
+suspend fun RulebookEngine.siteAuditDroppedItemsText(droppedItemIds: List<String>): Answered<String>? =
+    when (val answer = call("siteAuditDroppedItemsText", args(JsonArray(droppedItemIds.map { JsonPrimitive(it) }))).valueOrNull()) {
+        JsonNull -> Answered(null)
+        else -> answer.asText()?.let { Answered(it) }
+    }
