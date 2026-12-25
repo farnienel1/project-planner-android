@@ -41,6 +41,26 @@ import us.projectplanner.android.ui.profile.ProfilePhotoChange
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
+/**
+ * What Edit user kept when Android closed the app (known issue #810). The page gives it back as soon as it is drawn, which can be
+ * before the person is opened: it then waits for the [controller] to be made.
+ */
+internal class EditUserKept(private val controller: () -> EditUserController?) {
+    private var waiting: String? = null
+
+    fun filled(): String? = controller().let { if (it == null) waiting else it.filled() }
+
+    fun reopen(filled: String) {
+        val open = controller()
+        if (open == null) waiting = filled else open.reopen(filled)
+    }
+
+    fun made(controller: EditUserController) {
+        waiting?.let(controller::reopen)
+        waiting = null
+    }
+}
+
 /** Edit user for one person, live. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -80,6 +100,13 @@ class EditUserViewModel @Inject constructor(
 
     val actions: EditUserController? get() = controller.value
 
+    private val kept = EditUserKept { controller.value }
+
+    /** [EditUserController.filled], for `KeepFilledForm`. */
+    fun filled(): String? = kept.filled()
+
+    fun reopen(filled: String) = kept.reopen(filled)
+
     private val accountController = MutableStateFlow<AccountActionsController?>(null)
 
     /** Password reset, app access and the leave report ([AccountActionsController]). */
@@ -110,6 +137,7 @@ class EditUserViewModel @Inject constructor(
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
         controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks)
+            .also(kept::made)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,

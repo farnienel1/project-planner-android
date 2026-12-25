@@ -440,5 +440,21 @@ class PersonalAuditFormControllerTest {
         advanceUntilIdle()
         assertEquals("High St", third.form.ui.value!!.draft.jobName)
         assertTrue(third.form.ui.value!!.draft.photos.isEmpty())
+        assertEquals("and the form says so", 1, third.form.ui.value!!.photosGone)
+
+        // Closed again: it still says so, until a photo is added again.
+        val fourth = rig()
+        fourth.form.open(third.form.filled())
+        advanceUntilIdle()
+        assertEquals(1, fourth.form.ui.value!!.photosGone)
+        // The photo whose camera Android closed the app behind arrives: it is not the one that is gone.
+        fourth.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertEquals(1, fourth.form.ui.value!!.draft.photos.size)
+        assertEquals("the photo that is gone is still missing", 1, fourth.form.ui.value!!.photosGone)
+        fourth.form.pickerOpened()
+        fourth.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertEquals(0, fourth.form.ui.value!!.photosGone)
     }
 }

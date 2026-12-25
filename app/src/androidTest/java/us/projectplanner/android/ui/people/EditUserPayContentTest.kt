@@ -162,6 +162,18 @@ class EditUserPayContentTest {
         assertEquals(listOf("close"), calls)
     }
 
+    /** Known issue #810: entered when Android closed the app, never kept. */
+    @Test fun whatWasNotKeptIsNamedOnEveryPhone() {
+        rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.NotKept(vat = true, utr = true, employmentType = true, rate = true), actions, "editUser") }) { condition ->
+            rule.onNodeWithTag("editUser.notKept").assertTextContains("was not kept: VAT number, UTR number, Employment type, Day rate. Any other changes are still here.", substring = true)
+            rule.textOf("editUser.notKept").assertTextNotCut()
+            if (condition.dark) rule.textOf("editUser.notKept").assertStandsOutInDark()
+            calls.clear()
+            rule.onNodeWithTag("editUser.notKept.ok").performClick()
+            assertEquals(listOf("close"), calls)
+        }
+    }
+
     // MARK: Phone conditions
 
     @Test fun theRowsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {

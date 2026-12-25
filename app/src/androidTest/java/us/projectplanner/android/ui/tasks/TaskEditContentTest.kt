@@ -37,6 +37,7 @@ import us.projectplanner.android.rulebook.TaskCompleteStep
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.pressBackInDialog
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -220,6 +221,27 @@ class TaskEditContentTest {
             rule.assertTextsNotCut("task.alert.message")
             rule.onNodeWithTag("task.alert.ok").assertIsDisplayed()
         }
+    }
+
+    /** Known issue #810: files picked before Android closed the app and gone from the phone since. */
+    @Test fun aFormWithoutItsPickedFilesSaysSoOnEveryPhone() {
+        rule.showUnderEachCondition(content = { TaskAlertDialog(TaskAlert.FilesGone(2), {}, {}) }) { _ ->
+            rule.onNodeWithTag("task.alert.message").assertIsDisplayed()
+                .assertTextEquals("2 photos or files you picked are no longer on this phone, so they are not on this form. Add them again.")
+            rule.assertTextsNotCut("task.alert.message")
+            rule.onNodeWithTag("task.alert.ok").assertIsDisplayed()
+        }
+    }
+
+    /** The form Android closed the app over waits behind this message: Back does not give it up. */
+    @Test fun backDoesNotGiveUpAFormWaitingForTheRules() {
+        val done = mutableListOf<String>()
+        rule.setContent { TaskAlertDialog(TaskAlert.RulesUnavailable(retry = {}), { done += "ok" }, { done += "again" }) }
+        rule.pressBackInDialog()
+        rule.onNodeWithTag("task.alert.rulesUnavailable").assertIsDisplayed()
+        assertEquals(emptyList<String>(), done)
+        rule.onNodeWithTag("task.alert.retry").performClick()
+        assertEquals(listOf("again"), done)
     }
 
     @Test fun theCompletePageNamesTheTaskAndItsJob() {

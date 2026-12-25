@@ -12,8 +12,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.R
 import us.projectplanner.android.data.OwnEntryRef
@@ -53,7 +56,10 @@ class OwnEntryForm(val documentId: String, val entry: OwnEntryRef, val isNew: Bo
     fun filled(): String? = form.filled()?.let { Filled(entry.kind, entry.id, entry.late, isNew, it).asFilled() }
 
     /** What [filled] kept. */
-    class Before(val entry: OwnEntryRef, val isNew: Boolean, val form: String)
+    class Before(val entry: OwnEntryRef, val isNew: Boolean, val form: String) {
+        /** The picked files it kept ([ClaimFormController.picksIn]). */
+        val picks: List<File> get() = ClaimFormController.picksIn(form)
+    }
 
     companion object {
         fun before(filled: String): Before? = readFilled<Filled>(filled)?.let { Before(OwnEntryRef(it.kind, it.id, it.late), it.isNew, it.form) }
@@ -84,14 +90,27 @@ data class OwnEntryFormLook(val title: String, val saveChanges: String) {
 internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, entries: OwnSheetEntries?) {
     val open by vm.entryForm.collectAsStateWithLifecycle()
     val entry = open?.takeIf { it.documentId == documentId }
+    val opening by vm.ownEntries.collectAsStateWithLifecycle()
+    val waiting = opening.forSheet(documentId).waiting
     // Android closed the app with the form open (behind the camera, say): it opens again as it was.
-    val filled = rememberFilledForm(documentId) { entry?.filled() }
+    val filled = rememberFilledForm(documentId) { entry?.filled() ?: waiting }
     LaunchedEffect(entries != null) { if (entries != null) filled.take()?.let { vm.reopenEntry(entries, it) } }
+    if (waiting != null && entries != null && !opening.busy) EntryFormWaiting(onRetry = { vm.reopenEntry(entries, waiting) }, onDismiss = vm::dropWaitingEntry)
     if (entry == null) return
     val online by vm.online.collectAsStateWithLifecycle()
     LaunchedEffect(online, entry) { entry.form.refreshGate() }
     ClaimFormRoute(vm, entry.form, entry.kind, entry.words, onClose = vm::closeEntryForm, timesheet = entry.look)
 }
+
+/** The form brought back has no words yet (no rulebook answer): what was typed waits for Try again, as a task's does (known issue #810). */
+@Composable
+internal fun EntryFormWaiting(onRetry: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    // Only Cancel gives up what was typed, never a tap beside it or Back.
+    onDismissRequest = {},
+    text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("pay.entry.reopen.rulesUnavailable")) },
+    confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("pay.entry.reopen.retry")) { Text(stringResource(R.string.try_again)) } },
+    dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.cancel")) { Text(stringResource(R.string.pay_claims_cancel)) } },
+)
 
 /**
  * The fields of a timesheet's price work or expense, in the iPhone's order: what it is, who agreed it, when. The words

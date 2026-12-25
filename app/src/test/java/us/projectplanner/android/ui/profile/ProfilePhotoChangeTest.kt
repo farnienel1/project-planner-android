@@ -246,6 +246,8 @@ class ProfilePhotoChangeTest {
         taken.delete()
         val gone = change()
         gone.reopen(kept)
-        assertNull(gone.ui.value.cropping)
+        assertEquals("gone from the phone: said, with no square", ProfilePhotoUi(alert = PhotoAlert.Gone), gone.ui.value)
+        busy.reopen(kept)
+        assertEquals("nothing said over another photo", ProfilePhotoUi(cropping = other), busy.ui.value)
     }
 }

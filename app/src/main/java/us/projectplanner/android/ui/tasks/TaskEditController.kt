@@ -170,6 +170,9 @@ sealed interface TaskAlert {
 
     /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
     data class RulesUnavailable(val retry: () -> Unit) : TaskAlert
+
+    /** The form came back after Android closed the app without [count] of the files picked before: they are gone from the phone (#810). */
+    data class FilesGone(val count: Int) : TaskAlert
 }
 
 /** iOS `confirmationDialog`: "Delete {title}?" with `TASK_COPY.delete` words. */

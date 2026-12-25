@@ -246,7 +246,11 @@ class QualificationsEditorViewModel @Inject constructor(
     /** [filled] back after Android closed the app; a certificate whose copy has gone from the phone is said to be missing. */
     fun reopen(filled: String) {
         val before = readFilled<FilledQualifications>(filled) ?: return
-        val gone = if (before.someGone) context.getString(R.string.qualifications_edit_unreadable) else null
+        val gone = when (before.gone) {
+            FilledQualifications.Gone.Photo -> context.getString(R.string.qualifications_edit_unreadable)
+            FilledQualifications.Gone.File -> context.getString(R.string.qualifications_edit_file_unreadable)
+            null -> null
+        }
         working.update { if (it.saving || it.draft.hasChanges) it else it.copy(draft = before.back(), problem = gone) }
     }
 

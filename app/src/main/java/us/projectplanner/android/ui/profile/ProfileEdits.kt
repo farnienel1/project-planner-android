@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.profile
 
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.LinkedRowCopyResult
 import us.projectplanner.android.data.MyProfile
 
@@ -49,6 +50,9 @@ sealed interface ProfileNote {
 
     data object RulesUnavailable : ProfileNote
 
+    /** Typed when Android closed the app and not kept with the page, as it is private ([FilledProfile]). */
+    data class NotKept(val vat: Boolean, val utr: Boolean) : ProfileNote
+
     /** Not saved; [message] is Firestore's or the rulebook's. */
     data class Failed(val message: String) : ProfileNote
 
@@ -65,6 +69,15 @@ sealed interface ProfileNote {
      */
     data class Refused(val code: String) : ProfileNote
 }
+
+/**
+ * What My Profile keeps for when Android closes the app behind the photo's camera (known issue #810). Never the VAT and UTR
+ * numbers, which would be written to the phone: only that one was typed, so the page can say it has to be typed again.
+ */
+@Serializable
+data class FilledProfile(
+    val mobile: String? = null, val vatTyped: Boolean = false, val utrTyped: Boolean = false, val vatRemoved: Boolean = false, val utrRemoved: Boolean = false,
+)
 
 /** My Profile's editors: the drafts, what was queued, and the notes. */
 data class ProfileEdit(
@@ -107,6 +120,32 @@ data class ProfileEdit(
      * offline (a real pending write), a save in flight and [maxLength] stay.
      */
     fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null)
+
+    /** The line under the billing details once [vat] or [utr] is entered again: [ProfileNote.NotKept] goes on naming the other one. */
+    fun billingNoteAfter(vat: Boolean = false, utr: Boolean = false): ProfileNote? =
+        (billingNote as? ProfileNote.NotKept)?.let { it.copy(vat = it.vat && !vat, utr = it.utr && !utr) }?.takeIf { it.vat || it.utr }
+
+    /** The line that stays while a Save runs and after it: [ProfileNote.NotKept], when the Save has nothing of the billing details. */
+    fun billingNoteKept(p: MyProfile): ProfileNote? = billingNote.takeIf { it is ProfileNote.NotKept && !billingDirty(p) }
+
+    /** [FilledProfile] of what is typed and not saved; null: nothing is. */
+    fun filled(): FilledProfile? {
+        val lost = billingNote as? ProfileNote.NotKept
+        return FilledProfile(
+            mobile, vatTyped = vat.typed.isNotBlank() || lost?.vat == true, utrTyped = utr.typed.isNotBlank() || lost?.utr == true,
+            vatRemoved = vat.removed, utrRemoved = utr.removed,
+        ).takeIf { it != FilledProfile() }
+    }
+
+    /** With [before] back; what was typed since stays. */
+    fun back(before: FilledProfile): ProfileEdit {
+        val withMobile = copy(mobile = mobile ?: before.mobile)
+        if (vat != SensitiveDraft() || utr != SensitiveDraft() || billingNote != null) return withMobile
+        return withMobile.copy(
+            vat = SensitiveDraft(removed = before.vatRemoved), utr = SensitiveDraft(removed = before.utrRemoved),
+            billingNote = ProfileNote.NotKept(before.vatTyped, before.utrTyped).takeIf { it.vat || it.utr },
+        )
+    }
 
     /** Typing in a billing field, cut at [maxLength] as iOS cuts it; typing something undoes a Remove. */
     fun typed(current: SensitiveDraft, text: String): SensitiveDraft {

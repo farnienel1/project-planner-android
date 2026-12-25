@@ -43,4 +43,18 @@ class FilledQualificationsTest {
         assertEquals(setOf("Q3"), again(draft).pending.keys)
         assertEquals(draft.changes, again(draft).changes)
     }
+
+    /** What the page says about a copy gone from the phone: a PDF is not "This photo". */
+    @Test fun aMissingPdfIsAFileAndAMissingPhotoAPhoto() {
+        val pdf = card("cscs.pdf")
+        val photo = UploadSource(File.createTempFile("certificate", ".jpg").apply { writeText("jpg"); deleteOnExit() }, "ipaf.jpg", "image/jpeg", photo = false)
+        fun gone(draft: QualificationsDraft) = readFilled<FilledQualifications>(FilledQualifications.of(draft).asFilled())!!.gone
+        val both = QualificationsDraft().attach("Q1", pdf).attach("Q2", photo)
+        assertEquals(null, gone(both))
+        photo.file.delete()
+        assertEquals(FilledQualifications.Gone.Photo, gone(both))
+        pdf.file.delete()
+        assertEquals("one of them a PDF", FilledQualifications.Gone.File, gone(both))
+        assertEquals(FilledQualifications.Gone.File, gone(QualificationsDraft().attach("Q1", pdf)))
+    }
 }

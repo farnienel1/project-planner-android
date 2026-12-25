@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -63,6 +64,8 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.person
 import us.projectplanner.android.ui.feedback.personDelete
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.profile.SensitiveDraft
 import java.time.Instant
 import java.util.Locale
@@ -119,6 +122,9 @@ sealed interface PayQuestion {
 
     /** Nothing left to save: the same pay was stored by somebody else while the question was open. */
     data object AlreadySaved : PayQuestion
+
+    /** Entered when Android closed the app and not kept with the page, as they are private ([EditUserController.filled]): to be entered again. */
+    data class NotKept(val vat: Boolean, val utr: Boolean, val employmentType: Boolean, val rate: Boolean) : PayQuestion
 }
 
 /** The organisation's today and the day after (`YYYY-MM-DD`), the two days a pay change is offered from. */
@@ -579,6 +585,50 @@ class EditUserController(
     }
 
     private fun sameName(a: NameEdit, b: NameEdit) = a.firstName.trim() == b.firstName.trim() && a.surname.trim() == b.surname.trim()
+
+    /**
+     * The unsaved changes as the page keeps them for when Android closes the app behind the photo's camera or library (known
+     * issue #810). Never the VAT and UTR numbers and the rate, which would be written to the phone, nor the employment type,
+     * which is saved with its rate: only that they were entered.
+     */
+    @Serializable
+    private data class Filled(
+        val lineManagers: List<String>?, val noLineManager: Boolean, val toggles: Map<String, Boolean>, val annualLeave: Boolean?, val active: Boolean?,
+        val trade: String?, val tradeWords: String, val leaveDays: String?, val leaveStart: Int?, val leaveEnd: Int?, val carriesOver: Boolean?,
+        val startDayPicked: Boolean, val startDay: String?, val firstName: String?, val surname: String?, val mobile: String?, val rowLeft: String?,
+        val vatRemoved: Boolean, val utrRemoved: Boolean, val vat: Boolean, val utr: Boolean, val employmentType: Boolean, val rate: Boolean,
+    )
+
+    /** What the page keeps; null while nothing is changed, and while it is being saved or saved. */
+    fun filled(): String? {
+        val lost = asking.value.question as? PayQuestion.NotKept
+        if (saving.value || _closed.value || (draft.value == EditUserDraft() && lost == null)) return null
+        return draft.value.run {
+            Filled(
+                lineManagers?.ids, lineManagers?.none == true, toggles, annualLeave, active, trade?.preset, trade?.custom.orEmpty(),
+                leave.daysText, leave.startMonth, leave.endMonth, leave.carriesOver, leave.startDay != null, leave.startDay?.value, firstName, surname, mobile, rowLeft,
+                vatRemoved = vat.removed, utrRemoved = utr.removed, vat = vat.typed.isNotBlank() || lost?.vat == true, utr = utr.typed.isNotBlank() || lost?.utr == true,
+                employmentType = employmentType != null || lost?.employmentType == true, rate = rateText != null || lost?.rate == true,
+            ).asFilled()
+        }
+    }
+
+    /** [filled] back, saying what was not kept. What was changed since stays as it is (the phone was only turned). */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled) ?: return
+        if (saving.value || draft.value != EditUserDraft()) return
+        draft.value = before.run {
+            EditUserDraft(
+                lineManagers = lineManagers?.let { LineManagerPick(it, noLineManager) }, toggles = toggles, annualLeave = annualLeave, active = active,
+                vat = SensitiveDraft(removed = vatRemoved), utr = SensitiveDraft(removed = utrRemoved), trade = trade?.let { TradePick(it, tradeWords) },
+                leave = LeaveEntitlementChange(leaveDays, leaveStart, leaveEnd, carriesOver, if (startDayPicked) Answered(startDay) else null),
+                firstName = firstName, surname = surname, mobile = mobile, rowLeft = rowLeft,
+            )
+        }
+        if (before.run { vat || utr || employmentType || rate }) {
+            asking.update { it.copy(question = before.run { PayQuestion.NotKept(vat, utr, employmentType, rate) }) }
+        }
+    }
 
     private fun edited(change: (EditUserDraft) -> EditUserDraft) {
         refusal.value = null

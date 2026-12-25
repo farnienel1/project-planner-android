@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -245,6 +246,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
             // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
             val file = File(File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER).apply { mkdirs() }, "audit-photo-${UUID.randomUUID()}.jpg")
             cameraPath = file.path
+            form.pickerOpened()
             try {
                 camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
             } catch (e: ActivityNotFoundException) {
@@ -252,7 +254,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
                 form.photoRefused(noCamera)
             }
         },
-        onChoosePhoto = { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onChoosePhoto = { form.pickerOpened(); library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onSave = form::save,
     )
 }
@@ -345,6 +347,7 @@ internal fun PersonalSiteAuditCreateContent(
             }
         }
         ui.photoError?.let { item { AuditLine(it, "personalAuditCreate.photoError", PPInk.Red) } }
+        if (ui.photosGone > 0) item { AuditLine(pluralStringResource(R.plurals.files_picked_gone, ui.photosGone, ui.photosGone), "personalAuditCreate.photosGone", PPInk.Red) }
         ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink2) } }
         ui.notice?.let { item { AuditNotice(it) } }
         ui.serverWait?.let { item { ServerWaitNote(it, "personalAuditCreate", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
