@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.home.CalendarStub
 import us.projectplanner.android.ui.booking.BookingEditNotice
@@ -157,8 +158,7 @@ internal fun MySchedulePage(
     val calendar by viewModel.calendarExport.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The week's file goes to the share sheet once (a rotation does not share it again).
-    LaunchedEffect(calendar.share) {
-        val file = calendar.share ?: return@LaunchedEffect
+    ShareOnceUnlocked(calendar.share) { file ->
         viewModel.calendarShared()
         if (!share(context, file)) viewModel.calendarPageBack()
     }
@@ -279,7 +279,7 @@ internal fun MyScheduleContent(
                     }
                     return@PPPage
                 }
-                stateItems(state, "schedule") { ready ->
+                stateItems(state, "schedule", readOnlyOffline = true) { ready ->
                     // Bank holidays that could not be loaded (Q149's recommended answer; the person calendar's notice).
                     if (ready.holidaysMissing) item(key = "holidaysMissing") {
                         Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))

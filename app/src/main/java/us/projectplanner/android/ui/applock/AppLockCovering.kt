@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -30,6 +31,18 @@ import us.projectplanner.android.ui.booking.RevampColors
  * app went up over it all the same ([AppLockWindow]).
  */
 val LocalAppLockCovering = compositionLocalOf { false }
+
+/**
+ * Hands [ready] (a file made for the phone's share sheet, or a link for its browser) to [share], once the app lock is not over
+ * the app: either is a screen of the phone's own, so it would open over the lock ([LocalAppLockCovering]). Until then [ready]
+ * stays where it is, and [share] takes it away there, so the next unlock shares nothing again. Locked while [share] still draws
+ * the file: it stops, and starts again after the unlock.
+ */
+@Composable
+fun <T : Any> ShareOnceUnlocked(ready: T?, share: suspend (T) -> Unit) {
+    val covering = LocalAppLockCovering.current
+    LaunchedEffect(ready, covering) { if (ready != null && !covering) share(ready) }
+}
 
 /**
  * The app's own window while [covering]: an opaque sheet in the lock's own page colour over [content] that takes every

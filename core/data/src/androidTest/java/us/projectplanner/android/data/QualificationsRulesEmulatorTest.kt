@@ -1,6 +1,9 @@
 package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -242,5 +245,19 @@ class QualificationsRulesEmulatorTest {
         assertEquals("only the missing one", emptySet<String>(), missing())
         assertTrue(fill(manager, codes.toSet()))
         assertEquals("nothing a second time", made, entry(codes[1]))
+    }
+
+    /** Two phones fill an empty company together: Firestore runs the later transaction again, and it finds the entries. */
+    @Test fun twoPhonesFillAnEmptyLibraryTogether() = runBlocking {
+        // A company of its own: the other tests count what is in theirs.
+        val company = "${rig().org}-two"
+        rig().organisation(company, "Two phones")
+        val people = listOf(rig().person("ann", "admin", company), rig().person("max", "manager", company))
+        val phones = people.map { editor(it) to rig().session(it) }
+        val fills = phones.map { (editor, session) -> async(Dispatchers.Default) { editor.fillStarterLibrary(session, flowOf(emptySet())) } }
+        assertEquals("the admin's and the manager's", listOf(true, true), fills.awaitAll())
+        val made = people.first().db.collection("organizations/$company/qualifications").get().await().documents.map { it.id }
+        assertEquals(272, made.size)
+        assertEquals(TestEngine.engine.starterQualificationWrites(emptySet(), 1_000)!!.map { it.documentId }.toSet(), made.toSet())
     }
 }

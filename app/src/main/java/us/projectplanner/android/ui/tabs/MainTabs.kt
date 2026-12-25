@@ -293,6 +293,7 @@ fun MainTabs(
                     when (resetOutcome) {
                         is ResetPasswordOutcome.Sent -> stringResource(R.string.reset_password_sent, resetOutcome.email)
                         is ResetPasswordOutcome.NotSent -> stringResource(R.string.reset_password_failed, resetOutcome.reason)
+                        is ResetPasswordOutcome.Unconfirmed -> resetOutcome.message
                     },
                     modifier = Modifier.testTag("more.resetPasswordMessage"),
                 )

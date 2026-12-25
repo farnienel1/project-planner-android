@@ -151,10 +151,13 @@ class LeaveDeciderTest {
     private var noticesTried = 0
     /** Who is signed in on the phone as the notices go out. */
     private var signedIn: String? = "boss"
+    /** Set: the decider signs out while this notice (counted from 1) is on its way. */
+    private var signsOutDuring: Int? = null
     /** Set: the inbox answers only when this completes (a slow signal). */
     private var inboxAnswers: CompletableDeferred<Unit>? = null
     private val notices = CompanyActivityNotices { rows, actor ->
         noticesTried++
+        if (noticesTried == signsOutDuring) signedIn = null
         inboxAnswers?.await()
         if (noticeFails) throw IllegalStateException("inbox down")
         if (noticeTimesOut) withTimeout(0) {}
@@ -430,6 +433,14 @@ class LeaveDeciderTest {
             assertEquals("signed in: $now", listOf("N-approved-h1"), ids())
         }
         assertEquals("the second notice was never tried", 2, noticesTried)
+    }
+
+    /** The same between two other line managers: the notice on its way as the decider signs out is the last. */
+    @Test fun theNextLineManagerIsNotToldOnceTheDeciderHasSignedOut() = runTest {
+        signsOutDuring = 2
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim", "pat")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals(listOf("N-approved-h1", "P-approved-kim"), ids())
+        assertEquals("the last notice was never tried", 2, noticesTried)
     }
 
     @Test fun nobodyIsToldUnderSomebodyElsesAccount() = runTest {

@@ -180,7 +180,8 @@ class QualificationsEditorViewModel @Inject constructor(
 
     /** [personId] null: the signed-in person. */
     fun open(session: Session, shared: SessionDataViewModel, personId: String? = null) {
-        if (mine.value != null) return starter.openedAgain()
+        starter.opened()
+        if (mine.value != null) return
         this.session = session
         engine = shared.engine
         certificatePeople = FileReportPeople(session.uid, ownerUserId = personId ?: session.uid)
@@ -193,7 +194,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val asked = shared.listener.retryAsks
         viewModelScope.launch {
             flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { keeps ->
-                starter.opened(keeps)
+                starter.answered(keeps)
                 when (keeps) {
                     true -> editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { gate -> val keeper = libraryKeeper(gate, context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
                     null -> working.update { it.copy(keeper = LibraryKeeperUi(message = context.getString(R.string.engine_failed))) }

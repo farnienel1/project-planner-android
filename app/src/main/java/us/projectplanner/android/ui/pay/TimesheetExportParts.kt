@@ -64,6 +64,7 @@ import us.projectplanner.android.data.TimesheetExportSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
@@ -143,8 +144,9 @@ internal fun rememberTimesheetExport(session: Session, shared: SessionDataViewMo
     var includeTaxIds by rememberSaveable { mutableStateOf(false) }
     val ui = runs[vm.owner] ?: TimesheetExportUi()
     val context = LocalContext.current
-    LaunchedEffect(ui.share) {
-        ui.share?.let { file -> vm.taken(); TimesheetExportFiles.share(context, file) }
+    ShareOnceUnlocked(ui.share) { file ->
+        vm.taken()
+        TimesheetExportFiles.share(context, file)
     }
     LaunchedEffect(ui.showExported) {
         if (ui.showExported) { vm.exportedShown(); onExported() }

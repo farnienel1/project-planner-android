@@ -86,7 +86,7 @@ class OwnTimesheetDocumentsTest {
         CannedEngine((rules + changed - setOfNotNull(without)).mapValues { (name, answer) -> { args: JsonArray -> asked[name] = args; answer(args) } })
 
     private suspend fun offer(sheet: SheetDetail, engine: CannedEngine = engine()): OwnDocumentOffer? =
-        (OwnDocumentOffers(engine, session).with(flowOf(PayLoad.Ready(sheet))).first() as PayLoad.Ready).value.ownDocument
+        (OwnDocumentOffers(engine, session).with(flowOf(PayLoad.Ready(sheet, offline = false))).first() as PayLoad.Ready).value.ownDocument
 
     // MARK: - When it is offered
 

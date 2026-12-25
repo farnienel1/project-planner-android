@@ -22,15 +22,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.R
 import us.projectplanner.android.data.OwnCardsInput
 import us.projectplanner.android.data.OwnDocumentOffer
 import us.projectplanner.android.data.OwnDocumentRequest
 import us.projectplanner.android.data.OwnLabourInputs
 import us.projectplanner.android.data.OwnSheetCards
 import us.projectplanner.android.data.OwnSheetStatus
+import us.projectplanner.android.data.PayInputFailed
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourTotals
+import us.projectplanner.android.data.SheetNoSignal
 import us.projectplanner.android.data.SheetSigning
 import us.projectplanner.android.data.SignOffer
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -143,6 +146,36 @@ class OwnDocumentContentTest {
         rule.waitForIdle()
         to("pay.sheet.document.why").assertTextEquals("Couldn't load the rules — try again")
         none("pay.sheet.document.generate")
+    }
+
+    /**
+     * What will not come by itself is never "Loading…" for ever under the grey button (#793): the words over the sheet's Retry stand
+     * there. Fails without the fix: "Loading bookings…" with no signal.
+     */
+    @Test fun whatWillNotComeIsSaidUnderTheGreyButton() {
+        val bookings = SheetLabour.Waiting("Loading bookings…", failed = false)
+        fun waiting(what: SheetLabour.Waiting) = sheet(OwnDocumentOffer.Checking(what.message, what.failed)).copy(labour = what)
+        val noSignal = "Can't check the bookings on this timesheet right now — you may be offline. Check your connection and tap Retry."
+        var shown by mutableStateOf(waiting(bookings))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}, document = OwnDocumentActions(words)) }
+        to("pay.sheet.document.why").assertTextEquals("Loading bookings…")
+        shown = waiting(bookings).copy(noSignal = SheetNoSignal.BOOKINGS)
+        rule.waitForIdle()
+        to("pay.sheet.document.why").assertTextEquals(noSignal)
+        to("pay.sheet.document.generate").assertIsNotEnabled()
+        // Over the last bookings the phone has.
+        shown = shown.copy(labour = labour.copy(held = bookings))
+        rule.waitForIdle()
+        to("pay.sheet.document.why").assertTextEquals(noSignal)
+        // The pay history, or their own pay details, could not be read: the rulebook has only its loading words for it.
+        for ((input, said) in listOf(
+            PayInputFailed.HISTORY to "Pay history could not be loaded, so pay cannot be worked out. Check your connection and tap Retry.",
+            PayInputFailed.PROFILE to rule.activity.getString(R.string.pay_own_details_failed),
+        )) {
+            shown = waiting(SheetLabour.Waiting("Loading pay settings and rate history…", failed = false, payFailed = input))
+            rule.waitForIdle()
+            to("pay.sheet.document.why").assertTextEquals(said)
+        }
     }
 
     @Test fun itStaysReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {

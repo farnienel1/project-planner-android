@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -1026,7 +1027,7 @@ internal fun SheetContent(
             }
             sheet.signing?.let { signing ->
                 ownSheetSigning(sheet, signing, sign)
-                ownDocument(sheet.ownDocument, document)
+                ownDocument(sheet, document)
                 return@stateItems
             }
             item { GroupTitle(stringResource(R.string.pay_signatures)) }
@@ -1570,8 +1571,8 @@ internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): Lazy
     var sharing by remember { mutableStateOf<OvertimeReportShare?>(null) }
     var shareFailed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
-    LaunchedEffect(sharing) {
-        val file = vm.overtimeReportPdf(sharing ?: return@LaunchedEffect)
+    ShareOnceUnlocked(sharing) { report ->
+        val file = vm.overtimeReportPdf(report)
         shareFailed = file == null
         if (file != null) OvertimeReportPdf.share(context, file)
         sharing = null

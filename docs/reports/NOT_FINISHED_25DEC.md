@@ -54,6 +54,7 @@ the last one only for Manage users.
 | Photos in the HEIC format on tasks, deadlines, variations, personal site audits, Health & Safety, and insurance and sub contractor documents | The place where the photo was taken stays inside the file (75, 76, 78, 669, 705) | Set the phone's camera to save JPEG | Website, P131 |
 | Leave approvals | Somebody whose approved leave is taken away gets a line in Notifications and no email (850) | Tell them yourself | You, question 11 |
 | Delete user | The question before it doesn't say how many bookings go with the person, as on the website (384, 460) | Look at their bookings first | You: the website chat asks |
+| Delete user | When two people share one email, the other one's staff record can go too, with their bookings from today on; the same on the website and the iPhone (1020) | Give each person their own email first | Website, P812 |
 | Delete user | Deleting somebody whose main company is yours deletes them in every company they work for. The question before it doesn't say so, on every app (877) | Ask them first whether they use another company | Website, 1.179.0 |
 | Manage users | Somebody whose main company is another one stays under Active after you deactivate them here (878) | Look on Edit user, which shows it right | Website, 1.179.0 |
 | Insurance and accreditations | Two admins changing the same document: the last to save puts back what the other changed (810) | Look at the details again before you save | Website (no request written yet) |

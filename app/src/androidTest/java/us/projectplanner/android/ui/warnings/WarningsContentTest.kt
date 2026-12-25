@@ -66,6 +66,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.showAtNormalTextOn
+import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
 import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
@@ -129,6 +130,11 @@ class WarningsContentTest {
     // The rulebook's own words for Sam's qualification (`qualificationExpiryRows`, run with node).
     private val qualification = NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago")
     private val offline = ActionGate.Disabled("Connect to the internet to change this")
+
+    /** Known issue #970, as iOS: without a connection the page says when its rows are from, complete or not. */
+    @Test fun offlineSaysWhenTheRowsAreFrom() = rule.assertSaysLastUpdatedOffline("warnings.lastUpdated") {
+        WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false), onClose = {}, onSort = {}, actions = actions)
+    }
 
     @Test fun aClashCardOpensDailyOverviewOnItsDay() {
         // iOS `BookingClashWarningCard.footer` "Open daily overview" (`warning.occurrenceDate`).

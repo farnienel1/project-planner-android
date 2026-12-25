@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.ui.text.style.TextAlign
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.theme.PPFamily
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -319,7 +320,7 @@ internal fun WorksListContent(
                         }
                     }
                     if (ui.offline) item {
-                        Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.lastUpdated"))
+                        LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.lastUpdated"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val rows = ui.rows
                     when {

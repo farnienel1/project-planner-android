@@ -17,8 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +49,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.viewer.FileViewerContent
@@ -138,16 +142,21 @@ class ToolboxTalkPdfFiles(private val words: Resources, private val nowMs: () ->
 /** Makes a talk PDF from any Health & Safety page: to share, or to show under the title given. */
 internal val LocalTalkPdfs = staticCompositionLocalOf<(ToolboxTalkDocument, String?) -> Unit> { { _, _ -> } }
 
-/** What the made PDF does: the system share sheet once, or the in-app viewer until it is closed; or why there is none. */
+/**
+ * What the made PDF does: the system share sheet once, or the in-app viewer until it is closed; or why there is none. One that
+ * comes while the app lock covers the app waits; what is on screen already stays under it, so a viewer shared from keeps its page.
+ */
 @Composable
 internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
-    if (LocalAppLockCovering.current) return
     val state by pdfs.state.collectAsStateWithLifecycle()
+    var onScreen by remember { mutableStateOf<TalkPdf?>(null) }
+    if (LocalAppLockCovering.current && state !== onScreen) return
+    SideEffect { onScreen = state }
     val context = LocalContext.current
     when (val pdf = state) {
         null, TalkPdf.Making -> Unit
         is TalkPdf.Made -> if (pdf.previewTitle == null) {
-            LaunchedEffect(pdf) {
+            ShareOnceUnlocked(pdf) {
                 pdfs.done()
                 shareViewerFile(context, pdf.file, TALK_PDF_TYPE)
             }

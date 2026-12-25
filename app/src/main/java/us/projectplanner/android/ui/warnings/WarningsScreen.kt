@@ -276,7 +276,7 @@ internal fun WarningsContent(
         ) {
             if (ui == WarningsUi.Loading) {
                 item { WarningsLoading(refreshing) }
-            } else stateItems(state, "warnings") { r ->
+            } else stateItems(state, "warnings", readOnlyOffline = true) { r ->
                 // Checks whose rule had no answer are left out (as iOS), never guessed: the page says so.
                 if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
                 if (r.waiting.isNotEmpty()) item { WarningsWaitingNote(r.waiting) }

@@ -128,6 +128,7 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.MenuRow
@@ -373,11 +374,9 @@ fun SiteAuditCreateScreen(
         if (submitted != null && report == SiteAuditReportUi()) maker?.make { viewModel.forReport(session, shared, submitted) }
     }
     // iOS `ShareSheet(activityItems: [pdfURL])`: the drawn PDF, once.
-    LaunchedEffect(report.share) {
-        report.share?.let { file ->
-            shareViewerFile(context, file, "application/pdf")
-            maker?.shared()
-        }
+    ShareOnceUnlocked(report.share) { file ->
+        shareViewerFile(context, file, "application/pdf")
+        maker?.shared()
     }
     BackHandler { if (!form.back()) onClose() }
     SiteAuditCreateContent(

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -151,7 +152,7 @@ class AppLockDeferralTest {
     /** Each of the pages' boxes that opens on an answer: not up while locked, nor lost by it. Its words, and the box. */
     private fun answers() = listOf(
         box("DEADLINE") { DeadlineAlertDialog(DeadlineAlert.Late("Second fix", DeadlineAlert.Words("DEADLINE")), {}, {}) },
-        box("QUALIFICATION") { LibraryEntryNotSaved(LibraryEntryProblem("First aid", "QUALIFICATION")) {} },
+        box("QUALIFICATION") { LibraryEntryNotSaved(LibraryEntryProblem("First aid", "QUALIFICATION", "NOT SAVED")) {} },
         box("TASK") { TaskAlertDialog(TaskAlert.Failed("TASK", "Order the board"), {}, {}) },
         box("PHOTO") { ProfilePhotoDialogs(ProfilePhotoUi(alert = PhotoAlert.Message("PHOTO")), null, {}, {}, {}, "photo") },
         box("JOB TYPE") { JobTypeNotAddedDialog(JobTypeNotAdded("Rewire", JobTypeProblem.Message("JOB TYPE"))) {} },
@@ -187,5 +188,60 @@ class AppLockDeferralTest {
             unlock()
             rule.onNodeWithText(words).assertIsDisplayed()
         }
+    }
+
+    private val shared = mutableListOf<String>()
+
+    /** A file made while locked (a report, a workbook, a zip): the phone's share sheet opens after the unlock, once. */
+    @Test fun aFileMadeWhileLockedIsSharedOnceAfterTheUnlock() {
+        val made = mutableStateOf<String?>("report.pdf")
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
+                ShareOnceUnlocked(made.value) { file ->
+                    shared += file
+                    made.value = null
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), shared)
+        unlock()
+        assertEquals(listOf("report.pdf"), shared)
+        // Locked and unlocked again: nothing more. One made with the app open goes at once.
+        rule.runOnIdle { covering.value = true }
+        rule.waitForIdle()
+        unlock()
+        assertEquals(listOf("report.pdf"), shared)
+        rule.runOnIdle { made.value = "week.xlsx" }
+        rule.waitForIdle()
+        assertEquals(listOf("report.pdf", "week.xlsx"), shared)
+    }
+
+    /** Locked while the file is still being drawn (an overtime report): nothing opens as it is done, and the unlock starts it again. */
+    @Test fun aFileStillBeingDrawnAsTheAppLocksIsSharedAfterTheUnlock() {
+        covering.value = false
+        val made = mutableStateOf<String?>("overtime.pdf")
+        val drawn = CompletableDeferred<Unit>()
+        var begun = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
+                ShareOnceUnlocked(made.value) { file ->
+                    begun++
+                    drawn.await()
+                    shared += file
+                    made.value = null
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(1, begun)
+        rule.runOnIdle { covering.value = true }
+        rule.waitForIdle()
+        rule.runOnIdle { drawn.complete(Unit) }
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), shared)
+        unlock()
+        assertEquals(listOf("overtime.pdf"), shared)
+        assertEquals(2, begun)
     }
 }

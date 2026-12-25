@@ -122,6 +122,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.personalSiteAuditSectionLabel
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.GroupTitle
@@ -686,11 +687,9 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
     }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     // iOS `ShareSheet(activityItems: [pdfURL])`: the drawn PDF, once.
-    LaunchedEffect(report.share) {
-        report.share?.let { file ->
-            shareViewerFile(context, file, "application/pdf")
-            controller?.shared()
-        }
+    ShareOnceUnlocked(report.share) { file ->
+        shareViewerFile(context, file, "application/pdf")
+        controller?.shared()
     }
 }
 
@@ -930,11 +929,9 @@ fun PersonalSiteAuditScreen(viewModel: PersonalSiteAuditsViewModel, session: Ses
         onPhotoGone = { loader?.release(it) },
     )
     // iOS `HSDocumentActivityView(activityItems: [url])`: the drawn PDF, once.
-    LaunchedEffect(share.share) {
-        share.share?.let { file ->
-            shareViewerFile(context, file, "application/pdf")
-            controller?.shared()
-        }
+    ShareOnceUnlocked(share.share) { file ->
+        shareViewerFile(context, file, "application/pdf")
+        controller?.shared()
     }
 }
 

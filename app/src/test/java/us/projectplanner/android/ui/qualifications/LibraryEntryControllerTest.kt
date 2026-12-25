@@ -23,7 +23,7 @@ class LibraryEntryControllerTest {
         check: suspend (String, String?) -> QualificationNameCheck? = { name, _ -> QualificationNameCheck(name.isNotBlank(), null) },
         outcome: QualificationOutcome = QualificationOutcome.Saved,
         delete: suspend (String) -> QualificationOutcome = { sent += it to "deleted"; outcome },
-    ) = LibraryEntryController(this, LibraryEntryWords("no rules", "try again"), check, { id, name -> sent += id to name; outcome }, delete, { title })
+    ) = LibraryEntryController(this, LibraryEntryWords("no rules", "try again", "not done"), check, { id, name -> sent += id to name; outcome }, delete, { title })
 
     @Test fun addingSavesTheTypedNameAndClosesTheForm() = runTest(StandardTestDispatcher()) {
         val c = controller()
@@ -145,14 +145,14 @@ class LibraryEntryControllerTest {
         c.cancel()
         advanceUntilIdle()
         assertEquals(LibraryEntryProblem("ECS Gold Card", "In use", "Change not saved"), c.notSaved.value)
-        // No answer for the title: the rules did not load, never words of the app's own.
+        // No answer for the title: neutral words, as the entry's name comes after it; the reason is still the rulebook's.
         title = null
         c.edit(gold)
         c.askDelete()
         c.delete()
         c.cancel()
         advanceUntilIdle()
-        assertEquals("no rules", c.notSaved.value?.title)
+        assertEquals(LibraryEntryProblem("ECS Gold Card", "In use", "not done"), c.notSaved.value)
     }
 
     /** "Add" on the library page and in the picker: on, or off with the rulebook's words or that there were none. */

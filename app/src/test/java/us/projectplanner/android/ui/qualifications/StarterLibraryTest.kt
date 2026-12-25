@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.qualifications
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -24,15 +25,16 @@ class StarterLibraryTest {
         val done = CompletableDeferred<Unit>()
         val starter = StarterLibrary(this) { fills++; done.await() }
         assertTrue("nobody has said yet who this is", starter.filling.value)
-        starter.opened(true)
-        starter.openedAgain()
+        starter.opened()
+        starter.answered(true)
+        starter.opened()
         runCurrent()
         assertEquals("one at a time", 1, fills)
         assertTrue(starter.filling.value)
         done.complete(Unit)
         runCurrent()
         assertFalse(starter.filling.value)
-        starter.openedAgain()
+        starter.opened()
         runCurrent()
         assertEquals("the next opening", 2, fills)
     }
@@ -40,8 +42,9 @@ class StarterLibraryTest {
     @Test fun nobodyElseEverDoes() = runTest(StandardTestDispatcher()) {
         for (allowed in listOf(false, null)) {
             val starter = StarterLibrary(this) { fills++ }
-            starter.opened(allowed)
-            starter.openedAgain()
+            starter.opened()
+            starter.answered(allowed)
+            starter.opened()
             runCurrent()
             assertFalse("$allowed", starter.filling.value)
         }
@@ -51,8 +54,9 @@ class StarterLibraryTest {
     /** A Try again after no answer: the rulebook's yes fills it then. */
     @Test fun aLateYesFillsIt() = runTest(StandardTestDispatcher()) {
         val starter = StarterLibrary(this) { fills++ }
-        starter.opened(null)
-        starter.opened(true)
+        starter.opened()
+        starter.answered(null)
+        starter.answered(true)
         runCurrent()
         assertEquals(1, fills)
         assertFalse(starter.filling.value)
@@ -62,15 +66,47 @@ class StarterLibraryTest {
     @Test fun aClosedPageFillsNothing() = runTest(StandardTestDispatcher()) {
         val server = CompletableDeferred<Unit>()
         val starter = StarterLibrary(this) { server.await(); fills++ }
-        starter.opened(true)
+        starter.opened()
+        starter.answered(true)
         runCurrent()
         starter.closed()
         server.complete(Unit)
         runCurrent()
         assertEquals(0, fills)
-        starter.openedAgain()
+        starter.opened()
         runCurrent()
         assertEquals(1, fills)
+        assertFalse(starter.filling.value)
+    }
+
+    /** The rulebook's yes that comes once the page has closed is for the next opening. */
+    @Test fun aYesBehindAClosedPageFillsNothing() = runTest(StandardTestDispatcher()) {
+        val starter = StarterLibrary(this) { fills++ }
+        starter.opened()
+        starter.closed()
+        starter.answered(true)
+        runCurrent()
+        assertEquals(0, fills)
+        starter.opened()
+        runCurrent()
+        assertEquals(1, fills)
+        assertFalse(starter.filling.value)
+    }
+
+    /** On a poor connection the empty page shows after ten seconds, and the fill goes on. */
+    @Test fun aSlowFillIsLoadingForTenSecondsAtMost() = runTest(StandardTestDispatcher()) {
+        val server = CompletableDeferred<Unit>()
+        val starter = StarterLibrary(this) { server.await(); fills++ }
+        starter.opened()
+        starter.answered(true)
+        advanceTimeBy(STARTER_LOADING_MS)
+        assertTrue(starter.filling.value)
+        runCurrent()
+        assertFalse(starter.filling.value)
+        starter.opened()
+        server.complete(Unit)
+        runCurrent()
+        assertEquals("the same fill, not stopped and not a second one", 1, fills)
         assertFalse(starter.filling.value)
     }
 
