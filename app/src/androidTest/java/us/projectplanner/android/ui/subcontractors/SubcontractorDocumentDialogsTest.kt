@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -25,6 +26,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import java.io.File
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.dates.OrgCalendarForTests
 import us.projectplanner.android.ui.dates.WithOrgCalendar
 import us.projectplanner.android.ui.dates.waitForDayGrid
@@ -103,6 +105,23 @@ class SubcontractorDocumentDialogsTest {
         rule.onNodeWithText("Upload 2 documents").assertIsDisplayed()
         rule.onNodeWithText("Site.jpg").assertIsDisplayed()
         rule.onNodeWithText("The date applies to all 2 files. Change one later with Edit expiry.").assertIsDisplayed()
+    }
+
+    /** iOS's sheet scrolls: with more files than the window has room for, the expiry switch under them is still reached. */
+    @Test fun manyFilesLeaveTheExpirySwitchInReach() {
+        upload(List(30) { "Certificate ${it + 1}.pdf" })
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").performScrollTo().assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").assertIsOn()
+        rule.onNodeWithTag("subdocs.upload.confirm").assertIsDisplayed().performClick()
+        assertEquals(listOf("upload:2026-12-12"), calls)
+    }
+
+    /** iOS `SubcontractorDocumentUploadSheet` (SubcontractorDocumentsSection.swift:336): two lines at most, then "…". */
+    @Test fun aLongFileNameEndsInDots() {
+        val name = "Public liability insurance certificate of the northern region ".repeat(4) + ".pdf"
+        upload(listOf(name))
+        rule.onNodeWithText(name, useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true)
     }
 
     @Test fun cancelCallsCancel() {

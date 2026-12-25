@@ -10,10 +10,8 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -188,20 +186,12 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
             NotificationPermission.TurnedOff -> R.string.notifications_check_turned_off
             null -> R.string.notifications_check_checking
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp).testTag("notificationsCheck.permission"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.notifications_check_permission), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            Spacer(Modifier.width(12.dp).weight(1f))
-            Text(
-                stringResource(value),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (check.permission == NotificationPermission.TurnedOff) PPInk.RedText else PPInk.Ink2,
-                textAlign = TextAlign.End,
-                modifier = Modifier.testTag("notificationsCheck.permission.value"),
-            )
-        }
+        CheckRow(
+            title = stringResource(R.string.notifications_check_permission),
+            value = stringResource(value),
+            bad = check.permission == NotificationPermission.TurnedOff,
+            tag = "notificationsCheck.permission",
+        )
         check.push?.let { push ->
             CardDivider()
             CheckRow(

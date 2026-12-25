@@ -8,6 +8,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,16 +18,21 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -214,6 +222,33 @@ class MyProfileEditContentTest {
         rule.onNodeWithTag("sensitiveField.vat.value").assertDoesNotExist()
         rule.onNodeWithTag("sensitiveField.vat.undo").performClick()
         rule.onNodeWithTag("sensitiveField.vat.value").assertTextEquals("•••• 6789")
+    }
+
+    /** iOS `profileValueRow`: a gap always stays between a title and its value, however long the value is. */
+    @Test fun aLongValueNeverTouchesItsTitle() {
+        val email = "alexandra.featherstonehaugh@northern-electrical-contractors.co.uk"
+        val company = "Featherstonehaugh and Daughters Mechanical and Electrical Contractors Ltd"
+        rule.setContent {
+            OnPhone(1f, dark = false, size = SmallPhoneSize) {
+                MyProfileContent(AccountLoad.Ready(profile().copy(email = email, organizationName = company)), onBack = {})
+            }
+        }
+        listOf(Triple("email", "Email", email), Triple("organisation", "Organisation", company)).forEach { (row, title, value) ->
+            val tag = "settingsProfileDetail.$row"
+            rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag(tag))
+            fun bounds(text: String) = rule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val gap = bounds(value).left - bounds(title).right
+            // An email too wide for its side goes under its title (`TwoSides`).
+            assertTrue("$title and its value are $gap apart", gap >= 11.dp || bounds(value).top >= bounds(title).bottom)
+        }
+    }
+
+    /** At the largest text the title used to leave its value a strip too narrow for a word. */
+    @Test fun aValueKeepsItsWordsWholeUnderEachCondition() = rule.showUnderEachCondition(content = {
+        MyProfileContent(AccountLoad.Ready(profile().copy(organizationName = "Northern Electrical Contractors Ltd")), onBack = {})
+    }) {
+        rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.organisation"))
+        rule.assertTextsNotCut("settingsProfileDetail.organisation")
     }
 
     @Test fun changeTheNumberAndSaveStayUsableUnderEachCondition() {

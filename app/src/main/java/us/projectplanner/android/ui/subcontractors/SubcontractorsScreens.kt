@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
@@ -53,7 +54,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -384,6 +387,8 @@ private fun FirmSearch(query: String, onSearch: (String) -> Unit, tag: String) {
         placeholder = { Text(stringResource(R.string.subcontractors_search)) },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PPColor.OnNavySecondary) },
         singleLine = true,
+        // iOS `.textInputAutocapitalization(.never)` and `.autocorrectionDisabled()`: a firm's name is searched as typed.
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
@@ -504,7 +509,7 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1)
+                    Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(firm.trade, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colours.foreground, modifier = Modifier.clip(CircleShape).background(colours.background).padding(horizontal = 8.dp, vertical = 3.dp))
                         Spacer(Modifier.width(6.dp))
@@ -521,16 +526,18 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                                 Text(firmInitials(person.name), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1)
+                            Text(person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             person.email?.let {
                                 Spacer(Modifier.width(8.dp))
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1)
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.subcontractors_more), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
                         if (firm.people.size > 3) Text(" " + stringResource(R.string.subcontractors_more_count, firm.people.size - 3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+                        // iOS's small chevron at the end of "More".
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPColor.Brand, modifier = Modifier.size(14.dp))
                     }
                 }
             }

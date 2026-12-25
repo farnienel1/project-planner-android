@@ -61,6 +61,7 @@ import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
@@ -190,15 +191,14 @@ fun SettingsFooter(text: String, tag: String? = null, color: Color = PPInk.Ink2)
     )
 }
 
-/** iOS `profileValueRow`: title on the left, value on the right. */
+/** iOS `profileValueRow`: title on the left, value on the right; under the title when the two have no room side by side. */
 @Composable
 fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Color = PPInk.Ink2) {
-    Row(
+    TwoSides(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
+        title = { Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) },
     ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp).weight(1f))
         Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, color = valueColor, textAlign = TextAlign.End)
     }
 }

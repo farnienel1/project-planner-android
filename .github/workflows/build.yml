@@ -52,6 +52,12 @@ jobs:
         run: |
           bash scripts/test-check-no-faint-small-text.sh
           bash scripts/check-no-faint-small-text.sh
+      - name: Every text box names its typing cursor's colour
+        # BasicTextField's own cursor is black and cannot be seen on a dark card. The self-test first proves a box
+        # without cursorBrush is caught and one with it, comments, strings and tests are not.
+        run: |
+          bash scripts/test-check-text-cursor.sh
+          bash scripts/check-text-cursor.sh
       - name: Docs row files
         # PRs put their checklist / known-issue rows in docs/rows/<branch>.md instead of editing the two big tables
         # (docs/rows/README.md). The self-test first proves the script replaces, inserts and refuses bad files; --check

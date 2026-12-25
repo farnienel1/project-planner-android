@@ -263,8 +263,13 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithTag("orgCompliance.form.cancel").assertIsNotEnabled().performClick()
         rule.waitForIdle()
         assertEquals(0, closed)
+        // iOS: a spinner in Save's place.
+        rule.onNodeWithTag("orgCompliance.form.saving").assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.form.save").assertDoesNotExist()
         form = form.copy(saving = false)
         rule.waitForIdle()
+        rule.onNodeWithTag("orgCompliance.form.save").assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.form.saving").assertDoesNotExist()
         rule.onNodeWithTag("orgCompliance.form.cancel").assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(1, closed)
