@@ -100,7 +100,8 @@ interface ManagedJobsRemoval {
  *    there changes nothing; a later refused step stops the steps after it, and what they held is told. A write the plan
  *    marks `optional` (the former-person record, the `memberNames` and `memberLineManagers` entries) never stops the delete: when the security
  *    rules refuse its batch, the batch runs again without it and a dropped record is told
- *    (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). The plan's writes carry no write metadata on web or iOS (deletes, the
+ *    (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). A step the rules refuse because it was saved already, and only its answer
+ *    was lost, is done ([settled]). The plan's writes carry no write metadata on web or iOS (deletes, the
  *    `members.{uid}` field delete, tombstones and records with their own server times), so none is added here.
  * 4. The jobs the person managed lose them (`changeRemovesJobManager`, `jobManagerRemovalWrites`), told when it fails, as iOS,
  *    and the admins are told of it ([ManagerRemovedNotices]) and of a deleted operative ([OperativeDeletedNotices]).
@@ -322,7 +323,7 @@ class UserDeleter(
 
     /** One step: its writes in one batch; refused by the security rules with an `optional` write in it, again without. */
     private suspend fun sendStep(session: Session, step: UserDeleteStep): StepOutcome {
-        when (val first = commit(session, step.writes)) {
+        when (val first = settled(session, step.writes)) {
             Commit.Ok -> return StepOutcome.Done
             Commit.Rules -> return StepOutcome.RulesUnavailable
             is Commit.Failed -> {
@@ -330,7 +331,7 @@ class UserDeleter(
                 if (!first.denied || optional.isEmpty()) return StepOutcome.Failed(first.message)
                 val rest = step.writes.filterNot { it.optional }
                 if (rest.isNotEmpty()) {
-                    when (val again = commit(session, rest)) {
+                    when (val again = settled(session, rest)) {
                         Commit.Ok -> Unit
                         Commit.Rules -> return StepOutcome.RulesUnavailable
                         is Commit.Failed -> return StepOutcome.Failed(again.message)
@@ -345,6 +346,45 @@ class UserDeleter(
         data object Ok : Commit
         data object Rules : Commit
         data class Failed(val message: String, val denied: Boolean) : Commit
+    }
+
+    /**
+     * [commit], and for one the security rules refused, the server's own copy: Firestore sends a batch again when only its
+     * answer was lost (a weak signal), and the rules refuse the second, as what it deletes is gone. Then it was saved.
+     */
+    private suspend fun settled(session: Session, writes: List<UserDeleteWrite>): Commit {
+        val sent = commit(session, writes)
+        // All or nothing, so the writes that must be there answer for the optional ones.
+        return if (sent is Commit.Failed && sent.denied && isDone(writes.filterNot { it.optional }.ifEmpty { writes })) Commit.Ok else sent
+    }
+
+    /**
+     * Whether the server holds what [writes] leave behind. The rules often show nothing of an account that is gone, not even
+     * that it is: a delete that cannot be looked at says nothing, so another of the writes must be seen done.
+     */
+    private suspend fun isDone(writes: List<UserDeleteWrite>): Boolean {
+        var seen = false
+        for (w in writes) when (val read = reads.document(w.path)) {
+            is ServerRead.Failed -> if (w.op != UserDeleteWrite.DELETE || read.code != PERMISSION_DENIED) return false
+            is ServerRead.Found -> {
+                val there = read.value
+                val done = when (w.op) {
+                    UserDeleteWrite.DELETE -> there == null
+                    UserDeleteWrite.SET -> there != null
+                    else -> there != null && w.deleteFields.none { holds(there, it) }
+                }
+                if (!done) return false
+                seen = true
+            }
+        }
+        return seen
+    }
+
+    /** Whether [document] has a value at [field], a path with dots (`members.{uid}`). */
+    private fun holds(document: JsonObject, field: String): Boolean {
+        var at: JsonElement = document
+        for (name in field.split('.')) at = (at as? JsonObject)?.get(name) ?: return false
+        return true
     }
 
     /**
