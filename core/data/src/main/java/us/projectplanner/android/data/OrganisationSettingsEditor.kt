@@ -34,6 +34,9 @@ import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.monthDayOrdinals
 import us.projectplanner.android.rulebook.payePaydayControlLabel
 import us.projectplanner.android.rulebook.payePaydayDays
+import us.projectplanner.android.rulebook.payePaydayShortMonthNotes
+import us.projectplanner.android.rulebook.PaymentRunCoverage
+import us.projectplanner.android.rulebook.paymentRunMonthCoverage
 import us.projectplanner.android.rulebook.parseTimesheetSubmissionList
 import us.projectplanner.android.rulebook.timesheetSubmissionNoticeCopy
 import us.projectplanner.android.rulebook.annualLeaveDaysPerYearCheck
@@ -529,6 +532,8 @@ data class PayRunChoices(
     val payeLabel: String,
     /** `PAYE_PAYDAY_MIN` to `PAYE_PAYDAY_MAX`. */
     val payeDays: List<Int>,
+    /** `payePaydayShortMonthNote` of the days in [payeDays] that not every month has. */
+    val payeShortMonthNotes: Map<Int, String>,
 )
 
 /** What the Organisation settings pages call ([OrganisationSettingsEditor]; a fake in the app's tests). */
@@ -615,6 +620,12 @@ interface OrgSettingsSaves {
 
     /** The run of an unsaved weekly draft in words, under its two days (`paymentRunScheduleRows`, iOS `recurringRunDisplaySummary`). Null: no answer. */
     suspend fun payRunWeek(draft: PayRunsDraft): String? = null
+
+    /**
+     * The month strip under the unsaved date ranges (`paymentRunMonthCoverage`, iOS `PaymentRunMonthCoverage`);
+     * Answered(null) for a weekly run. Null: no answer.
+     */
+    suspend fun payRunCoverage(draft: PayRunsDraft): Answered<PaymentRunCoverage>? = null
 
     /**
      * What stops [draft] from being saved, as the page says it while it is changed (iOS `inlineValidationError`):
@@ -807,13 +818,15 @@ class OrganisationSettingsEditor(
         val weekdays = WEEKDAYS.map { OrgChoice(it, engine.capitalizeTimesheetWeekday(it) ?: return null) }
         // The month's days as iOS `monthDayMenuRow` lists them.
         val ordinals = engine.monthDayOrdinals(MONTH_DAYS) ?: return null
+        val payeDays = engine.payePaydayDays() ?: return null
         return PayRunChoices(
             weekdays = weekdays,
             reminderDays = engine.lineManagerReminderDaysOptions() ?: return null,
             monthDays = MONTH_DAYS.zip(ordinals) { day, title -> OrgChoice(day.toString(), title) },
             reminder = engine.lineManagerReminderWords() ?: return null,
             payeLabel = engine.payePaydayControlLabel() ?: return null,
-            payeDays = engine.payePaydayDays() ?: return null,
+            payeDays = payeDays,
+            payeShortMonthNotes = engine.payePaydayShortMonthNotes(payeDays) ?: return null,
         )
     }
 
@@ -828,6 +841,8 @@ class OrganisationSettingsEditor(
     override suspend fun payRunGlanceLines(draft: PayRunsDraft): List<String>? = engine.paymentRunGlanceLines(draftSettings(draft))
 
     override suspend fun payRunWeek(draft: PayRunsDraft): String? = engine.paymentRunScheduleRows(draftSettings(draft))?.singleOrNull()?.text
+
+    override suspend fun payRunCoverage(draft: PayRunsDraft): Answered<PaymentRunCoverage>? = engine.paymentRunMonthCoverage(draftSettings(draft))
 
     override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = engine.validateInvoicingSettings(draftSettings(draft))
 
@@ -1305,8 +1320,8 @@ class OrganisationSettingsEditor(
 
     /**
      * The page's settings as the rulebook takes them (the draft's fields only), for `paymentRunSettingsAfterModeChange`,
-     * `activePaymentRunSummary` (which reads them through `parseInvoicing`) and `validateInvoicingSettings` while the page
-     * is changed.
+     * `activePaymentRunSummary` (which reads them through `parseInvoicing`), `paymentRunMonthCoverage` and
+     * `validateInvoicingSettings` while the page is changed.
      */
     private fun draftSettings(draft: PayRunsDraft): JsonObject = JsonObject(mapOf(
         "paymentRunMode" to JsonPrimitive(draft.runMode),

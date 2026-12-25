@@ -270,6 +270,45 @@ class OrganisationSettingsRulesTest {
         )
     }
 
+    /** The month strip as a line of letters: run 1, run 2, both (b) and none (-), then its words and whether it is complete. */
+    private suspend fun stripOf(vararg runs: Pair<Int, Int>, mode: String = "date_ranges"): Triple<String, String, Boolean>? {
+        val ranges = runs.joinToString(",") { (start, end) -> """{"startDay":$start,"endDay":$end}""" }
+        val strip = answered(engine.paymentRunMonthCoverage(objOf("""{"paymentRunMode":"$mode","paymentRunDateRanges":[$ranges]}"""))).value ?: return null
+        assertEquals("the days of a month, in order", (1..31).toList(), strip.days.map { it.day })
+        val letters = mapOf(PAYMENT_RUN_DAY_ONE to '1', PAYMENT_RUN_DAY_TWO to '2', PAYMENT_RUN_DAY_BOTH to 'b', PAYMENT_RUN_DAY_NONE to '-')
+        return Triple(strip.days.map { letters.getValue(it.state) }.joinToString(""), strip.text, strip.complete)
+    }
+
+    /** P788 (1.178.0), RULEBOOK §4.5: the days 1–31 under the two payment runs. Expected values are the shared fixture's. */
+    @Test fun theMonthStripSaysWhichRunEachDayIsIn() = runTest {
+        assertEquals(Triple("1111111111111112222222222222222", "✓ Every day covered once", true), stripOf(1 to 15, 16 to 31))
+        assertEquals("the runs the other way round", Triple("2222222222222221111111111111111", "✓ Every day covered once", true), stripOf(16 to 31, 1 to 15))
+        assertEquals(Triple("11111111111111-2222222222222222", "1 day not covered", false), stripOf(1 to 14, 16 to 31))
+        assertEquals(Triple("111111111111111b222222222222222", "1 day in both runs", false), stripOf(1 to 16, 16 to 31))
+        assertEquals(Triple("11111111bb2222222222-----------", "11 days not covered · 2 days in both runs", false), stripOf(1 to 10, 9 to 20))
+        assertEquals("days not set yet", Triple("---------------2222222222222222", "15 days not covered", false), stripOf(0 to 0, 16 to 31))
+        assertEquals("an end before its start", Triple("111111111111111----------------", "16 days not covered", false), stripOf(1 to 15, 31 to 16))
+        assertEquals("a weekly run has no strip", null, stripOf(1 to 15, 16 to 31, mode = "recurring_timeframe"))
+    }
+
+    /** P788 (1.178.0): the two lines of the PAYE payday card. */
+    @Test fun thePaydayCardSaysWhatIsToComeAndWhatAShortMonthDoes() = runTest {
+        suspend fun pending(invoicing: String) = answered(engine.payePaydayPendingChange(objOf("""{"invoicing":$invoicing}"""), "2026-11-25")).value
+        val old = """{"day":16,"effectiveFrom":"2026-10-26"}"""
+        assertEquals(PaydayChange(25, "2026-11-26"), pending("""{"payePayday":25,"payePaydayHistory":[$old,{"day":25,"effectiveFrom":"2026-11-26"}]}"""))
+        assertEquals(
+            "the last of two",
+            PaydayChange(31, "2026-12-26"),
+            pending("""{"payePayday":31,"payePaydayHistory":[$old,{"day":25,"effectiveFrom":"2026-11-26"},{"day":31,"effectiveFrom":"2026-12-26"}]}"""),
+        )
+        assertEquals("from today: it has started", null, pending("""{"payePayday":25,"payePaydayHistory":[$old,{"day":25,"effectiveFrom":"2026-11-25"}]}"""))
+        assertEquals("saved without history", null, pending("""{"payePayday":25}"""))
+        assertEquals("no payday", null, pending("{}"))
+        val note = "In shorter months the payday is the last day of the month."
+        assertEquals(mapOf(29 to note, 30 to note, 31 to note), engine.payePaydayShortMonthNotes((1..31).toList()))
+        assertEquals(emptyMap<Int, String>(), engine.payePaydayShortMonthNotes(emptyList()))
+    }
+
     @Test fun payePayrunPeriodLabelAndHelp() = runTest {
         val payday28 = objOf("""{"invoicing":{"payePayday":28}}""")
         val run = answered(answered(engine.payePayrunPeriod(payday28, "2026-12-12")).value)
