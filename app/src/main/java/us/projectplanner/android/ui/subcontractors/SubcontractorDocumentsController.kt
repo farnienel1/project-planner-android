@@ -119,9 +119,31 @@ class SubcontractorDocumentsController(
 
     /**
      * Files were picked for [kind] and are being copied, until [picked]. The iPhone opens its sheet at once; a large file
-     * from a cloud drive takes a while to copy here, so the section shows it is busy with it.
+     * from a cloud drive takes a while to copy here, so the section shows it is busy with it. The answer is the pick's
+     * number, for [wanted] and [picked].
      */
-    fun copying(kind: String) = mutable.update { if (it.uploading) it else it.copy(busyKind = kind) }
+    fun copying(kind: String): Int {
+        mutable.update { if (it.uploading) it else it.copy(busyKind = kind) }
+        return ++picks
+    }
+
+    /** The number of the last pick; the page closing counts on too, so what it was waiting for is nobody's. */
+    private var picks = 0
+
+    /** Whether the page still waits for the files of the pick numbered [pick]. */
+    fun wanted(pick: Int): Boolean = pick == picks
+
+    /**
+     * The page has closed: its sheets go, and so do files still being copied for it. A copy that never ends (a cloud drive
+     * that stops answering) cannot be stopped, and kept every Upload off until the app was started again. An upload on its
+     * way carries on.
+     */
+    fun pageClosed() {
+        picks++
+        mutable.update { if (it.uploading) it else it.copy(busyKind = null) }
+        cancelPending()
+        cancelEdit()
+    }
 
     /**
      * Files were picked and copied for [kind]. Each one is checked (`uploadAllowed` on its bytes) and has its location
@@ -130,9 +152,10 @@ class SubcontractorDocumentsController(
      * rewritten (HEIC, PDF: [LocationStrip.NotRewritable]) is kept as picked (known issue #71). A refused file, or one
      * with no rulebook answer, is deleted too. [refusals] are files already refused before copying ("name: reason"); all
      * of them are named under the section, as iOS shows a failed upload. The pick replaces the files already waiting on
-     * the sheet, and their copies are deleted.
+     * the sheet, and their copies are deleted. Files no longer [wanted] ([pick]: [copying]'s answer) are deleted, and
+     * nothing is said of them.
      */
-    suspend fun picked(kind: String, label: String, files: List<PendingFile>, refusals: List<String> = emptyList()) {
+    suspend fun picked(kind: String, label: String, files: List<PendingFile>, refusals: List<String> = emptyList(), pick: Int = picks) {
         val kept = mutableListOf<PendingFile>()
         val refused = refusals.toMutableList()
         for (file in files) {
@@ -148,6 +171,7 @@ class SubcontractorDocumentsController(
                 refused += line(file.name, reason)
             }
         }
+        if (!wanted(pick)) return kept.forEach(discard)
         // The new pick replaces the sheet's earlier files (even when none of the new ones is kept): their copies are
         // deleted, unless an upload is using them (its own clean-up deletes them when it ends).
         val replaced = mutable.getAndUpdate {

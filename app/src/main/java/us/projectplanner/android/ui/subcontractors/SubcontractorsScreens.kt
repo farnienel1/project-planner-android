@@ -307,8 +307,7 @@ class SubcontractorsViewModel @Inject constructor(
         chooseTrade(null)
         // An operative's sheet over the firm's, then the firm's; a save on its way carries on.
         repeat(2) { _controller.value?.cancel() }
-        docs.cancelPending()
-        docs.cancelEdit()
+        docs.pageClosed()
     }
 
     /** Try again after no rulebook answer: the documents and the gate are asked again. */
@@ -335,14 +334,15 @@ class SubcontractorsViewModel @Inject constructor(
     /**
      * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and removes its
      * location). Runs in the view model's scope, so a rotation or leaving the page does not leave half-copied files.
-     * A file over the cap is refused before it is copied (the picker's size).
+     * A file over the cap is refused before it is copied (the picker's size). Once the page has closed the rest is not copied.
      */
     fun adoptPicked(kind: String, label: String, uris: List<Uri>) {
-        docs.copying(kind)
+        val pick = docs.copying(kind)
         viewModelScope.launch {
             val files = mutableListOf<PendingFile>()
             val refusals = mutableListOf<String>()
             for (uri in uris) {
+                if (!docs.wanted(pick)) break
                 val facts = pickedFacts(context, uri)
                 val name = facts?.name.orEmpty()
                 val refusal = facts?.size?.let { size -> docs.refusalBeforeCopy(name, facts?.type, size) }
@@ -355,7 +355,7 @@ class SubcontractorsViewModel @Inject constructor(
                 val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name) ?: File(pickDir, "subdoc-${UUID.randomUUID()}")
                 files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
             }
-            docs.picked(kind, label, files, refusals)
+            docs.picked(kind, label, files, refusals, pick)
         }
     }
 
