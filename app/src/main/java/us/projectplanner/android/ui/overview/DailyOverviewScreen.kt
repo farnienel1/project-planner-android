@@ -70,6 +70,7 @@ import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
+import us.projectplanner.android.ui.components.PageFoot
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.ppNavyHeader
@@ -244,8 +245,7 @@ internal fun DailyOverviewContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
+                .padding(horizontal = 16.dp),
         ) {
             when (val state = ui) {
                 OverviewUi.Loading -> Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -256,6 +256,7 @@ internal fun DailyOverviewContent(
                 OverviewUi.RulesUnavailable -> RulesUnavailableRow("dailyOverview", modifier = Modifier.padding(top = 24.dp))
                 is OverviewUi.Ready -> OverviewBody(state.view, onEditRow, onOpenJob, onBookLabour = { onBookLabour(state.view.dayKey) })
             }
+            PageFoot(28.dp)
         }
     }
     // The same outcome host as My Schedule (iOS shows the same words and alerts on both).
@@ -553,7 +554,7 @@ internal fun DateOverviewContent(
                     if (view != null) GlanceCard(view, Modifier.padding(top = 18.dp), onGlow = true)
                 }
                 PPContentSheetTop("dateOverview")
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     when (ui) {
                         OverviewUi.Loading -> Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -563,6 +564,7 @@ internal fun DateOverviewContent(
                         OverviewUi.RulesUnavailable -> RulesUnavailableRow("dateOverview", modifier = Modifier.padding(top = 24.dp))
                         is OverviewUi.Ready -> OverviewBody(ui.view, onEditRow, onOpenJob, onBookLabour = { onBookLabour(ui.view.dayKey) })
                     }
+                    PageFoot(28.dp)
                 }
             }
         }

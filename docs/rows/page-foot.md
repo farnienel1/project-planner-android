@@ -1,0 +1,7 @@
+# Rows from branch page-foot
+
+The end of a page on a phone with Android's three buttons, and the bar that stays on a phone on its side. Found by reading.
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1140 | **The end of a page stayed under Android's three buttons** (every page that opens over the tabs; branch `page-foot`; found by reading, not tried on a phone). [Certain, from the code] Every page ended with a fixed 32 (Daily overview and Date Overview 28), and only the pages with the tab bar or a bar of their own made room for the phone's buttons; three buttons take 48, so 16 of the last row could not be scrolled clear of them. A phone with gestures (24) was right. **Fixed:** the space is now the larger of the two (`PageFoot`, `PageParts.kt`), never both. **With it:** on the pages whose bar stays (Select people, Edit project / small works, Edit task) the bar has 6 under it, not 20, so on a small phone on its side, with the keyboard open, more is left for the box being typed in | Covered by `KeyboardRoomTest` (each kind of page: 48 over three buttons, 32 over gestures, and still 32 above the tab bar and above the keyboard; the bar that stays is 56 high). On three buttons a page with its own bar at the foot has 48 of empty page above that bar, not 32: only a look | Owner: on a phone set to three buttons (Settings → System → Gestures → Navigation mode), open a job, scroll to the end: the last row should stand clear of the buttons. Then turn the phone on its side, open Edit project and type in a box low on the page: the box should stay in sight |

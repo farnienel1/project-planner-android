@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -362,7 +363,8 @@ fun PPPage(
     leading: (@Composable RowScope.() -> Unit)? = null,
     /**
      * The bar (with the [header], if any) stays at the top while the page scrolls, as every iPhone bar does: for a form or a
-     * list to pick from whose only Save is in it. Navy bar only (not [systemBar]).
+     * list to pick from whose only Save is in it. Navy bar only (not [systemBar]). It has 6 under it, not 20: on a small
+     * phone on its side, with the keyboard open, little is left for the page.
      */
     barStays: Boolean = false,
     /** Where the page is scrolled to, for a page that moves itself (the site map, to the card just opened). */
@@ -386,7 +388,7 @@ fun PPPage(
         LazyColumn(Modifier.fillMaxSize().background(page).clearOfTheSides().testTag("$tag.page"), state = listState) {
             item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
             body()
-            item { Spacer(Modifier.height(32.dp)) }
+            item { PageFoot() }
         }
         return
     }
@@ -396,7 +398,7 @@ fun PPPage(
         // (flat navy where the iOS twin has only the navy bar).
         val overhang = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
         Column(Modifier.fillMaxWidth().then(if (plainBar) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = if (barStays) 6.dp else 20.dp)) {
                 val start: @Composable RowScope.() -> Unit = {
                     if (onBack != null && glassBack) {
                         OnNavyCircleButton(36.dp, "$tag.back", onBack)
@@ -425,7 +427,7 @@ fun PPPage(
     }
     val rows: LazyListScope.() -> Unit = {
         body()
-        item { Spacer(Modifier.height(32.dp)) }
+        item { PageFoot() }
     }
     if (barStays) {
         Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
@@ -439,6 +441,14 @@ fun PPPage(
         rows()
     }
 }
+
+/**
+ * The space under a page's last row: [atLeast], or what Android's own buttons take where that is more (three buttons: 48),
+ * so the page can be scrolled until the row stands clear of them. Never the two added up, and nothing for room already made
+ * (the tab bar's, the keyboard's).
+ */
+@Composable
+internal fun PageFoot(atLeast: Dp = 32.dp) = Spacer(Modifier.heightIn(min = atLeast).navigationBarsPadding())
 
 /**
  * True while drawing on the navy header (the default), false under [PPSystemBar], where iOS has no navy: the header
