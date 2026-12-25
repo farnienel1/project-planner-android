@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.pay
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -76,7 +77,7 @@ class TimesheetExportStatesTest {
     @Test fun onlyOldPdfsAreSweptAndSigningOutTakesEverything() = runTest {
         val cache = Files.createTempDirectory("export-files").toFile()
         val now = 1_000_000_000_000L
-        val shared = TimesheetExportFiles.write(cache, "Luke.pdf", byteArrayOf(1)).parentFile!!
+        val shared = TimesheetExportFiles.writeOrNull(cache, "Luke.pdf", byteArrayOf(1))!!.parentFile!!
         val folders = listOf(shared, TimesheetExportFiles.uploads(cache).apply { mkdirs() })
         val old = folders.map { File(it, "old.pdf").apply { writeText("x"); setLastModified(now - 11 * 60_000) } }
         val new = folders.map { File(it, "new.pdf").apply { writeText("x"); setLastModified(now - 9 * 60_000) } }
@@ -102,6 +103,26 @@ class TimesheetExportStatesTest {
         assertEquals("Luke.pdf" to 2L, kept.name to kept.length())
         assertNull(TimesheetExportFiles.writeOrNull(kept, "Luke.pdf", byteArrayOf(1)))
         cache.deleteRecursively()
+    }
+
+    /** Space runs out half-way: what was written holds pay, so none of it stays. */
+    @Test fun aHalfWrittenPdfDoesNotStay() {
+        val cache = Files.createTempDirectory("export-half").toFile()
+        var half: File? = null
+        assertNull(TimesheetExportFiles.writeOrNull(cache, "Luke.pdf", byteArrayOf(1, 2)) { file, bytes ->
+            file.writeBytes(bytes.copyOf(1))
+            half = file.takeIf { it.exists() }
+            throw IOException("No space left on device")
+        })
+        assertEquals("Luke.pdf", half?.name)
+        assertFalse(half!!.exists())
+        cache.deleteRecursively()
+    }
+
+    /** Download PDF on a full phone says its own words, not that older timesheets could not be checked. */
+    @Test fun aDownloadThePhoneCannotKeepSaysSo() {
+        assertEquals(TimesheetExportUi(message = "Couldn't build the PDF for Luke.", failed = true), TimesheetExportUi.downloaded(null, "Couldn't build the PDF for Luke."))
+        assertEquals(TimesheetExportUi(share = File("Luke.pdf")), TimesheetExportUi.downloaded(File("Luke.pdf"), "Couldn't build the PDF for Luke."))
     }
 
     /**
