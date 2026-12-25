@@ -15,7 +15,7 @@ import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 
 /**
- * The person is told their timesheet was signed off ([TimesheetSignedNotifier]) with canned rulebook answers; the real rules
+ * The person and their other line managers are told a timesheet was signed off ([TimesheetSignedNotifier]) with canned rulebook answers; the real rules
  * answer on the emulator (`TimesheetCounterSignRulesTest`, `ManagerTimesheetRulesEmulatorTest`).
  */
 class TimesheetSignedNotifierTest {
@@ -37,8 +37,10 @@ class TimesheetSignedNotifierTest {
 
     private val rules = mapOf<String, JsonElement>(
         "timesheetSignedNotices" to JsonArray(listOf(own, peer)),
-        "TIMESHEET_SIGNED_NOTICE_TYPE" to JsonPrimitive("timesheet_signed_by_manager"),
     )
+
+    /** [row] as it is written: with where and by whom. */
+    private fun stored(row: JsonObject) = Triple("org1", "M-9", JsonObject(row + mapOf("organizationId" to JsonPrimitive("org1"), "actorUserId" to JsonPrimitive("M-9"))))
 
     private fun TestScope.notifier(answers: Map<String, JsonElement> = rules, people: List<JsonObject>? = listOf(person, pat)) = TimesheetSignedNotifier(
         CannedEngine(answers.mapValues { (name, answer) -> { a: JsonArray -> asked[name] = a; answer } }),
@@ -47,29 +49,32 @@ class TimesheetSignedNotifierTest {
         scope = backgroundScope,
     )
 
-    /** The rule's own row for the person, whole, with where and by whom it is written. */
-    @Test fun thePersonGetsTheRulesNotice() = runTest {
+    /** The rule's own rows, whole, with where and by whom they are written. */
+    @Test fun everybodyGetsTheRulesNotice() = runTest {
         notifier().signed(session, signed)
         runCurrent()
-        assertEquals(listOf(Triple("org1", "M-9", JsonObject(own + mapOf("organizationId" to JsonPrimitive("org1"), "actorUserId" to JsonPrimitive("M-9"))))), written)
+        assertEquals(listOf(stored(own), stored(peer)), written)
         // One notice for each signature: its moment and the revision are in what the rule is given.
         assertEquals(
             JsonObject(json(
                 """{"signedByName":"Pat Lee","periodStartDayKey":"2026-11-16","periodEndDayKey":"2026-11-30","timeZone":"Europe/London","revision":1,
-                    "signedAtMs":1796061600000,"changedByReviewer":true,"payChanged":false,"otherLineManagersOpenSheet":false}""",
+                    "signedAtMs":1796061600000,"changedByReviewer":true,"payChanged":false}""",
             ) + mapOf("subject" to person, "signer" to pat, "roster" to JsonArray(listOf(person, pat)))),
             asked["timesheetSignedNotices"]!![0],
         )
     }
 
-    /** Known issue #152 (4): how the other line managers' rows open is for the owner to say, so they are left out. */
-    @Test fun theOtherLineManagersRowsAreNotWrittenYet() = runTest {
-        assertEquals(NoticeReport(written = 1), notifier().send(session, signed))
-        assertEquals(listOf("U-1"), written.map { (it.third["userId"] as JsonPrimitive).content })
+    /** Known issue #152 (4), P671: each other line manager is told once, and the row names the sheet that was signed, not their own. */
+    @Test fun theOtherLineManagersAreToldOnceAndTheRowNamesTheSheet() = runTest {
+        assertEquals(NoticeReport(written = 2), notifier().send(session, signed))
+        assertEquals(listOf("U-1" to "U-1", "M-2" to "U-1"), written.map { (_, _, row) -> listOf("userId", "deepLinkUserId").map { (row[it] as JsonPrimitive).content }.let { it[0] to it[1] } })
+        assertEquals(2, written.map { it.third["id"] }.toSet().size)
     }
 
-    @Test fun nobodyIsToldWhenTheRuleHasNoRowForThePerson() = runTest {
-        assertEquals("they signed it themself", NoticeReport(), notifier(rules + ("timesheetSignedNotices" to JsonArray(listOf(peer)))).send(session, signed))
+    @Test fun onlyWhomTheRuleNamesIsTold() = runTest {
+        assertEquals("they signed it themself: only the others", NoticeReport(written = 1), notifier(rules + ("timesheetSignedNotices" to JsonArray(listOf(peer)))).send(session, signed))
+        assertEquals(listOf(stored(peer)), written)
+        written.clear()
         assertEquals("no day", NoticeReport(), notifier(rules + ("timesheetSignedNotices" to JsonArray(emptyList()))).send(session, signed))
         assertTrue(written.isEmpty())
     }
