@@ -806,7 +806,7 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
 
 @Composable
 private fun ItemField(ui: SiteAuditCreateUi, name: String, value: String, hint: Int?, singleLine: Boolean = true, onChange: (String) -> Unit) =
-    AuditField(ui.labels[name].orEmpty(), value, hint?.let { stringResource(it) }, ui.counters[name], "siteAuditItem.field.$name", true, singleLine, clearable = true, onChange)
+    AuditField(ui.labels[name].orEmpty(), value, hint?.let { stringResource(it) }, ui.counters[name], "siteAuditItem.field.$name", true, singleLine, clearable = true, required = name == "title", onChange = onChange)
 
 // MARK: - Preview (iOS SiteAuditPreviewStepView)
 

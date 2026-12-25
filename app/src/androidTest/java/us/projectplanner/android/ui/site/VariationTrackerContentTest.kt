@@ -163,6 +163,11 @@ class VariationTrackerContentTest {
         rule.onNodeWithTag("variationTracker.up.v3").assertDoesNotExist()
     }
 
+    @Test fun oneMaterialIsNotOneMaterials() {
+        rule.setContent(content(state = page(movable.copy(hours = 2.25, materials = 1))))
+        rule.onNodeWithText("2.25 hrs · 1 material · 1 evidence").assertExists()
+    }
+
     /** iOS's three lines before a row that can be dragged, and its `%g` hours. */
     @Test fun onlyARowThatCanMoveHasTheHandle() {
         rule.setContent(content(state = page(movable.copy(hours = 2.25))))
