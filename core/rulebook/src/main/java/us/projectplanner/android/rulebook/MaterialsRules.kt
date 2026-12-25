@@ -68,7 +68,7 @@ suspend fun RulebookEngine.parseWholesalers(documents: List<StoredDocument>): Li
 // MARK: - Texts (§28)
 
 /**
- * `MATERIAL_STATUS_LABELS` (P496): what each line status is called ("Draft", "Sent for quote", "Ordered"), by the status
+ * `MATERIAL_STATUS_LABELS` (P510): what each line status is called ("Draft", "Sent for quote", "Ordered"), by the status
  * `parseMaterialLineDocument` gives (`draft`, `sentForQuote`, `ordered`). Null when a word is missing: none is made up.
  * iOS twin: none (`MaterialStatus.displayLabel`, in Swift).
  */

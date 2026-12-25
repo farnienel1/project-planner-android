@@ -186,7 +186,7 @@ class AnnualLeaveDataTest {
         assertEquals(listOf("Fri 11 Dec – Tue 15 Dec · 3 days", "Fri 18 Dec · AM"), upcoming.rows.map { it.title })
         assertEquals(listOf("Full day" to "Approved", "AM" to "Pending approval"), upcoming.rows.map { it.slotText to it.statusText })
         assertEquals("Your requests", s.lists.requests.title)
-        assertEquals(setOf("h-pending" to "Pending approval", "h-rejected" to "Rejected"), s.lists.requests.rows.map { it.id to it.statusText }.toSet())
+        assertEquals("latest first", listOf("h-rejected" to "Rejected", "h-pending" to "Pending approval"), s.lists.requests.rows.map { it.id to it.statusText })
         assertTrue("no buttons there", s.lists.requests.rows.all { it.action == "none" })
         assertTrue("the finished record is still read", s.mine.any { it.record.text("id") == "h-over" })
     }

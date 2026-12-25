@@ -8,7 +8,6 @@
     <string name="site_audit_projects_subtitle">Browse audits by project</string>
     <string name="site_audit_small_works">Small works</string>
     <string name="site_audit_small_works_subtitle">Browse audits by small works job</string>
-    <string name="site_audit_personal">Personal</string>
     <string name="site_audit_personal_subtitle">Your own audits, not linked to a job — only you can see them</string>
     <!-- iOS SiteAuditProjectsBrowserView: the header, the filters and the empty list. -->
     <string name="site_audit_eyebrow">Site audit</string>

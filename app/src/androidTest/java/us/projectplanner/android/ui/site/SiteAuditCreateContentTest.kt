@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -177,6 +179,7 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithText("#2 Untitled item").assertExists()
         // iOS `line.3.horizontal`; no "Taken …" on the card.
         rule.onNodeWithTag("siteAuditItems.row.i2.lines", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("siteAuditItems.row.i2.picture", useUnmergedTree = true).assertWidthIsEqualTo(56.dp)
         rule.onNodeWithText("Taken", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("siteAuditItems.row.i2").performClick()
         rule.onNodeWithTag("siteAuditItems.row.i2.delete", useUnmergedTree = true).performClick()
@@ -226,6 +229,8 @@ class SiteAuditCreateContentTest {
         // iOS's preview numbers a photo "1 · Door" and leaves its person out.
         scroll("siteAuditPreview", "siteAuditItems.row.i1")
         rule.onNodeWithText("1 · Door", useUnmergedTree = true).assertExists()
+        // iOS's picture is 70 square here, 56 on the items list.
+        rule.onNodeWithTag("siteAuditItems.row.i1.picture", useUnmergedTree = true).assertWidthIsEqualTo(70.dp).assertHeightIsEqualTo(70.dp)
         scroll("siteAuditPreview", "siteAuditPreview.submit")
         rule.onNodeWithText("Submit & generate PDF").assertIsDisplayed()
         rule.onNodeWithTag("siteAuditPreview.submit.icon", useUnmergedTree = true).assertIsDisplayed()

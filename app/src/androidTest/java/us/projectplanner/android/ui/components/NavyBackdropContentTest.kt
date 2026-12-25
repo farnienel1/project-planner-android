@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.OvertimeLines
+import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.assertNavyBackdrop
 import us.projectplanner.android.ui.assertPlainNavyBar
@@ -169,7 +170,9 @@ class NavyBackdropContentTest {
     }
 
     @Test fun thePersonalAuditsPageKeepsIosFlatBar() {
-        rule.showUnderEachCondition(content = { PersonalSiteAuditsContent(PageState.Loading, onBack = {}, onOpen = {}) }) {
+        // The title is the rulebook's, so it is there with the page (nothing while it loads).
+        val page = PersonalAuditsPage("Personal", "Only you can see your personal site audits.", emptyList())
+        rule.showUnderEachCondition(content = { PersonalSiteAuditsContent(PageState.Ready(page), onBack = {}, onOpen = {}) }) {
             rule.assertPlainNavyBar()
             rule.assertTextsNotCut("personalAudits.title")
         }

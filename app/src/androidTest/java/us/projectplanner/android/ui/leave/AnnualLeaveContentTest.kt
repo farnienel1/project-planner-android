@@ -149,7 +149,7 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.upcoming.h4.requestCancellation").assertDoesNotExist()
         scrollTo("leave.request.h4")
         rule.onNodeWithTag("leave.request.h4.cancellationWaiting").assertIsDisplayed()
-        // Only where the rulebook says so.
+        // No manager's note without one from the rulebook.
         rule.onNodeWithTag("leave.request.h4.note").assertDoesNotExist()
     }
 
