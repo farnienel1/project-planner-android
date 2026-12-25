@@ -362,6 +362,8 @@ internal class SiteAuditCreateController(
 
     /** The editor's Cancel. */
     override fun closeItem() {
+        // A photo on its way is not for the same item opened again.
+        stopPhoto()
         _ui.update { it.copy(item = null, itemIsNew = false, photoError = null) }
         dropUnsaved()
         refresh()
@@ -544,7 +546,8 @@ internal class SiteAuditCreateController(
                 )
             }
             refresh()
-            persist().join()
+            // Its save has ended before the draft opens on another page, which would else miss it.
+            withContext(NonCancellable) { persist().join() }
         } finally {
             bringing -= id
             noLongerComes(id)

@@ -503,6 +503,8 @@ class VariationEditorContentTest {
         rule.setContent { VariationDetailContent(PageState.Ready(page()), "v1", "Europe/London", onBack = {}, onOpenFile = {}, opening = true) }
         rule.onNodeWithTag("variation.edit").assertIsNotEnabled()
         rule.onNodeWithTag("variation.edit.busy", useUnmergedTree = true).assertExists()
+        // The form is about to come over the page: its question would be there again once the form closes.
+        rule.onNodeWithTag("variation.status.submitted").assertIsNotEnabled()
     }
 
     // MARK: - Every phone
