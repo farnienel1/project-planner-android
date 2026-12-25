@@ -244,7 +244,7 @@ class OrgSettingsCompanyPostcodeTest {
         listOf(
             // Section titles are shown in capitals, as the iPhone's.
             "COMPANY NAME", "ABBREVIATION FOR SITE AUDITS AND TOOLBOX TALKS", "Shown on site audit and toolbox talk headers. Maximum 3 characters.", "OFFICE & COUNTRY",
-            "Country is always required. Changing it asks for that country's bank holidays (also under Organisation → Annual leave); leave already booked is not recounted.",
+            "Country is always required. Changing it asks for that country's bank holidays (also under Organisation → Annual leave); leave already booked is not recounted. If there is no office address, the site map centres on the capital (London for the UK).",
         ).forEach { words ->
             rule.onNodeWithTag("orgSettings.company.page").performScrollToNode(hasText(words))
             rule.onNodeWithText(words).assertUsable().assertTextNotCut()
