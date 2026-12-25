@@ -25,6 +25,8 @@ import us.projectplanner.android.data.LeaveEntitlement
 import us.projectplanner.android.data.LeaveEntitlementChange
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.NameEdit
+import us.projectplanner.android.data.OwnEmailAsking
+import us.projectplanner.android.data.OwnEmailRequest
 import us.projectplanner.android.data.PreviousRate
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
@@ -142,6 +144,9 @@ sealed interface PayQuestion {
 
     /** Entered when Android closed the app and not kept with the page, as they are private ([EditUserController.filled]): to be entered again. */
     data class NotKept(val vat: Boolean, val utr: Boolean, val employmentType: Boolean, val rate: Boolean) : PayQuestion
+
+    /** "Check your email": where the link went that confirms their own new sign-in email. [closes]: the rest is saved, so OK closes the page. */
+    data class EmailSent(val message: String, val closes: Boolean) : PayQuestion
 }
 
 /** The organisation's today and the day after (`YYYY-MM-DD`), the two days a pay change is offered from. */
@@ -362,7 +367,7 @@ data class EditUserUi(
     val name: NameEdit? = null,
     /** The mobile number as typed, where the viewer may change it; null shows it to read only (or not at all, on a ghost). */
     val mobile: String? = null,
-    /** The email as typed, where the viewer may change it ([EditUserState.Ready.canChangeEmail]); null as [mobile]. */
+    /** The email as typed, where the viewer may change it ([EditUserState.Ready.canChangeEmail], or their own); null as [mobile]. */
     val email: String? = null,
     /** The question before a pay change is saved. */
     val question: PayQuestion? = null,
@@ -469,6 +474,8 @@ class EditUserController(
     sharing: SharingStarted = SharingStarted.Eagerly,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
     asked: Flow<Unit>? = null,
+    /** Asks Firebase for another sign-in address on the viewer's own page; null: their own email is only to read. */
+    private val ownEmail: OwnEmailAsking? = null,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -556,7 +563,7 @@ class EditUserController(
             pay = loaded.pay?.let { payUi(it, d, c.pay.rateError) },
             name = if (loaded.canEdit && loaded.canWriteName) name(loaded, d) else null,
             mobile = if (loaded.canChangeMobile) d.mobile ?: storedMobile(loaded) else null,
-            email = if (loaded.canChangeEmail) d.email ?: storedEmail(loaded) else null,
+            email = if (loaded.canChangeEmail || changesOwnEmail(loaded)) d.email ?: storedEmail(loaded) else null,
             question = c.pay.question,
         )
     }
@@ -580,6 +587,7 @@ class EditUserController(
 
     private fun storedMobile(loaded: EditUserState.Ready) = loaded.person.text("mobileNumber").orEmpty()
     private fun storedEmail(loaded: EditUserState.Ready) = loaded.person.text("email").orEmpty()
+    private fun changesOwnEmail(loaded: EditUserState.Ready) = loaded.canChangeOwnEmail && ownEmail != null
 
     /** The figures the editor shows (iOS `shouldShowAnnualLeaveEntitlementSection`): only while the allowance is on. */
     private fun leaveShown(loaded: EditUserState.Ready, d: EditUserDraft): LeaveEntitlement? =
@@ -635,6 +643,8 @@ class EditUserController(
             mobile = d.mobile?.takeIf { loaded.canChangeMobile && it.trim() != storedMobile(loaded).trim() },
             // Any other text is sent: whether it is another address (capitals make none) `personIdentityWrites` says.
             email = d.email?.takeIf { loaded.canChangeEmail && it.trim() != storedEmail(loaded).trim() },
+            // Your own: what it comes to says `selfEmailChangeAction` ([OwnEmailAsking]).
+            ownEmail = d.email?.takeIf { changesOwnEmail(loaded) && it.trim() != storedEmail(loaded).trim() },
             checksRate = loaded.pay?.canChange == true,
         )
     }
@@ -843,7 +853,11 @@ class EditUserController(
         asking.update { it.copy(rateError = message) }
     }
 
-    override fun closeQuestion() = asking.update { it.copy(question = null) }
+    override fun closeQuestion() {
+        val told = asking.value.question as? PayQuestion.EmailSent
+        asking.update { it.copy(question = null) }
+        if (told?.closes == true) _closed.value = true
+    }
 
     override fun confirmEmployment() {
         val question = asking.value.question as? PayQuestion.ConfirmEmployment ?: return
@@ -911,9 +925,27 @@ class EditUserController(
         refusal.value = null
         val sentLeave = draft.value.leave
         scope.launch {
-            val result = editing.save(session, edit)
+            // Your own new sign-in email first (web's order): refused or unanswered, nothing else is saved and all that was typed stays.
+            val request = edit.ownEmail?.let { typed -> ownEmail?.ask(session, storedEmail(loaded), typed) ?: OwnEmailRequest.RulesUnavailable }
+            val stopped = when (request) {
+                null, OwnEmailRequest.Unchanged, is OwnEmailRequest.Sent -> null
+                is OwnEmailRequest.Refused -> request.message
+                OwnEmailRequest.Offline -> loaded.onlineOnlyMessage
+                OwnEmailRequest.RulesUnavailable -> RULES_UNAVAILABLE
+            }
+            if (stopped != null) {
+                saving.value = false
+                Feedback.saved(false)
+                refusal.value = stopped
+                return@launch
+            }
+            // Settled: the box shows the address they sign in with until then, and a second Save sends no second link.
+            if (request != null) draft.update { it.copy(email = null) }
+            val sent = request as? OwnEmailRequest.Sent
+            val rest = edit.copy(ownEmail = null)
+            val result = if (request == null || rest.hasChanges) editing.save(session, rest) else UserEditSave.NothingToSave
             saving.value = false
-            Feedback.saved(FeedbackOutcomes.person(result))
+            if (sent != null && result == UserEditSave.NothingToSave) Feedback.saved(true) else Feedback.saved(FeedbackOutcomes.person(result))
             // The roster row stays "not updated" until a save copies it: only a save that went through with the copy (or
             // a failure after it) settles it; Offline, Refused and no rulebook answer copied nothing, so the line stays.
             val rowLeft = when (result) {
@@ -937,9 +969,13 @@ class EditUserController(
             // Pay typed before it could no longer be read was not in this save: the page stays, and says why beside the rate.
             val payWaits = loaded.pay == null && draft.value.run { rateText != null || employmentType != null }
             val closes = closeOnSave && !payWaits
+            // The page waits for OK on where the link went, whatever came of the rest.
+            val stored = result is UserEditSave.Saved || result == UserEditSave.NothingToSave || result == UserEditSave.PendingSync
+            if (sent != null) asking.update { it.copy(question = PayQuestion.EmailSent(sent.message, closes = closes && stored)) }
+            val closesNow = closes && sent == null
             when (result) {
-                is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closes) _closed.value = true
-                UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closes) _closed.value = true }
+                is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closesNow) _closed.value = true
+                UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closesNow) _closed.value = true }
                 // Saved, but the page stays: it says the Operatives entry was not updated, and Save tries it again.
                 is UserEditSave.SavedRowNotUpdated -> Unit
                 is UserEditSave.Refused -> if (result.rateField) refuseRate(result.message) else refusal.value = message(result, loaded)

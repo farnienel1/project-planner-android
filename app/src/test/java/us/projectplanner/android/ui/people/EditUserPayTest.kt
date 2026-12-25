@@ -19,6 +19,8 @@ import us.projectplanner.android.data.EditPay
 import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.NameEdit
+import us.projectplanner.android.data.OwnEmailAsking
+import us.projectplanner.android.data.OwnEmailRequest
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.PreviousRate
 import us.projectplanner.android.data.ProfilePay
@@ -121,9 +123,9 @@ class EditUserPayTest {
         val ui: EditUserUi get() = (controller.ui.value as PageState.Ready).value
     }
 
-    private fun TestScope.start(state: EditUserState = ready(), rules: FakeRules = FakeRules(), editing: FakeEditing = FakeEditing()): Run {
+    private fun TestScope.start(state: EditUserState = ready(), rules: FakeRules = FakeRules(), editing: FakeEditing = FakeEditing(), ownEmail: OwnEmailAsking? = null): Run {
         val states = MutableStateFlow(state)
-        val controller = EditUserController(backgroundScope, session, editing, rules, states)
+        val controller = EditUserController(backgroundScope, session, editing, rules, states, ownEmail = ownEmail)
         runCurrent()
         return Run(controller, editing, states)
     }
@@ -422,6 +424,84 @@ class EditUserPayTest {
             act(run) { setEmail("olly.op@x.test") }
             assertFalse(run.ui.canSave)
         }
+    }
+
+    // MARK: Your own email (#1431)
+
+    private val own = ready().copy(isSelf = true, canChangeEmail = false, canChangeOwnEmail = true)
+
+    /** Answers as [us.projectplanner.android.data.OwnEmailChange], and keeps what it was asked: the address stored, and the one typed. */
+    private class FakeOwnEmail(var answer: OwnEmailRequest) : OwnEmailAsking {
+        val asked = mutableListOf<Pair<String, String>>()
+        override suspend fun ask(session: Session, storedEmail: String, typed: String): OwnEmailRequest { asked += storedEmail to typed; return answer }
+    }
+
+    @Test fun yourOwnNewEmailIsAskedForAndThePageClosesOnceTheWordsAreRead() = runTest {
+        val email = FakeOwnEmail(OwnEmailRequest.Sent("LINK SENT"))
+        val run = start(own, ownEmail = email)
+        assertEquals("Olly@x.test", run.ui.email)
+        act(run) { setEmail("olly.op@x.test") }
+        act(run) { save() }
+        assertEquals(listOf("Olly@x.test" to "olly.op@x.test"), email.asked)
+        assertTrue("nothing else to save", run.editing.saves.isEmpty())
+        assertEquals(PayQuestion.EmailSent("LINK SENT", closes = true), run.ui.question)
+        assertEquals("the address they sign in with until then", "Olly@x.test", run.ui.email)
+        assertFalse(run.controller.closed.value)
+        act(run) { closeQuestion() }
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test fun theRestOfTheSaveGoesOnWithoutTheEmail() = runTest {
+        val email = FakeOwnEmail(OwnEmailRequest.Sent("LINK SENT"))
+        val run = start(own, editing = FakeEditing(UserEditSave.Failed("refused")), ownEmail = email)
+        act(run) { setEmail("olly.op@x.test"); setMobile("07700 900123") }
+        act(run) { save() }
+        val saved = run.editing.saves.single()
+        assertEquals(listOf("07700 900123", null, null), listOf(saved.mobile, saved.email, saved.ownEmail))
+        // The rest was refused: both are said, and the page stays.
+        assertEquals("refused", run.ui.blockingMessage)
+        assertEquals(PayQuestion.EmailSent("LINK SENT", closes = false), run.ui.question)
+        act(run) { closeQuestion() }
+        assertFalse(run.controller.closed.value)
+        // Saved again: no second link.
+        run.editing.answer = UserEditSave.Saved()
+        act(run) { save() }
+        assertEquals(1 to 2, email.asked.size to run.editing.saves.size)
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test fun aRefusedEmailSavesNothingElseAndKeepsWhatWasTyped() = runTest {
+        val said = mapOf(
+            OwnEmailRequest.Refused("already in use") to "already in use", OwnEmailRequest.Offline to "ONLINE ONLY", OwnEmailRequest.RulesUnavailable to noRules,
+        )
+        for ((answer, words) in said) {
+            val run = start(own, ownEmail = FakeOwnEmail(answer))
+            act(run) { setEmail("olly.op@x.test"); setMobile("07700 900123") }
+            act(run) { save() }
+            assertTrue(run.editing.saves.isEmpty())
+            assertEquals(listOf(words, "olly.op@x.test", "07700 900123"), run.ui.let { listOf(it.blockingMessage, it.email, it.mobile) })
+            assertTrue("it can be sent again", run.ui.canSave && run.ui.question == null && !run.controller.closed.value)
+        }
+    }
+
+    /** Capitals, or an emptied box: `selfEmailChangeAction` says nothing changes. */
+    @Test fun anEmailTheRuleCallsUnchangedOnlyClosesThePage() = runTest {
+        val run = start(own, ownEmail = FakeOwnEmail(OwnEmailRequest.Unchanged))
+        act(run) { setEmail("OLLY@x.test") }
+        act(run) { save() }
+        assertTrue(run.editing.saves.isEmpty() && run.controller.closed.value)
+        assertNull(run.ui.question)
+    }
+
+    @Test fun nobodyElsesEmailIsAskedForThisWay() = runTest {
+        val email = FakeOwnEmail(OwnEmailRequest.Sent("LINK SENT"))
+        val run = start(ownEmail = email)
+        act(run) { setEmail("olly.op@x.test") }
+        act(run) { save() }
+        assertEquals("olly.op@x.test", run.editing.saves.single().email)
+        // Your own, where the page may not change it: only to read.
+        assertNull(start(own.copy(canChangeOwnEmail = false), ownEmail = email).ui.email)
+        assertTrue(email.asked.isEmpty())
     }
 
     /** Saved, their roster row not: the next Save looks for the row on the address they had, and changes no email again. */

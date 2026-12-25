@@ -72,6 +72,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AllowanceToggle
 import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.OwnEmailAsking
+import us.projectplanner.android.data.OwnEmailRequest
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
@@ -604,7 +606,7 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.mobile").assertDoesNotExist()
     }
 
-    /** 1.182.0 (P776): another person's email is typed by whoever may change it, and shown to read by anyone else and on one's own page. */
+    /** 1.182.0 (P776): another person's email is typed by whoever may change it, and shown to read by anyone else. */
     @Test fun theEmailIsAFieldOnlyForWhoeverMayChangeIt() {
         var page by mutableStateOf(ui().copy(email = "o1@x.test"))
         var typed = ""
@@ -768,6 +770,52 @@ class EditUserContentTest {
         assertEquals(1, shown)
     }
 
+    /** A page that saves, with canned answers, for the tests that go through [EditUserController]. */
+    private val editing = object : UserEditing {
+        override val connection = MutableStateFlow(true)
+        override suspend fun save(session: Session, edit: UserEdit): UserEditSave = UserEditSave.Saved()
+        override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave = UserEditSave.Saved()
+    }
+    private val rules = object : EditUserRules {
+        override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = "Mia Manager"
+        override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = Answered(null)
+        override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? = null
+        override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject? = null
+        override suspend fun tradeLabel(preset: String, custom: String): String? = preset
+        override suspend fun tradeNeedsWords(preset: String): Boolean? = false
+        override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? = null
+        override suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = question
+    }
+
+    /** Known issue #1431: your own email is a box too. Save has the new address confirmed, says where the link went, and OK closes the page. */
+    @Test fun yourOwnEmailIsTypedAndTheLinkIsSaidToBeSent() {
+        val asked = mutableListOf<String>()
+        val you = Session("o1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val controller = EditUserController(
+            MainScope(), you, editing, rules, MutableStateFlow<EditUserState>(loaded().copy(isSelf = true, canChangeOwnEmail = true)),
+            ownEmail = OwnEmailAsking { _, _, typed ->
+                asked += typed
+                OwnEmailRequest.Sent("We sent a link to $typed.")
+            },
+        )
+        rule.setContent {
+            val ui by controller.ui.collectAsStateWithLifecycle()
+            EditUserContent(ui, controller, onCancel = {})
+        }
+        rule.waitUntil(5_000) { controller.ui.value is PageState.Ready }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
+        rule.onNodeWithTag("editUser.email").assertTextContains("o1@x.test").performTextReplacement("olly@x.test")
+        rule.waitUntil(5_000) { (controller.ui.value as PageState.Ready).value.canSave }
+        rule.onNodeWithTag("editUser.save").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("editUser.emailSent").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("editUser.emailSent").assertTextEquals("We sent a link to olly@x.test.").assertIsDisplayed()
+        assertEquals(listOf("olly@x.test"), asked)
+        assertFalse(controller.closed.value)
+        rule.onNodeWithTag("editUser.emailSent.ok").performClick()
+        rule.waitForIdle()
+        assertTrue(controller.closed.value)
+    }
+
     /**
      * Edit user opened from Warnings, and a delete that stopped half way: the page closes, and what was left behind is told over
      * Warnings, which has no alert of its own for it.
@@ -775,21 +823,6 @@ class EditUserContentTest {
     @Test fun aDeletesNoticeIsToldOverThePageEditUserWasOpenedFrom() {
         val left = "Olly Operative was deleted, but removing their future bookings failed: no signal. Check the schedule."
         val admin = Session("a1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
-        val editing = object : UserEditing {
-            override val connection = MutableStateFlow(true)
-            override suspend fun save(session: Session, edit: UserEdit): UserEditSave = UserEditSave.Saved()
-            override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave = UserEditSave.Saved()
-        }
-        val rules = object : EditUserRules {
-            override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = "Mia Manager"
-            override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = Answered(null)
-            override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? = null
-            override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject? = null
-            override suspend fun tradeLabel(preset: String, custom: String): String? = preset
-            override suspend fun tradeNeedsWords(preset: String): Boolean? = false
-            override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? = null
-            override suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = question
-        }
         val deleting = object : UserDeleting {
             override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult = UserDeleteResult.Deleted(left, complete = false)
         }

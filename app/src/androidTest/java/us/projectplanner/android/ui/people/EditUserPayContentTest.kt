@@ -192,6 +192,20 @@ class EditUserPayContentTest {
         assertEquals(listOf("close"), calls)
     }
 
+    /** Known issue #1431: a new sign-in email is confirmed first, and the page says where the link went. */
+    @Test fun whereTheLinkForANewEmailWentIsSaidOnEveryPhone() {
+        val words = "We sent a link to olly.op@x.test. Open it to confirm, then sign in with olly.op@x.test. Until then you sign in with your current email."
+        rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.EmailSent(words, closes = true), actions, "editUser") }) { condition ->
+            rule.onNodeWithText("Check your email").assertExists()
+            rule.onNodeWithTag("editUser.emailSent").assertTextEquals(words)
+            rule.textOf("editUser.emailSent").assertTextNotCut()
+            if (condition.dark) rule.textOf("editUser.emailSent").assertStandsOutInDark()
+            calls.clear()
+            rule.onNodeWithTag("editUser.emailSent.ok").performClick()
+            assertEquals(listOf("close"), calls)
+        }
+    }
+
     /** Known issue #810: entered when Android closed the app, never kept. */
     @Test fun whatWasNotKeptIsNamedOnEveryPhone() {
         rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.NotKept(vat = true, utr = true, employmentType = true, rate = true), actions, "editUser") }) { condition ->
