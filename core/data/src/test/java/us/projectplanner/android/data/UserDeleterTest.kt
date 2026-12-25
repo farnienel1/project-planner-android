@@ -568,6 +568,26 @@ class UserDeleterTest {
         assertTrue(s.jobs.isEmpty())
     }
 
+    /** Refused while their account still stands (an invited person, whom the company does not list), or while the server cannot be read: not done. */
+    @Test
+    fun aRefusedDeleteStaysRefusedWithTheirAccountThereOrNothingRead() = runTest {
+        for (failing in listOf(emptySet(), setOf("organizations/org1/userEmails/o1@x.test"))) {
+            // The company's list has lost them, so only their account, or the read that fails, says it was not saved.
+            val stored = defaultReads().documents + ("organizations/org1" to json("""{"members":{"a1":"admin"}}"""))
+            val denied = mutableSetOf<String>()
+            val failsLater = mutableSetOf<String>()
+            val s = setup(reads = Reads(stored, defaultReads().rows, failing = failsLater, denied = denied))
+            s.sink.onUpdate = {
+                failsLater += failing
+                if (failing.isNotEmpty()) denied += "users/o1"
+                s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            }
+            val result = s.deleter.delete(session, loaded())
+            assertTrue("$failing $result", result is UserDeleteResult.Failed)
+            assertTrue(s.jobs.isEmpty())
+        }
+    }
+
     @Test
     fun aRefusedAccountStepStopsTheDelete() = runTest {
         val s = setup()
