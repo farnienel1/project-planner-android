@@ -192,7 +192,10 @@ class MyProfileViewModel @Inject constructor(
      */
     fun enter(visit: String) {
         if (this.visit == visit) return
-        if (this.visit != null) discard()
+        if (this.visit != null) {
+            discard()
+            photoChange.leave()
+        }
         this.visit = visit
     }
 

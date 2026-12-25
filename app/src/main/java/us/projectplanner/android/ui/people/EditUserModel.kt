@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PersonLeaveData
@@ -152,6 +153,7 @@ class EditUserViewModel @Inject constructor(
         controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks)
             .also(kept::made)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        viewModelScope.launch { stillOpen.collect { if (!it) photoChange.leave() } }
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, { passwordResets.send(session.organizationId, it) }, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
             pageOpen = { stillOpen.value }, late = { person, why, unsent, passwordReset -> lateInvitations.failed(session, person, why, unsent, passwordReset) },

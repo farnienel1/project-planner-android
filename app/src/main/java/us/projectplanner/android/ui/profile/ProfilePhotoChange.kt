@@ -13,6 +13,7 @@ import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,6 +52,7 @@ import us.projectplanner.android.rulebook.uploadMaxBytes
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.clearDayOld
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.keepForPage
 import us.projectplanner.android.ui.files.rememberPhonePicker
@@ -251,6 +253,16 @@ internal class ProfilePhotoChange(
         }
     }
 
+    /**
+     * The page was left and may be opened again: a photo still on its way, or whose square was not chosen, does not open its
+     * square there. A photo being sent goes on, and its alert is said at the next visit.
+     */
+    fun leave() {
+        coming?.cancel()
+        closeChoice()
+        cancelCrop()
+    }
+
     /** The page is gone: a photo whose square was still being chosen is let go. */
     fun close() {
         state.value.cropping?.delete()
@@ -275,6 +287,7 @@ internal fun rememberProfilePhotoSource(change: ProfilePhotoChange): ProfilePhot
     val context = LocalContext.current
     val noCamera = stringResource(R.string.profile_photo_no_camera)
     KeepFilledForm(now = change::filled, reopen = change::reopen)
+    LaunchedEffect(Unit) { clearDayOld { File(context.cacheDir, PHOTO_FOLDER) } }
     // The camera's file is kept across the activity being recreated while the camera is open.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->

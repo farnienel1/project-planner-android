@@ -329,8 +329,11 @@ class QualificationsEditorViewModel @Inject constructor(
             UploadCheckResult.RulesUnavailable -> return refuse(context.getString(R.string.engine_failed))
             null, is UploadCheckResult.Allowed -> Unit
         }
-        // A file that cannot be copied is checked as an empty one: the rulebook has the words.
-        val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
+        val copy = copyPicked(context, uri, ::pickFolder, "certificate", name)
+        if (copy == null) {
+            if (wanted()) refuse(context.getString(R.string.qualifications_edit_file_unreadable))
+            return
+        }
         val picked = UploadSource(copy, name, facts?.type, photo = false)
         val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
         if (!wanted()) {

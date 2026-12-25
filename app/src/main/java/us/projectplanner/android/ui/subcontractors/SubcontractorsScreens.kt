@@ -122,7 +122,6 @@ import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.io.File
-import java.util.UUID
 import javax.inject.Inject
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -350,9 +349,11 @@ class SubcontractorsViewModel @Inject constructor(
                     refusals += docs.line(name, refusal)
                     continue
                 }
-                // A file that cannot be read gives a copy that is not there: `uploadAllowed` then refuses it with the
-                // rulebook's words ([SubcontractorDocumentsController.picked]).
-                val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name) ?: File(pickDir, "subdoc-${UUID.randomUUID()}")
+                val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name)
+                if (copy == null) {
+                    refusals += docs.line(name, context.getString(R.string.pay_claims_file_unreadable))
+                    continue
+                }
                 files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
             }
             docs.picked(kind, label, files, refusals, pick)
