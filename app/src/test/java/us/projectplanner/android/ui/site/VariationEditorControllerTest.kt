@@ -51,6 +51,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
@@ -171,10 +172,12 @@ class VariationEditorControllerTest {
     )
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
     private val stored = json("""{"id":"v1","voNumber":"VO-001"}""")
+    /** Recognisable hours, never worked out here (`variationHourShortcuts`). */
+    private val shortcuts = listOf(VariationHourShortcut("Half day", 3.75), VariationHourShortcut("Full day", 8.0), VariationHourShortcut("Day + 2", 11.0))
     private val page = VariationsPage(
         job = SiteJob("j1", "projects", "J-1", "Station Road"), allowed = true, trackerEnabled = false, variations = emptyList(),
         openCount = 0, hours = 0.0, cost = null, exportRows = listOf(stored), canSeeCosts = true, currency = "GBP",
-        numberPrefix = "VO-", numberPadding = 3, fullDayHours = 8.0, jobStoredName = "The rulebook's name",
+        numberPrefix = "VO-", numberPadding = 3, fullDayHours = 8.0, hourShortcuts = shortcuts, jobStoredName = "The rulebook's name",
     )
     private val rules = Rules()
     private val saving = Saving()
@@ -351,6 +354,22 @@ class VariationEditorControllerTest {
         assertEquals(9.0, c.ui.figures.labourHours!!, 0.0)
         assertEquals(mapOf("N1" to "crew of 2"), c.ui.figures.crewTexts)
         assertEquals("ready for the next one", LabourComposer(open = true, hours = "8"), c.ui.labourComposer)
+    }
+
+    /** Half day, Full day and Day + 2 (P592): the page's, and gone when the page has none any more. */
+    @Test fun theHoursButtonsAreThePagesAndEachSetsItsHours() = test {
+        val c = controller()
+        c.openNew()
+        runCurrent()
+        assertEquals(shortcuts, c.ui.hourShortcuts)
+        c.openLabour()
+        for ((button, typed) in shortcuts.zip(listOf("3.75", "8", "11"))) {
+            c.setHours(numberInput(button.hours))
+            assertEquals(button.label, typed, c.ui.labourComposer.hours)
+        }
+        c.setPage(page.copy(fullDayHours = null, hourShortcuts = emptyList()))
+        assertEquals(emptyList<VariationHourShortcut>(), c.ui.hourShortcuts)
+        assertEquals("what was typed stays", "11", c.ui.labourComposer.hours)
     }
 
     @Test fun theStepsOfTheHours() = test {

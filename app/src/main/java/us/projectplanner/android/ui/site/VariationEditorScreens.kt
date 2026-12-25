@@ -514,9 +514,10 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             onDone = if (composer.canCommit && ui.sameTradeLine == null) actions::commitLabour else null,
             focus = ui.focus == VariationEditorField.HOURS, onFocused = actions::focused,
         )
-        // iOS also offers "Half day" and "Day + 2", worked out in Swift: not in the rulebook yet (P592, known issue #513).
-        ui.fullDayHours?.takeIf { it > 0 }?.let { full ->
-            Chip(stringResource(R.string.variation_editor_full_day), "variationEditor.labour.fullDay", PPInk.BlueText) { actions.setHours(numberInput(full)) }
+        if (ui.hourShortcuts.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                ui.hourShortcuts.forEachIndexed { index, day -> Chip(day.label, "variationEditor.labour.hours.$index", PPInk.BlueText) { actions.setHours(numberInput(day.hours)) } }
+            }
         }
         val twin = ui.sameTradeLine
         if (twin != null) SameTradeBox(composer, twin, actions)

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -40,6 +41,7 @@ import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.rulebook.VariationCostInput
+import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -74,7 +76,7 @@ class VariationEditorContentTest {
     private val empty = VariationEditorUi(
         editingId = null, jobName = "J-1 · Station Road", number = "VO-002", numberNote = VariationNumberNote.NEXT, heading = "Extra lighting",
         materialComposer = MaterialComposer(unit = "no"), units = listOf("no", "m", "box", "kg"), trades = listOf("Electrician", "Plumber"),
-        fullDayHours = 8.0, canSeeCosts = true, currencySymbol = "£", evidenceLimit = 10,
+        fullDayHours = 8.0, hourShortcuts = listOf(VariationHourShortcut("Half day", 4.0), VariationHourShortcut("Full day", 8.0), VariationHourShortcut("Day + 2", 10.0)), canSeeCosts = true, currencySymbol = "£", evidenceLimit = 10,
         figures = VariationFigures(labourHours = 0.0, customTotal = "£0.00", subcontractorTotal = "£0.00", customComposerTotal = "£0.00", subcontractorComposerTotal = "£0.00"),
     )
 
@@ -240,10 +242,23 @@ class VariationEditorContentTest {
         ui = empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", operatives = "2", hours = "4"), figures = empty.figures.copy(composerHours = 8.0))
         reach("variationEditor.labour.operatives.more").performClick()
         reach("variationEditor.labour.hours.less").performClick()
-        reach("variationEditor.labour.fullDay").performClick()
+        reach("variationEditor.labour.hours.1").performClick()
         rule.onNodeWithText("Add · 8 hrs").assertExists()
         reach("variationEditor.labour.commit").performClick()
         assertEquals(listOf("openLabour()", "chooseTrade(Plumber)", "bumpOperatives(1)", "bumpHours(-0.5)", "setHours(8)", "commitLabour()"), calls)
+    }
+
+    /** iOS `hourPresets` (P592): a button for each answer of the rule, in its order, and none while it has none. */
+    @Test fun theHoursButtonsEachSetTheirHours() {
+        var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber")))
+        rule.setContent { VariationEditorContent(ui, actions) }
+        for ((index, label) in listOf("Half day", "Full day", "Day + 2").withIndex()) {
+            reach("variationEditor.labour.hours.$index").performScrollTo().assertTextEquals(label).performClick()
+        }
+        assertEquals(listOf("setHours(4)", "setHours(8)", "setHours(10)"), calls)
+        ui = ui.copy(hourShortcuts = emptyList())
+        for (index in 0..2) rule.onNodeWithTag("variationEditor.labour.hours.$index").assertDoesNotExist()
+        reach("variationEditor.labour.hours").assertExists()
     }
 
     /** iOS `accessibilityLabel`: what the box is for, where its own words are short. */
@@ -519,6 +534,8 @@ class VariationEditorContentTest {
                 "variationEditor.material.unit.box", "variationEditor.custom.cost", "variationEditor.custom.commit", "variationEditor.subcontractor.pick", "variationEditor.subcontractor.commit",
                 "variationEditor.evidence.0.remove", "variationEditor.evidence.1.remove", "variationEditor.addMoreEvidence", "variationEditor.evidence.note",
             )) reach(tag).assertUsable()
+            // In a row that scrolls sideways, as the trades above it.
+            for (index in 0..2) reach("variationEditor.labour.hours.$index").performScrollTo().assertUsable()
         }
     }
 
