@@ -26,7 +26,7 @@ import us.projectplanner.android.rulebook.MyProfileSummary
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
-import us.projectplanner.android.rulebook.assignedQualificationExpiries
+import us.projectplanner.android.rulebook.assignedQualificationExpiriesEach
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.organizationWeek
@@ -318,8 +318,8 @@ class MyProfileFiguresBuilder(
      */
     private suspend fun operativeRows(operatives: List<JsonObject>): List<JsonObject>? {
         operativeRowsCache?.takeIf { it.first == operatives }?.let { return it.second }
-        val rows = operatives.map { row ->
-            val expiries = engine.assignedQualificationExpiries(row) ?: return null
+        val expiriesOfEach = engine.assignedQualificationExpiriesEach(operatives) ?: return null
+        val rows = operatives.zip(expiriesOfEach) { row, expiries ->
             JsonObject(mapOf(
                 "id" to (row["id"] ?: JsonNull),
                 "isActive" to (row["isActive"] ?: JsonPrimitive(true)),

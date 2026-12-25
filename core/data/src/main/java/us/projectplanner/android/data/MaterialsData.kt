@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.canSendMaterialOrders
 import us.projectplanner.android.rulebook.canViewMaterialOrderHistory
 import us.projectplanner.android.rulebook.catalogueSearchRecords
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.jobIdQueryValues
@@ -378,10 +379,10 @@ class JobMaterialHistoryData(
                 is Live.Rows -> {
                     val records = live.items.sortedByDescending { (it["sentAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0 }
                     val deliveries = engine.materialSendDeliveries(records, session.timeZone) ?: return@mapLatest ReadState.RulesUnavailable
-                    val sends = records.zip(deliveries) { record, delivery ->
-                        val lines = (record["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-                        MaterialSend(record, engine.materialSendLineTexts(lines) ?: return@mapLatest ReadState.RulesUnavailable, delivery)
-                    }
+                    // Every order's lines in one go, not a question to the rules for each order (known issue #1421).
+                    val lines = records.map { record -> (record["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty() }
+                    val texts = (engine.materialSendLineTexts(lines.flatten()) ?: return@mapLatest ReadState.RulesUnavailable).iterator()
+                    val sends = records.indices.map { n -> MaterialSend(records[n], lines[n].map { texts.next() }, deliveries[n]) }
                     live.ready(MaterialHistory.Sends(sends))
                 }
             }
@@ -497,13 +498,14 @@ class MaterialCatalogueData(
         val texts = engine.materialTexts(sorted) ?: return null
         val units = engine.materialOrderUnitDetails() ?: return null
         val records = engine.catalogueSearchRecords(sorted) ?: return null
-        val items = sorted.zip(texts).map { (row, t) ->
+        // Every item's day in one go, each moment once: a list of thousands asked for them one at a time (known issue #1421).
+        val added = sorted.map { row -> (row["createdAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { DailyOverviewInput.iso(it.toLong()) } }
+        val moments = added.filterNotNull().distinct()
+        val days = moments.zip(engine.dayKeysInOrganizationZone(moments, session.timeZone) ?: return null).toMap()
+        val items = sorted.mapIndexed { n, row ->
             val unit = row.text("orderUnit").orEmpty()
             val label = (units[unit] as? JsonObject)?.text("label") ?: unit
-            val added = (row["createdAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.let {
-                engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(it.toLong()), session.timeZone) ?: return null
-            }
-            CatalogueItem(row, t, label, added)
+            CatalogueItem(row, texts[n], label, added[n]?.let { days.getValue(it) })
         }
         return Loaded(items, records)
     }

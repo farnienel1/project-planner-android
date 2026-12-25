@@ -25,10 +25,10 @@ import us.projectplanner.android.rulebook.PostcodeAnswer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteMapPlacement
 import us.projectplanner.android.rulebook.SiteMapSite
-import us.projectplanner.android.rulebook.canEditJob
+import us.projectplanner.android.rulebook.canEditJobEach
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
-import us.projectplanner.android.rulebook.formatSiteAddress
+import us.projectplanner.android.rulebook.formatSiteAddressEach
 import us.projectplanner.android.rulebook.jobManagerDisplayName
 import us.projectplanner.android.rulebook.jobManagerRoster
 import us.projectplanner.android.rulebook.parseCompanyDetails
@@ -238,6 +238,9 @@ class SiteMapData(
     private suspend fun unplaced(jobs: List<Pair<JsonObject, SiteMapPlacement>>, who: JsonObject, managers: List<JsonObject>): List<SiteMapUnplacedJob>? {
         val reasons = engine.siteMapUnplacedReasonEach(jobs.map { it.second }) ?: return null
         val catalogue = managers.map(::idEmail)
+        // Every job in one go, not two questions to the rules for each job (known issue #1421).
+        val addresses = engine.formatSiteAddressEach(jobs.map { it.first }) ?: return null
+        val editable = engine.canEditJobEach(who, jobs.map { (job, _) -> job to job.text("collection").orEmpty() }, catalogue) ?: return null
         return jobs.mapIndexed { n, (job, placement) ->
             val kind = job.text("collection").orEmpty()
             SiteMapUnplacedJob(
@@ -245,10 +248,10 @@ class SiteMapData(
                 kind = kind,
                 jobNumber = job.text("jobNumber").orEmpty(),
                 siteName = job.text("siteName").orEmpty(),
-                address = engine.formatSiteAddress(job) ?: return null,
+                address = addresses[n],
                 reason = reasons[n],
                 lookupFailed = placement.kind == "lookupFailed",
-                canSetPin = engine.canEditJob(who, job, kind, catalogue) ?: return null,
+                canSetPin = editable[n],
             )
         }
     }

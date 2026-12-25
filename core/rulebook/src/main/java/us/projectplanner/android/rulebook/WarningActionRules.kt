@@ -150,6 +150,10 @@ suspend fun RulebookEngine.parseWarningsSortDirection(value: String?): String? =
 suspend fun RulebookEngine.assignedQualificationExpiries(row: JsonObject): List<JsonObject>? =
     call("assignedQualificationExpiries", args(row)).valueOrNull().objects()
 
+/** [assignedQualificationExpiries] of each of [rows], in order, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.assignedQualificationExpiriesEach(rows: List<JsonObject>): List<List<JsonObject>>? =
+    batchInTrips(rows.map { RuleCall("assignedQualificationExpiries", args(it)) }).map { it.valueOrNull().objects() ?: return null }
+
 /**
  * `withoutDismissedQualificationRows(rows, dismissedKeys)`: `qualificationExpiryRows` without the expired rows whose
  * `dismissKey` is a `dismissedWarnings` document id. iOS: `CanonicalBusinessEngine.withoutDismissedQualificationRows`.

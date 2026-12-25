@@ -838,7 +838,7 @@ class WarningsData(
         decisions: JsonObject,
         now: Long,
     ): List<NoticeRow>? {
-        val input = operatives.map { engine.qualificationExpiryOperative(it) ?: return null }
+        val input = engine.qualificationExpiryOperatives(operatives) ?: return null
         val rows = engine.qualificationExpiryRows(JsonObject(mapOf(
             "referenceIso" to JsonPrimitive(DailyOverviewInput.iso(now)),
             "timeZone" to JsonPrimitive(zone),

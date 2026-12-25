@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.MainMenuDetailsInput
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.assignedQualificationExpiries
+import us.projectplanner.android.rulebook.assignedQualificationExpiriesEach
 import us.projectplanner.android.rulebook.mainMenuRowDetails
 import us.projectplanner.android.rulebook.text
 
@@ -90,8 +90,8 @@ class MainMenuDetailsBuilder(
      */
     private suspend fun qualificationRows(operatives: List<JsonObject>): List<JsonObject>? {
         qualificationCache?.takeIf { it.first == operatives }?.let { return it.second }
-        val rows = operatives.map { row ->
-            val expiries = engine.assignedQualificationExpiries(row) ?: return null
+        val expiriesOfEach = engine.assignedQualificationExpiriesEach(operatives) ?: return null
+        val rows = operatives.zip(expiriesOfEach) { row, expiries ->
             JsonObject(mapOf(
                 "id" to (row["id"] ?: JsonNull),
                 "isActive" to (row["isActive"] ?: JsonPrimitive(true)),

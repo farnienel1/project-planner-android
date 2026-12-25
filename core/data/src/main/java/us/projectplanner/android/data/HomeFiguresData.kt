@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.HomeOverviewPill
 import us.projectplanner.android.rulebook.HomeTaskLimitBanner
-import us.projectplanner.android.rulebook.assignedQualificationExpiries
+import us.projectplanner.android.rulebook.assignedQualificationExpiriesEach
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.dailyOverviewScopeFor
@@ -245,8 +245,8 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
     ): us.projectplanner.android.rulebook.HomePendingTasks? {
         // Always passed: whose qualifications count is the rulebook's (`permissionLevelOf(user)`), not Kotlin's.
         val qualifications = run {
-            val rows = inputs.operatives.map { row ->
-                val expiries = engine.assignedQualificationExpiries(row) ?: return null
+            val expiriesOfEach = engine.assignedQualificationExpiriesEach(inputs.operatives) ?: return null
+            val rows = inputs.operatives.zip(expiriesOfEach) { row, expiries ->
                 JsonObject(mapOf(
                     "id" to (row["id"] ?: JsonNull),
                     "isActive" to (row["isActive"] ?: JsonPrimitive(true)),

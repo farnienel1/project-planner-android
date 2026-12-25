@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.OwnQualificationReminder
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.assignedQualificationExpiries
+import us.projectplanner.android.rulebook.assignedQualificationExpiriesEach
 import us.projectplanner.android.rulebook.ownQualificationReminders
 import us.projectplanner.android.rulebook.ownQualificationRemindersHeading
 import us.projectplanner.android.rulebook.text
@@ -18,16 +18,19 @@ import us.projectplanner.android.rulebook.text
  * An `operatives` row as `qualificationExpiryRows` and `ownQualificationReminders` take it, with the rulebook's
  * `assignedQualificationExpiries`. iOS: `Operative.rulebookQualificationRow`. Null: no answer.
  */
-internal suspend fun RulebookEngine.qualificationExpiryOperative(row: JsonObject): JsonObject? {
-    val expiries = assignedQualificationExpiries(row) ?: return null
-    return JsonObject(mapOf(
-        "id" to (row["id"] ?: JsonNull),
-        "isActive" to (row["isActive"] ?: JsonPrimitive(true)),
-        "email" to JsonPrimitive(row.text("email").orEmpty().trim().lowercase()),
-        "name" to (row["name"] ?: JsonPrimitive("")),
-        "expiries" to JsonArray(expiries),
-    ))
-}
+internal suspend fun RulebookEngine.qualificationExpiryOperative(row: JsonObject): JsonObject? = qualificationExpiryOperatives(listOf(row))?.single()
+
+/** [qualificationExpiryOperative] of each of [rows], in order, asked together (known issue #1421). Null: no answer for one of them. */
+internal suspend fun RulebookEngine.qualificationExpiryOperatives(rows: List<JsonObject>): List<JsonObject>? =
+    rows.zip(assignedQualificationExpiriesEach(rows) ?: return null) { row, expiries ->
+        JsonObject(mapOf(
+            "id" to (row["id"] ?: JsonNull),
+            "isActive" to (row["isActive"] ?: JsonPrimitive(true)),
+            "email" to JsonPrimitive(row.text("email").orEmpty().trim().lowercase()),
+            "name" to (row["name"] ?: JsonPrimitive("")),
+            "expiries" to JsonArray(expiries),
+        ))
+    }
 
 /** "Qualification reminders" above a person's own tasks (iOS `TasksDetailView.qualificationExpiryBannerItems`). */
 sealed interface OwnQualificationReminders {

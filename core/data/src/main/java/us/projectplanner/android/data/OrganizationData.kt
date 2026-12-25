@@ -22,10 +22,12 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.KeptReads
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -65,6 +67,8 @@ import us.projectplanner.android.rulebook.withOrganizationLineManagers
 import us.projectplanner.android.rulebook.workDocuments
 import java.util.Collections
 import java.util.IdentityHashMap
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** A live list read through a rulebook reader. */
 sealed interface Live {
@@ -217,6 +221,8 @@ class OrganizationData(
     nowMs: () -> Long = System::currentTimeMillis,
     /** The server answered with the labour or manager schedule bookings (iOS `BookingStore`, `ManagerScheduleStore`: `markSynced`). */
     private val onBookingsFromServer: () -> Unit = {},
+    /** Where the lists' documents are laid out for the readers: away from the main thread in the app, where [scope] runs. */
+    private val readsOn: CoroutineContext = EmptyCoroutineContext,
 ) {
     private val org = session.organizationId
     private val zone = session.timeZone
@@ -268,7 +274,7 @@ class OrganizationData(
                 snapshots.readLive(
                     refuseUnread = refuseUnread,
                     rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
-                    parse = parse,
+                    parse = { documents -> withContext(readsOn) { parse(documents) } },
                 ) { rows, items ->
                     if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
                     Live.Rows(
@@ -280,14 +286,25 @@ class OrganizationData(
             .distinctUntilChanged()
     }
 
+    // MARK: What the readers answered, kept while a document stays as it is ([KeptReads], known issue #1420)
+
+    private val readOperatives = KeptReads()
+    private val readManagers = KeptReads()
+    private val readUsers = KeptReads()
+    private val readBookings = KeptReads()
+    private val readManagerBookings = KeptReads()
+    private val readSubcontractorBookings = KeptReads()
+    private val readProjects = KeptReads()
+    private val readSmallWorks = KeptReads()
+
     // MARK: Lists every staff member reads whole (iOS OperativeStore, ManagerStore, SubcontractorStore, UserStore)
 
     // A reader that turns a non-empty snapshot into no record keeps the list held (iOS OperativeStore.swift:322-328 and
     // :344-350, SubcontractorStore.swift:55).
     // The stored documents are kept too: a booking save files a new booking under the login account through them
     // (`bookingPersonIdForWrite`'s context, iOS `BookingPersonIdContext`; Schedule booking, S5).
-    val operatives: Flow<Live> = read(all("operatives"), keepStored = true, refuseUnread = true) { engine.parseOperatives(it, zone) }.shareIn(scope, sharing, 1)
-    val managers: Flow<Live> = read(all("managers"), refuseUnread = true) { engine.parseManagers(it) }.shareIn(scope, sharing, 1)
+    val operatives: Flow<Live> = read(all("operatives"), keepStored = true, refuseUnread = true) { engine.parseOperatives(it, zone, readOperatives) }.shareIn(scope, sharing, 1)
+    val managers: Flow<Live> = read(all("managers"), refuseUnread = true) { engine.parseManagers(it, readManagers) }.shareIn(scope, sharing, 1)
     /** Kept as stored too: a firm's Insurance and RAMS documents are read from it (`parseSubcontractorDocuments`, wave 6 slice 4a). */
     val subcontractors: Flow<Live> = read(all("subcontractors"), keepStored = true, refuseUnread = true) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
 
@@ -436,7 +453,7 @@ class OrganizationData(
                     rowCount = { it.size },
                     parse = { input ->
                         last?.takeIf { (read, _) -> read.copy(whole = input.whole) == input }?.second ?: run {
-                            val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
+                            val people = input.rows?.let { withContext(readsOn) { engine.parseUsers(it.documents, input.leaveDefaults, zone, readUsers) } }
                             if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
                         }?.also { last = input to it }
                     },
@@ -697,9 +714,9 @@ class OrganizationData(
      * Only subcontractor bookings keep the list when the reader makes nothing of a snapshot (iOS SubcontractorStore.swift:67);
      * iOS `BookingStore.liveBookingsMerge` and `ManagerScheduleStore` pass no `rowCount`.
      */
-    val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true, heard = onBookingsFromServer) { engine.parseBookings(it, zone) }
-    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true, heard = onBookingsFromServer) { engine.parseManagerSiteBookings(it, zone) }
-    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true, refuseUnread = true) { engine.parseSubcontractorBookings(it, zone) }
+    val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true, heard = onBookingsFromServer) { engine.parseBookings(it, zone, readBookings) }
+    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true, heard = onBookingsFromServer) { engine.parseManagerSiteBookings(it, zone, readManagerBookings) }
+    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true, refuseUnread = true) { engine.parseSubcontractorBookings(it, zone, readSubcontractorBookings) }
 
     // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
 
@@ -809,7 +826,9 @@ class OrganizationData(
     }
 
     private fun jobRows(reads: Planned, kind: String): Flow<Live?> =
-        flowOf(reads).rows({ it.collection == kind }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, kind, zone) }
+        flowOf(reads).rows({ it.collection == kind }, keepStored = true, notesReader = true, refuseUnread = true) {
+            engine.parseJobs(it, kind, zone, if (kind == "projects") readProjects else readSmallWorks)
+        }
 
     /** The two lists `workDocuments` was last asked with, and its answer: asked again only when one of them changes. */
     private class JobsOnce(val projects: List<JsonObject>, val smallWorks: List<JsonObject>, val jobs: List<JsonObject>, val twins: List<JsonObject>)

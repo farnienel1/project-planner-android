@@ -176,6 +176,10 @@ suspend fun RulebookEngine.resolveTimesheetPeriod(start: String, end: String?, c
 suspend fun RulebookEngine.parseTimesheetStatusFields(data: JsonObject): JsonObject? =
     call("parseTimesheetStatusFields", args(data)).valueOrNull() as? JsonObject
 
+/** [parseTimesheetStatusFields] of each of [sheets], in order, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.parseTimesheetStatusFieldsEach(sheets: List<JsonObject>): List<JsonObject>? =
+    batchInTrips(sheets.map { RuleCall("parseTimesheetStatusFields", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
+
 /**
  * `timesheetListBucket(fields, hasLineManager, change)`: `unsigned`, `awaiting`, `signed` or `exported`. [change]: the
  * sheet's booking change, when it has one; it moves a signed sheet back to whoever has to sign it again. iOS:
