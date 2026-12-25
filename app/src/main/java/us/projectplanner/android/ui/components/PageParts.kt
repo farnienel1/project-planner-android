@@ -795,7 +795,18 @@ fun LastUpdatedLabel(modifier: Modifier = Modifier, color: Color = PPInk.Ink2, s
 }
 
 /**
+ * A row that is always in the list, with [content] in it only while there is something to say. A row without a key is known by
+ * its place: one that comes or goes makes every row below it a new one, and a field there loses the keyboard. Empty it is still
+ * one pixel high: a list starts at its first row with any height, so what came into one without, under a bar that stays
+ * ([PPPage]), would stand above the page's edge, out of sight.
+ */
+internal fun LazyListScope.standingItem(content: @Composable ColumnScope.() -> Unit) = item {
+    Column(Modifier.heightIn(min = with(LocalDensity.current) { 1.toDp() }), content = content)
+}
+
+/**
  * Draws [state]: a spinner, "Couldn't load the rules — try again" with Try again, or [ready] (with "Last updated" when offline).
+ * That line's row is always there ([standingItem]), so [ready]'s rows are the same ones with a signal and without.
  * [loadingText] replaces "Loading…" where the iOS twin words its wait itself ("Opening weekly report…"). [readOnlyOffline]: as
  * [LastUpdatedLabel]'s.
  */
@@ -804,7 +815,7 @@ fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, loadingText: 
         PageState.Loading -> item { LoadingRow(tag, loadingText) }
         PageState.RulesUnavailable -> item { RulesUnavailableRow(tag, modifier = Modifier.padding(24.dp)) }
         is PageState.Ready -> {
-            if (state.offline || readOnlyOffline) item {
+            standingItem {
                 LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"), stale = state.offline, readOnlyOffline = readOnlyOffline)
             }
             ready(state.value)

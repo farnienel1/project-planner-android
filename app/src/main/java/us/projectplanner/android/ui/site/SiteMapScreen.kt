@@ -227,7 +227,7 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
     PPPage(plainBar = true, title = stringResource(R.string.site_map_title), tag = "siteMap", onBack = actions.onBack, listState = list) {
         if (ui.page is PageState.RulesUnavailable) item { Problem(stringResource(R.string.engine_failed), "siteMap.rulesUnavailable", actions.onRetry) }
         else stateItems(ui.page, "siteMap") { ready ->
-            // One item, so the map is always the item after it ([mapItem]).
+            // One item, so the map is always the item after it ([MAP_ROW]).
             item {
                 Column {
                     Controls(ui.completed, actions.onCompleted)
@@ -266,7 +266,7 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
                     PlacedJobRow(job, chosen = job.id == chosen?.id, first = index == 0, last = index == placed.lastIndex) {
                         open(job)
                         scope.launch {
-                            list.animateScrollToItem(mapItem(ui.page))
+                            list.animateScrollToItem(MAP_ROW)
                             cardFocus.ask()
                         }
                     }
@@ -305,8 +305,11 @@ private fun pinErrorText(error: SiteMapPinError): String = when (error) {
     SiteMapPinError.Failed -> stringResource(R.string.site_map_pin_failed)
 }
 
-/** Where the map is on the page: after the bar, the "Last updated" line when there is one, and the controls. */
-private fun mapItem(page: PageState<*>): Int = if ((page as? PageState.Ready)?.offline == true) 3 else 2
+/**
+ * The map's row: after the bar's, "Last updated"'s and the controls', which are always there ([stateItems]). A number, as a list
+ * finds a row by its key only while that row is on the screen, and the map is not when a job far down is pressed.
+ */
+private const val MAP_ROW = 3
 
 @Composable
 private fun kindText(kind: String) = stringResource(if (kind == "smallWorks") R.string.site_map_small_works_kind else R.string.site_map_project)

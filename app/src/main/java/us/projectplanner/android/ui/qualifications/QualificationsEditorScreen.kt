@@ -297,7 +297,8 @@ internal fun MyQualificationsContent(
         told = ArrayList(said)
         if (!news) return@LaunchedEffect
         val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
-        // Row 0 is the header's place in the list, whether it stays over it or not ([PPPage]).
+        // Row 0 is the header's place in the list, whether it stays over it or not ([PPPage]), and row 1 "Last updated"'s, always
+        // there with or without words ([stateItems]): what is said is right under it.
         if (shown.visibleItemsInfo.none { it.index == 1 && it.offset in 0..shown.viewportSize.height / 2 }) list.animateScrollToItem(1)
     }
     PPPage(

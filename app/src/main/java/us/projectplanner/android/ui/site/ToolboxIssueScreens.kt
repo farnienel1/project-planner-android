@@ -75,13 +75,13 @@ import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
-import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.clearOfTheSides
+import us.projectplanner.android.ui.components.standingItem
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.OfflineNote
@@ -147,18 +147,10 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
             PPPage(title = title, tag = "toolboxIssue", onBack = actions::close, inlineTitle = true, plainBar = true) {
-                stateItems((page as? PageState.Ready)?.copy(offline = false) ?: page, "toolboxIssue") { p ->
-                    // What comes and goes with the signal, in a row that is always there: one more row above the search takes the
-                    // keyboard from it. Where the button scrolls with the page, why it is off is said here too, before anything
-                    // is picked.
-                    item {
-                        Column {
-                            if ((page as? PageState.Ready)?.offline == true) {
-                                LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("toolboxIssue.lastUpdated"))
-                            }
-                            if (!pinned) offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offlineTop") } }
-                        }
-                    }
+                stateItems(page, "toolboxIssue") { p ->
+                    // Where the button scrolls with the page, why it is off is said here too, before anything is picked. It comes and
+                    // goes with the signal, in a row that is always there: one more row above the search takes the keyboard from it.
+                    if (!pinned) standingItem { offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offlineTop") } } }
                     if (form.adding != null) {
                         item { CapsTitle(stringResource(R.string.tbi_selected_talk)) }
                         item { TalkCard(form.adding.title, null, "toolboxIssue.talk") }
