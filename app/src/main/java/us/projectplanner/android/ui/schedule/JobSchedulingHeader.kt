@@ -93,10 +93,10 @@ internal fun JobSchedulingHeader(r: JobSchedulingUi.Ready, onShift: (Int) -> Uni
     }
 }
 
-/** The seven days over the grid (iOS `schedulingGridHeader`): the weekday, the date and how many are booked. */
+/** The seven days at the top of the week's card (iOS `schedulingGridHeader`): the weekday, the date and how many are booked. */
 @Composable
 internal fun DayHeader(r: JobSchedulingUi.Ready) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (day in r.dayKeys) {
             val today = day == r.todayKey
             val weekend = day in r.weekendDays
@@ -105,7 +105,7 @@ internal fun DayHeader(r: JobSchedulingUi.Ready) {
             val spoken = if (today) stringResource(R.string.jobgrid_day_today, booked) else booked
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                    .background(if (today) PPInk.Blue else if (weekend) PPInk.Card.copy(alpha = 0.5f) else PPInk.Card)
+                    .background(if (today) PPInk.Blue else if (weekend) PPInk.Page.copy(alpha = 0.5f) else PPInk.Page)
                     .padding(vertical = 7.dp, horizontal = 2.dp).testTag("jobgrid.day.$day").clearAndSetSemantics { contentDescription = spoken },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
@@ -135,7 +135,7 @@ private fun DayText(text: String, style: TextStyle, colour: Color) {
 /** A section's title with its count and a hairline (iOS `schedulingSectionLabel`). */
 @Composable
 internal fun GridSection(title: String, count: String?) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).semantics { heading() })
         count?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("jobgrid.sectionCount")) }
         Box(Modifier.weight(1f).height(1.dp).background(PPInk.Line))
