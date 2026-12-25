@@ -227,6 +227,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
             // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
             val file = File(File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER).apply { mkdirs() }, "audit-photo-${UUID.randomUUID()}.jpg")
             cameraPath = file.path
+            form.pickerOpened()
             try {
                 camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
             } catch (e: ActivityNotFoundException) {
@@ -234,7 +235,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
                 form.photoRefused(noCamera)
             }
         },
-        onChoosePhoto = { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onChoosePhoto = { form.pickerOpened(); library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onSave = form::save,
     )
 }

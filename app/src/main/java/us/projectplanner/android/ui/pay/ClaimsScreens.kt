@@ -522,6 +522,7 @@ internal fun ClaimFormRoute(
     if (pickingAudit) {
         AuditPickerDialog(vm, words, onClose = { pickingAudit = false }) { audit ->
             pickingAudit = false
+            form.pickerOpened()
             // The audit's frozen copy is made now (iOS makes it on Add) and checked like any other file.
             // Save waits while the copy is drawn and checked (#179 review).
             scope.launch {
@@ -649,9 +650,12 @@ internal fun ClaimFormDialog(
                 },
             ) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
-                    item { RulesUnavailableRow("pay.claims.form", onClose) }
+                    // Asked again with what was typed and picked still there: a form brought back must not lose it here.
+                    item { RulesUnavailableRow("pay.claims.form", form::startAgain) }
                     return@PPPage
                 }
+                // The Add / Save in the bar is in sight before anything below is: a receipt that is gone is said here first.
+                if (bar && ui.picksGone > 0) item { PicksGone(ui.picksGone, "pay.claims.form.goneTop") }
                 if (timesheet != null) ownEntryFields(ui, priceWork, words, form) else claimFields(ui, ui.approvers, priceWork, words, form)
                 item { FormCard(words.formEvidenceHeading, Icons.Rounded.AttachFile, PPFamily.Trade, "pay.claims.form.card.evidence") {
                     ui.kept.forEachIndexed { i, entry ->
@@ -682,6 +686,7 @@ internal fun ClaimFormDialog(
                                 // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
                                 val file = File(File(context.cacheDir, "viewer").apply { mkdirs() }, "claim-photo-${UUID.randomUUID()}.jpg")
                                 cameraPath = file.path
+                                form.pickerOpened()
                                 try {
                                     camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
                                 } catch (e: ActivityNotFoundException) {
@@ -689,11 +694,11 @@ internal fun ClaimFormDialog(
                                     form.evidenceRefused(noCamera)
                                 }
                             }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.takePhoto")) { Text(words.takePhoto) }
-                            OutlinedButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.choosePhoto")) { Text(words.choosePhoto) }
+                            OutlinedButton(onClick = { form.pickerOpened(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.choosePhoto")) { Text(words.choosePhoto) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = onPickAudit, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addSiteAudit")) { Text(words.addSiteAudit) }
-                            OutlinedButton(onClick = { files.launch(arrayOf("application/pdf", "image/*")) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addFile")) { Text(words.addFile) }
+                            OutlinedButton(onClick = { form.pickerOpened(); files.launch(arrayOf("application/pdf", "image/*")) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addFile")) { Text(words.addFile) }
                         }
                     }
                     // iOS's card: the fields, the note, then what is wrong.

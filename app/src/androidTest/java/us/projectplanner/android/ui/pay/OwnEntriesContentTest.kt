@@ -258,7 +258,9 @@ class OwnEntriesContentTest {
         var ui by mutableStateOf(start)
         var saves = 0
         override fun edit(change: (ClaimFields) -> ClaimFields) { ui = ui.copy(fields = change(ui.fields)) }
+        override fun pickerOpened() = Unit
         override fun addEvidence(piece: PendingClaimEvidence) = Unit
+        override fun startAgain() = Unit
         override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T = block()
         override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long) = true
         override fun evidenceRefused(message: String) = Unit

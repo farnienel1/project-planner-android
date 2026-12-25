@@ -76,7 +76,10 @@ class ClaimFormDialogTest {
             edits += fields
             ui = ui.copy(fields = fields)
         }
+        override fun pickerOpened() = Unit
         override fun addEvidence(piece: PendingClaimEvidence) = Unit
+        var startsAgain = 0
+        override fun startAgain() { startsAgain++ }
         override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T = block()
         override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long) = true
         override fun evidenceRefused(message: String) = Unit
@@ -276,6 +279,41 @@ class ClaimFormDialogTest {
         rule.waitForIdle()
         scrollTo("pay.claims.form.error")
         rule.onNodeWithTag("pay.claims.form.error").assertTextEquals("Something else")
+    }
+
+    /** Known issue #810: Add / Save in the bar can be pressed at once, so a receipt that is gone is said where the form opens. */
+    @Test fun aReceiptThatIsGoneIsSaidBeforeAnythingIsScrolled() {
+        val gone = "pay.claims.form.goneTop"
+        val fake = FakeForm(form().copy(picksGone = 1))
+        rule.showUnderEachCondition(
+            content = { WithOrgCalendar(calendar) { ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = {}, onPickAudit = {}, onOpen = {}) } },
+        ) { condition ->
+            rule.onNodeWithTag("pay.claims.form.saveTop").assertIsEnabled()
+            rule.onNodeWithTag(gone).assertIsDisplayed().assertTextEquals("A photo or file you picked is no longer on this phone, so it is not on this form. Add it again.")
+            rule.assertTextsNotCut(gone)
+            if (condition.dark) rule.textOf(gone).assertStandsOutInDark()
+            // The two further down say the same, at every size too.
+            for (tag in listOf("pay.claims.form.evidence.gone", "pay.claims.form.gone")) {
+                scrollTo(tag)
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    /** A form with no answer from the rulebook: Try again asks again. Before, it closed the form and deleted its picks. */
+    @Test fun tryAgainAsksAgainAndDoesNotCloseTheForm() {
+        val fake = FakeForm(form(withEvidence = true).copy(evidenceMax = null, picksGone = 1))
+        var closed = 0
+        rule.setContent {
+            WithOrgCalendar(calendar) { ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = { closed++ }, onPickAudit = {}, onOpen = {}) }
+        }
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.claims.form.retry").performClick()
+        rule.waitForIdle()
+        assertEquals(1 to 0, fake.startsAgain to closed)
+        fake.ui = fake.ui.copy(evidenceMax = 5)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.form.goneTop").assertIsDisplayed()
     }
 
     /** What is about to be attached, under each picked file's name (iOS `PendingPayeClaimEvidence.typeText`). */
