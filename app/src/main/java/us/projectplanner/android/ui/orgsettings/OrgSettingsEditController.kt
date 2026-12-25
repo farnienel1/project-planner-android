@@ -928,7 +928,7 @@ class OrgSettingsEditController(
         if (st.saving != null) return
         val (org, loaded) = hoursBase ?: (b.organization to b.policy)
         val policy = st.hours ?: b.policy
-        launchSave(OrgSettingsSave.Hours) { saves.scheduleHours(s, org, loaded, policy, st.hoursFrom.trim()) }
+        launchSave(OrgSettingsSave.Hours, quietOnceLeft = true) { saves.scheduleHours(s, org, loaded, policy, st.hoursFrom.trim()) }
     }
 
     fun cancelScheduledHours() {
@@ -939,7 +939,7 @@ class OrgSettingsEditController(
         launchSave(OrgSettingsSave.Hours, keepDraft = true) { saves.cancelScheduledHours(s, org) }
     }
 
-    private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, save: suspend () -> SettingsSave) {
+    private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, quietOnceLeft: Boolean = false, save: suspend () -> SettingsSave) {
         val generation = discards
         mutable.update { it.copy(saving = page, notes = it.notes - page) }
         scope.launch {
@@ -964,21 +964,26 @@ class OrgSettingsEditController(
                 }
             }
             Feedback.saved(FeedbackOutcomes.orgSettings(late))
-            settle(page, generation, keepDraft, late, lateAnswer = true)
+            settle(page, generation, keepDraft, late, lateAnswer = true, quietOnceLeft = quietOnceLeft)
         }
     }
 
     /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */
-    private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false) {
+    private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false, quietOnceLeft: Boolean = false) {
         mutable.update { now ->
             val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
             // iOS `cancelScheduledChange` ([keepDraft]) says nothing once it is cancelled: the planned change goes from the
             // page. "Working hours saved…" would be untrue, as the hours in use did not change.
             val notes = if (kept && keepDraft) now.notes - page else now.notes + (page to note(r))
             // Discarded since Save: no draft comes back. A late answer still replaces its waiting note (a late refusal
-            // is shown, never only a haptic).
+            // is shown, never only a haptic). Hours scheduled for a later date ([quietOnceLeft]) say nothing on the page
+            // opened again: "New bookings will use these rules" would be untrue until that day.
             if (generation != discards) {
-                return@update if (lateAnswer) now.copy(saving = null, notes = notes) else now.copy(saving = null)
+                return@update when {
+                    !lateAnswer -> now.copy(saving = null)
+                    kept && quietOnceLeft -> now.copy(saving = null, notes = now.notes - page)
+                    else -> now.copy(saving = null, notes = notes)
+                }
             }
             var next = now.copy(saving = null, notes = notes)
             if (kept && !keepDraft) next = next.cleared(page)

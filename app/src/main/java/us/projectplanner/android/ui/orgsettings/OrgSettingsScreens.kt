@@ -427,6 +427,8 @@ fun OrgSettingsPageScreen(
     onBack: () -> Unit,
     /** Opens another page of the hub (Warnings' "Set up payment runs", iOS `showingPaymentRunsSetUp`). */
     onOpenSection: (OrgSection) -> Unit = {},
+    /** Opened from the Warnings page: a save goes back to it (iOS `onSaved`). */
+    closesWhenSaved: Boolean = false,
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(visit) { viewModel.enter(visit) }
@@ -492,6 +494,7 @@ fun OrgSettingsPageScreen(
             onBack,
             people = people,
             onOpenSection = onOpenSection,
+            closesWhenSaved = closesWhenSaved,
         )
     } else {
         OrgSettingsPageContent(section, settings, onBack, edit.mayEdit)

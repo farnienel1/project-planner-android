@@ -137,9 +137,9 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         onClose = onClose,
         organisationName = session.organizationName,
         // iOS `warningsNavBar`: the gear only for admin access (`userStore.hasAdminAccess()`, the session's
-        // `permissionLevelOf` "admin"), opening Organisation settings' Warnings page; Back returns here.
+        // `permissionLevelOf` "admin"), opening Organisation settings' Warnings page; Back, or a save, returns here.
         onSettings = if (session.permissionLevel == ADMIN_LEVEL) {
-            { nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to OrgSection.Warnings.id) }
+            { nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to OrgSection.Warnings.id, "from" to Routes.WARNINGS) }
         } else null,
         open = WarningsOpen(
             day = { dayKey -> nav.open(Routes.DAILY_OVERVIEW, "dayKey" to dayKey) },

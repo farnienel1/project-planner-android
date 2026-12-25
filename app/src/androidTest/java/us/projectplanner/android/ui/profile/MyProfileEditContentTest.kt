@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.profile
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -46,6 +48,15 @@ class MyProfileEditContentTest {
         rule.onNodeWithTag("settingsProfileDetail.save").assertIsNotEnabled()
         rule.onNodeWithTag("settingsProfileDetail.mobileNumber").performTextInput("1")
         assertEquals(1, typed.size)
+    }
+
+    /** iOS `SettingsStickySaveBar`: what Save does, until something is changed; then that it would be lost. */
+    @Test fun theBarSaysWhatSaveDoesAsIos() {
+        var edit by mutableStateOf(ProfileEdit())
+        rule.setContent { MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = edit) }
+        rule.onNodeWithTag("settingsProfileDetail.save.sentence").assertTextEquals("Changes are only saved when you press Save.")
+        rule.runOnIdle { edit = ProfileEdit(mobile = "0711") }
+        rule.onNodeWithTag("settingsProfileDetail.save.sentence").assertTextEquals("Save your changes, or they will be lost if you leave.")
     }
 
     /** Known issue #810: typed when Android closed the app, never kept, and said in plain words on every phone. */

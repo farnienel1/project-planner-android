@@ -394,7 +394,7 @@ class ScheduleDataTest {
         assertNotNull(leaveOn(failed, "2026-12-10"))
     }
 
-    /** iOS `myHolidayBookings(on:)`: every leave booking of the day but a refused one, the one `leaveDayKind` names first. */
+    /** iOS `myHolidayBookings(on:)`: every leave booking of the day but a refused one, in `leaveDayKind`'s order (pending before approved). */
     @Test fun myScheduleListsEachLeaveBookingOfADay() = runTest(timeout = 120.seconds) {
         fun leave(id: String, slot: String, status: String) =
             doc(id, "userId" to "ollie", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-09"), "status" to status, "timeSlot" to slot)
@@ -404,7 +404,7 @@ class ScheduleDataTest {
         assertTrue("expected Ready, got $answer", answer is MyScheduleState.Ready)
         val days = (answer as MyScheduleState.Ready).days
         val both = days.first { it.dayKey == "2026-12-09" }
-        assertEquals(listOf("AM" to false, "PM" to true), (listOfNotNull(both.leave) + both.moreLeave).map { it.slot to it.pending })
+        assertEquals(listOf("PM" to true, "AM" to false), (listOfNotNull(both.leave) + both.moreLeave).map { it.slot to it.pending })
         val none = days.first { it.dayKey == "2026-12-10" }
         assertEquals(null, none.leave)
         assertEquals(emptyList<ScheduleLeave>(), none.moreLeave)

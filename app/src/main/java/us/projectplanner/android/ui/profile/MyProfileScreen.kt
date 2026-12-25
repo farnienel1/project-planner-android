@@ -430,7 +430,7 @@ internal fun MyProfileContent(
     UnsavedLeaveGuard(dirty = ready != null && edit.dirty(ready), onLeave = onBack) { back ->
         WithSaveBar(
             bar = {
-                if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save")
+                if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save", tellsWhatSaveDoes = true)
             },
         ) {
             ProfilePage(profile, back, onSettings, edit, actions, figures, photo)

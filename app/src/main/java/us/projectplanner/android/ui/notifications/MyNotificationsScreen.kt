@@ -324,7 +324,7 @@ internal fun MyNotificationsContent(
         WithSaveBar(
             bar = {
                 if (!rows.isNullOrEmpty()) {
-                    StickySaveBar(dirty = edit.dirty(rows), saving = edit.saving, onSave = actions.onSave, tag = "settingsNotificationsHub.save")
+                    StickySaveBar(dirty = edit.dirty(rows), saving = edit.saving, onSave = actions.onSave, tag = "settingsNotificationsHub.save", tellsWhatSaveDoes = true)
                 }
             },
         ) {
