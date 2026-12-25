@@ -1,12 +1,13 @@
 # The rulebook lines still open on the owner's checklist (25 December 2026)
 
-Checked against rulebook 1.179.0 (the packed list of names and web `lib/canonical`, web 3c9d670), the iPhone at cd9b924 and Android's `join-25`
+Checked against rulebook 1.179.0 (the packed list of names and web `lib/canonical`, web 3c9d670), the iPhone's main at ffb6a1c and Android's `join-25`
 at 6f5fa20f. Read in the code; nothing was built or tried.
 
 **In short:** nothing on this list holds up the launch. Three things the rulebook already answers were still partly decided on Android, and now
 ask the rulebook (branch `rules-left`): who may open Daily Overview (P815), when "Draft ready to send" shows (P692), and which stored fields of
 a materials send are moments (P404). Two decisions stay in Kotlin because the rulebook has no function for them: which of two accounts with one
-email is an admin's, and when Daily Overview may show itself from the phone's own copy (both P18).
+email is an admin's, and when Daily Overview may show itself from the phone's own copy (both P18; asked of web in
+`docs/reports/WEB_PROMPT_P817.md`).
 
 "In Kotlin" means a decision Android still makes itself.
 
@@ -26,9 +27,9 @@ email is an admin's, and when Daily Overview may show itself from the phone's ow
 | **P9** an Android row in web's and the iPhone's PR check | no | no | **Not needed for launch**: Android's own PR check has it. Web and iOS |
 | **P10** site audits without a connection | yes (`OFFLINE_ACTIONS`) | no | **Closed** |
 | **P11** a list of each function's inputs and answers | no | no | **Not needed for launch**, optional. The owner says yes or no |
-| **The iPhone deletes "duplicate" manager bookings** | not a rule | no, Android never does | **Open, iOS.** It does: 45 seconds after the schedule loads (`ManagerScheduleStore.swift:274`). The owner said on 24 Dec that it must not; an iOS session takes it out |
-| **P18**, one person with two accounts on one email | `rosterPeople` joins them, but each app must first say which is an admin's | **yes**: `ClashWarningRows.kt:26` (`withAdminMarks`), for Warnings and the Weekly report; the other pages do not say it (known issue #10) | **Open, web.** Not needed for launch: it changes a name only where two accounts share an email |
-| **P18**, when Daily Overview may show itself | no: web has `dailyOverviewMayPublish` outside the rulebook | **yes**: `DailyOverviewData.kt:157`, the same test as web's | **Open, web.** Not needed for launch: the same answer today |
+| **The iPhone deletes "duplicate" manager bookings** | not a rule | no, Android never does | **Closed.** The owner said on 24 Dec that it must not, and the iPhone's main has not since 25 Dec (iOS #386): two that look the same are both shown and neither is deleted (`ManagerScheduleStore.swift:748`, `sortedOnce`). A phone with an older version still does it until it is updated |
+| **P18**, one person with two accounts on one email | `rosterPeople` joins them, but each app must first say which is an admin's | **yes**: `ClashWarningRows.kt:26` (`withAdminMarks`), for Warnings and the Weekly report; the other pages do not say it (known issue #10) | **Open, web (P817).** Not needed for launch: it changes a name only where two accounts share an email. The iPhone says it everywhere, as the website |
+| **P18**, when Daily Overview may show itself | no: web has `dailyOverviewMayPublish` outside the rulebook | **yes**: `DailyOverviewData.kt:157`, the same test as web's | **Open, web (P817).** Not needed for launch. Android holds back the whole day where the website holds back only the unbooked names, so without a signal it can stay at "Loading…" (known issue #1290). The iPhone does not ask at all |
 | **P21** people lists | search, filters, email check, qualification name, Delete's question: yes, all used | no | **Closed**, but for one question to the owner: the website's badge says "Super Admin", the phones' "Administrator" |
 | **P23** company settings | yes: `organisationRoleCounts`, the postcode functions, `SETTINGS_CLOCK_OPTIONS`, `resolveWeekendCoverageDay`, `addUserLeaveDays`, `annualLeaveDaysPerYearCheck` | no | **Closed** |
 | **P25** a name for the company the phone remembers | no | no | **Closed, not needed**: a new name would make every tester's phone forget its company once |
@@ -37,7 +38,7 @@ email is an admin's, and when Daily Overview may show itself from the phone's ow
 | **P29 (3)** the leave report's first day | yes, `leaveReportFirstDayKey` | no | **Closed** |
 | **P146** one list of the data the apps collect | no | not a rule | **Not needed for launch**: Android's answers are in `docs/release/PLAY_DATA_SAFETY.md`; the iPhone's file lists six kinds. The owner, with web |
 | **P148** the words of "Update required" | no: only whether it shows (`appUpdateRequired`) | words only (`strings.xml:44`), the iPhone's | **Not needed for launch.** Web |
-| **P149** the App Check header's name and which calls carry it | no | the name only; Android sends it | **Not needed for launch.** Web names it, the iPhone sends it, the owner then switches it on |
+| **P149** the App Check header's name and which calls carry it | no | the name only; Android sends it with its emails and with Delete my account | **Not needed for launch.** Web names it. The iPhone sends it with its emails but not with Delete my account (iOS). The owner switches it on after that |
 | **P815** who may open Daily Overview | yes, for its tile on Home (`homeQuickActionEligible`) | **was** `DailyOverviewViewModel.kt:209`; replaced | **Closed on Android** for the page. **Open:** links that lead there for somebody who may not (web); the iPhone's page does not ask (iOS) |
 | **P826** a variation's hours in words | no | words only: `SiteParts.kt:59`, one decimal as the iPhone, so 7.25 hours reads "7.2" on the list and "7.25" in the Tracker (known issue #1100) | **Open, web.** The stored hours are right. Not needed for launch |
 
@@ -59,3 +60,8 @@ functions they ask for in 1.179.0.
 
 **What this does not show:** 1,468 of the rulebook's 3,468 names are not named in Android's code. Most are the server's, or parts of functions
 Android does ask. I skimmed the names; I did not check each one against the app.
+
+**The iPhone, looked at again on its main (ffb6a1c, 25 Dec 07:43).** Two statements were wrong and are put right above: the deleted "duplicate"
+bookings, and the App Check header (P149), which its emails already carry. The others still hold: its Daily Overview page does not ask who may open
+it, its variation hours have one decimal, its badge says "Administrator", its "Update required" words are Android's, its privacy file lists six
+kinds, its PR check has no Android row, and its contract test takes only the iPhone's samples where one carries a builder.
