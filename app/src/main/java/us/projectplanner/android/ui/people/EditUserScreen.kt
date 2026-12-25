@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +69,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -94,8 +97,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -197,12 +203,16 @@ internal fun EditUserContent(
 ) {
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
-    Column(Modifier.fillMaxSize().background(PPInk.Page)) {
-        Box(Modifier.weight(1f)) {
-            EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, tag)
+    BoxWithConstraints(Modifier.fillMaxSize().background(PPInk.Page)) {
+        // What the bar may take of the page: with the keyboard open on a small phone, large text would leave no room to type.
+        val barAtMost = maxOf(maxHeight * SAVE_BAR_SHARE, SAVE_BAR_LEAST)
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, tag)
+            }
+            // iOS `.safeAreaInset(edge: .bottom) { editUserSaveFooter }`: always in sight, above the keyboard too.
+            if (ready != null && ready.loaded.canEdit && (ready.hasChanges || ready.blockingMessage != null)) SaveBar(ready, actions, tag, barAtMost)
         }
-        // iOS `.safeAreaInset(edge: .bottom) { editUserSaveFooter }`: always in sight, above the keyboard too.
-        if (ready != null && ready.loaded.canEdit && (ready.hasChanges || ready.blockingMessage != null)) SaveBar(ready, actions, tag)
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
     if (ready != null) {
@@ -212,14 +222,24 @@ internal fun EditUserContent(
     ProfilePhotoDialogs(photo.state, photo.onTakePhoto, photo.onPhotoLibrary, photo.onCloseChoice, photo.onDismissAlert, "editUserDialogModifier")
 }
 
-/** iOS `editUserSaveFooter`: why Save will not go through in red, then Save, under a hairline at the foot of the page (the bar's Save stays). */
+/** The share of the page (what the keyboard leaves of it) the foot may take, and the least it needs for Save at the largest text. */
+private const val SAVE_BAR_SHARE = 0.4f
+private val SAVE_BAR_LEAST = 96.dp
+
+/**
+ * iOS `editUserSaveFooter`: why Save will not go through in red, then Save, under a hairline at the foot of the page (the
+ * bar's Save stays). No taller than [atMost]: Save is always whole, and a longer reason scrolls over it.
+ */
 @Composable
-private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String) {
+private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMost: Dp) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().imePadding().testTag("$tag.saveBar")) {
         RowDivider(start = 0.dp)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = atMost).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ui.blockingMessage?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.fillMaxWidth().testTag("$tag.saveBlockingMessage"))
+                Text(
+                    it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("$tag.saveBlockingMessage"),
+                )
             }
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.Blue).alpha(if (ui.canSave) 1f else 0.55f)
@@ -287,14 +307,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     photo: EditUserPhoto,
 ) {
     val loaded = ui.loaded
-    if (!ui.online) item {
+    // These three come and go above the cards while somebody types: each always has its place in the list (empty when there
+    // is nothing to say), and each card with a box has a key, so the box being typed in is never made anew.
+    item {
         // RULEBOOK §2: every Manage Users change is online only (iOS `OfflinePolicy.onlineOnlyMessage`).
-        OnlineOnlyLine(loaded.onlineOnlyMessage)
+        if (!ui.online) OnlineOnlyLine(loaded.onlineOnlyMessage)
     }
     val outOfSync = loaded.outOfSyncMessage
-    if (outOfSync != null && loaded.repairLevel != null) item {
+    item {
         // RULEBOOK §11 `accountTypeSyncState`: Save finishes the partly saved user type.
-        Row(
+        if (outOfSync != null && loaded.repairLevel != null) Row(
             Modifier.padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
                 .background(PPInk.AmberTint).padding(12.dp).testTag("$tag.accountTypeOutOfSync"),
             verticalAlignment = Alignment.CenterVertically,
@@ -305,8 +327,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         }
     }
     // iOS `editUser.payLoading`: until the person's pay is read there is no employment type or rate to change.
-    if (loaded.summary.pay is ProfilePay.Loading) item {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).testTag("$tag.payLoading"), verticalAlignment = Alignment.CenterVertically) {
+    item {
+        if (loaded.summary.pay is ProfilePay.Loading) Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).testTag("$tag.payLoading"), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = PPInk.Ink2)
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.edit_user_pay_loading), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -314,7 +336,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     }
     item { HeaderCard(ui, photo, tag) }
     item { SectionTitle(stringResource(R.string.edit_user_details)) }
-    item { DetailsCard(ui, actions, tag, refresh) }
+    item(key = "details") { DetailsCard(ui, actions, tag, refresh) }
     if (loaded.canEdit) {
         item {
             SectionTitle(stringResource(when {
@@ -324,7 +346,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
                 else -> R.string.edit_user_setup_manager
             }))
         }
-        item { SetupCard(ui, actions, tag, onQualifications) }
+        item(key = "setup") { SetupCard(ui, actions, tag, onQualifications) }
     }
     // `editUserAccess(...).sections.allowance` (1.128.0, P226).
     if (loaded.sections.allowance) {
@@ -344,7 +366,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids; another company's person has no such section here (P796).
     if (!loaded.ghost && loaded.sensitive != SensitiveFields.OtherCompanys && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
-        item { TaxIdsCard(ui, actions, tag) }
+        item(key = "taxIds") { TaxIdsCard(ui, actions, tag) }
     }
     // The Active switch writes the membership too: admins only (`sections.activeAction` and `adminMembershipWrite`, P226).
     if (loaded.sections.activeAction && loaded.sections.adminMembershipWrite) {
@@ -357,6 +379,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     }
     // RULEBOOK §11: a ghost has no login, so no permissions to show.
     if (!loaded.ghost) permissionItems(ui, actions, tag)
+    // iOS says it here as well as over Save (`lineManagerValidationMessage`, ManageUsersView.swift:2711).
+    if (loaded.canEdit) ui.lineManagerMessage?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.lineManagerMessage")) }
+    }
     // RULEBOOK §11: saved, but their own roster row not; Save stays on to copy it again.
     ui.rowNotice?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.rowNotice")) }
@@ -734,7 +760,8 @@ internal fun permissionIcon(field: String): Triple<ImageVector, Color, Color> = 
 
 /**
  * iOS `ManageUserExpandablePermissionToggleRow`: a tap on the name shows or hides what it is, and only the switch changes
- * it; a locked switch answers a tap with [onLockedTap].
+ * it; a locked switch answers a tap with [onLockedTap]. What takes that tap lies over the switch, so TalkBack reads it in
+ * the switch's place: it says what the switch would.
  */
 @Composable
 private fun ExpandingToggleRow(row: PermissionToggleRow, on: Boolean, enabled: Boolean, tag: String, onLockedTap: (() -> Unit)? = null, onChange: (Boolean) -> Unit) {
@@ -761,7 +788,12 @@ private fun ExpandingToggleRow(row: PermissionToggleRow, on: Boolean, enabled: B
             Spacer(Modifier.width(12.dp))
             Box {
                 PPSwitch(checked = on, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.testTag(tag).semantics { contentDescription = row.label })
-                if (!enabled && onLockedTap != null) Box(Modifier.matchParentSize().clickable(role = Role.Button, onClick = onLockedTap).testTag("$tag.locked"))
+                if (!enabled && onLockedTap != null) Box(
+                    Modifier.matchParentSize().semantics {
+                        contentDescription = row.label
+                        toggleableState = ToggleableState(on)
+                    }.clickable(role = Role.Switch, onClick = onLockedTap).testTag("$tag.locked"),
+                )
             }
         }
         if (open) Text(row.help, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 58.dp, end = 14.dp, top = 2.dp, bottom = 6.dp).testTag("$tag.help"))
