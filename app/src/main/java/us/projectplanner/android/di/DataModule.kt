@@ -1382,7 +1382,7 @@ object DataModule {
         connectivity: Connectivity,
     ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
 
-    /** A person's qualifications, expiry dates and certificates, and deleting from the company's library (parity A59): online only. */
+    /** A person's qualifications, expiry dates and certificates, and the company's library (parity A59): online only. */
     @Provides @Singleton
     fun provideQualificationsEditor(
         engine: RulebookEngine,

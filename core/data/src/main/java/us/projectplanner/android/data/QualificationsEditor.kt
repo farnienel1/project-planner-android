@@ -4,6 +4,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -43,6 +47,7 @@ import us.projectplanner.android.rulebook.qualificationRowCreateDocument
 import us.projectplanner.android.rulebook.removedQualificationCertificateIds
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.securitySwitchOn
+import us.projectplanner.android.rulebook.starterQualificationWrites
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -105,7 +110,7 @@ sealed interface QualificationOutcome {
 }
 
 /**
- * Saves a person's qualifications, expiry dates and certificates, and adds, renames and deletes entries of the company's library (parity
+ * Saves a person's qualifications, expiry dates and certificates, and fills, adds to, renames and deletes from the company's library (parity
  * A59, known issue #252; RULEBOOK §5, §21, §24). iOS: `OperativeQualificationsEditorView.saveChanges`,
  * `FirebaseBackend.uploadQualificationCertificate` and `deleteQualification`.
  *
@@ -291,15 +296,35 @@ class QualificationsEditor(
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = if (id == null) null else (engine.parseQualificationDocument(id, read(path) ?: return@transaction null) ?: noAnswer()).value
             val write = engine.qualificationLibraryWrite(entryId, name, stored, nowMs()) ?: noAnswer()
-            val tokens = write.timestampFields.associate { field ->
-                "$TIMESTAMP_TOKEN$field" to timestampOf((write.set[field] as? JsonPrimitive)?.longOrNull ?: noAnswer())
-            }
-            val fields = JsonObject(write.set + write.timestampFields.associateWith { JsonPrimitive("$TIMESTAMP_TOKEN$it") })
+            val (fields, tokens) = libraryEntryFields(write)
             setMerge(path, fields, withMetadata = false, tokens = tokens)
             entryId
         }
         if (result is TransactionResult.Committed && result.value == null) return gone()
         return outcomeOf(result)
+    }
+
+    /** One fill at a time: the library's page and a person's may both be open. */
+    private val filling = Mutex()
+
+    /**
+     * Fills the company's library with the ready-made entries it does not have (`starterQualificationWrites`, P751; iOS
+     * `seedStarterQualificationLibraryIfEmpty`), once [serverIds] ([QualificationLibraryData.serverIds]) says what the server
+     * holds: never from the phone's own copy or a failed read. [STARTER_GROUP] at a time, each group whole or not at all, so
+     * the first entries show soon and a fill that broke off goes on at the next opening. Asked for only by a page of somebody
+     * `canManageOrganisationQualifications` allows, always an admin or a manager. True: the library is whole. False is never
+     * said to anybody, as on web and the iPhone: offline, no rulebook answer, or the server refused.
+     *
+     * Nothing is written on the organisation (`starterQualificationLibraryVersion`: nothing reads it).
+     */
+    suspend fun fillStarterLibrary(session: Session, serverIds: Flow<Set<String>?>): Boolean {
+        serverIds.filterNotNull().first()
+        return filling.withLock {
+            val existing = serverIds.first() ?: return@withLock false
+            if (gate(QUALIFICATIONS_LIBRARY_ACTION) != ActionGate.Enabled) return@withLock false
+            val missing = engine.starterQualificationWrites(existing, nowMs()) ?: return@withLock false
+            missing.chunked(STARTER_GROUP).all { writer.createMissingQualifications(session.uid, session.organizationId, it) is TransactionResult.Committed }
+        }
     }
 
     // MARK: - What a save writes
@@ -561,6 +586,9 @@ class QualificationsEditor(
         const val EXPIRY = "qualificationExpiryDates"
         const val CERTIFICATES = "qualificationCertificateURLs"
         const val TIMESTAMP_TOKEN = "\u0000qualificationMoment:"
+
+        /** Entries in one transaction of [fillStarterLibrary], which reads them one after another. Firestore takes 500. */
+        const val STARTER_GROUP = 50
 
         /** What Firestore's dotted field paths cannot hold. */
         const val PATH_RESERVED = ".~*/[]"
