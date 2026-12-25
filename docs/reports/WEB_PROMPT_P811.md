@@ -19,13 +19,13 @@ document is used." It is not told whose account it is.
 |---|---|---|
 | Website | `userStore.getUser(…, { payEditor: true })` → `payEditorRecord` (`lib/pay/payProfileOverlay.ts`: "A refused or missing read keeps `data`") → `PayBasisFields` in `EditUserProfile.tsx` | £250 |
 | iPhone | `UserStore.payEditorRecord` (`Core/Rulebook+PayPrivacy.swift`: "a refused or missing read keeps the stored document") → `formatPayrollRateText` → `ManageUserDayRateEditRow` in `ManageUsersView.swift` | £250 |
-| Android | `editPay` (`EditUserPay.kt`), the rule's answer as it is, since 1.179.0. Before, the page had no pay for such a person | £250 |
+| Android | `EditUserData.kt`: the page has no pay at all for such a person, until this is answered | nothing |
 
-Nothing of it is stored by opening the page, or by a save that leaves the rate alone.
+On the website and the iPhone, nothing of it is stored by opening the page, or by a save that leaves the rate alone.
 
 **2. When the admin types B's own rate, £200, two rows go into B's rate history**, not one. `payRateChangeWrites` puts a row of the
 "previous" rate first when the history is empty: £250, from the day Sam's account was made. Website: `previous: { rate: originalDayRate … }`
-and `seedEffective: toSave.createdAt`; iPhone: `previousPay` and `seedEffective: user.createdAt`; Android the same. From then on
+and `seedEffective: toSave.createdAt`; iPhone: `previousPay` and `seedEffective: user.createdAt`. From then on
 B's Weekly report pays Sam's days before the change at £250, A's rate, because `payRateOnDay` reads the history first. Before the save those
 days said "Rate not set". That undoes "only this company's rate in the Weekly report" (1.176.0). Before 1.179.0 the server refused this save
 on the website, so probably no such row is stored yet.
@@ -60,5 +60,21 @@ on the website, so probably no such row is stored yet.
 
 ## After it is on web main
 
-The website and the iPhone pass the two ids. Android does too after its sync: one call in `editPay` and one for the person's page, and no
-other change.
+The website and the iPhone pass the two ids. Android does too after its sync: one call in `editPay` and one for the person's page.
+
+**Until then** Android leaves the pay of such a person off Edit user, with private pay on or off, so another company's rate is neither seen
+there nor stored here. What the save needs is built and stays: `homeCompanyEditRefusal` with `privatePay` and `isSelf`, only this company's
+records written, and the sentence beside a read only rate. To show the pay again, `EditUserData.kt` drops `takeUnless { people.visiting }` and `ProfilePay.Hidden`,
+and `aVisitorsPageShowsNoPayWithPrivatePayOnOrOff` (`PeopleDataTest`) makes way for this test, taken out meanwhile, with two more: no
+record here, and a record without a rate.
+
+```kotlin
+/** While private pay is on here, what this company pays Vi is its own record: hers to change here. */
+@Test fun withPrivatePayAVisitorsPayIsThisCompanysToChange() = runTest(timeout = 120.seconds) {
+    val theirs = "organizations/orgA/payProfiles/vi" to listOf(doc("vi", "userId" to "vi", "payBasis" to "hourly", "hourlyRate" to 25))
+    val vi = visitorsPage("ada", config = privatePay, docs = mapOf(theirs))
+    assertEquals(ProfilePay.Shown("self_employed", "hourly", "£25.00"), vi.summary.pay)
+    assertEquals(true to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
+    assertEquals(true, vi.linkedRow!!.privatePay)
+}
+```
