@@ -3,7 +3,7 @@
 **To keep 1 January possible** (Google's help pages, read on 25 December 2026):
 
 1. **Google's clock.** Its check takes "a few hours or up to seven days (or longer in exceptional cases)", and it advises at least a week [Certain]. A week before 1 January is 25 December, and nobody has tried the app on a phone yet.
-2. **Your days.** 25 and 26 December: steps 1 to 19, then blocks E and G. **By 27 December, after your yes, the public app goes to Google.** That leaves five days, not seven: possible, not promised.
+2. **Your days.** 25 and 26 December: steps 1 to 19, then blocks E and G. The test build goes up **before** you submit step 19: Google checks a first test build too, up to seven days, unless the app isn't fully set up yet [Certain]. **By 27 December, after your yes, the public app goes to Google.** That leaves five days, not seven: possible, not promised.
 3. **No more code needed** for steps 1 to 16, step 19, E and G: words, answers and pictures are ready in the [listing page](PLAY_STORE_LISTING.md). Step 17 and sending the app wait for me.
 
 **Nothing below sends the app to Google.** If you see something else, stop and tell me the step number. Google moves its menus: pick the nearest name [Likely]. **Keep to yourself** the key file and its password. **Never click** *Enforce*, *Google Analytics*, or a *production*, *open* or *closed* release until I give you its steps.
@@ -44,7 +44,7 @@ PP_UPLOAD_KEY_PASSWORD=
 |---|---|---|
 | 17 | Once I say the newest app is on `main` and green: "Before you start" and steps 1 to 35 of the [phone walkthrough](PHONE_WALKTHROUGH.md), in the **test organisation** only | It all works, and a real notification arrives. Closes 2.14 Q4, 6.3, 6.4, 7.1 to 7.6 |
 | 18 | Tell me: **may a test build go to you and two or three people?** (4.11) | After a yes, you upload it: O6 in the [release guide](RELEASE_GUIDE.md) |
-| 19 | The Data safety form: block F, steps 46 to 53, in [OWNER_MORNING.md](OWNER_MORNING.md) | It is done. Closes 4.6 and 4.7 |
+| 19 | The Data safety form: block F, steps 46 to 52, in [OWNER_MORNING.md](OWNER_MORNING.md), then **Save as draft**. Once testers have the build, do step 53 | A draft, then done. Closes 4.6 and 4.7 |
 
 ## What is left in OWNER_MORNING.md, and why it can wait
 
@@ -52,4 +52,4 @@ PP_UPLOAD_KEY_PASSWORD=
 - **C, steps 20 to 26 (Firebase):** testers can sign in without it, because App Check only watches [Likely]. Do it with the first upload.
 - **D (one real notification):** step 17 covers it. **E and G (Google's questions, the store page):** testers don't need them [Certain]; the launch does, by 26 December.
 
-**One choice:** a first public app appears as soon as Google says yes, perhaps before 1 January [Certain]. To pick the day, Google advises a closed test first: one more check. Tell me if you want that.
+**One choice:** a first public app appears as soon as Google says yes, perhaps before 1 January [Certain]. To pick the day, Google advises a closed test first: one more check. Both ways are in [PUBLIC_RELEASE_STEPS.md](PUBLIC_RELEASE_STEPS.md). Tell me which.
