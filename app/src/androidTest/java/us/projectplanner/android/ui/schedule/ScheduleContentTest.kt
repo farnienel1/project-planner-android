@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.compose.ui.unit.DpSize
+import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
 import us.projectplanner.android.ui.OnPhone
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -78,6 +79,11 @@ class ScheduleContentTest {
 
     private fun show(ui: MyScheduleUi) = rule.setContent {
         MyScheduleContent(ui, onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = { warningsOpened++ })
+    }
+
+    /** Known issue #970, as iOS: without a connection the page says when its rows are from, complete or not. */
+    @Test fun offlineSaysWhenTheRowsAreFrom() = rule.assertSaysLastUpdatedOffline("schedule.lastUpdated") {
+        MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
     }
 
     @Test fun theManagerViewShowsTheDaysBookings() {

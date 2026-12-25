@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RulesUnavailableRow
@@ -270,7 +271,7 @@ internal fun AnnualLeaveContent(
                     is LeaveUi.Ready -> {
                         if (ui.leaveFailed) item { LeaveNotRead(onRetry) }
                         else if (ui.offline) item {
-                            Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
+                            LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions, teamList) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }

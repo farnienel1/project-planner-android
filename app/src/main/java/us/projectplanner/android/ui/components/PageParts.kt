@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -717,17 +718,34 @@ internal fun ReasonOrRetry(reason: String, tag: String, modifier: Modifier = Mod
     else Text(reason, style = style, color = color, modifier = modifier.testTag(wordsTag))
 }
 
+/** While the phone is offline, "Last updated 24 Oct 2026, 14:05" (`offlineLastUpdatedLabel`); null: online, or no moment kept yet. */
+val LocalLastUpdated = compositionLocalOf<String?> { null }
+
+/**
+ * A page's rows may be old ([stale]): offline the day and time the server last answered ([LocalLastUpdated], iOS
+ * `LastUpdatedOfflineLabel`), and only "Last updated" when a read failed with the phone online, as the kept moment may then not
+ * be this page's. A page that is read only offline (RULEBOOK §2: Daily Overview, Warnings, Weekly report, My Schedule) says it
+ * whenever the phone is offline, as on the iPhone ([readOnlyOffline]): its rows can be complete and still be old.
+ */
+@Composable
+fun LastUpdatedLabel(modifier: Modifier = Modifier, color: Color = PPInk.Ink2, stale: Boolean = true, readOnlyOffline: Boolean = false) {
+    val moment = LocalLastUpdated.current
+    if (!stale && !(readOnlyOffline && moment != null)) return
+    Text(moment ?: stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = color, modifier = modifier)
+}
+
 /**
  * Draws [state]: a spinner, "Couldn't load the rules — try again" with Try again, or [ready] (with "Last updated" when offline).
- * [loadingText] replaces "Loading…" where the iOS twin words its wait itself ("Opening weekly report…").
+ * [loadingText] replaces "Loading…" where the iOS twin words its wait itself ("Opening weekly report…"). [readOnlyOffline]: as
+ * [LastUpdatedLabel]'s.
  */
-fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, loadingText: String? = null, ready: LazyListScope.(T) -> Unit) {
+fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, loadingText: String? = null, readOnlyOffline: Boolean = false, ready: LazyListScope.(T) -> Unit) {
     when (state) {
         PageState.Loading -> item { LoadingRow(tag, loadingText) }
         PageState.RulesUnavailable -> item { RulesUnavailableRow(tag, modifier = Modifier.padding(24.dp)) }
         is PageState.Ready -> {
-            if (state.offline) item {
-                Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"))
+            if (state.offline || readOnlyOffline) item {
+                LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"), stale = state.offline, readOnlyOffline = readOnlyOffline)
             }
             ready(state.value)
         }

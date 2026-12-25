@@ -49,6 +49,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -70,9 +71,7 @@ internal fun OverviewBody(
     onBookLabour: (() -> Unit)? = null,
 ) {
     val bookLabour = onBookLabour?.takeIf { view.canBookLabour }
-    if (view.offline || view.fromCache) {
-        Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"))
-    }
+    LastUpdatedLabel(Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"), stale = view.offline || view.fromCache, readOnlyOffline = true)
     if (view.holidaysMissing) {
         Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.holidaysMissing"))
     }

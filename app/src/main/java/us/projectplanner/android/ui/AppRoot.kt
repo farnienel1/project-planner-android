@@ -361,8 +361,9 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
             val quickCreate by quickCreateModel.kinds.collectAsStateWithLifecycle()
             val syncUi by sync.ui.collectAsStateWithLifecycle()
             val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
+            val lastUpdated by sync.lastUpdated.collectAsStateWithLifecycle()
             // "Not synced" shows this account's records, its days in the organisation's zone.
-            LaunchedEffect(session.uid, session.timeZone) { sync.showAccount(session.uid, session.timeZone) }
+            LaunchedEffect(session.uid, session.timeZone, session.organizationId) { sync.showAccount(session.uid, session.timeZone, session.organizationId) }
             OfflineFrame(
                 ui = syncUi,
                 pendingSyncLabel = pendingSyncLabel,
@@ -372,6 +373,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                 onAcknowledge = sync::acknowledge,
                 onUndo = sync::undo,
                 onOpenNotSynced = sync::openNotSynced,
+                lastUpdated = lastUpdated,
             ) {
                 PageHost(
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },

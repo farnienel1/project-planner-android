@@ -25,6 +25,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -53,6 +54,11 @@ class WeeklyReportContentTest {
         rule.onNodeWithTag("report.thisWeek.notSelected", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("report.lastWeek.notSelected", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("30 Nov – 6 Dec 2026").assertIsDisplayed()
+    }
+
+    /** Known issue #970, as iOS: without a connection the page says when its rows are from. */
+    @Test fun offlineSaysWhenTheRowsAreFrom() = rule.assertSaysLastUpdatedOffline("report.lastUpdated") {
+        WeeklyReportContent(WeeklyReportUi.Ready(thisWeek, lastWeek, invoicing, QuickRange.ThisWeek, thisWeek, false), onClose = {}, onPick = {}, onCustom = { _, _ -> })
     }
 
     @Test fun pickingARangeAsksForIt() {

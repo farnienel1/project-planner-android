@@ -66,6 +66,8 @@ import us.projectplanner.android.ui.feedback.SharedPreferencesFeedbackSettings
 import us.projectplanner.android.ui.feedback.SoundPoolFeedbackOutput
 import us.projectplanner.android.ui.feedback.ViewHapticOutput
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
+import us.projectplanner.android.data.offline.LastSynced
+import us.projectplanner.android.ui.offline.SharedPreferencesLastSyncedStore
 import us.projectplanner.android.ui.tabs.SharedPreferencesTabOrderStore
 import us.projectplanner.android.ui.tabs.TabOrderPreference
 import us.projectplanner.android.ui.tasks.SharedPreferencesTaskFilterStore
@@ -327,6 +329,10 @@ object DataModule {
     @Provides @Singleton
     fun provideConnectivity(@ApplicationContext context: Context): Connectivity =
         AndroidConnectivity(context, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** When the server last answered with an organisation's bookings: "Last updated …" offline (RULEBOOK §2). */
+    @Provides @Singleton
+    fun provideLastSynced(@ApplicationContext context: Context): LastSynced = LastSynced(SharedPreferencesLastSyncedStore(context))
 
     /** The queue of changes made offline (parity A81), kept in the app's private files across restarts. */
     @Provides @Singleton

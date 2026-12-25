@@ -32,6 +32,7 @@ import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.booking.PendingChangeUi
+import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.assertTextSize
 import us.projectplanner.android.ui.theme.ProjectPlannerTheme
@@ -147,6 +148,11 @@ class DailyOverviewContentTest {
     @Test fun offlineShowsLastUpdated() {
         show(OverviewUi.Ready(view(offline = true)))
         rule.onNodeWithTag("dailyOverview.lastUpdated").assertIsDisplayed()
+    }
+
+    /** Known issue #970, as iOS: without a connection the day says when its rows are from, complete or not. */
+    @Test fun offlineSaysWhenTheRowsAreFrom() = rule.assertSaysLastUpdatedOffline("dailyOverview.lastUpdated") {
+        DailyOverviewContent(OverviewUi.Ready(view()), onClose = {}, onToday = {}, onBack = {}, onNext = {})
     }
 
     /** Known issue #9: when the bank holidays could not be loaded the day still shows, with a notice. */

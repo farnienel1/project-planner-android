@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -209,6 +210,8 @@ class OrganizationData(
     private val scope: CoroutineScope,
     /** The clock for "today" (tests pass a fixed one). */
     nowMs: () -> Long = System::currentTimeMillis,
+    /** The server answered with the labour or manager schedule bookings (iOS `BookingStore`, `ManagerScheduleStore`: `markSynced`). */
+    private val onBookingsFromServer: () -> Unit = {},
 ) {
     private val org = session.organizationId
     private val zone = session.timeZone
@@ -645,17 +648,20 @@ class OrganizationData(
         collection: String,
         keepStored: Boolean = false,
         refuseUnread: Boolean = false,
+        heard: () -> Unit = {},
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
-        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, parse = parse).shareIn(scope, sharing, 1)
+        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, parse = parse)
+            .onEach { if (it is Live.Rows && !it.fromCache && it.failedSources == 0) heard() }
+            .shareIn(scope, sharing, 1)
 
     /**
      * Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading.
      * Only subcontractor bookings keep the list when the reader makes nothing of a snapshot (iOS SubcontractorStore.swift:67);
      * iOS `BookingStore.liveBookingsMerge` and `ManagerScheduleStore` pass no `rowCount`.
      */
-    val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true) { engine.parseBookings(it, zone) }
-    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true) { engine.parseManagerSiteBookings(it, zone) }
+    val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true, heard = onBookingsFromServer) { engine.parseBookings(it, zone) }
+    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true, heard = onBookingsFromServer) { engine.parseManagerSiteBookings(it, zone) }
     val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true, refuseUnread = true) { engine.parseSubcontractorBookings(it, zone) }
 
     // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
