@@ -428,6 +428,8 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.warnings.days.plus").assertUsable()
         rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.saturday.coverStart"))
         rule.onNodeWithTag("orgSettings.warnings.saturday.coverStart").assertUsable()
+        // Beside the two times there was room for a letter or two on a small phone.
+        rule.onNodeWithTag("orgSettings.warnings.saturday.coverHours", useUnmergedTree = true).assertTextNotCut()
         rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.high"))
         rule.onNodeWithTag("orgSettings.warnings.high").assertUsable()
         rule.assertTextsNotCut("orgSettings.warnings.high")
@@ -832,6 +834,7 @@ class OrgSettingsContentTest {
         listOf("days", "start", "end", "carry", "carryMax", "region").forEach { name ->
             scrollLeave("orgSettings.leave.$name")
             rule.onNodeWithTag("orgSettings.leave.$name").assertUsable()
+            if (name in listOf("start", "end", "region")) rule.assertTextsNotCut("orgSettings.leave.$name")
         }
     }
 

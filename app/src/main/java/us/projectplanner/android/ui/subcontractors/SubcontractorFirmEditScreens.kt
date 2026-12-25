@@ -275,7 +275,8 @@ private fun Field(
             onValueChange = onChange,
             placeholder = { if (hint.isNotEmpty()) Text(hint) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = capitals, keyboardType = keyboard),
+            // iOS `.autocorrectionDisabled()` on every one of these fields: the keyboard never changes a name.
+            keyboardOptions = KeyboardOptions(capitalization = capitals, autoCorrectEnabled = false, keyboardType = keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
             modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = label },

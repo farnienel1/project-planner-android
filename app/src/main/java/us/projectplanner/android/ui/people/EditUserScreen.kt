@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
@@ -630,6 +631,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 enabled = !ui.saving,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(PPInk.Blue),
                 modifier = Modifier.fillMaxWidth().testTag("$tag.tradeCustom"),
             )
         }

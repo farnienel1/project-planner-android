@@ -80,6 +80,13 @@ class QualificationsContentTest {
         assertEquals(listOf("Electrical"), chosen)
     }
 
+    /** The colour alone showed which section is chosen; TalkBack now says "selected" on it too. */
+    @Test fun theChosenSectionSaysItIsSelected() {
+        rule.setContent { QualificationLibraryContent(library(), "", onBack = {}, onSearch = {}, onChip = {}) }
+        rule.onNodeWithTag("qualifications.chip.All").assertIsSelected()
+        rule.onNodeWithTag("qualifications.chip.Electrical").assertIsNotSelected()
+    }
+
     @Test fun anEmptyLibrary() {
         rule.setContent { QualificationLibraryContent(library(rows = emptyList(), total = 0), "", onBack = {}, onSearch = {}, onChip = {}) }
         rule.onNodeWithText("No Qualifications Added Yet").assertIsDisplayed()

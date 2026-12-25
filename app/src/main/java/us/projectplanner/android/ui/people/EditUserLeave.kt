@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -176,6 +177,7 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = PPInk.Ink),
+                    cursorBrush = SolidColor(PPInk.Blue),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag("$tag.leaveDays"),
                 )
             }

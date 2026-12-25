@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.School
@@ -342,7 +343,7 @@ internal fun LazyListScope.libraryBrowser(
     hint: (@Composable () -> Unit)? = null,
     row: @Composable (LibraryRowUi) -> Unit,
 ) {
-    item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", onChange = onSearch) }
+    item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", asTyped = true, onChange = onSearch) }
     if (lib.chips.size > 1) {
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -353,7 +354,7 @@ internal fun LazyListScope.libraryBrowser(
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                         color = if (selected) Color.White else PPInk.Ink,
                         modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BlueFill else PPInk.SlateTint)
-                            .clickable(role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
+                            .selectable(selected, role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
                             .testTag("$tag.chip.${chip.key}"),
                     )
                 }

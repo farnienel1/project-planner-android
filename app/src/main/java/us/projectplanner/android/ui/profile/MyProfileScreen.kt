@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -602,6 +603,8 @@ private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Uni
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink2, textAlign = TextAlign.End),
+                // The field's own cursor is black, so it could not be seen on a dark card.
+                cursorBrush = SolidColor(PPInk.Blue),
                 modifier = Modifier.fillMaxWidth().testTag("settingsProfileDetail.mobileNumber"),
             )
         }
@@ -658,6 +661,7 @@ internal fun SensitiveEditor(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                 textStyle = SettingsText.Footnote.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(PPInk.Blue),
                 modifier = Modifier.fillMaxWidth().testTag("sensitiveField.$tag.input"),
             )
         }

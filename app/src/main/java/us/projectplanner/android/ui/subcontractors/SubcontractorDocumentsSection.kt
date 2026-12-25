@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
@@ -44,6 +46,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -163,7 +166,7 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
         Icon(if (doc.contentType == "application/pdf") Icons.Rounded.PictureAsPdf else Icons.Rounded.Image, null, tint = PPColor.Brand)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(doc.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, maxLines = 2)
+            Text(doc.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(row.expiry.label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = expiryColour(row.expiry.state), modifier = Modifier.testTag("$tag.row.${doc.id}.expiry"))
         }
         Box {
@@ -298,13 +301,14 @@ internal fun UploadDocumentsDialog(
         modifier = Modifier.testTag("subdocs.upload"),
         title = { Text(pluralStringResource(R.plurals.subdocs_upload_title, count, count)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // iOS's sheet scrolls: with many files, or in large text, the expiry switch is still reached.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pending.label.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                 pending.files.forEach { file ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (file.name.lowercase().endsWith(".pdf")) Icons.Rounded.PictureAsPdf else Icons.Rounded.Image, null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                        Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 ExpiryField(expiryLabel, day, !uploading, viewModel, "subdocs.upload.expiry") { day = it }
@@ -330,7 +334,7 @@ internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: 
         modifier = Modifier.testTag("subdocs.editExpiry"),
         title = { Text(stringResource(R.string.subdocs_edit_expiry)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(edit.document.name, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 ExpiryField(expiryLabel, day, !edit.saving, viewModel, "subdocs.editExpiry.expiry") { day = it }
                 edit.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("subdocs.editExpiry.error")) }

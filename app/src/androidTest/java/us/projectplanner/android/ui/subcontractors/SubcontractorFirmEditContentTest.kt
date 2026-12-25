@@ -25,6 +25,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.SubcontractorFirmInput
 import us.projectplanner.android.rulebook.SubcontractorContactForm
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.SmallPhoneSize
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -67,6 +70,23 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("subcontractors.row.f2").assertExists()
         ui = ui.copy(shown = emptyList())
         rule.onNodeWithText("Add your first sub contractor to start booking them to projects and small works.").assertExists()
+    }
+
+    /** iOS `subcontractorCard` (SubcontractorsView.swift:233, :266, :271): one line each, ending in "…", never cut through a letter. */
+    @Test fun longNamesOnAFirmsCardEndInDots() {
+        val firm = "Featherstonehaugh and Daughters Mechanical and Electrical Contractors Ltd"
+        val person = "Alexandra Bartholomew-Featherstonehaugh of the Northern Region"
+        val email = "maximilian.featherstonehaugh@mechanical-and-electrical-contractors.co.uk"
+        val long = FirmUi("f9", firm, "Electrical", null, null, listOf(FirmPersonUi("c1", person, "Fixer", null), FirmPersonUi("c2", "Al Ash", "Fixer", email)))
+        rule.setContent {
+            OnPhone(1f, dark = false, size = SmallPhoneSize) {
+                SubcontractorsContent(PageState.Ready(SubcontractorsUi(listOf(long), canManage = true)), {}, {})
+            }
+        }
+        rule.onNodeWithTag("subcontractors.page").performScrollToNode(hasTestTag("subcontractors.row.f9"))
+        listOf(firm, person, email).forEach { words ->
+            rule.onNodeWithText(words, useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+        }
     }
 
     @Test fun aFirmOpensItsSheetsOnlyForWhoMayChangeIt() {
