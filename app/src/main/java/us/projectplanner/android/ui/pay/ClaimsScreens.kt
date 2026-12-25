@@ -179,6 +179,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     val key = "claims|$person|$kind|$start|$end"
     val state by vm.state(key) { it.claims(person, kind, start, end) }.collectAsStateWithLifecycle()
     val controller = remember(key) { vm.claims(key) }
+    vm.shows(page.visit, key)
     val ui by controller.ui.collectAsStateWithLifecycle()
     val (words, retryWords) = rememberClaimWords(vm, kind)
     val claims = (state as? PageState.Ready)?.value
