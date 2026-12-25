@@ -9,11 +9,22 @@
     <string name="compliance_cannot_open">This file cannot be opened.</string>
     <string name="compliance_no_connection">Couldn\'t get the file — check your connection</string>
     <!-- Wave 6 slice 3 (A47 writes and zip). iOS InsuranceAccreditationsView / OrgComplianceDocumentForm wording
-         (Swift); the zip's errors are iOS's and web's (lib/compliance/complianceShareClient.ts). The share-link half of
-         iOS's tick line ("…or share them with a 7-day link") is left out until P110 (known issue #75). -->
-    <string name="compliance_tick_hint">Tick documents to download them as a zip.</string>
+         (Swift); the zip's errors are iOS's and web's (lib/compliance/complianceShareClient.ts). -->
+    <!-- The number of days is the rulebook's (ORG_COMPLIANCE_SHARE_LINK_DAYS). -->
+    <string name="compliance_tick_hint">Tick documents to download them as a zip or share them with a %1$d-day link.</string>
     <string name="compliance_selected">%1$d selected</string>
     <string name="compliance_download_zip">Download zip</string>
+    <!-- Share links: iOS shareAndZipBar and linksBlock (Swift). What a link's line says besides its documents waits for the owner (Q83). -->
+    <string name="compliance_create_link">Create share link</string>
+    <string name="compliance_link_heading">Share link (works for %1$d days, read only)</string>
+    <string name="compliance_copy_link">Copy link</string>
+    <string name="compliance_share_link">Share</string>
+    <string name="compliance_active_links">Active share links · %1$d</string>
+    <plurals name="compliance_link_documents">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <string name="compliance_turn_off">Turn off</string>
     <string name="compliance_select">Select %1$s</string>
     <string name="compliance_actions">Actions for %1$s</string>
     <string name="compliance_add_to">Add to %1$s</string>

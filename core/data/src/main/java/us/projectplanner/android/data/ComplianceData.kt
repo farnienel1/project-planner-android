@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.orgComplianceCoverTexts
 import us.projectplanner.android.rulebook.orgComplianceDocumentPath
 import us.projectplanner.android.rulebook.orgComplianceExpiryStatuses
 import us.projectplanner.android.rulebook.orgComplianceHubSubtitle
+import us.projectplanner.android.rulebook.orgComplianceShareLinkDays
 import us.projectplanner.android.rulebook.orgComplianceSortedEntries
 import us.projectplanner.android.rulebook.orgComplianceTexts
 import us.projectplanner.android.rulebook.orgComplianceTodayKey
@@ -109,6 +110,10 @@ data class CompliancePage(
     val labels: Map<String, String> = emptyMap(),
     /** `orgComplianceTodayKey` in the organisation's zone, for the form's checks and the zip's name. */
     val todayKey: String = "",
+    /** `parseOrgComplianceDocuments`' whole answer, which a share link's documents are checked against ([ComplianceSharer.create]). */
+    val documents: JsonObject = JsonObject(emptyMap()),
+    /** `ORG_COMPLIANCE_SHARE_LINK_DAYS`: how long a share link works. */
+    val shareLinkDays: Int = 0,
 )
 
 /**
@@ -212,6 +217,7 @@ class ComplianceData(
         val documents = engine.parseOrgComplianceDocuments(rows.documents.firstOrNull()?.data, session.organizationId) ?: return no
         val counts = engine.orgComplianceCounts(documents, today) ?: return no
         val hubSubtitle = engine.orgComplianceHubSubtitle(counts.raw) ?: return no
+        val shareLinkDays = engine.orgComplianceShareLinkDays() ?: return no
         val views = sections.map { section ->
             val key = section.text("key") ?: return no
             val stored = (documents[key] as? JsonArray)?.map { it as? JsonObject ?: return no } ?: emptyList()
@@ -261,6 +267,7 @@ class ComplianceData(
             shell.copy(
                 counts = ComplianceCounts(counts.total, counts.expiringSoon, counts.expired, counts.attention),
                 hubSubtitle = hubSubtitle, sections = views, todayKey = today,
+                documents = documents, shareLinkDays = shareLinkDays,
             ),
             offline = offline,
         )

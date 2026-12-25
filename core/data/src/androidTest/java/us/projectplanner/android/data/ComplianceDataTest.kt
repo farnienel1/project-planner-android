@@ -145,6 +145,9 @@ class ComplianceDataTest {
         assertEquals("3 documents · 2 need attention", page.hubSubtitle)
         assertTrue(page.sections[1].entries.isEmpty())
         assertEquals("No trade accreditations yet", page.sections[1].emptyTitle)
+        // What a share link is made of: the documents as the rulebook read them, and how long it works.
+        assertEquals(7, page.shareLinkDays)
+        assertEquals(3, (page.documents["insurance"] as kotlinx.serialization.json.JsonArray).size)
     }
 
     @Test fun aManagerMayNotOpenItAndNothingIsRead() = runTest(timeout = 120.seconds) {

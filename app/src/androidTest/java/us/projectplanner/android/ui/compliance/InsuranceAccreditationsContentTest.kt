@@ -29,6 +29,13 @@ import us.projectplanner.android.data.ComplianceDocumentType
 import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ComplianceSectionView
+import us.projectplanner.android.data.ComplianceShareLinkRow
+import us.projectplanner.android.rulebook.ComplianceShareLink
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.components.PageState
 
 @RunWith(AndroidJUnit4::class)
@@ -54,6 +61,7 @@ class InsuranceAccreditationsContentTest {
             ComplianceSectionView("insurance", "PI & PL insurance", "Public liability, professional indemnity", "No insurance certificates yet", "Upload your PL and PI certificates.", listOf(old, pl)),
             ComplianceSectionView("trade", "Trade-specific accreditations", "e.g. NICEIC", "No trade accreditations yet", "Upload scheme certificates.", emptyList()),
         ),
+        shareLinkDays = 7,
     )
 
     @Test fun statsSectionsAndRows() {
@@ -118,21 +126,92 @@ class InsuranceAccreditationsContentTest {
             onZip = { zipped += 1 },
         )
         rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, actions = actions) }
-        rule.onNodeWithText("Tick documents to download them as a zip.").assertIsDisplayed()
+        rule.onNodeWithText("Tick documents to download them as a zip or share them with a 7-day link.").assertIsDisplayed()
         rule.onNodeWithTag("orgCompliance.zip").assertIsNotEnabled()
         rule.onNodeWithTag("orgCompliance.tick.insurance.pl").performClick()
         rule.onNodeWithTag("orgCompliance.zip").assertIsEnabled().performClick()
         assertEquals(1, zipped)
     }
 
+    private val links = listOf(ComplianceShareLinkRow("link-1", 3, null), ComplianceShareLinkRow("link-2", 1, "Stopped — creator is no longer an admin"))
+    private val shared = ComplianceUi(createdLink = ComplianceShareLink("link-1", "https://projectplanner.us/shared/compliance/token-1"), links = links)
+
+    @Test fun aShareLinkIsMadeCopiedSharedAndTurnedOff() {
+        val asked = mutableListOf<String>()
+        var ui by mutableStateOf(ComplianceUi())
+        val actions = ComplianceActionsUi(
+            chosenCount = { 2 },
+            onCreateLink = { asked += "create" },
+            onCopyLink = { asked += "copy:$it" },
+            onShareLink = { asked += "share:$it" },
+            onTurnOffLink = { asked += "off:${it.id}" },
+        )
+        rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, ui = ui, actions = actions) }
+        rule.onNodeWithTag("orgCompliance.createdLink").assertDoesNotExist()
+        rule.onNodeWithTag("orgCompliance.createLink").assertUsable().assertIsEnabled().performClick()
+        rule.runOnIdle { ui = ComplianceUi(sharing = true) }
+        rule.onNodeWithTag("orgCompliance.createLink").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.zip").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.sharing").assertExists()
+        rule.runOnIdle { ui = shared }
+        rule.onNodeWithText("Share link (works for 7 days, read only)").assertUsable()
+        rule.onNodeWithTag("orgCompliance.createdLink.copy").assertUsable().performClick()
+        rule.onNodeWithTag("orgCompliance.createdLink.share").assertUsable().performClick()
+        rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
+        rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertUsable().performClick()
+        rule.onNodeWithText("ACTIVE SHARE LINKS · 2").assertExists()
+        rule.onNodeWithText("3 documents").assertExists()
+        rule.onNodeWithText("1 document").assertExists()
+        rule.onNodeWithText("Stopped — creator is no longer an admin").assertExists()
+        val url = "https://projectplanner.us/shared/compliance/token-1"
+        assertEquals(listOf("create", "copy:$url", "share:$url", "off:link-2"), asked)
+    }
+
+    @Test fun withoutATickNoLinkCanBeMadeAndLinksThatCouldNotBeReadSaySo() {
+        var ui by mutableStateOf(ComplianceUi(linksProblem = ComplianceProblem.Words("The links could not be loaded. Try again.")))
+        var again = 0
+        rule.setContent {
+            InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, ui = ui, actions = ComplianceActionsUi(onReloadLinks = { again += 1 }))
+        }
+        rule.onNodeWithTag("orgCompliance.createLink").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
+        rule.onNodeWithText("The links could not be loaded. Try again.").assertUsable()
+        rule.runOnIdle { ui = ComplianceUi(linksProblem = ComplianceProblem.RulesUnavailable) }
+        rule.onNodeWithTag("orgCompliance.links.rulesUnavailable").assertUsable()
+        rule.onNodeWithTag("orgCompliance.links.retry").assertUsable().performClick()
+        assertEquals(1, again)
+    }
+
+    /** At the largest text, in dark mode and on a small phone the link and its buttons can be read and pressed. */
+    @Test fun shareLinksStayUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, ui = shared, actions = ComplianceActionsUi(chosenCount = { 2 }))
+        }) { _ ->
+            // The three parts are one item of the list, which can be higher than a small phone.
+            rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.zipBar"))
+            for (tag in listOf("orgCompliance.zip", "orgCompliance.createLink", "orgCompliance.createdLink.copy", "orgCompliance.createdLink.share")) {
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.textOf(tag).assertTextNotCut()
+            }
+            rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
+            for (link in links) {
+                rule.onNodeWithTag("orgCompliance.link.${link.id}.turnOff").assertUsable()
+                rule.assertTextsNotCut("orgCompliance.link.${link.id}")
+            }
+        }
+    }
+
     @Test fun offlineGreysTheChanges() {
-        val offline = ComplianceUi(saveOffline = "You're offline. Connect to save this.", zipOffline = "You're offline.")
+        val offline = ComplianceUi(saveOffline = "You're offline. Connect to save this.", zipOffline = "You're offline.", shareOffline = "You're offline.", links = links)
         rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, ui = offline) }
         rule.onNodeWithTag("orgCompliance.offline").assertIsDisplayed()
         rule.onNodeWithTag("orgCompliance.upload.insurance").assertIsNotEnabled()
         rule.onNodeWithTag("orgCompliance.menu.insurance.pl").performClick()
         rule.onNodeWithTag("orgCompliance.edit.insurance.pl").assertIsNotEnabled()
-        rule.onNodeWithTag("orgCompliance.view.insurance.pl").assertIsEnabled()
+        rule.onNodeWithTag("orgCompliance.view.insurance.pl").assertIsEnabled().performClick()
+        rule.onNodeWithTag("orgCompliance.createLink").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
+        rule.onNodeWithTag("orgCompliance.link.link-1.turnOff").assertIsNotEnabled()
     }
 
     @Test fun theFormShowsTheSectionFieldsAndItsProblem() {
