@@ -18,6 +18,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +68,22 @@ class DeadlineAttachScreensTest {
         ui = ui.copy(uploading = false, stored = StoredUpload("p", "u"))
         rule.onNodeWithTag("deadlineForm.close").performClick()
         assertEquals("and while the deadline itself is saved, as on iOS", 4, events.size)
+    }
+
+    /** P793: somebody else attached a file meanwhile. The form says so over the file picked here, and Save is there to replace theirs. */
+    @Test fun aFileBothAttachedIsSaidOverTheFormWithOursShown() {
+        val said = "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. " +
+            "You both changed: file. Yours is shown, and saving again replaces theirs. Check it, then save again."
+        val form = DeadlineSample.form(edit = true)
+        val theirs = form.opened!!.copy(item = JsonObject(form.opened!!.item + mapOf("fileName" to JsonPrimitive("Their plan.pdf"), "fileURL" to JsonPrimitive("https://files.test/theirs"))))
+        rule.setContent {
+            DeadlineFormContent(form.copy(opened = theirs, picked = file, stored = StoredUpload("p", "u"), said = said), {}, {}, {}, {}, { events += "save" }, onFile = {}, onAudit = {})
+        }
+        rule.onNodeWithTag("deadlineForm.said").assertTextEquals(said)
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.file"))
+        rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("Riser plan.pdf")
+        rule.onNodeWithTag("deadlineForm.save").performClick()
+        assertEquals(listOf("save"), events)
     }
 
     @Test fun oneSiteAuditIsChosen() {
