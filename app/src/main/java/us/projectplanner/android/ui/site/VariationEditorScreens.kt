@@ -74,14 +74,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.text
@@ -113,10 +117,12 @@ interface VariationEditorActions {
     fun setHours(text: String)
     fun bumpHours(by: Double)
     fun commitLabour()
+    fun addSeparateLabour()
+    fun mergeLabour()
     fun editLabour(id: String)
     fun removeLabour(id: String)
     fun setMaterial(value: MaterialComposer)
-    fun pickMaterial(name: String)
+    fun pickMaterial(hit: VariationMaterialHit)
     fun commitMaterial()
     fun cancelMaterial()
     fun editMaterial(id: String)
@@ -153,6 +159,8 @@ internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEdi
             onChoose = { actions.chooseTrade(it); picking = false },
             onAdd = { actions.addTrade(it); picking = false },
             onClose = { picking = false },
+            rulesUnavailable = ui.tradesUnavailable,
+            onRetry = actions::retry,
         )
         return
     }
@@ -492,6 +500,7 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             Text(composer.trade.ifEmpty { stringResource(R.string.variation_editor_choose_trade) }, fontSize = 16.sp, fontWeight = if (none) FontWeight.Normal else FontWeight.SemiBold, color = if (none) PPInk.Ink2 else PPInk.Ink, modifier = Modifier.weight(1f))
             Text(stringResource(R.string.variation_editor_change_trade), fontSize = 13.sp, color = PPInk.Ink2)
         }
+        if (composer.trade.isEmpty() && ui.tradesUnavailable) RulesRetry("variationEditor.trades", actions::retry)
         if (composer.trade.isEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 ui.tradeChips.forEachIndexed { index, trade -> Chip(trade, "variationEditor.labour.chip.$index", PPInk.Ink) { actions.chooseTrade(trade) } }
@@ -509,15 +518,17 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             stringResource(R.string.variation_editor_hours_field), stringResource(R.string.variation_editor_fewer_hours), stringResource(R.string.variation_editor_more_hours),
             canLower = composer.hoursEach > 0, decimal = true,
             onLower = { actions.bumpHours(-0.5) }, onRaise = { actions.bumpHours(0.5) }, onType = actions::setHours,
-            // iOS puts the Add button over the keyboard while the hours are typed.
-            onDone = if (composer.canCommit) actions::commitLabour else null,
+            // iOS puts the Add button over the keyboard while the hours are typed, but not while the box asks about the trade.
+            onDone = if (composer.canCommit && ui.sameTradeLine == null) actions::commitLabour else null,
             focus = ui.focus == VariationEditorField.HOURS, onFocused = actions::focused,
         )
         // iOS also offers "Half day" and "Day + 2", worked out in Swift: not in the rulebook yet (P592, known issue #513).
         ui.fullDayHours?.takeIf { it > 0 }?.let { full ->
             Chip(stringResource(R.string.variation_editor_full_day), "variationEditor.labour.fullDay", PPInk.BlueText) { actions.setHours(numberInput(full)) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val twin = ui.sameTradeLine
+        if (twin != null) SameTradeBox(composer, twin, actions)
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (editing || composer.trade.isNotEmpty()) ComposerButton(stringResource(R.string.variation_editor_cancel), false, "variationEditor.labour.cancel", onClick = actions::cancelLabour)
             val total = ui.figures.composerHours
             val title = when {
@@ -527,6 +538,36 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             }
             ComposerButton(title, true, "variationEditor.labour.commit", enabled = composer.canCommit, onClick = actions::commitLabour)
         }
+    }
+}
+
+/** iOS's amber box over "Add separate" and "Merge", in place of Cancel and Add, while the trade is on the variation already. */
+@Composable
+private fun SameTradeBox(composer: LabourComposer, twin: JsonObject, actions: VariationEditorActions) {
+    val there = stringResource(R.string.variation_editor_same_trade, composer.trade)
+    val choice = stringResource(R.string.variation_editor_same_trade_choice, hoursText(twin.number("hoursEach") ?: twin.number("hours")))
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(PPInk.AmberTint).padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("variationEditor.labour.sameTrade"),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Text("⚠", fontSize = 13.sp, color = PPInk.AmberText)
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PPInk.AmberText)) { append(there) }
+                append(" $choice")
+            },
+            fontSize = 12.5.sp, color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("variationEditor.labour.sameTrade.text"),
+        )
+    }
+    val separate: @Composable RowScope.() -> Unit = { ComposerButton(stringResource(R.string.variation_editor_add_separate), false, "variationEditor.labour.separate", enabled = composer.canCommit, onClick = actions::addSeparateLabour) }
+    val merge: @Composable RowScope.() -> Unit = { ComposerButton(stringResource(R.string.variation_editor_merge), true, "variationEditor.labour.merge", enabled = composer.canCommit, onClick = actions::mergeLabour) }
+    // In large text each has the whole width.
+    if (LocalDensity.current.fontScale > PINNED_FOOTER_MAX_SCALE) {
+        Row { separate() }
+        Row { merge() }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { separate(); merge() }
     }
 }
 
@@ -629,12 +670,15 @@ private fun MaterialComposerBox(ui: VariationEditorUi, actions: VariationEditorA
         }
         if (ui.suggestions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PPInk.Card).testTag("variationEditor.material.suggestions")) {
-                ui.suggestions.forEachIndexed { index, name ->
+                ui.suggestions.forEachIndexed { index, hit ->
                     if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
-                    Text(
-                        name, fontSize = 14.5.sp, color = PPInk.Ink,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { actions.pickMaterial(name) }.padding(horizontal = 13.dp, vertical = 14.dp).testTag("variationEditor.material.suggestion.$index"),
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { actions.pickMaterial(hit) }.padding(horizontal = 13.dp, vertical = 14.dp).testTag("variationEditor.material.suggestion.$index"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(hit.name, fontSize = 14.5.sp, color = PPInk.Ink, modifier = Modifier.weight(1f))
+                        hit.unit?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2) }
+                    }
                 }
             }
         }
@@ -833,6 +877,10 @@ internal fun variationErrorText(error: VariationEditorError): String = when (err
     is VariationEditorError.EvidenceOverLimit ->
         stringResource(R.string.variation_evidence_full, error.limit) + ". " + pluralStringResource(R.plurals.variation_evidence_not_added, error.count, error.count)
     is VariationEditorError.FileNotRemoved -> stringResource(R.string.variation_evidence_not_removed, variationErrorText(error.why))
+    is VariationEditorError.TradeNotSaved -> {
+        val why = variationErrorText(error.why)
+        stringResource(R.string.variation_editor_trade_not_saved, error.trade, if (why.lastOrNull()?.isLetterOrDigit() == true) "$why." else why)
+    }
 }
 
 @Composable
@@ -874,6 +922,7 @@ private fun Toast(toast: VariationToast, onUndo: () -> Unit) {
     val text = when (toast) {
         is VariationToast.Removed -> stringResource(R.string.variation_editor_removed, toast.name)
         is VariationToast.Updated -> stringResource(R.string.variation_editor_updated, toast.name)
+        is VariationToast.Merged -> stringResource(R.string.variation_editor_merged, toast.trade, hoursText(toast.hours))
         is VariationToast.EvidenceFull -> stringResource(R.string.variation_evidence_full, toast.limit)
         is VariationToast.EvidenceRoom -> pluralStringResource(R.plurals.variation_evidence_room, toast.room, toast.room)
     }
@@ -895,12 +944,12 @@ private val ToastBlue = Color(0xFF7FB0FF)
 
 // MARK: - All trades
 
-/**
- * iOS sheet "All trades": search, the trades, and "+ Custom trade". Android lists the organisation's saved trades; the
- * standard list is Swift and TypeScript only so far (P590, known issue #512), so any other trade is typed.
- */
+/** iOS sheet "All trades": search, "+ Custom trade" and the rulebook's list ([VariationEditorUi.trades]). */
 @Composable
-internal fun VariationTradesContent(trades: List<String>, onChoose: (String) -> Unit, onAdd: (String) -> Unit, onClose: () -> Unit) {
+internal fun VariationTradesContent(
+    trades: List<String>, onChoose: (String) -> Unit, onAdd: (String) -> Unit, onClose: () -> Unit,
+    rulesUnavailable: Boolean = false, onRetry: () -> Unit = {},
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf("") }
@@ -920,7 +969,7 @@ internal fun VariationTradesContent(trades: List<String>, onChoose: (String) -> 
                 }
             }
         }
-        if (trades.isEmpty()) item { Column(Modifier.padding(horizontal = 16.dp)) { Quiet(stringResource(R.string.variation_editor_no_saved_trades), "variationTrades.empty") } }
+        if (rulesUnavailable) item { RulesRetry("variationTrades", onRetry) }
         itemsIndexed(shown, key = { _, trade -> trade }) { index, trade ->
             Column {
                 Text(

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.SavePlanWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
@@ -47,7 +48,9 @@ import us.projectplanner.android.rulebook.variationRowWithCounters
 import us.projectplanner.android.rulebook.variationRowWithStatus
 import us.projectplanner.android.rulebook.variationSaveRow
 import us.projectplanner.android.rulebook.variationStatusChangeFields
+import us.projectplanner.android.rulebook.variationTradeOptions
 import us.projectplanner.android.rulebook.variationTradesDocumentId
+import us.projectplanner.android.rulebook.variationTradesWriteFields
 
 /**
  * The job a variation belongs to. [name] is the job as stored on it (`parentName`; iOS `VariationNumbering.parentName`): the
@@ -128,6 +131,9 @@ interface VariationSaving {
 
     /** The organisation's own trades (`settings/variationTrades`); null when they could not be read. */
     suspend fun savedTrades(session: Session): List<String>?
+
+    /** Adds [trade] to the organisation's own trades. [VariationSave.Unchanged]: it is a standard trade or there already. */
+    suspend fun saveTrade(session: Session, trade: String): VariationSave
 
     /**
      * The variation to edit. [jobId]: its job, so one that is only in the older settings copies opens from the copy the
@@ -224,6 +230,27 @@ class VariationEditor(
             DocumentRead.Missing -> engine.parseVariationTrades(null)
             is DocumentRead.Failed -> null
         }
+    }
+
+    /**
+     * iOS `addCustomVariationTrade`: against the list as it is stored now, so another phone's trade stays. "In the list
+     * already", whatever its capitals, is `variationTradeOptions`'s answer: the list is no longer with the trade added.
+     */
+    override suspend fun saveTrade(session: Session, trade: String): VariationSave {
+        blocked()?.let { return it }
+        val id = engine.variationTradesDocumentId() ?: return VariationSave.RulesUnavailable
+        val path = settings(session.organizationId, id)
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path)
+            val own = engine.parseVariationTrades(stored) ?: noAnswer()
+            val now = engine.variationTradeOptions(own) ?: noAnswer()
+            val withIt = engine.variationTradeOptions(own + trade) ?: noAnswer()
+            if (withIt.size == now.size) return@transaction VariationSave.Unchanged
+            val fields = (engine.variationTradesWriteFields(stored, listOf(trade)) ?: noAnswer()).value ?: return@transaction VariationSave.Unchanged
+            if (stored == null) setMerge(path, fields, withMetadata = true) else update(path, RulebookWrite(fields), withMetadata = true)
+            VariationSave.Saved(id)
+        }
+        return outcome(result)
     }
 
     override suspend fun open(session: Session, variationId: String, jobId: String?): VariationOpened {

@@ -198,6 +198,11 @@
     <string name="variation_editor_custom_trade">+ Custom trade</string>
     <string name="variation_editor_trade_name">Trade name</string>
     <string name="variation_editor_trade_name_spoken">Custom trade name</string>
-    <string name="variation_editor_trade_note">Used on this variation only. It isn\'t added to your organisation\'s trade list.</string>
-    <string name="variation_editor_no_saved_trades">Your organisation has no saved trades yet. Add one with Custom trade.</string>
+    <string name="variation_editor_trade_note">Saved to your organisation’s trade list for next time.</string>
+    <string name="variation_editor_trade_not_saved">“%1$s” was not saved to your trade list. %2$s It is still used on this line.</string>
+    <string name="variation_editor_same_trade">%1$s is already on this variation</string>
+    <string name="variation_editor_same_trade_choice">at %1$s hrs each. Merge them into one line, or add a second line if this was a separate visit.</string>
+    <string name="variation_editor_add_separate">Add separate</string>
+    <string name="variation_editor_merge">Merge</string>
+    <string name="variation_editor_merged">%1$s merged — %2$s hrs</string>
 </resources>

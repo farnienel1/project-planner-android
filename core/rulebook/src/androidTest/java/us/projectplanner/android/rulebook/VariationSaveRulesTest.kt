@@ -35,6 +35,8 @@ class VariationSaveRulesTest {
         val name = row.text("name").orEmpty()
         val args: List<JsonElement> = (row["args"] as? JsonArray).orEmpty()
         val input: JsonObject? = row["input"] as? JsonObject
+        /** An input that is not an object: a typed text, a list, or null. */
+        val plain: JsonElement = row["input"] ?: JsonNull
         val expected: JsonElement = row.getValue("expected")
     }
 
@@ -56,6 +58,53 @@ class VariationSaveRulesTest {
     private fun VariationWrite.json() = JsonObject(
         mapOf("set" to set, "remove" to JsonArray(remove.map(::JsonPrimitive)), "timestampFields" to JsonArray(timestampFields.map(::JsonPrimitive))),
     )
+
+    // MARK: - Adding a line (RULEBOOK §22 "Line items" 1.178.0)
+
+    private fun texts(value: JsonElement) = value.jsonArray.map { it.jsonPrimitive.content }
+
+    @Test fun theTradesToPickFrom() = runTest {
+        val own = contract("variationTradeOptions", 3)
+        for (case in own) assertEquals(case.name, texts(case.expected), engine.variationTradeOptions(texts(case.plain)))
+        assertEquals("with none of its own, the standard ones", engine.variationStandardTrades(), texts(own.first().expected))
+    }
+
+    /** The list saved to the organisation gets one more; a trade that is there, whatever its capitals, writes nothing. */
+    @Test fun aTypedTradeIsAddedToTheStoredList() = runTest {
+        val stored = JsonObject(mapOf("customTrades" to JsonArray(listOf("Roofer", "Glazier").map(::JsonPrimitive))))
+        assertEquals(listOf("Roofer", "Glazier", "Rigger"), texts(engine.variationTradesWriteFields(stored, listOf(" Rigger "))!!.value!!.getValue("customTrades")))
+        assertNull(engine.variationTradesWriteFields(stored, listOf("ROOFER"))!!.value)
+        assertEquals("the first one", listOf("Rigger"), texts(engine.variationTradesWriteFields(null, listOf("Rigger"))!!.value!!.getValue("customTrades")))
+    }
+
+    @Test fun theLineANewOneWouldRepeat() = runTest {
+        for (case in contract("variationLabourTwin", 3)) {
+            val lines = case.args[0].jsonArray.map { it.jsonObject }
+            assertEquals(case.name, Answered((case.expected as? JsonPrimitive)?.takeIf { it.isString }?.content), engine.variationLabourTwin(lines, case.args[1].jsonPrimitive.content))
+        }
+        assertEquals("no lines yet", Answered(null), engine.variationLabourTwin(emptyList(), "Electrician"))
+    }
+
+    @Test fun twoLinesMergedAreOnePersonsHours() = runTest {
+        for (case in contract("variationLabourMergedLine", 3)) {
+            val added = case.args[1].jsonObject
+            val merged = engine.variationLabourMergedLine(case.args[0].jsonObject, added.getValue("operatives").jsonPrimitive.content.toInt(), added.getValue("hoursEach").jsonPrimitive.content.toDouble())
+            assertSame(case.name, case.expected, merged)
+        }
+    }
+
+    @Test fun aBlankQuantityIsOne() = runTest {
+        for (case in contract("variationMaterialQuantityTyped", 8)) {
+            assertEquals(case.name, case.expected.jsonPrimitive.content, engine.variationMaterialQuantityTyped((case.plain as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()))
+        }
+    }
+
+    @Test fun theUnitOfAPickedMaterial() = runTest {
+        val units = contract("variationMaterialUnitFor", 9)
+        val answers = engine.variationMaterialUnitForEach(units.map { case -> (case.plain as? JsonPrimitive)?.takeIf { it.isString }?.content })!!
+        units.forEachIndexed { index, case -> assertEquals(case.name, case.expected.jsonPrimitive.content, answers[index]) }
+        assertEquals("nothing found, nothing asked", emptyList<String>(), engine.variationMaterialUnitForEach(emptyList()))
+    }
 
     // MARK: - Evidence (RULEBOOK §22 "Evidence", §24; no contract case: web's own `variations.test.ts` cases)
 

@@ -28,6 +28,8 @@ import java.io.File
 import us.projectplanner.android.data.AttachmentOutcome
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploads
+import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteJob
@@ -100,6 +102,14 @@ class VariationEditorControllerTest {
                 "variationLineTotal" -> JsonPrimitive(7)
                 "formatMoney" -> text("£" + num(first).toInt())
                 "variationMaterialQuantityError" -> if (first == text("0") || first == text("")) text("Too small.") else JsonNull
+                "variationTradeOptions" -> JsonArray((listOf("Electrician", "Plumber").map(::text) + first as JsonArray).distinctBy { (it as JsonPrimitive).content.lowercase() })
+                "variationLabourTwin" -> (first as JsonArray).firstOrNull { (it as JsonObject)["trade"] == args[1] }?.let { (it as JsonObject)["id"] } ?: JsonNull
+                "variationLabourMergedLine" -> ((num(o["hours"]) + num((args[1] as JsonObject)["operatives"]) * num((args[1] as JsonObject)["hoursEach"]))).let { hours ->
+                    JsonObject(o + mapOf("operatives" to JsonPrimitive(1), "hoursEach" to JsonPrimitive(hours), "hours" to JsonPrimitive(hours)))
+                }
+                "variationMaterialQuantityTyped" -> text((first as JsonPrimitive).content.trim().ifEmpty { "1" })
+                "variationMaterialUnitFor" -> text(if (first == text("Box")) "box" else "no")
+                "rankMaterialRecords" -> JsonArray(listOf(0, 1).map { row("index" to JsonPrimitive(it), "score" to JsonPrimitive(1)) })
                 "variationMaterialLineFields" -> JsonObject(o + ("quantity" to text(o.text("quantity") + o.text("unit"))))
                 "variationMaterialQuantity" -> row("quantity" to (o["quantity"] ?: JsonNull), "quantityValue" to JsonPrimitive(3), "unit" to text("box"))
                 "variationCustomLineError", "variationSubcontractorLineError" -> if (o.text("cost").isNullOrEmpty()) text("Enter a cost.") else JsonNull
@@ -127,7 +137,11 @@ class VariationEditorControllerTest {
         private var ids = 0
         override fun newId() = "NEW-${++ids}"
         override suspend fun gate(): ActionGate = if (online.value) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
-        override suspend fun savedTrades(session: Session): List<String>? = listOf("Electrician", "Plumber")
+        var trades: List<String>? = listOf("Roofer")
+        var tradeAnswer: VariationSave = VariationSave.Saved("variationTrades")
+        val savedNow = mutableListOf<String>()
+        override suspend fun savedTrades(session: Session): List<String>? = trades
+        override suspend fun saveTrade(session: Session, trade: String): VariationSave { savedNow += trade; return tradeAnswer }
         override suspend fun open(session: Session, variationId: String, jobId: String?): VariationOpened {
             jobs += jobId
             openHold?.await()
@@ -216,7 +230,7 @@ class VariationEditorControllerTest {
         assertEquals("The rulebook's name", c.ui.jobName)
         assertEquals(listOf("no", "m", "box", "kg"), c.ui.units)
         assertEquals("no", c.ui.materialComposer.unit)
-        assertEquals(listOf("Electrician", "Plumber"), c.ui.trades)
+        assertEquals("the rulebook's list with the organisation's own", listOf("Electrician", "Plumber", "Roofer"), c.ui.trades)
         assertFalse("no heading yet", c.ui.canSave)
         c.setHeading("  ")
         assertFalse(c.ui.canSave)
@@ -397,18 +411,93 @@ class VariationEditorControllerTest {
         assertTrue(c.ui.labour.isEmpty())
     }
 
-    /** When two trades are the same is not in the rulebook (P596): every add is a line of its own. */
-    @Test fun aTradeAddedTwiceIsTwoLines() = test {
+    /** iOS `commitLabour`: "Add" asks first; "Add separate" is a line of its own, as typed. */
+    @Test fun aTradeAddedTwiceAsksThenIsTwoLines() = test {
+        val c = controller()
+        c.openNew()
+        c.chooseTrade("Electrician")
+        c.commitLabour()
+        c.addSeparateLabour()
+        c.mergeLabour()
+        assertEquals("neither button is there yet", 1, c.ui.labour.size)
+        c.chooseTrade("Electrician")
+        c.commitLabour()
+        assertEquals("N1", c.ui.labourComposer.duplicateOf)
+        assertEquals("N1", c.ui.sameTradeLine!!.id)
+        assertEquals("nothing is added until one is chosen", 1, c.ui.labour.size)
+        c.commitLabour()
+        assertEquals("nor by Done on the keyboard", 1, c.ui.labour.size)
+        // The hours can still be changed, as on the iPhone and the website: the question stays.
+        c.setHours("3")
+        assertEquals("N1", c.ui.labourComposer.duplicateOf)
+        c.addSeparateLabour()
+        assertEquals(listOf("Electrician" to 8.0, "Electrician" to 3.0), c.ui.labour.map { it.text("trade") to it.number("hours") })
+        assertEquals("ready for the next one", LabourComposer(open = true, hours = "8"), c.ui.labourComposer)
+        c.removeLabour("N1")
+        assertEquals("only the line that was removed", listOf(3.0), c.ui.labour.map { it.number("hours") })
+    }
+
+    @Test fun aTradeAddedTwiceIsMergedIntoTheLineThatIsThere() = test {
+        val c = controller()
+        c.openNew()
+        c.chooseTrade("Electrician")
+        c.commitLabour()
+        c.chooseTrade("Plumber")
+        c.commitLabour()
+        c.chooseTrade("Electrician")
+        c.setOperatives("2")
+        c.setHours("4")
+        c.commitLabour()
+        c.mergeLabour()
+        assertEquals("in its place", listOf("N1" to 16.0, "N2" to 8.0), c.ui.labour.map { it.id to it.number("hours") })
+        assertEquals(1.0, c.ui.labour.first().number("operatives")!!, 0.0)
+        assertEquals(VariationToast.Merged("Electrician", 16.0), c.ui.toast)
+        assertEquals("the box closes", LabourComposer(open = false, hours = "8"), c.ui.labourComposer)
+        assertEquals(24.0, c.ui.figures.labourHours!!, 0.0)
+    }
+
+    @Test fun theQuestionGoesWithAnotherTradeOrTheLineItIsAbout() = test {
         val c = controller()
         c.openNew()
         c.chooseTrade("Electrician")
         c.commitLabour()
         c.chooseTrade("Electrician")
-        c.setHours("3")
         c.commitLabour()
-        assertEquals(listOf("Electrician" to 8.0, "Electrician" to 3.0), c.ui.labour.map { it.text("trade") to it.number("hours") })
+        c.chooseTrade("Plumber")
+        assertNull(c.ui.labourComposer.duplicateOf)
+        c.chooseTrade("Electrician")
+        c.commitLabour()
         c.removeLabour("N1")
-        assertEquals("only the line that was removed", listOf(3.0), c.ui.labour.map { it.number("hours") })
+        assertNull(c.ui.labourComposer.duplicateOf)
+        assertEquals("what was typed stays", "Electrician", c.ui.labourComposer.trade)
+        c.commitLabour()
+        assertEquals("nothing to ask about", 1, c.ui.labour.size)
+        // A line being changed to its own or another line's trade is never asked about.
+        c.chooseTrade("Plumber")
+        c.commitLabour()
+        c.editLabour(c.ui.labour.last().id)
+        c.chooseTrade("Electrician")
+        c.commitLabour()
+        assertEquals(listOf("Electrician", "Electrician"), c.ui.labour.map { it.text("trade") })
+    }
+
+    @Test fun noAnswerForTheSameTradeAddsNothing() = test {
+        val c = controller()
+        c.openNew()
+        c.chooseTrade("Electrician")
+        rules.silent = setOf("variationLabourTwin")
+        c.commitLabour()
+        assertEquals(VariationEditorError.Rules, c.ui.error)
+        assertTrue(c.ui.labour.isEmpty())
+        rules.silent = setOf("variationLabourMergedLine")
+        c.commitLabour()
+        assertNull("said no longer", c.ui.error)
+        c.chooseTrade("Electrician")
+        c.commitLabour()
+        c.mergeLabour()
+        assertEquals(VariationEditorError.Rules, c.ui.error)
+        assertEquals("the line is as it was, and the question still there", listOf(8.0), c.ui.labour.map { it.number("hours") })
+        assertEquals("N1", c.ui.labourComposer.duplicateOf)
     }
 
     /** A new variation stores who added it, and no rule says what to store for a person with no name and no email (P596). */
@@ -437,7 +526,7 @@ class VariationEditorControllerTest {
         assertEquals(VariationEditorField.HOURS, c.ui.focus)
         c.focused()
         assertNull("asked for once", c.ui.focus)
-        c.pickMaterial("Cable")
+        c.pickMaterial(VariationMaterialHit("Cable", "m"))
         assertEquals(VariationEditorField.MATERIAL_QUANTITY, c.ui.focus)
         c.focused()
         c.setMaterial(MaterialComposer("Cable", "0", "m"))
@@ -484,14 +573,61 @@ class VariationEditorControllerTest {
         assertEquals("too late", 1, c.ui.labour.size)
     }
 
-    @Test fun aTypedTradeIsUsedAndOfferedFirst() = test {
+    @Test fun aTypedTradeIsUsedOfferedFirstAndSavedOnce() = test {
         val c = controller()
         c.openNew()
-        c.addTrade(" Roofer ")
-        assertEquals("Roofer", c.ui.labourComposer.trade)
-        assertEquals(listOf("Roofer", "Electrician", "Plumber"), c.ui.trades)
+        c.addTrade(" Glazier ")
+        assertEquals("Glazier", c.ui.labourComposer.trade)
+        assertEquals(listOf("Glazier", "Electrician", "Plumber", "Roofer"), c.ui.trades)
+        assertEquals(1, c.ui.typedTrades)
         c.addTrade("electrician")
-        assertEquals("not listed twice", listOf("Roofer", "Electrician", "Plumber"), c.ui.trades)
+        c.addTrade("ROOFER")
+        c.addTrade("glazier")
+        assertEquals("used as typed", "glazier", c.ui.labourComposer.trade)
+        assertEquals("not listed twice", listOf("Glazier", "Electrician", "Plumber", "Roofer"), c.ui.trades)
+        assertEquals("nor saved again", listOf("Glazier"), saving.savedNow)
+        assertNull(c.ui.error)
+    }
+
+    /** iOS `tradeChips`: the first five of the list, and up to six with a trade typed here. */
+    @Test fun theChipsAreTheFirstOfTheList() {
+        val list = List(9) { "T$it" }
+        assertEquals(list.take(5), VariationEditorUi(null, "", null, VariationNumberNote.NEXT, trades = list).tradeChips)
+        for (typed in listOf(1, 3)) assertEquals(list.take(6), VariationEditorUi(null, "", null, VariationNumberNote.NEXT, trades = list, typedTrades = typed).tradeChips)
+    }
+
+    @Test fun aTradeThatIsNotSavedStaysOnTheLineAndIsSaid() = test {
+        val c = controller()
+        c.openNew()
+        saving.tradeAnswer = VariationSave.Offline("Connect to the internet to change this")
+        c.addTrade("Glazier")
+        assertEquals(VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Words("Connect to the internet to change this")), c.ui.error)
+        assertEquals("Glazier", c.ui.labourComposer.trade)
+        assertEquals("Glazier", c.ui.trades.first())
+    }
+
+    @Test fun withoutTheRulesTheTradesSaySoUntilTryAgain() = test {
+        rules.silent = setOf("variationTradeOptions")
+        val c = controller()
+        c.openNew()
+        assertTrue(c.ui.tradesUnavailable)
+        assertTrue("never a list of its own", c.ui.trades.isEmpty())
+        c.addTrade("Glazier")
+        assertEquals("a typed one is still used", "Glazier", c.ui.labourComposer.trade)
+        assertEquals(VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Rules), c.ui.error)
+        assertTrue(saving.savedNow.isEmpty())
+        rules.silent = emptySet()
+        c.retry()
+        assertFalse(c.ui.tradesUnavailable)
+        assertEquals(listOf("Electrician", "Plumber", "Roofer"), c.ui.trades)
+    }
+
+    @Test fun savedTradesThatCannotBeReadLeaveTheStandardOnes() = test {
+        saving.trades = null
+        val c = controller()
+        c.openNew()
+        assertEquals(listOf("Electrician", "Plumber"), c.ui.trades)
+        assertFalse(c.ui.tradesUnavailable)
     }
 
     @Test fun noAnswerForTheHoursAddsNothing() = test {
@@ -514,11 +650,13 @@ class VariationEditorControllerTest {
         c.commitMaterial()
         assertEquals(VariationEditorError.Words("Too small."), c.ui.error)
         assertTrue(c.ui.materials.isEmpty())
+        rules.silent = setOf("variationMaterialQuantityTyped")
         c.setMaterial(MaterialComposer(" Cable ", " ", "m"))
         c.commitMaterial()
-        assertEquals("a blank quantity is the rulebook's to refuse", VariationEditorError.Words("Too small."), c.ui.error)
+        assertEquals(VariationEditorError.Rules, c.ui.error)
         assertTrue(c.ui.materials.isEmpty())
-        c.setMaterial(MaterialComposer(" Cable ", "1", "m"))
+        rules.silent = emptySet()
+        // A blank quantity is 1 (`variationMaterialQuantityTyped`).
         c.commitMaterial()
         assertEquals(json("""{"id":"N1","name":"Cable","quantity":"1m","unit":"m"}"""), c.ui.materials.single())
         assertNull(c.ui.error)
@@ -527,6 +665,25 @@ class VariationEditorControllerTest {
         assertEquals(MaterialComposer("Cable", "3", "box", "N1"), c.ui.materialComposer)
         c.removeMaterial("N1")
         assertEquals("its composer closes with it", MaterialComposer(unit = "box"), c.ui.materialComposer)
+    }
+
+    /** iOS `materialSuggestions`: each with the unit it starts with; without an answer the unit stays, and the form says so. */
+    @Test fun aPickedMaterialBringsItsUnit() = test {
+        val c = controller()
+        c.openNew()
+        fun item(name: String, unit: String) = MaterialSuggestion(name, true, name, "", "N/A", null, "Box", "", null, "", null, "Box", "", null, name, defaultUnit = unit)
+        val pool = MaterialSuggestionPool(listOf(item("Clips", "Box"), item("Cable", "Drum")), List(2) { JsonObject(emptyMap()) })
+        c.setPool(pool)
+        c.setMaterial(MaterialComposer("C", "", "m"))
+        assertEquals(listOf(VariationMaterialHit("Clips", "box"), VariationMaterialHit("Cable", "no")), c.ui.suggestions)
+        c.pickMaterial(c.ui.suggestions.first())
+        assertEquals(MaterialComposer("Clips", "", "box"), c.ui.materialComposer)
+        assertNull(c.ui.error)
+        rules.silent = setOf("variationMaterialUnitFor")
+        c.setMaterial(MaterialComposer("Ca", "", "m"))
+        c.pickMaterial(c.ui.suggestions.last())
+        assertEquals(MaterialComposer("Cable", "", "m"), c.ui.materialComposer)
+        assertEquals(VariationEditorError.Rules, c.ui.error)
     }
 
     @Test fun aCostLineIsCheckedThenAdded() = test {
@@ -882,7 +1039,8 @@ class VariationEditorControllerTest {
         val back = again(c)
         // Where the cursor was asked to go is a moment, not something typed.
         assertEquals("every box, line and file", c.ui.copy(suggestions = emptyList(), toast = null, focus = null), back.ui.copy(suggestions = emptyList(), toast = null))
-        assertEquals(listOf("Scaffolder", "Electrician", "Plumber"), back.ui.trades)
+        assertEquals(listOf("Scaffolder", "Electrician", "Plumber", "Roofer"), back.ui.trades)
+        assertEquals("saved when it was typed, not again", listOf("Scaffolder"), saving.savedNow)
         // One of the photos is gone from the phone: only that one is left out, and the form says so.
         roof.file.delete()
         val without = again(c)

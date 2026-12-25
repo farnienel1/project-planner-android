@@ -725,6 +725,46 @@ class VariationEditorTest {
         assertNull(editor(Canned(), FakeSink(), Reader(mapOf(path to DocumentRead.Failed(Refusal("unavailable"))))).savedTrades(session))
     }
 
+    private val tradesPath = "$base/settings/variationTrades"
+
+    /** The rulebook's answers for the trades, told in the test's own small way: two standard ones, then the list's own. */
+    private val tradeRules = mapOf<String, (JsonArray) -> JsonElement>(
+        "parseVariationTrades" to { a -> JsonObject(mapOf("customTrades" to ((a[0] as? JsonObject)?.get("customTrades") ?: JsonArray(emptyList())))) },
+        "variationTradeOptions" to { a -> JsonArray((listOf("Electrician", "Plumber").map(::JsonPrimitive) + a[0].jsonArray).distinctBy { it.jsonPrimitive.content.lowercase() }) },
+        "variationTradesWriteFields" to { a ->
+            val own = ((a[0] as? JsonObject)?.get("customTrades") as? JsonArray).orEmpty()
+            JsonObject(mapOf("set" to JsonObject(mapOf("customTrades" to JsonArray(own + a[1].jsonObject["add"]!!.jsonArray)))))
+        },
+    )
+
+    /** iOS `addCustomVariationTrade`: against the list as it is stored now, so another phone's trade stays. */
+    @Test fun aTypedTradeJoinsTheStoredList() = runTest {
+        val sink = FakeSink().apply { docs[tradesPath] = Json.parseToJsonElement("""{"customTrades":["Roofer"]}""").jsonObject }
+        assertEquals(VariationSave.Saved("variationTrades"), editor(Canned(also = tradeRules), sink).saveTrade(session, "Glazier"))
+        assertEquals(tradesPath to mapOf("customTrades" to listOf("Roofer", "Glazier")) + stamped, sink.committedUpdates.single())
+        assertTrue(sink.committedMerges.isEmpty())
+        // The organisation's first one.
+        val none = FakeSink()
+        assertEquals(VariationSave.Saved("variationTrades"), editor(Canned(also = tradeRules), none).saveTrade(session, "Glazier"))
+        assertEquals(tradesPath to mapOf("customTrades" to listOf("Glazier")) + stamped, none.committedMerges.single())
+    }
+
+    /** RULEBOOK §22: a typed trade that is in the list already, a standard one too, is never saved as an own one. */
+    @Test fun aTradeInTheListAlreadyIsNotSavedAgain() = runTest {
+        val sink = FakeSink().apply { docs[tradesPath] = Json.parseToJsonElement("""{"customTrades":["Roofer"]}""").jsonObject }
+        for (trade in listOf("ELECTRICIAN", "roofer")) assertEquals(trade, VariationSave.Unchanged, editor(Canned(also = tradeRules), sink).saveTrade(session, trade))
+        assertTrue(sink.committedUpdates.isEmpty() && sink.committedMerges.isEmpty())
+    }
+
+    @Test fun aTradeIsNotSavedOfflineOrWithoutTheRules() = runTest {
+        val sink = FakeSink()
+        assertTrue(editor(Canned(also = tradeRules), sink, online = false).saveTrade(session, "Glazier") is VariationSave.Offline)
+        for (silent in listOf("variationTradeOptions", "variationTradesWriteFields", "parseVariationTrades")) {
+            assertEquals(silent, VariationSave.RulesUnavailable, editor(Canned(silent = setOf(silent), also = tradeRules), sink).saveTrade(session, "Glazier"))
+        }
+        assertTrue(sink.committedUpdates.isEmpty() && sink.committedMerges.isEmpty())
+    }
+
     // MARK: - Notices
 
     private inner class Open(val access: ReplayBookingAccess?) : OpenSessionReads {
