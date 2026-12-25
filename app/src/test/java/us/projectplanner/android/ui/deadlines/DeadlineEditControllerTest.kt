@@ -363,6 +363,40 @@ class DeadlineEditControllerTest {
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
+    /** The form waits for the company's lists. Tapped again meanwhile, it opened a second time over what was typed by then. */
+    @Test fun aSecondTapWhileTheFormIsOnItsWayOpensNothing() = runTest {
+        val lists = CompletableDeferred<Unit>()
+        val c = DeadlineEditController(
+            engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { lists.await(); choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
+        )
+        c.openNew()
+        c.openNew()
+        runCurrent()
+        assertTrue("the page says that it is on its way", c.opening.value)
+        lists.complete(Unit)
+        runCurrent()
+        assertFalse(c.opening.value)
+        c.change(c.form.value!!.fields.copy(title = "Second fix"))
+        c.openNew()
+        runCurrent()
+        assertEquals("Second fix", c.form.value!!.fields.title)
+    }
+
+    /** Back, or the page left, while the form is on its way: it does not open by itself later. */
+    @Test fun aFormGivenUpOnItsWayDoesNotOpen() = runTest {
+        val lists = CompletableDeferred<Unit>()
+        val c = DeadlineEditController(
+            engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { lists.await(); choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
+        )
+        c.openNew()
+        runCurrent()
+        c.pageClosed()
+        lists.complete(Unit)
+        runCurrent()
+        assertNull(c.form.value)
+        assertFalse(c.opening.value)
+    }
+
     /** "Select all live users" ticks everybody on this job, and once they all are, "Clear live" takes them off again: whoever else is on it stays. */
     @Test fun everybodyOnThisJobIsTickedAndClearedInOneTap() = runTest {
         choices = choices!!.copy(people = listOf(

@@ -775,7 +775,11 @@ class EditUserController(
     private fun editedLeave(change: (LeaveEntitlementChange) -> LeaveEntitlementChange) = edited { it.copy(leave = change(it.leave)) }
 
     /** iOS `saveChanges`. */
-    override fun save() = save(selfBookOffTold = false)
+    override fun save() {
+        // Its answer would take the place of what Save asks.
+        payeRate?.cancel()
+        save(selfBookOffTold = false)
+    }
 
     override fun confirmSelfBookOff() {
         if (asking.value.question != PayQuestion.SelfBookOff) return

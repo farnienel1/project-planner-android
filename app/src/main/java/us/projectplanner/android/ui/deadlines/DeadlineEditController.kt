@@ -321,6 +321,11 @@ class DeadlineEditController(
     private var checking: Job? = null
     private var saving: Job? = null
 
+    /** A form on its way: it waits for the company's lists. A second tap meanwhile opens nothing, so it never replaces what is typed by then. */
+    private var openingForm: Job? = null
+    private val _opening = MutableStateFlow(false)
+    val opening: StateFlow<Boolean> = _opening
+
     /** Counts forms and Reschedule pages closed, so a late answer changes only the page that saved. */
     private var formsClosed = 0
     private var movesClosed = 0
@@ -337,21 +342,21 @@ class DeadlineEditController(
     // MARK: - New / Edit
 
     /** "Add deadline", as `deadlineFormValues` opens a new one: due and starting on the company's today, "General", the reminder on. */
-    fun openNew() = open(::openNew) { state ->
-        val choices = formChoices(state) ?: return@open rulesUnavailable(::openNew)
-        val values = engine.deadlineFormValues(null, nowMs(), session.timeZone) ?: return@open rulesUnavailable(::openNew)
+    fun openNew() = openForm(::openNew) { state ->
+        val choices = formChoices(state) ?: return@openForm rulesUnavailable(::openNew)
+        val values = engine.deadlineFormValues(null, nowMs(), session.timeZone) ?: return@openForm rulesUnavailable(::openNew)
         val fields = deadlineFormFields(values)
         _form.value = checked(DeadlineFormUi(
             opened = null, id = newId(), job = job(state),
             fields = fields, filled = values,
             trades = (choices.trades + listOfNotNull(fields.trade)).distinct(), people = choices.people, siteAudit = null,
-        )) ?: return@open rulesUnavailable(::openNew)
+        )) ?: return@openForm rulesUnavailable(::openNew)
     }
 
     /** "Edit deadline": the form filled with the deadline as the rulebook read it. A due date it does not have is left unchosen. */
-    fun openEdit(id: String): Unit = open({ openEdit(id) }) { state ->
-        val copy = row(state, id)?.copy ?: return@open
-        _form.value = filled(state, copy) ?: return@open rulesUnavailable { openEdit(id) }
+    fun openEdit(id: String): Unit = openForm({ openEdit(id) }) { state ->
+        val copy = row(state, id)?.copy ?: return@openForm
+        _form.value = filled(state, copy) ?: return@openForm rulesUnavailable { openEdit(id) }
     }
 
     /** The form, opened on [copy] of the deadline. Null: no answer. */
@@ -424,13 +429,31 @@ class DeadlineEditController(
 
     /** [block] on the deadlines shown now, when changes can be made; else why not. */
     private fun open(retry: () -> Unit, block: suspend (DeadlinesState.Ready) -> Unit) {
-        val state = current() ?: return
-        scope.launch {
+        opened(retry, block)
+    }
+
+    private fun opened(retry: () -> Unit, block: suspend (DeadlinesState.Ready) -> Unit): Job? {
+        val state = current() ?: return null
+        return scope.launch {
             when (val blocked = editing.blocked(session)) {
                 null -> block(state)
                 else -> tell(blocked, retry)
             }
         }
+    }
+
+    /** [open] for a form: one at a time, and none over a form that is open. */
+    private fun openForm(retry: () -> Unit, block: suspend (DeadlinesState.Ready) -> Unit) {
+        if (_form.value != null || openingForm?.isActive == true) return
+        val job = opened(retry, block) ?: return
+        openingForm = job
+        _opening.value = job.isActive
+        job.invokeOnCompletion { if (openingForm === job) _opening.value = false }
+    }
+
+    /** Back while a form is on its way: it does not open any more. */
+    fun stopOpening() {
+        openingForm?.cancel()
     }
 
     /** [ui] with its days in words and what Save would say. Null: no answer. */
@@ -642,6 +665,7 @@ class DeadlineEditController(
 
     /** The page has closed: its sheets go with it, as the iPhone's do; one being saved, its file included, stays until its answer has come. */
     fun pageClosed() {
+        stopOpening()
         if (_form.value?.busy == false) closeForm()
         if (_reschedule.value?.busy == false) closeReschedule()
     }
