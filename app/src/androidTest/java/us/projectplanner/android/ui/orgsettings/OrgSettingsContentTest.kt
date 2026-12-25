@@ -1000,6 +1000,8 @@ class OrgSettingsContentTest {
         var state by mutableStateOf(edit)
         rule.setContent { OrgSettingsEditContent(OrgSection.CutOff, settings.copy(edit = leaveBase), state, OrgEditActions(cutOff = { drafts += it }), onBack = {}) }
         rule.onNodeWithText("Managers are reminded daily at 14:00").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.cutOff.saturday").assertTextEquals("Include Saturday", "Send the reminder on Saturdays")
+        rule.onNodeWithTag("orgSettings.cutOff.sunday").assertTextEquals("Include Sunday", "Send the reminder on Sundays")
         rule.onNodeWithTag("orgSettings.cutOff.time").performClick()
         rule.onNodeWithTag("orgSettings.cutOff.time.570").performClick()
         assertEquals(CutOffDraft(on = true, minutes = 570), drafts.single())

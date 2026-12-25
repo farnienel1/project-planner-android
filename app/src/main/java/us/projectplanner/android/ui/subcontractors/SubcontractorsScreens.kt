@@ -338,6 +338,7 @@ class SubcontractorsViewModel @Inject constructor(
      * A file over the cap is refused before it is copied (the picker's size).
      */
     fun adoptPicked(kind: String, label: String, uris: List<Uri>) {
+        docs.copying(kind)
         viewModelScope.launch {
             val files = mutableListOf<PendingFile>()
             val refusals = mutableListOf<String>()

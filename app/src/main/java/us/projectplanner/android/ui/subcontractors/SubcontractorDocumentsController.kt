@@ -55,7 +55,7 @@ data class ExpiryEdit(val kind: String, val document: SubcontractorDocument, val
 
 /**
  * What the documents section shows besides the documents themselves: whether its actions work now ([gate]), the kind
- * uploading ([busyKind]), the red line under the section ([message]), and the two sheets ([pending], [editing]).
+ * uploading or whose picked files are being copied ([busyKind]), the red line under the section ([message]), and the two sheets ([pending], [editing]).
  */
 data class DocumentsUiState(
     val gate: ActionGate? = null,
@@ -118,6 +118,12 @@ class SubcontractorDocumentsController(
     fun pickStarted() = mutable.update { it.copy(message = null) }
 
     /**
+     * Files were picked for [kind] and are being copied, until [picked]. The iPhone opens its sheet at once; a large file
+     * from a cloud drive takes a while to copy here, so the section shows it is busy with it.
+     */
+    fun copying(kind: String) = mutable.update { if (it.uploading) it else it.copy(busyKind = kind) }
+
+    /**
      * Files were picked and copied for [kind]. Each one is checked (`uploadAllowed` on its bytes) and has its location
      * removed before the upload sheet offers it, failing closed as the claim form does: a JPEG, PNG or WebP whose
      * location could not be removed ([LocationStrip.Failed]) is deleted and never uploaded; a type that cannot be
@@ -147,6 +153,7 @@ class SubcontractorDocumentsController(
         val replaced = mutable.getAndUpdate {
             it.copy(
                 pending = if (kept.isEmpty()) null else PendingUpload(kind, label, kept),
+                busyKind = it.busyKind.takeIf { _ -> it.uploading },
                 message = if (refused.isEmpty()) null else words.notUploadedPrefix + refused.joinToString(" · "),
             )
         }

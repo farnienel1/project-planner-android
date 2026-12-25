@@ -85,10 +85,12 @@ data class QualificationsForm(
     val operativeId: String = "",
     /** Whose certificates these are and who looks at them (sign-in ids): one's own is not one's own to report. */
     val certificatePeople: FileReportPeople? = null,
+    /** The qualifications whose picked certificate is still being copied and checked: Save waits, so it is not left behind. */
+    val preparing: Set<String> = emptySet(),
 ) {
     /** iOS `canEditAssignments`: not while it saves, and only when the rulebook lets a change be made now. */
     val canEdit: Boolean get() = !saving && gate == ActionGate.Enabled
-    val canSave: Boolean get() = canEdit && hasChanges
+    val canSave: Boolean get() = canEdit && hasChanges && preparing.isEmpty()
 }
 
 sealed interface QualificationsFormUi {
@@ -128,6 +130,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
         val keeper: LibraryKeeperUi = LibraryKeeperUi(),
+        val preparing: Set<String> = emptySet(),
     )
 
     private val working = MutableStateFlow(Working())
@@ -159,7 +162,7 @@ class QualificationsEditorViewModel @Inject constructor(
                             now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = !filling && libraryEmpty(templates),
                             keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
-                            certificatePeople = certificatePeople,
+                            certificatePeople = certificatePeople, preparing = now.preparing,
                         ),
                     )
                 },
@@ -246,7 +249,12 @@ class QualificationsEditorViewModel @Inject constructor(
 
     fun removeCertificate(id: String) = change { it.removeCertificate(id, stored = !storedRow(id)?.row?.text("certificateUrl").isNullOrBlank()) }
 
-    fun cancel() = change { QualificationsDraft() }
+    /** The form as saved again; a file still being made ready is dropped with the rest. */
+    fun cancel() {
+        visit++
+        working.update { it.copy(preparing = emptySet()) }
+        change { QualificationsDraft() }
+    }
 
     /**
      * What is pressed and picked and not saved, for `KeepFilledForm`; null while there is nothing, and while it is saved.
@@ -270,7 +278,6 @@ class QualificationsEditorViewModel @Inject constructor(
      * are the view's own. Changes being saved stay until their answer, and are shown again if some of them did not go.
      */
     override fun startAgain() {
-        visit++
         cancel()
         listFilter.value = ""
         search.value = "" to null
@@ -278,31 +285,37 @@ class QualificationsEditorViewModel @Inject constructor(
         starter.closed()
     }
 
-    /** Counts the times the page was opened anew: a file still being made ready for the last one is not this one's. */
+    /** Counts the times the page was opened anew or put back as saved: a file still being made ready for the last one is not this one's. */
     private var visit = 0
 
     /** A file picked for [id]: copied, a photo redrawn, checked with `uploadAllowed`, then offered with Save. */
     fun attach(id: String, uri: Uri) {
         val pickedOn = visit
+        working.update { it.copy(preparing = it.preparing + id) }
         viewModelScope.launch {
-            val facts = pickedFacts(context, uri)
-            val name = facts?.name.orEmpty()
-            when (val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }) {
-                is UploadCheckResult.Refused -> return@launch refuse(early.message)
-                UploadCheckResult.RulesUnavailable -> return@launch refuse(context.getString(R.string.engine_failed))
-                null, is UploadCheckResult.Allowed -> Unit
-            }
-            // A file that cannot be copied is checked as an empty one: the rulebook has the words.
-            val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
-            val picked = UploadSource(copy, name, facts?.type, photo = false)
-            val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
-            if (visit != pickedOn) return@launch
-            when (val ready = prepared) {
-                is CertificatePick.Ready -> change { it.attach(id, ready.source) }
-                is CertificatePick.Refused -> refuse(ready.message)
-                CertificatePick.Unreadable -> refuse(context.getString(R.string.qualifications_edit_unreadable))
-                CertificatePick.RulesUnavailable -> refuse(context.getString(R.string.engine_failed))
-            }
+            makeReady(id, uri, pickedOn)
+            if (visit == pickedOn) working.update { it.copy(preparing = it.preparing - id) }
+        }
+    }
+
+    private suspend fun makeReady(id: String, uri: Uri, pickedOn: Int) {
+        val facts = pickedFacts(context, uri)
+        val name = facts?.name.orEmpty()
+        when (val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }) {
+            is UploadCheckResult.Refused -> return refuse(early.message)
+            UploadCheckResult.RulesUnavailable -> return refuse(context.getString(R.string.engine_failed))
+            null, is UploadCheckResult.Allowed -> Unit
+        }
+        // A file that cannot be copied is checked as an empty one: the rulebook has the words.
+        val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
+        val picked = UploadSource(copy, name, facts?.type, photo = false)
+        val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
+        if (visit != pickedOn) return
+        when (val ready = prepared) {
+            is CertificatePick.Ready -> change { it.attach(id, ready.source) }
+            is CertificatePick.Refused -> refuse(ready.message)
+            CertificatePick.Unreadable -> refuse(context.getString(R.string.qualifications_edit_unreadable))
+            CertificatePick.RulesUnavailable -> refuse(context.getString(R.string.engine_failed))
         }
     }
 
@@ -315,7 +328,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val listed = (before as? ReadState.Ready)?.value as? MyQualifications.Listed ?: return
         val row = listed.operativeId
         val start = working.value
-        if (start.saving || !start.draft.hasChanges) return
+        if (start.saving || !start.draft.hasChanges || start.preparing.isNotEmpty()) return
         working.value = start.copy(saving = true, problem = null)
         viewModelScope.launch {
             val names = start.draft.rows(listed.items).associate { it.id to it.name }

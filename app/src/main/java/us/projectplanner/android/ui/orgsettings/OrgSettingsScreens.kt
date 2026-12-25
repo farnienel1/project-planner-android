@@ -673,9 +673,9 @@ internal fun OrgSettingsPageContent(
                     item { SettingsFooter(if (c.on) stringResource(R.string.org_cut_off_footer_on, c.time) else stringResource(R.string.org_cut_off_footer_off)) }
                     item {
                         SettingsCard {
-                            ReadOnlySwitchRow(stringResource(R.string.org_cut_off_saturday), c.saturday, "$tag.saturday")
+                            ReadOnlySwitchRow(stringResource(R.string.org_cut_off_saturday), c.saturday, "$tag.saturday", stringResource(R.string.org_cut_off_saturday_subtitle))
                             CardDivider()
-                            ReadOnlySwitchRow(stringResource(R.string.org_cut_off_sunday), c.sunday, "$tag.sunday")
+                            ReadOnlySwitchRow(stringResource(R.string.org_cut_off_sunday), c.sunday, "$tag.sunday", stringResource(R.string.org_cut_off_sunday_subtitle))
                         }
                     }
                 }

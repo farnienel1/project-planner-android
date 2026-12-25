@@ -553,9 +553,9 @@ private fun LazyListScope.cutOffPage(settings: OrganisationSettings, edit: OrgEd
     item { SettingsFooter(if (d.on) stringResource(R.string.org_cut_off_footer_on, time) else stringResource(R.string.org_cut_off_footer_off), "$tag.footer") }
     item {
         SettingsCard {
-            SwitchRow(stringResource(R.string.org_cut_off_saturday), d.saturday, "$tag.saturday", choosing) { actions.cutOff(d.copy(saturday = it)) }
+            SwitchRow(stringResource(R.string.org_cut_off_saturday), d.saturday, "$tag.saturday", choosing, stringResource(R.string.org_cut_off_saturday_subtitle)) { actions.cutOff(d.copy(saturday = it)) }
             CardDivider()
-            SwitchRow(stringResource(R.string.org_cut_off_sunday), d.sunday, "$tag.sunday", choosing) { actions.cutOff(d.copy(sunday = it)) }
+            SwitchRow(stringResource(R.string.org_cut_off_sunday), d.sunday, "$tag.sunday", choosing, stringResource(R.string.org_cut_off_sunday_subtitle)) { actions.cutOff(d.copy(sunday = it)) }
         }
     }
 }

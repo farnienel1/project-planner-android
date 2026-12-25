@@ -226,6 +226,22 @@ class SubcontractorDocumentsControllerTest {
         assertEquals(listOf("Empty.pdf", "Cover.pdf", "full.pdf"), r.discarded)
     }
 
+    /** A large file from a cloud drive takes a while to copy: the section is busy with it from the pick until the sheet opens. */
+    @Test
+    fun pickedFilesStillBeingCopiedShowTheSectionBusy() = runTest {
+        val r = rig()
+        r.controller.copying("insurance")
+        assertEquals("insurance", r.controller.state.value.busyKind)
+        assertNull(r.controller.state.value.pending)
+        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf")))
+        assertNull(r.controller.state.value.busyKind)
+        assertEquals(1, r.controller.state.value.pending!!.files.size)
+        r.controller.cancelPending()
+        r.controller.copying("rams")
+        r.controller.picked("rams", "RAMS", listOf(file("Empty.pdf", ByteArray(0))))
+        assertNull("nor once every file was refused", r.controller.state.value.busyKind)
+    }
+
     @Test
     fun aPhotoWhoseLocationCouldNotBeRemovedIsNeverUploaded() = runTest {
         strips["Site.jpg"] = LocationStrip.Failed
