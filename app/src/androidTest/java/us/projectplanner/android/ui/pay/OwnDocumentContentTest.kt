@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import us.projectplanner.android.data.SignOffer
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -146,6 +148,18 @@ class OwnDocumentContentTest {
         rule.waitForIdle()
         to("pay.sheet.document.why").assertTextEquals("Couldn't load the rules — try again")
         none("pay.sheet.document.generate")
+    }
+
+    /** Without the rules' answer for it there is a Try again under the words. Failed before: the words alone. */
+    @Test fun withoutTheRulesThereIsATryAgain() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                SheetContent(PageState.Ready(sheet(OwnDocumentOffer.RulesUnavailable)), onBack = {}, document = OwnDocumentActions(words))
+            }
+        }
+        to("pay.sheet.document.retry").performClick()
+        assertEquals(1, asks)
     }
 
     /**

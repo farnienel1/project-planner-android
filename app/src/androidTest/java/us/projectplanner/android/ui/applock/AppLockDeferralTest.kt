@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AppAccessGiving
 import us.projectplanner.android.data.AppAccessResult
@@ -54,6 +55,10 @@ import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.offline.OfflineSyncUi
 import us.projectplanner.android.ui.pay.EntryFormGone
 import us.projectplanner.android.ui.pay.EntryFormWaiting
+import us.projectplanner.android.ui.pay.OwnDocumentActions
+import us.projectplanner.android.ui.pay.OwnDocumentDialogs
+import us.projectplanner.android.ui.pay.OwnDocumentUi
+import us.projectplanner.android.ui.pay.OwnDocumentWords
 import us.projectplanner.android.ui.people.LateInvitationAlertHost
 import us.projectplanner.android.ui.people.LateInvitations
 import us.projectplanner.android.ui.people.LateInvitationsViewModel
@@ -64,6 +69,7 @@ import us.projectplanner.android.ui.profile.ProfilePhotoDialogs
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.qualifications.LibraryEntryNotSaved
 import us.projectplanner.android.ui.qualifications.LibraryEntryProblem
+import us.projectplanner.android.ui.site.MissingPhotosQuestion
 import us.projectplanner.android.ui.site.RemindOutcomeAlert
 import us.projectplanner.android.ui.site.SignOutcomeAlert
 import us.projectplanner.android.ui.subcontractors.FirmNotSaved
@@ -168,6 +174,8 @@ class AppLockDeferralTest {
         box("REMINDER") { RemindOutcomeAlert(ToolboxRemindOutcome.Offline("REMINDER")) {} },
         box("SIGNATURE") { SignOutcomeAlert(ToolboxSignOutcome.Offline("SIGNATURE")) {} },
         box("PERSON DELETED") { ManageUsersDeleteNotice("PERSON DELETED") {} },
+        box("TIMESHEET MADE") { OwnDocumentDialogs(null, OwnDocumentActions(OwnDocumentWords("", "TIMESHEET MADE", ""), OwnDocumentUi(made = File("made.pdf")))) },
+        box("PHOTOS MISSING") { MissingPhotosQuestion("PHOTOS MISSING", {}, {}) },
     )
 
     private fun box(words: String, content: @Composable () -> Unit) = words to content
