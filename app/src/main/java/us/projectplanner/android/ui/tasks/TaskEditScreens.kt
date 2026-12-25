@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -63,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -218,7 +221,7 @@ internal fun TaskFormContent(
                 draft.items.forEachIndexed { index, line ->
                     if (index > 0) RowDivider(start = 14.dp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (ui.editingId != null) FormTick(line.title, ui.ticks.any { it.equals(line.id, ignoreCase = true) }, enabled = !ui.busy, tag = "taskForm.item.$index.tick") { onToggleItem(line.id) }
+                        if (ui.editingId != null) FormTick(line.title, line.id in ui.ticked, enabled = !ui.busy, tag = "taskForm.item.$index.tick") { onToggleItem(line.id) }
                         Column(Modifier.weight(1f)) {
                             FormField(line.title, stringResource(R.string.task_edit_item_placeholder), ui.limits["itemMax"], "taskForm.item.$index", singleLine = true) { onChangeItem(line.id, it) }
                         }
@@ -256,7 +259,7 @@ internal fun TaskFormContent(
         ui.deleteLabel?.let { label ->
             item {
                 PPCard(Modifier.padding(top = 16.dp), radius = 16.dp, tag = "taskForm.delete", onClick = onDelete.takeIf { !ui.busy && !uploading && !deleting }) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (ui.busy || uploading || deleting) PPInk.Ink2 else PPInk.RedText, modifier = Modifier.padding(16.dp))
+                    Text(if (deleting) stringResource(R.string.task_edit_deleting) else label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (ui.busy || uploading || deleting) PPInk.Ink2 else PPInk.RedText, modifier = Modifier.padding(16.dp))
                 }
             }
         }
@@ -308,7 +311,7 @@ internal fun TaskCompleteContent(
     proof: (@Composable () -> Unit)? = null,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PageWithBar(bar = { TaskCompleteBar(ui, uploading, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
+    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, room, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
             item { ChecklistHeader(stringResource(R.string.task_edit_checklist_count, ui.step.done, ui.step.total), "taskComplete.checklist.header", PPInk.Ink2, required = true) }
@@ -317,7 +320,7 @@ internal fun TaskCompleteContent(
                     ChecklistBar(ui.step.done, ui.step.total, "taskComplete.checklist.bar", Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp))
                     ui.items.forEachIndexed { index, line ->
                         if (index > 0) RowDivider(start = 44.dp)
-                        val ticked = ui.ticks.any { it.equals(line.id, ignoreCase = true) }
+                        val ticked = line.id in ui.ticked
                         Row(
                             // Toggleable, so TalkBack says whether the line is ticked.
                             Modifier.fillMaxWidth().toggleable(value = ticked, enabled = !ui.busy, role = Role.Checkbox) { onToggle(line.id) }
@@ -362,23 +365,28 @@ internal fun TaskCompleteContent(
 
 /** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. */
 @Composable
-private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
+private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, room: Dp, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
     val free = !ui.busy && !uploading
+    // The keyboard open on a small phone at the largest text: the hint gives its room to what is being typed.
+    val tight = room < 360.dp && LocalDensity.current.fontScale > 1.3f
     FixedBar("taskComplete.bar") {
         EqualOrStacked(10.dp, Modifier.fillMaxWidth()) {
             BarButton(ui.copy["saveProgress"].orEmpty(), null, main = false, enabled = free && ui.step.saveProgressEnabled, tag = "taskComplete.saveProgress", onClick = onSaveProgress)
             BarButton(ui.copy["confirm"].orEmpty(), Icons.Rounded.CheckCircle, main = true, enabled = free && ui.step.completeEnabled, tag = "taskComplete.confirm", onClick = onComplete)
         }
-        ui.step.hint?.let { Text(it, fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("taskComplete.hint")) }
+        ui.step.hint?.takeUnless { tight }?.let { Text(it, fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("taskComplete.hint")) }
     }
 }
 
-/** [page] with [bar] fixed under it (iOS `.safeAreaInset(edge: .bottom)`). */
+/** [page] with [bar] fixed under it (iOS `.safeAreaInset(edge: .bottom)`); the bar is told the height the two share. */
 @Composable
-internal fun PageWithBar(bar: @Composable () -> Unit, page: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) { page() }
-        bar()
+internal fun PageWithBar(bar: @Composable (room: Dp) -> Unit, page: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxHeight
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { page() }
+            bar(room)
+        }
     }
 }
 
@@ -693,7 +701,7 @@ internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
         onDelete = { ui.editingId?.let { c.askDelete(it, ui.opened.title) } },
         deleting = c.busy.collectAsStateWithLifecycle().value,
     )
-    val confirm = c.deleteConfirm.collectAsStateWithLifecycle().value
+    val confirm = c.deleteConfirm.collectAsStateWithLifecycle().value?.takeIf { it.taskId == ui.editingId }
     if (confirm != null) TaskDeleteDialog(confirm, onDelete = { c.delete(confirm.taskId) }, onCancel = c::cancelDelete)
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertHasClickAction
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -429,12 +433,69 @@ class TasksContentTest {
         rule.onNodeWithTag("task.more").assertDoesNotExist()
     }
 
+    /** "Task started" stands over the page and above the fixed buttons, which can be tapped while it shows. */
+    @Test fun whatAWriteSaysNeverCoversTheButtons() {
+        rule.showUnderEachCondition(content = {
+            TaskDetailContent(
+                detail(), onBack = {}, actions = TaskActionsState.Ready(mayComplete), onAction = { picked += it },
+                message = { page -> TaskToast("Task started", {}, page) },
+            )
+        }) { _ ->
+            rule.onNodeWithText("Task started").assertIsDisplayed()
+            val said = rule.onNodeWithTag("task.toast").getUnclippedBoundsInRoot()
+            val bar = rule.onNodeWithTag("task.actions").getUnclippedBoundsInRoot()
+            assertTrue("over the buttons: $said, $bar", said.bottom <= bar.top)
+            rule.onNodeWithTag("task.action.start").performClick()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "start" }, picked)
+    }
+
+    /** Each checklist line stays its own for TalkBack, ticked or not, though a tap anywhere on the card opens the complete step. */
+    @Test fun aTappableChecklistKeepsItsLines() {
+        rule.setContent { TaskDetailContent(detail(), onBack = {}, actions = TaskActionsState.Ready(mayComplete), onAction = { picked += it }) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.checklist.1"))
+        rule.onNodeWithTag("task.checklist.0").assertIsOn().assertHasNoClickAction()
+        rule.onNodeWithTag("task.checklist.1").assertIsOff()
+        rule.onNodeWithTag("task.checklist.1").performTouchInput { click() }
+        assertEquals(listOf("complete"), picked)
+    }
+
     /** iOS `summaryHeroCard`: the status at the right of the title. */
     @Test fun theStatusStandsAtTheTitlesRight() {
         rule.setContent { TaskDetailContent(detail(), onBack = {}) }
         val title = rule.onNodeWithTag("task.title").getUnclippedBoundsInRoot()
         val status = rule.onNodeWithTag("task.status").getUnclippedBoundsInRoot()
         assertTrue("$title, $status", status.left >= title.right && status.top < title.bottom)
+    }
+
+    /** iOS `summaryHeroCard` (ProjectDetailView.swift:6795–6830): the title, the details, the priority and the job in one card, under the bar and over the details. */
+    @Test fun theHeadingIsOneCardWithTheTitleTheStatusTheDetailsAndTheJob() {
+        val shown = mutableStateOf<TaskDetailUi>(detail())
+        rule.setContent { TaskDetailContent(shown.value, onBack = {}) }
+        val inCard = hasAnyAncestor(hasTestTag("task.heading"))
+        for (tag in listOf("task.title", "task.status", "task.status.lead", "task.priority", "task.priority.lead")) rule.onNode(hasTestTag(tag) and inCard, useUnmergedTree = true).assertExists()
+        for (words in listOf("Board in the riser", "P-104 High Street")) rule.onNode(hasText(words) and inCard, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasTestTag("task.barTitle") and inCard, useUnmergedTree = true).assertDoesNotExist()
+        val card = rule.onNodeWithTag("task.heading").getUnclippedBoundsInRoot()
+        assertTrue("over the details", card.bottom <= rule.onNodeWithTag("task.details").getUnclippedBoundsInRoot().top)
+        // A task that is gone has no card.
+        shown.value = TaskDetailUi.NotFound
+        rule.onNodeWithTag("task.heading").assertDoesNotExist()
+    }
+
+    /** iOS `detailRow` and `assignedRow` (:6909–6951): the icon first, then the label over the value. */
+    @Test fun eachDetailHasItsIconThenTheLabelOverTheValue() {
+        rule.setContent { TaskDetailContent(detail(), onBack = {}) }
+        for ((row, label, value) in listOf(
+            Triple("task.createdBy", "Created by", "Bo Boss · 20 Nov"), Triple("task.due", "Due", "7 days overdue · 1 Dec 2026"), Triple("task.assigned", "Assigned to", "Mo Manager, Al Op"),
+        )) {
+            rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag(row))
+            rule.onNodeWithTag("$row.label", useUnmergedTree = true).assertTextEquals(label)
+            rule.onNodeWithTag("$row.value", useUnmergedTree = true).assertTextEquals(value)
+            fun bounds(part: String) = rule.onNodeWithTag("$row.$part", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue("$row: the icon first", bounds("icon").right <= bounds("label").left)
+            assertTrue("$row: the label over the value", bounds("label").bottom <= bounds("value").top)
+        }
     }
 
     /** iOS `readOnlyChecklistCard`: the bar over the lines holds the rulebook's share, 1 of 2 here. */
@@ -747,12 +808,17 @@ class TasksContentTest {
             rule.onNodeWithTag("task.edit").performClick()
             rule.onNodeWithTag("task.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("task.barTitle").assertUsable().assertTextNotCut()
+            // The whole heading card: nothing in it is cut and no word is split, the details and the job included.
+            rule.assertTextsNotCut("task.heading")
+            if (condition.dark) rule.onNode(hasText("Board in the riser") and hasAnyAncestor(hasTestTag("task.heading")), useUnmergedTree = true).assertUsable().assertStandsOutInDark()
             listOf("task.status", "task.priority").forEach { rule.onNodeWithTag(it).assertUsable().assertTextNotCut() }
             rule.onNode(hasText("P-104 High Street") and hasAnyAncestor(hasTestTag("task.page")), useUnmergedTree = true).assertUsable().assertTextNotCut()
             listOf("task.createdBy", "task.due", "task.assigned").forEach { row ->
                 rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag(row))
                 rule.onNodeWithTag(row).assertUsable()
                 rule.assertTextsNotCut(row)
+                rule.onNodeWithTag("$row.icon", useUnmergedTree = true).assertUsable()
+                if (condition.dark) rule.onNodeWithTag("$row.label", useUnmergedTree = true).assertUsable().assertStandsOutInDark()
             }
             if (condition.dark) rule.onNode(hasText("Mo Manager, Al Op") and hasAnyAncestor(hasTestTag("task.assigned")), useUnmergedTree = true).assertStandsOutInDark()
             rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.removedNote"))

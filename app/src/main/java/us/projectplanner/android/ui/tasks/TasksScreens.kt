@@ -39,8 +39,10 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -79,6 +81,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -157,18 +161,41 @@ internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
     else -> PPInk.Slate to PPInk.SlateTint
 }
 
+/** A capsule of a task's page; [lead] comes before the words, in the tone's colour (iOS `statusCapsule`'s symbol, `priorityPill`'s dot, ProjectDetailView.swift:6832–6876). */
 @Composable
-private fun Capsule(text: String, tone: String, tag: String? = null) {
+private fun Capsule(text: String, tone: String, tag: String, lead: @Composable (Color) -> Unit) {
     val (ink, tint) = toneColour(tone)
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        color = PPInk.textFor(ink),
-        maxLines = 1,
-        modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 9.dp, vertical = 3.dp)
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
-    )
+    Row(
+        Modifier.clip(CircleShape).background(tint).padding(horizontal = 9.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.testTag("$tag.lead")) { lead(ink) }
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), maxLines = 1, modifier = Modifier.testTag(tag))
+    }
+}
+
+/**
+ * A row of a task's details (iOS `detailRow` and `assignedRow`, ProjectDetailView.swift:6909–6951): the row's icon on a
+ * 30 pt tile, then the label over the value. [end]: the people's circles, under the names where a name needs the room.
+ */
+@Composable
+private fun DetailRow(icon: ImageVector, ink: Color, tint: Color, label: String, value: String, tag: String, end: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(tint).testTag("$tag.icon"), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+        }
+        val words: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.label"))
+                Text(value.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("$tag.value"))
+            }
+        }
+        if (end == null) Box(Modifier.weight(1f)) { words() }
+        else BesideOrUnder(12.dp, Modifier.weight(1f), atEdge = true) { words(); end() }
+    }
 }
 
 /**
@@ -384,7 +411,7 @@ private fun JobTaskCardBody(task: TaskCardUi, tag: String, onEdit: (() -> Unit)?
             }
             Spacer(Modifier.width(8.dp))
         }
-        CardCapsule(task.statusLabel, task.statusTone, "$tag.status", statusSymbol = true)
+        CardCapsule(task.statusLabel, task.statusTone, "$tag.status")
     }
     task.details?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp)) }
     PeopleLine(Icons.Rounded.Person, task.operatives)
@@ -859,19 +886,18 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
     CompositionLocalProvider(LocalFileReports provides reports) {
-        TaskToastHost(c) {
-            TaskDetailContent(
-                ui, onBack,
-                onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
-                onReportFile = { reporting = it },
-                actions = actions,
-                busy = busy,
-                onAction = viewModel::act,
-                onEdit = viewModel::edit,
-                onDelete = viewModel::askDelete,
-                onRetryActions = viewModel::retryActions,
-            )
-        }
+        TaskDetailContent(
+            ui, onBack,
+            onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
+            onReportFile = { reporting = it },
+            actions = actions,
+            busy = busy,
+            onAction = viewModel::act,
+            onEdit = viewModel::edit,
+            onDelete = viewModel::askDelete,
+            onRetryActions = viewModel::retryActions,
+            message = { page -> TaskToastHost(c, page) },
+        )
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
@@ -889,23 +915,26 @@ internal fun TaskDetailContent(
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {},
     onRetryActions: () -> Unit = {},
+    /** Puts what the last write says ("Task started") over the page, above the fixed buttons ([TaskToastHost]). */
+    message: @Composable (page: @Composable () -> Unit) -> Unit = { page -> page() },
 ) {
     val ready = ui as? TaskDetailUi.Ready
     val buttons = (actions as? TaskActionsState.Ready)?.ui?.takeIf { ready != null }
-    PageWithBar(bar = { buttons?.let { TaskActionBar(it, busy, onAction) } }) { PPPage(
+    PageWithBar(bar = { _ -> buttons?.let { TaskActionBar(it, busy, onAction) } }) { message { PPPage(
         systemBar = true,
         // iOS's bar says "Task" (ProjectDetailView.swift:6663); the task's own title is the first line, whole.
         systemBarTitle = stringResource(R.string.task_title),
         title = ready?.card?.title ?: stringResource(R.string.task_title),
-        // The status at the title's right, top-aligned, then the details, then the priority and the job (`summaryHeroCard`, :6770–6829).
-        titleEnd = ready?.card?.let { card -> { Capsule(card.statusLabel, card.statusTone, "task.status") } },
+        // The status at the title's right, top-aligned, then the details, then the priority and the job (`summaryHeroCard`, :6795–6830).
+        titleEnd = ready?.card?.let { card -> { Capsule(card.statusLabel, card.statusTone, "task.status") { ink -> StatusSymbol(card.statusTone, ink) } } },
+        titleCard = ready != null,
         tag = "task",
         onBack = onBack,
         subtitle = ready?.card?.details,
         actions = { buttons?.let { TaskMoreMenu(it, busy, onEdit, onDelete) } },
         header = {
-            if (ready != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority")
+            if (ready != null) BesideOrUnder(6.dp, Modifier.padding(top = 10.dp), endWraps = true) {
+                Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority") { ink -> Box(Modifier.size(6.dp).clip(CircleShape).background(ink)) }
                 val line = ready.card.jobLine ?: stringResource(R.string.tasks_unknown_job)
                 // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6797): the job line has no line limit.
                 // Off the navy (iOS has the system bar here): blue words on the blue tint, as iOS (:6791–6795).
@@ -930,13 +959,16 @@ internal fun TaskDetailContent(
             item { GroupTitle(stringResource(R.string.task_details_caps)) }
             item {
                 PPCard(radius = 16.dp, tag = "task.details") {
-                    InfoRow(stringResource(R.string.task_created_by_label), listOfNotNull(card.createdBy, task.createdDay).joinToString(" · "), tag = "task.createdBy")
-                    InfoRow(stringResource(R.string.task_due), listOfNotNull(card.dueLabel, card.dueSecondary).joinToString(" · "), tag = "task.due")
+                    DetailRow(Icons.Rounded.Person, RevampColors.JobTypePillInk, RevampColors.JobTypePillBg, stringResource(R.string.task_created_by_label), listOfNotNull(card.createdBy, task.createdDay).joinToString(" · "), "task.createdBy")
+                    Box(Modifier.padding(end = 14.dp)) { RowDivider(start = 14.dp) }
+                    DetailRow(Icons.Rounded.Flag, RevampColors.EndDateFg, RevampColors.EndDateBg, stringResource(R.string.task_due), listOfNotNull(card.dueLabel, card.dueSecondary).joinToString(" · "), "task.due")
+                    Box(Modifier.padding(end = 14.dp)) { RowDivider(start = 14.dp) }
                     val people = card.managers + card.operatives
-                    Row(Modifier.padding(end = if (card.assignees.isEmpty()) 0.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { InfoRow(stringResource(R.string.task_assigned_to), people.joinToString(", ").ifBlank { stringResource(R.string.task_nobody_assigned) }, tag = "task.assigned") }
-                        AssigneeCircles(card.assignees, "task.assigned.people", most = 4, size = 24.dp, namesWritten = true)
-                    }
+                    DetailRow(
+                        Icons.Rounded.Group, RevampColors.Blue, RevampColors.BlueTint, stringResource(R.string.task_assigned_to),
+                        people.joinToString(", ").ifBlank { stringResource(R.string.task_nobody_assigned) }, "task.assigned",
+                        end = if (card.assignees.isEmpty()) null else { { AssigneeCircles(card.assignees, "task.assigned.people", most = 4, size = 24.dp, namesWritten = true) } },
+                    )
                 }
             }
             task.removedNote?.let { note -> item {
@@ -957,7 +989,12 @@ internal fun TaskDetailContent(
                         ChecklistBar(card.checklistDone, card.checklistTotal, "task.checklist.bar", Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp))
                         task.checklist.forEachIndexed { index, (title, ticked) ->
                             if (index > 0) RowDivider(start = 44.dp)
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("task.checklist.$index"), verticalAlignment = Alignment.CenterVertically) {
+                            // A tap on the card makes it one button for TalkBack and takes its lines into it: each line stays its
+                            // own, and says whether it is ticked.
+                            Row(
+                                Modifier.semantics(mergeDescendants = true) { toggleableState = ToggleableState(ticked) }.padding(horizontal = 14.dp, vertical = 10.dp).testTag("task.checklist.$index"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Icon(
                                     if (ticked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                     contentDescription = null,
@@ -1033,7 +1070,7 @@ internal fun TaskDetailContent(
                 item { PPCard(radius = 16.dp, tag = "task.activity") { CreatedLine(name, task.createdAt) } }
             }
         }
-    } }
+    } } }
 }
 
 /** iOS `activityRow` (:7230–7250): the creator's initials in a 28 pt circle, "X created this task", and when. */
