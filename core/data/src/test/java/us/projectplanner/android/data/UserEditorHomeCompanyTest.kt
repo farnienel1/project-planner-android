@@ -73,13 +73,15 @@ class UserEditorHomeCompanyTest {
             ))
         },
         "memberNameValidationError" to { _ -> JsonNull },
-        "memberNameEditPlan" to { a ->
-            val input = a[0].jsonObject
-            homeGiven["memberNameEditPlan"] = input["homeOrganizationId"]
-            JsonObject(mapOf("writeEntry" to JsonPrimitive(true), "writeAccount" to JsonPrimitive(input["homeOrganizationId"] == input["organizationId"])))
+        "memberNameWriterManagesOperative" to { _ -> JsonPrimitive(false) },
+        "personIdentityWrites" to { a ->
+            homeGiven["personIdentityWrites"] = a[0].jsonObject["homeOrganizationId"]
+            // The rule asks `homeCompanyEditRefusal` of what changes on the account itself.
+            cannedPersonIdentityWrites { question ->
+                asked += question[0].jsonObject
+                cannedWriteRules.getValue("homeCompanyEditRefusal")(question)
+            }.invoke(a)
         },
-        "memberNameWriteFields" to { a -> JsonObject(a[0].jsonObject.filterKeys { it == "firstName" || it == "surname" }) },
-        "memberNamePath" to { _ -> JsonPrimitive("organizations/org1/memberNames/U1") },
         "lineManagerChanged" to { _ -> JsonPrimitive(true) },
         "memberLineManagerWriteFields" to { _ -> json("""{"assignedManagerUserIds":["m2"],"assignedManagerUserId":"m2","hasNoLineManager":false}""") },
         "memberLineManagerPath" to { _ -> JsonPrimitive("organizations/org1/memberLineManagers/U1") },
@@ -139,7 +141,7 @@ class UserEditorHomeCompanyTest {
     private val sink = FakeSink()
     private fun editor(rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditor {
         val engine = CannedEngine(rules)
-        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), NoListener, MutableStateFlow(true), readWaitMillis = 1_000)
+        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), NoListener, MutableStateFlow(true), readWaitMillis = 1_000, reads = AddressReads())
     }
     private suspend fun save(edit: UserEdit, rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditSave = editor(rules).save(session, edit)
 
@@ -194,7 +196,7 @@ class UserEditorHomeCompanyTest {
             UserEdit(loaded(sessionCopy, repairLevel = "operative")),
         )
         for (edit in edits) assertEquals(UserEditSave.Saved(), save(edit))
-        val rules = listOf("memberNameEditPlan", "orgLineManagerEditTarget", "userActiveWrites", "userActiveWrites roster", "accountTypeChangeWrites")
+        val rules = listOf("personIdentityWrites", "orgLineManagerEditTarget", "userActiveWrites", "userActiveWrites roster", "accountTypeChangeWrites")
         assertEquals(rules.associateWith { JsonPrimitive("org2") }, homeGiven)
         assertEquals(
             listOf("organizations/org1/memberNames/U1", "organizations/org1/memberLineManagers/U1", "users/U1/orgMemberships/org1", "users/U1/orgMemberships/org1"),
@@ -242,7 +244,8 @@ class UserEditorHomeCompanyTest {
         assertEquals(listOf(JsonPrimitive("mobileNumber")), asked.last().getValue("changedFields").jsonArray.toList())
         assertEquals("nothing is written, the name neither", emptyList<Any>(), sink.written)
 
-        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(sessionCopy, isSelf = true), mobile = "07700 900123")))
+        // The person themself, in the second company: the rule knows them by their id.
+        assertEquals(UserEditSave.Saved(), editor().save(session.copy(uid = "U1"), UserEdit(loaded(sessionCopy, isSelf = true), mobile = "07700 900123")))
         assertEquals(JsonPrimitive(true), asked.last()["isSelf"])
         assertEquals("07700 900123", sink.written.single().also { assertEquals("users/U1", it.first) }.second["mobileNumber"])
     }
@@ -273,7 +276,7 @@ class UserEditorHomeCompanyTest {
         val engine = CannedEngine(rules)
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         val rows = Rows()
-        val editor = UserEditor(engine, writer, NoListener, MutableStateFlow(true), readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, rows))
+        val editor = UserEditor(engine, writer, NoListener, MutableStateFlow(true), readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, rows), reads = AddressReads())
         val name = NameEdit("Samira", "Lee")
 
         assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page, name = name)))

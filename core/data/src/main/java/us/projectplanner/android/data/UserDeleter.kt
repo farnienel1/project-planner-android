@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.invitationListConstraints
 import us.projectplanner.android.rulebook.invitationReadErrorIsSkippable
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
 import us.projectplanner.android.rulebook.PersonRosterRowsReadPlan
+import us.projectplanner.android.rulebook.parseUserEmailClaim
 import us.projectplanner.android.rulebook.personAccessChange
 import us.projectplanner.android.rulebook.personRosterRowBelongs
 import us.projectplanner.android.rulebook.personRosterRowLink
@@ -44,6 +45,7 @@ import us.projectplanner.android.rulebook.userDeletePerson
 import us.projectplanner.android.rulebook.userDeleteRefusal
 import us.projectplanner.android.rulebook.userDeleteRefusalText
 import us.projectplanner.android.rulebook.userDeleteWrites
+import us.projectplanner.android.rulebook.userEmailClaimPath
 import java.time.Instant
 
 /** What a person delete came to. The screen words each one; none is a guess. */
@@ -85,8 +87,10 @@ interface ManagedJobsRemoval {
  *
  * 1. `userDeleteRefusal` (who may delete whom, in the words of `userDeleteRefusalText`; nobody whose own company is another
  *    one, whose whole account would go) and `lineManagerChangeBlock` (`delete`): nothing is written when either refuses.
- * 2. Server reads, as iOS: the stored `users/{id}` document; the person's `operatives` / `managers` rows, read as
- *    `personRosterRowsReadPlan` says and kept when `personRosterRowBelongs` (on their email, or linked to them or filed under
+ * 2. Server reads, as iOS: the stored `users/{id}` document; whose the company's claim on their email is
+ *    (`userEmailClaimPath`, `parseUserEmailClaim`; 1.182.0, P812: two people can share an address, and `userDeleteWrites`
+ *    leaves a claim that is somebody else's; unread, `USER_DELETE_EMAIL_UNREAD_MESSAGE`); the person's `operatives` /
+ *    `managers` rows, read as `personRosterRowsReadPlan` says and kept when `personRosterRowBelongs` (on their email, or linked to them or filed under
  *    their id with no email); their labour and manager site bookings under their ids and those rows' ids; their
  *    pending invitations (`invitationListConstraints`; a refused query is skipped, `invitationReadErrorIsSkippable`); and
  *    whether they have leave, pay history or timesheets (`formerPersonRecordNeeded`). Any other failed read stops the
@@ -145,6 +149,14 @@ class UserDeleter(
         // it; in small letters it decides which rows are theirs.
         val emailWritten = emailRaw.ifEmpty { emailStored.trim() }
         val email = emailWritten.lowercase()
+        // Whose the claim on it is. As the other reads: when it cannot be read, nothing is deleted.
+        val claimPath = engine.userEmailClaimPath(org, email) ?: return UserDeleteResult.RulesUnavailable
+        val emailClaimUserId = claimPath.value?.let { path ->
+            when (val r = reads.document(path)) {
+                is ServerRead.Found -> (engine.parseUserEmailClaim(r.value) ?: return UserDeleteResult.RulesUnavailable).value
+                is ServerRead.Failed -> return UserDeleteResult.Failed(engine.textConstant(USER_DELETE_EMAIL_UNREAD_MESSAGE) ?: return UserDeleteResult.RulesUnavailable)
+            }
+        }
         val rowReads = engine.personRosterRowsReadPlan(ids, listOf(emailRaw, emailStored)) ?: return UserDeleteResult.RulesUnavailable
         val operativeRows = when (val r = rosterRows(org, OPERATIVES, rowReads, ids, email)) {
             null -> return UserDeleteResult.RulesUnavailable
@@ -248,6 +260,9 @@ class UserDeleter(
             // manager's plan has none; otherwise its row step is refused after `users/{id}` is gone.
             "managerRows" to JsonArray(if (managesOperatives) emptyList() else managerRows.map { rosterRow(it) ?: return UserDeleteResult.RulesUnavailable }),
             "invitations" to JsonArray(invitations),
+            "emailClaimUserId" to (emailClaimUserId?.let(::JsonPrimitive) ?: JsonNull),
+            // Every account of the company, the person's too; none while the server's whole list is not in (somebody else's claim then stays).
+            "accountIds" to if (loaded.rosterWhole) JsonArray(loaded.storedRoster.mapNotNull { it["id"] }) else JsonNull,
             "listedInMembers" to JsonPrimitive(loaded.members?.containsKey(userId) ?: true),
             "actorManagesOperatives" to JsonPrimitive(managesOperatives),
             "nowIso" to JsonPrimitive(now().toString()),
@@ -433,6 +448,7 @@ class UserDeleter(
         private const val ACCOUNT = "account"
         private const val PLATFORM = "android"
         private const val PERMISSION_DENIED = "permission-denied"
+        private const val USER_DELETE_EMAIL_UNREAD_MESSAGE = "USER_DELETE_EMAIL_UNREAD_MESSAGE"
         private const val FORMER_PERSON_RECORD_SKIPPED_MESSAGE = "FORMER_PERSON_RECORD_SKIPPED_MESSAGE"
         private const val NOT_ALLOWED = "This change can't be saved."
         private const val JOBS_NOT_READ = "the jobs could not be read."

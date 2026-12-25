@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
@@ -81,6 +82,19 @@ internal fun MobileRow(mobile: String, draft: EditUserDraft, enabled: Boolean, a
         TypedField(
             stringResource(R.string.edit_user_mobile), mobile, draft.mobile != null, enabled, KeyboardOptions(keyboardType = KeyboardType.Phone), "$tag.mobile",
             hint = stringResource(R.string.edit_user_optional), onType = actions::setMobile,
+        )
+    }
+}
+
+/** "Email", typed (iOS `ManageUserDetailTextFieldRow`, placeholder "name@company.com"). */
+@Composable
+internal fun EmailRow(email: String, draft: EditUserDraft, enabled: Boolean, actions: EditUserActions, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.detail.email"), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint)
+        Spacer(Modifier.width(12.dp))
+        TypedField(
+            stringResource(R.string.edit_user_email), email, draft.email != null, enabled, EMAIL, "$tag.email",
+            hint = stringResource(R.string.account_actions_email_hint), onType = actions::setEmail,
         )
     }
 }
@@ -174,6 +188,7 @@ internal fun PreviousRates(rates: List<PreviousRate>, tag: String) {
 }
 
 private val WORDS = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+private val EMAIL = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email)
 
 /**
  * A small label over a one-line field. What is typed is held here as it is typed, never overwritten by the draft coming

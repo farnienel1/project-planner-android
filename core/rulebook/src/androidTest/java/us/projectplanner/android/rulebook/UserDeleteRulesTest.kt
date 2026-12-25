@@ -112,6 +112,21 @@ class UserDeleteRulesTest {
         assertEquals("invitations/inv1", steps[1].writes.single().path)
     }
 
+    /** 1.182.0 (P812): a claim on a shared email goes only with the person it names: every contract sample through the wrapper. */
+    @Test fun aClaimOnASharedEmailIsTheContracts() = runTest {
+        for (call in contract("userDeleteWrites")) {
+            val expected = call.getValue("expected").jsonArray.map { it.jsonObject }
+            val steps = answered(engine.userDeleteWrites(call.getValue("args").jsonArray.single().jsonObject))
+            assertEquals("${call["name"]}", expected.map { it.text("step") }, steps.map { it.step })
+            assertEquals(
+                "${call["name"]}",
+                expected.map { step -> step.getValue("writes").jsonArray.map { it.jsonObject.text("op") to it.jsonObject.text("path") } },
+                steps.map { step -> step.writes.map { it.op to it.path } },
+            )
+        }
+        assertTrue(engine.textConstant("USER_DELETE_EMAIL_UNREAD_MESSAGE").orEmpty().startsWith("Nothing was deleted"))
+    }
+
     @Test fun formerPersonRecords() = runTest {
         assertEquals(true, engine.formerPersonRecordNeeded(mapOf("bookings" to 0, "leaveRecords" to null)))
         assertEquals(false, engine.formerPersonRecordNeeded(mapOf("bookings" to 0, "leaveRecords" to 0)))

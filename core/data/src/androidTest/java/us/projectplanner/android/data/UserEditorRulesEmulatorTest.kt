@@ -87,7 +87,7 @@ class UserEditorRulesEmulatorTest {
 
     private fun editor(who: WriterRulesRig.Person): UserEditor {
         val writer = rig().writer(who.db)
-        return UserEditor(engine, writer, FirestorePlannedListener(who.db), MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, NoClaims))
+        return UserEditor(engine, writer, FirestorePlannedListener(who.db), MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, NoClaims), reads = FirestoreUserDeleteReads(engine, who.db))
     }
 
     /** An operative added years ago: no toggle was ever stored, unless [extra] says so. Their document with its `id`. */
@@ -317,6 +317,44 @@ class UserEditorRulesEmulatorTest {
             assertEquals(UserEditSave.Saved(), editor(who).save(r.session(who), UserEdit(opened(JsonObject(changed + ("id" to JsonPrimitive(id)))), mobile = "")))
             assertNull(stored(id)["mobileNumber"])
         }
+    }
+
+    /**
+     * 1.182.0 (P776): somebody else's email, as the website changes it: their record, the company's claim on the new address
+     * and their own Operatives row; the name on a Managers row already on that address. The claim on the old one stays.
+     */
+    @Test fun anAdminChangesTheEmailOfSomebodyElseAndAManagerMayNot() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("mail")
+        val id = older.text("id")!!
+        val before = older.text("email")!!
+        val after = "new-$before"
+        val company = "organizations/${r.org}"
+        r.seed("$company/userEmails", before, rigObj("userId" to id))
+        r.seed("$company/operatives", "row-$id", rigObj("email" to before, "firstName" to "Olly"))
+        r.seed("$company/managers", "man-$id", rigObj("email" to after, "firstName" to "Somebody"))
+        val rows = listOf(rigObj("id" to "row-$id", "email" to before))
+        val page = opened(older).let { it.copy(viewerIsAdmin = true, canChangeEmail = true, linkedRow = it.linkedRow!!.copy(rows = rows)) }
+        fun editorWithRows(who: WriterRulesRig.Person): UserEditor {
+            val writer = r.writer(who.db)
+            val copier = LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(engine, FirestoreDocumentReader(who.db)))
+            return UserEditor(engine, writer, FirestorePlannedListener(who.db), MutableStateFlow(true), rowCopier = copier, reads = FirestoreUserDeleteReads(engine, who.db))
+        }
+
+        // The page never offers it to a manager; sent all the same, the server refuses all of it.
+        val refused = editorWithRows(manager).save(r.session(manager), UserEdit(page.copy(viewerIsAdmin = false), email = after))
+        assertTrue("$refused", refused is UserEditSave.Failed)
+        assertEquals(before, stored(id).text("email"))
+        assertNull(r.stored(admin.db, "$company/userEmails/$after"))
+
+        assertEquals(UserEditSave.Saved(), editorWithRows(admin).save(r.session(admin), UserEdit(page, email = " New-$before ")))
+        val person = stored(id)
+        assertEquals(listOf(after, admin.uid, "android"), listOf(person.text("email"), person.text("updatedBy"), person.text("updatedFrom")))
+        assertEquals(id, r.stored(admin.db, "$company/userEmails/$after")!!.text("userId"))
+        assertEquals("kept, as on the website", id, r.stored(admin.db, "$company/userEmails/$before")!!.text("userId"))
+        assertEquals(after, r.stored(admin.db, "$company/operatives/row-$id")!!.text("email"))
+        val managerRow = r.stored(admin.db, "$company/managers/man-$id")!!
+        assertEquals(listOf("Olly", after), listOf(managerRow.text("firstName"), managerRow.text("email")))
     }
 
     @Test fun aManagerWithoutOperativesMayNotChangeAMobile() = runBlocking<Unit> {

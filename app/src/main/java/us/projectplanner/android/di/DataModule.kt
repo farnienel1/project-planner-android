@@ -875,6 +875,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
+        reads: UserDeleteReads,
     ): UserEditor = UserEditor(
         engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier,
         removed = ManagerRemovedNotices(
@@ -882,6 +883,7 @@ object DataModule {
             rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
             notices = notices,
         ),
+        reads = reads,
     )
 
     /**

@@ -204,10 +204,18 @@ sealed interface EditUserState {
          * whose own company is another one the save refuses it (`homeCompanyEditRefusal`, [UserEditor]), as the iPhone's does.
          */
         val canChangeMobile: Boolean = false,
+        /**
+         * Their email is typed here: somebody else with the app, for whoever `editUserAccess` lets write as an administrator
+         * (web's page; `firestore.rules` refuse it from a manager). Your own sign-in address is confirmed first, which is not
+         * built (known issue #1431).
+         */
+        val canChangeEmail: Boolean = false,
         /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
         val superAdminChange: SuperAdminChange? = null,
         /** False: this viewer may not read whether the person is active here ([ActiveHere.NotTold]), so the page does not say. */
         val activeKnown: Boolean = true,
+        /** [storedRoster] is every account of the company as the server has it ([StoredRoster.whole]): `userDeleteWrites`' `accountIds`. */
+        val rosterWhole: Boolean = false,
     ) : EditUserState
 }
 
@@ -342,7 +350,7 @@ class EditUserData(
             val people = roster.rows.documents.map(::withId)
             val person = people.firstOrNull { it.text("id") == id }
             StoredPeople(
-                person, people, visiting = id in roster.visitingIds,
+                person, people, visiting = id in roster.visitingIds, whole = roster.whole,
                 elsewhere = person?.let { engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(it)) },
             )
         }
@@ -396,9 +404,10 @@ class EditUserData(
 
     /**
      * [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [visiting]: on it
-     * by their membership of this company; [elsewhere]: `ownCompanyIsAnother` for them (null: nobody, or no answer).
+     * by their membership of this company; [whole]: as [StoredRoster]; [elsewhere]: `ownCompanyIsAnother` for them (null:
+     * nobody, or no answer).
      */
-    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean, val elsewhere: Boolean?)
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean, val whole: Boolean, val elsewhere: Boolean?)
 
     /** The signed-in person as `editUserAccess` takes them. */
     private val viewerRow = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
@@ -564,6 +573,7 @@ class EditUserData(
             sensitive = sensitive,
             active = here == ActiveHere.NotTold || (person.flag("isActive") ?: return unavailable),
             activeKnown = here != ActiveHere.NotTold,
+            rosterWhole = people.whole,
             lineManagerLockedMessage = engine.textConstant("LINE_MANAGER_LOCKED_MESSAGE") ?: return unavailable,
             adminLockedMessage = engine.textConstant("ADMIN_LOCKED_PERMISSION_MESSAGE") ?: return unavailable,
             nameRefusedMessage = engine.textConstant("MEMBER_NAME_REFUSED_MESSAGE") ?: return unavailable,
@@ -583,6 +593,7 @@ class EditUserData(
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,
             canChangeMobile = access.canEdit && person.flag("ghost") != true,
+            canChangeEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && person.flag("ghost") != true,
         )
     }
 

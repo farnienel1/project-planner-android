@@ -315,7 +315,9 @@ class PeopleOvertimeRulesEmulatorTest {
             (it as? EditUserState.Ready)?.takeIf { page -> !page.offline && page.linkedRow != null && ready(page) }
         }
 
-    private fun App.editor() = UserEditor(engine, writer, listener, MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(engine, reader)))
+    private fun App.editor() = UserEditor(
+        engine, writer, listener, MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(engine, reader)), reads = FirestoreUserDeleteReads(engine, who.db),
+    )
 
     /** An operative with a row on the Operatives list, as both apps file them. */
     private fun operative(key: String, vararg extra: Pair<String, Any?>): Pair<String, String> {
@@ -377,6 +379,7 @@ class PeopleOvertimeRulesEmulatorTest {
 
             val page = edit(vic.uid) { it.active }
             assertEquals(who.key, listOf(true, true, true, false, false), listOf(page.canEdit, page.canChangePhoto, page.canChangeMobile, page.canDelete, page.deleteAllowed))
+            assertTrue("their email is a box too: the save says whose it is", page.canChangeEmail)
             assertEquals(SensitiveFields.OtherCompanys, page.sensitive)
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = pick, name = NameEdit("Vicky", who.key), active = false)))
             assertEquals(JsonPrimitive(false), stored(membership)!!["accountActive"])

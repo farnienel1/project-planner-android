@@ -340,6 +340,7 @@ suspend fun RulebookEngine.visibleSortedInboxNotifications(rows: List<JsonObject
 
 /**
  * `notificationDestination({ type, relatedId, dayKey, catalogue, role, deepLinkUserId })`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`.
+ * The person is the row's own `deepLinkUserId`, never its `userId`, which is who the notice was sent to (1.182.0, P830).
  * iOS: `CanonicalBusinessEngine.notificationDestination` (`NotificationDeepLink.route`).
  */
 suspend fun RulebookEngine.notificationDestination(row: JsonObject, role: String): JsonObject? =
@@ -349,7 +350,7 @@ suspend fun RulebookEngine.notificationDestination(row: JsonObject, role: String
         "dayKey" to (row["dayKey"] ?: JsonNull),
         "catalogue" to (row["catalogue"] ?: JsonNull),
         "role" to JsonPrimitive(role),
-        "deepLinkUserId" to (row["deepLinkUserId"] ?: row["userId"] ?: JsonNull),
+        "deepLinkUserId" to (row["deepLinkUserId"] ?: JsonNull),
     ))) as? JsonObject
 
 // MARK: Notification writes (§13, wave 1 slice 5)

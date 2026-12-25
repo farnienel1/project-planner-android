@@ -6,6 +6,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -404,6 +406,30 @@ class AccountWrappersTest {
         assertEquals(
             objOf("""{"kind":"timesheetTeamSigned","userId":"sam"}"""),
             engine.notificationDestination(objOf("""{"type":"line_manager_peer_update","userId":"mia","deepLinkUserId":"sam"}"""), "manager"),
+        )
+    }
+
+    /**
+     * 1.182.0 (P830, known issue #1320): who a notice was sent to is never the person it is about. One that names a holiday
+     * opens Annual leave, one that names nobody the list, whatever the row's `userId`: the contract's answers.
+     */
+    @Test fun whoANoticeWasSentToIsNotWhoItIsAbout() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.text("function") == "notificationDestination" && it.text("name").orEmpty().startsWith("P830") }
+        assertTrue("${samples.size}", samples.size >= 6)
+        for (sample in samples) {
+            val input = sample.getValue("args").jsonArray.single().jsonObject
+            val row = JsonObject(input - "role" + ("userId" to JsonPrimitive("mia")))
+            assertEquals(sample.text("name"), sample["expected"], engine.notificationDestination(row, input.text("role")!!))
+        }
+        assertEquals(
+            objOf("""{"kind":"timesheetTeamAwaiting"}"""),
+            engine.notificationDestination(objOf("""{"type":"timesheet_pending_manager_signoff","userId":"mia"}"""), "manager"),
+        )
+        // An overtime request that names nobody: the inbox, not the reader's own overtime.
+        assertEquals(
+            objOf("""{"kind":"notifications"}"""),
+            engine.notificationDestination(objOf("""{"type":"overtime_request_submitted","userId":"mia"}"""), "manager"),
         )
     }
 }

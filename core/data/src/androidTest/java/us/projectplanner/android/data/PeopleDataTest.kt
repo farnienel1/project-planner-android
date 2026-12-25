@@ -232,6 +232,7 @@ class PeopleDataTest {
             .first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertTrue(ollie.sensitive is SensitiveFields.Shown)
         assertEquals(listOf(true, true, true, true), listOf(ollie.canChangePhoto, ollie.canChangeMobile, ollie.canDelete, ollie.deleteAllowed))
+        assertTrue("an administrator changes their email too (1.182.0, P776)", ollie.canChangeEmail)
         assertEquals(false, ollie.linkedRow!!.privatePay)
         assertEquals(true to null, ollie.pay!!.let { it.canChange to it.elsewhereMessage })
     }
@@ -305,6 +306,7 @@ class PeopleDataTest {
         val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to false, vi.canEdit to vi.activeKnown)
         assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
+        assertEquals(false, vi.canChangeEmail)
         assertEquals("only to read", false to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
     }
 

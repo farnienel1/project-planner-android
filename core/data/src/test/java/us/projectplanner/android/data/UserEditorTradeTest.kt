@@ -158,16 +158,12 @@ class UserEditorTradeTest {
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         return UserEditor(
             engine, writer, listener, MutableStateFlow(true), readWaitMillis = 1_000,
-            rowCopier = if (copier) LinkedRowCopier(engine, writer, reads) else null,
+            rowCopier = if (copier) LinkedRowCopier(engine, writer, reads) else null, reads = AddressReads(),
         )
     }
 
-    /** The rulebook's builders for a mobile alone: `mobileNumber` on the profile, `phone` on the row; null takes either off. */
-    private val mobileEngine = RecordingEngine(answers + mapOf<String, (JsonArray) -> JsonElement>(
-        "userProfileWriteFields" to { a ->
-            val mobile = a[1].jsonObject.getValue("mobileNumber")
-            if (mobile == JsonNull) write(emptyMap(), listOf("mobileNumber")) else write(mapOf("mobileNumber" to mobile.jsonPrimitive.content))
-        },
+    /** The rulebook's answers for a mobile alone: `mobileNumber` on the profile, `phone` on the row; null takes either off. */
+    private val mobileEngine = RecordingEngine(answers + cannedIdentityRules + mapOf<String, (JsonArray) -> JsonElement>(
         "linkedRosterRowProfileFields" to { a ->
             val mobile = a[0].jsonObject.getValue("user").jsonObject["mobileNumber"] ?: JsonNull
             if (mobile == JsonNull) write(emptyMap(), listOf("phone")) else write(mapOf("phone" to mobile.jsonPrimitive.content))
@@ -177,8 +173,10 @@ class UserEditorTradeTest {
     /** RULEBOOK §11: a changed mobile goes on the person's profile, then onto their own Operatives row. */
     @Test fun aChangedMobileIsSavedOnTheProfileThenOnTheirRow() = runTest {
         assertEquals(UserEditSave.Saved(), editor(engine = mobileEngine).save(session, UserEdit(loaded(), mobile = " 07700 900123 ")))
-        assertEquals("only the mobile, without the spaces around it", json("""{"mobileNumber":"07700 900123"}"""), mobileEngine.args("userProfileWriteFields")[1])
-        assertEquals(listOf("users/U1", "organizations/org1/operatives/op1"), sink.written.map { it.first })
+        // 1.182.0 (P776): `personIdentityWrites` is given the number as typed and sets the claim on their email with it.
+        assertEquals(listOf("users/U1", "organizations/org1/userEmails/rae@x.test", "organizations/org1/operatives/op1"), sink.written.map { it.first })
+        assertEquals("only the mobile, without the spaces around it", setOf("mobileNumber", "updatedAt", "updatedBy", "updatedFrom"), sink.written.first().second.keys)
+        assertFalse("nothing else of the person is asked about", mobileEngine.called("userProfileWriteFields"))
         assertEquals("07700 900123", sink.written.first().second["mobileNumber"])
         assertEquals("07700 900123", sink.written.last().second["phone"])
         assertFalse("the trade was not touched", mobileEngine.called("editUserTradeError"))
@@ -188,9 +186,9 @@ class UserEditorTradeTest {
     @Test fun aClearedMobileComesOffBoth() = runTest {
         val before = JsonObject(person + ("mobileNumber" to JsonPrimitive("07700 900123")))
         assertEquals(UserEditSave.Saved(), editor(engine = mobileEngine).save(session, UserEdit(loaded(person = before), mobile = "  ")))
-        assertEquals(JsonNull, mobileEngine.args("userProfileWriteFields")[1].jsonObject["mobileNumber"])
+        assertEquals("DELETE", sink.written.first { it.first == "users/U1" }.second["mobileNumber"])
         assertEquals(JsonNull, mobileEngine.args("linkedRosterRowProfileFields")[0].jsonObject.getValue("user").jsonObject["mobileNumber"])
-        assertEquals(listOf("users/U1", "organizations/org1/operatives/op1"), sink.written.map { it.first })
+        assertEquals(listOf("users/U1", "organizations/org1/userEmails/rae@x.test", "organizations/org1/operatives/op1"), sink.written.map { it.first })
     }
 
     @Test fun aChangedTradeIsCheckedSavedOnTheProfileThenCopiedOntoTheRow() = runTest {

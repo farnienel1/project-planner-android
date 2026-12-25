@@ -1,6 +1,6 @@
 # Rows from branch money-1181
 
-A typed amount (rulebook 1.181.0, P778 and P497). #150 (`rows-people.md`), #152 (`signed-and-deleted.md`), #408
+A typed amount (rulebook 1.181.0, P778 and P497). #150 (`people-1182.md`), #152 (`signed-and-deleted.md`), #408
 (`generate-timesheet.md`), A56 (`resend-and-question.md`) and A67 (`ready-pay.md`) are changed where this batch already holds
 them: a row may be given once.
 
