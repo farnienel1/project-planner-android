@@ -44,6 +44,7 @@ class LostAnswerRulesEmulatorTest {
         }
     }
 
+    /** Asked first in every test: it skips the test before anybody of the company is named. */
     private fun rig(): WriterRulesRig {
         assumeTrue(WriterRulesRig.SKIPPED, rig != null)
         return rig!!
@@ -61,6 +62,7 @@ class LostAnswerRulesEmulatorTest {
     )
 
     @Test fun leaveDaysSentAgainAfterALostAnswerAreSavedOnce() = runBlocking<Unit> {
+        rig()
         val id = UUID.randomUUID().toString().uppercase()
         assertEquals(WriteResult.Saved, add(id, leaveDays(olly.uid, 1.5)))
         assertEquals("the second send of the same days", WriteResult.Saved, add(id, leaveDays(olly.uid, 1.5)))
@@ -72,6 +74,7 @@ class LostAnswerRulesEmulatorTest {
     }
 
     @Test fun leaveDaysTheRulesRefuseStayRefused() = runBlocking<Unit> {
+        rig()
         val id = UUID.randomUUID().toString().uppercase()
         val own = add(id, leaveDays(ada.uid, 1.0))
         assertEquals("nobody gives themselves days: $own", "permission-denied", (own as? WriteResult.Failed)?.code)
