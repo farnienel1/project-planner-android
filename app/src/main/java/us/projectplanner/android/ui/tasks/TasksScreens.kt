@@ -126,6 +126,7 @@ import us.projectplanner.android.ui.leave.LeaveDecisionDialogs
 import us.projectplanner.android.ui.leave.LeaveDecisionsBinding
 import us.projectplanner.android.ui.leave.leaveApprovals
 import us.projectplanner.android.ui.leave.leaveDecisionsBinding
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.filereport.FileReportDialog
@@ -847,47 +848,55 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val filled = rememberFilledForm(taskId) { viewModel.filled() }
     LaunchedEffect(ui is TaskDetailUi.Ready) { if (ui is TaskDetailUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
-    val form = c?.form?.collectAsStateWithLifecycle()?.value
-    val completing = c?.complete?.collectAsStateWithLifecycle()?.value
     val deleted = c?.deleted?.collectAsStateWithLifecycle()?.value == true
     val busy = c?.busy?.collectAsStateWithLifecycle()?.value == true
     LaunchedEffect(deleted) { if (deleted) onBack() }
     if (c != null) TaskAlertHost(c)
+    TaskPageHost(c, hero = (ui as? TaskDetailUi.Ready)?.card?.let { it.title to it.jobLine }) {
+        if (c != null) {
+            val confirm by c.deleteConfirm.collectAsStateWithLifecycle()
+            confirm?.let { open -> TaskDeleteDialog(open, onDelete = { c.delete(open.taskId) }, onCancel = c::cancelDelete) }
+        }
+        // iOS `CompletedTaskDetailView.attachmentRow` → `TaskAttachmentViewerSheet` (parity A24): the file opens inside the app.
+        var viewing by rememberFileViewerRequest()
+        // iOS `.fileReportContextMenu(FileReportTarget(surface: "task_attachment", …))` on each attachment row (A24 / D1).
+        val reports = rememberFileReports()
+        var reporting by rememberFileReportTarget()
+        CompositionLocalProvider(LocalFileReports provides reports) {
+            TaskDetailContent(
+                ui, onBack,
+                onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
+                onReportFile = { reporting = it },
+                actions = actions,
+                busy = busy,
+                onAction = viewModel::act,
+                onEdit = viewModel::edit,
+                onDelete = viewModel::askDelete,
+                onRetryActions = viewModel::retryActions,
+                message = { page -> TaskToastHost(c, page) },
+            )
+        }
+        viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+        reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
+    }
+}
+
+/**
+ * [c]'s form or complete step ([hero]: its card's title and job line), else the task's [page], which comes back where it
+ * was left, as from under the iPhone's sheets.
+ */
+@Composable
+internal fun TaskPageHost(c: TaskEditController?, hero: Pair<String, String?>?, page: @Composable () -> Unit) {
+    val form = c?.form?.collectAsStateWithLifecycle()?.value
+    val completing = c?.complete?.collectAsStateWithLifecycle()?.value
+    PageUnderSheet(covered = form != null || completing != null, page)
     if (c != null && form != null) {
         BackHandler(onBack = c::cancelForm)
         TaskFormHost(c, form)
-        return
-    }
-    if (c != null && completing != null) {
+    } else if (c != null && completing != null) {
         BackHandler(onBack = c::closeComplete)
-        TaskCompleteHost(c, completing, hero = (ui as? TaskDetailUi.Ready)?.card?.let { it.title to it.jobLine })
-        return
+        TaskCompleteHost(c, completing, hero)
     }
-    if (c != null) {
-        val confirm by c.deleteConfirm.collectAsStateWithLifecycle()
-        confirm?.let { open -> TaskDeleteDialog(open, onDelete = { c.delete(open.taskId) }, onCancel = c::cancelDelete) }
-    }
-    // iOS `CompletedTaskDetailView.attachmentRow` → `TaskAttachmentViewerSheet` (parity A24): the file opens inside the app.
-    var viewing by rememberFileViewerRequest()
-    // iOS `.fileReportContextMenu(FileReportTarget(surface: "task_attachment", …))` on each attachment row (A24 / D1).
-    val reports = rememberFileReports()
-    var reporting by rememberFileReportTarget()
-    CompositionLocalProvider(LocalFileReports provides reports) {
-        TaskDetailContent(
-            ui, onBack,
-            onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
-            onReportFile = { reporting = it },
-            actions = actions,
-            busy = busy,
-            onAction = viewModel::act,
-            onEdit = viewModel::edit,
-            onDelete = viewModel::askDelete,
-            onRetryActions = viewModel::retryActions,
-            message = { page -> TaskToastHost(c, page) },
-        )
-    }
-    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
-    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 @Composable

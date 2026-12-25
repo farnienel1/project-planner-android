@@ -120,7 +120,7 @@ class MaterialLineEditorControllerTest {
         }
         override suspend fun delete(session: Session, id: String): MaterialLineSave {
             deleted += id
-            return answers.removeFirst()
+            return hold?.await() ?: answers.removeFirst()
         }
     }
 
@@ -510,7 +510,23 @@ class MaterialLineEditorControllerTest {
         assertEquals(listOf("line1"), editing.deleted)
         val alert = c.alert.value as MaterialLineAlert.DeleteFailed
         assertTrue(alert.message.isNotBlank())
-        assertNull(c.deleting.value)
+        assertTrue(c.deleting.value.isEmpty())
+    }
+
+    /** iOS `deleteMaterial` starts one for each line: a second line's Delete is not dropped while the first is on its way. */
+    @Test fun aSecondLineIsDeletedWhileTheFirstIsStillOnItsWay() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<MaterialLineSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val c = controller(editing)
+        c.delete("line1")
+        c.delete("line2")
+        c.delete("line1")
+        assertEquals("each line once", listOf("line1", "line2"), editing.deleted)
+        assertEquals(setOf("line1", "line2"), c.deleting.value)
+        slow.complete(MaterialLineSave.Saved)
+        advanceUntilIdle()
+        assertTrue(c.deleting.value.isEmpty())
+        assertNull(c.alert.value)
     }
 
     @Test fun aDeleteWithoutTheRulesOffersTryAgain() = runTest(UnconfinedTestDispatcher()) {

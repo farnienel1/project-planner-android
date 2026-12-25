@@ -118,6 +118,7 @@ import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.site.HS
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
@@ -144,7 +145,10 @@ private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) 
     is DeadlinesUi.Ready -> PageState.Ready(this, offline)
 }
 
-/** [c]'s form, Reschedule page and alert over the page they were opened from; [page] is drawn when neither is open. */
+/**
+ * [c]'s form, Reschedule page and alert over the page they were opened from; [page] is drawn when neither is open, as it was
+ * left: scrolled, searched and with what was open, as under the iPhone's sheets (`DLDeadlinesScreen`, `DLDeadlineDetailScreen`).
+ */
 @Composable
 internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -> Unit) {
     // Before the form's picker: a file picked behind it needs the form open (known issue #810).
@@ -153,6 +157,7 @@ internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val move = c?.reschedule?.collectAsStateWithLifecycle()?.value
     val alert = c?.alert?.collectAsStateWithLifecycle()?.value
+    PageUnderSheet(covered = form != null || move != null, page)
     when {
         c != null && form != null -> {
             BackHandler(onBack = c::closeForm)
@@ -167,7 +172,6 @@ internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -
             BackHandler(onBack = c::closeReschedule)
             DeadlineRescheduleContent(move, c::closeReschedule, c::pickDay, c::pickReason, c::changeNote, c::refreshReschedule, c::confirmReschedule)
         }
-        else -> page()
     }
     if (c != null && alert != null) DeadlineAlertDialog(alert, c::dismissAlert, c::retryAlert)
 }
@@ -201,6 +205,11 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
     // What is typed shows at once; the list follows when the rulebook has answered.
     var search by rememberSaveable { mutableStateOf("") }
     val choose: (DeadlineListChoices) -> Unit = { next -> search = next.search; onChoose(next) }
+    // Android closed the app meanwhile: the box still has its words, the list has started again, so it is asked for them.
+    LaunchedEffect(ready != null) {
+        val asked = ready?.list?.filters?.choices ?: return@LaunchedEffect
+        if (search.isNotEmpty() && asked.search != search) onChoose(asked.copy(search = search))
+    }
     PPPage(
         title = stringResource(R.string.deadlines_title),
         tag = "deadlines",

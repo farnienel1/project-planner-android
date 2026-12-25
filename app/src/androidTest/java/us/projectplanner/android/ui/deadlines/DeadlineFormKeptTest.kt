@@ -4,9 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,5 +89,30 @@ class DeadlineFormKeptTest {
         rule.runOnIdle { now.closeForm() }
         tester.emulateSavedInstanceStateRestore()
         rule.runOnIdle { assertNull(now.form.value) }
+    }
+
+    private val list = DeadlineSample.ready(DeadlineSample.list(listOf(DeadlineSample.group("thisWeek", "This week", DeadlineSample.card))))
+
+    /** The list stays narrowed by what was searched, so the box has to say so when the form closes, as under the iPhone's sheet. */
+    @Test fun thePageUnderTheFormComesBackAsItWasLeft() {
+        val c = controller()
+        rule.setContent { DeadlineEditHost(c) { DeadlinesContent(list, onBack = {}, onChoose = {}, onOpen = {}) } }
+        rule.onNodeWithTag("deadlines.search").performTextInput("fix")
+        rule.runOnIdle { c.bringBack("""{"form":{"id":"NEW-1","job":{"id":"j1","smallWorks":false,"name":"High Street"},"fields":{"title":"First fix"}}}""") }
+        rule.onNodeWithTag("deadlines.search").assertDoesNotExist()
+        rule.runOnIdle { c.closeForm() }
+        rule.onNodeWithTag("deadlines.search").assertTextContains("fix")
+    }
+
+    /** Android closed the app with a search in the box: the list has started again and is asked for it. */
+    @Test fun aSearchStillInTheBoxIsAskedForAgain() {
+        val asked = mutableListOf<String>()
+        val tester = StateRestorationTester(rule)
+        tester.setContent { DeadlinesContent(list, onBack = {}, onChoose = { asked += it.search }, onOpen = {}) }
+        rule.onNodeWithTag("deadlines.search").performTextInput("fix")
+        rule.runOnIdle { asked.clear() }
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("deadlines.search").assertTextContains("fix")
+        rule.runOnIdle { assertEquals(listOf("fix"), asked) }
     }
 }
