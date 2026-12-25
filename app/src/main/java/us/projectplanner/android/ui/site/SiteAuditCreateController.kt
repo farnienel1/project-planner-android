@@ -79,6 +79,8 @@ data class SiteAuditCreateUi(
     val problem: String? = null,
     /** Picked photos still being checked. */
     val adding: Int = 0,
+    /** The items whose own photo is being copied or drawn again, one entry for each photo. */
+    val photosComing: List<String> = emptyList(),
     /** The open item's photo could not be used. */
     val photoError: String? = null,
     /** A photo of Multi-add that could not be added: it stays until the next Multi-add starts, or Preview. */
@@ -97,8 +99,11 @@ data class SiteAuditCreateUi(
     val canGoToItems: Boolean get() = draft?.job != null && draft.authorName.isNotBlank()
     val canPreview: Boolean get() = draft?.items.orEmpty().isNotEmpty() && adding == 0
 
-    /** iOS `canSave` of the item editor: a photo, and nothing the rulebook refuses. */
-    val canSaveItem: Boolean get() = item != null && item.photo.isNotEmpty() && itemReady
+    /** The open item has a photo on its way. */
+    val photoComing: Boolean get() = item != null && item.id in photosComing
+
+    /** iOS `canSave` of the item editor: a photo, and nothing the rulebook refuses. A photo on its way is waited for, or the one it replaces would be saved. */
+    val canSaveItem: Boolean get() = item != null && item.photo.isNotEmpty() && itemReady && !photoComing
     val canSubmit: Boolean get() = canPreview && !submitting && problem == null
 }
 
@@ -342,19 +347,27 @@ internal class SiteAuditCreateController(
      * The photo of the item [itemId], which was open when the camera or library was: taken, taken again, or picked. Dropped
      * when that item is no longer the open one, so it never lands on another.
      */
-    fun itemPhoto(source: UploadSource, itemId: String?) {
+    fun itemPhoto(source: UploadSource, itemId: String?) = itemPhoto(itemId) { source }
+
+    /** The same for a photo [pick] still has to copy out of the library (null: it could not, and has said why). */
+    fun itemPhoto(itemId: String?, pick: suspend () -> UploadSource?) {
         _ui.update { if (it.item?.id == itemId) it.copy(photoError = null) else it }
+        if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing + itemId) }
         scope.launch {
-            // After Android closed the app behind the camera, the photo is here before the form is open again.
-            _ui.first { it.draft != null }
-            val photo = keep(source) { photoRefused(itemId, it) } ?: return@launch
-            if (itemId == null || _ui.value.item?.id != itemId) {
-                _ui.value.draft?.let { store.removePhoto(owner, it.id, photo.name) }
-                return@launch
+            try {
+                // After Android closed the app behind the camera, the photo is here before the form is open again.
+                _ui.first { it.draft != null }
+                val photo = pick()?.let { source -> keep(source) { photoRefused(itemId, it) } } ?: return@launch
+                if (itemId == null || _ui.value.item?.id != itemId) {
+                    _ui.value.draft?.let { store.removePhoto(owner, it.id, photo.name) }
+                    return@launch
+                }
+                unsavedPhotos += photo.name
+                _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs), photoError = null) }
+                refresh()
+            } finally {
+                if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing - itemId) }
             }
-            unsavedPhotos += photo.name
-            _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs), photoError = null) }
-            refresh()
         }
     }
 

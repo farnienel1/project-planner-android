@@ -215,6 +215,19 @@ class SiteAuditCreateContentTest {
         assertEquals(listOf("save", "close"), r.asked)
     }
 
+    /** A photo taken again: Save waits for it, and the page says so. */
+    @Test fun saveWaitsWhileTheItemsPhotoIsPrepared() {
+        val r = show(base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "i1.photo"), itemReady = true, photosComing = listOf(item.id)))
+        scroll("siteAuditItem", "siteAuditItem.photoComing")
+        rule.onNodeWithTag("siteAuditItem.photoComing").assertTextEquals("Preparing…")
+        scroll("siteAuditItem", "siteAuditItem.save")
+        rule.onNodeWithTag("siteAuditItem.save").assertIsNotEnabled()
+        rule.runOnIdle { r.ui = r.ui.copy(photosComing = emptyList()) }
+        rule.onNodeWithTag("siteAuditItem.photoComing").assertDoesNotExist()
+        scroll("siteAuditItem", "siteAuditItem.save")
+        rule.onNodeWithTag("siteAuditItem.save").assertIsEnabled()
+    }
+
     @Test fun thePreviewSubmits() {
         val r = show(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item), customTitle = "Plant room")))
         rule.onNodeWithText("Audit preview").assertIsDisplayed()

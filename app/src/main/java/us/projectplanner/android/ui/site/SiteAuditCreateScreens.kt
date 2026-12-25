@@ -353,9 +353,7 @@ fun SiteAuditCreateScreen(
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri ->
         val itemId = photoFor
-        if (uri != null) scope.launch {
-            adopt(uri, { form.photoRefused(itemId) }, { form.photoRefused(itemId, it) })?.let { form.itemPhoto(it, itemId) }
-        }
+        if (uri != null) form.itemPhoto(itemId) { adopt(uri, { form.photoRefused(itemId) }, { form.photoRefused(itemId, it) }) }
     }
     val many = rememberPhonePicker(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS_AT_ONCE)) { uris ->
         form.multiAdd(uris.map { uri -> suspend { adopt(uri, form::addRefused, form::addRefused) } }) { more ->
@@ -784,6 +782,7 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
                 OutlinedButton(onClick = pickers.library, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_library)) }
             }
         }
+        if (ui.photoComing) item { AuditLine(stringResource(R.string.site_audit_preparing), "siteAuditItem.photoComing", PPInk.Ink2) }
         lines(ui)
         item { SectionTitle(stringResource(R.string.site_audit_details)) }
         item {
