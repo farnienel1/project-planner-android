@@ -321,19 +321,19 @@ class TaskEditController(
             else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit
         }
         val broughtBack = before != null
-        val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(retry, broughtBack)
+        val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(broughtBack, retry)
         // Every word the page shows must be in `TASK_COPY.form`: one missing is no answer, never a blank label.
-        if ((FORM_KEYS + if (id == null) NEW_KEYS else EDIT_KEYS).any { it !in copy }) return rulesUnavailable(retry, broughtBack)
-        val people = people(board, draft) ?: return rulesUnavailable(retry, broughtBack)
-        val priorities = engine.taskPriorityFilterChoices() ?: return rulesUnavailable(retry, broughtBack)
-        val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry, broughtBack)
-        val limits = engine.taskFieldLimits() ?: return rulesUnavailable(retry, broughtBack)
-        val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(retry, broughtBack) }
-        val deleteLabel = if (id == null || board.access["canDelete"] != true) null else engine.taskCopyGroup("detail")?.get("delete") ?: return rulesUnavailable(retry, broughtBack)
+        if ((FORM_KEYS + if (id == null) NEW_KEYS else EDIT_KEYS).any { it !in copy }) return rulesUnavailable(broughtBack, retry)
+        val people = people(board, draft) ?: return rulesUnavailable(broughtBack, retry)
+        val priorities = engine.taskPriorityFilterChoices() ?: return rulesUnavailable(broughtBack, retry)
+        val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(broughtBack, retry)
+        val limits = engine.taskFieldLimits() ?: return rulesUnavailable(broughtBack, retry)
+        val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(broughtBack, retry) }
+        val deleteLabel = if (id == null || board.access["canDelete"] != true) null else engine.taskCopyGroup("detail")?.get("delete") ?: return rulesUnavailable(broughtBack, retry)
         // Android closed the app: what this person changed is still judged against the task as the page first opened it.
         val openedTask = before?.form?.task ?: task
-        val ticked = if (id == null) emptySet() else tickedIn(draft.items, draft.ticks ?: openedTask?.let { ticksOf(it) }.orEmpty()) ?: return rulesUnavailable(retry, broughtBack)
-        if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(retry, broughtBack)
+        val ticked = if (id == null) emptySet() else tickedIn(draft.items, draft.ticks ?: openedTask?.let { ticksOf(it) }.orEmpty()) ?: return rulesUnavailable(broughtBack, retry)
+        if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(broughtBack, retry)
         _form.value = TaskFormUi(
             editingId = id,
             draft = draft,
@@ -487,7 +487,7 @@ class TaskEditController(
         val refusal = if (saved) null else {
             // There is no page left to tick a line or try again on: "The task wasn't saved."
             val said = alertFor(result) {}.takeUnless { result is TaskSave.NotReady }
-            ((said as? TaskAlert.Failed)?.message ?: engine.taskCopy("errors", "saveFailed"))?.let { TaskAlert.Failed(it, title) } ?: said ?: TaskAlert.RulesUnavailable {}
+            ((said as? TaskAlert.Failed)?.message ?: engine.taskCopy("errors", "saveFailed"))?.let { TaskAlert.Failed(it, title) } ?: said ?: TaskAlert.RulesUnavailable(retry = {})
         }
         saying.withLock {
             while (_form.value != null || _complete.value != null || _alert.value != null) {
@@ -647,15 +647,15 @@ class TaskEditController(
         scope.launch {
             val retry = { openStep(current, isAssignee, before) }
             val broughtBack = before != null
-            val words = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry, broughtBack)
-            if (COMPLETE_KEYS.any { it !in words }) return@launch rulesUnavailable(retry, broughtBack)
+            val words = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(broughtBack, retry)
+            if (COMPLETE_KEYS.any { it !in words }) return@launch rulesUnavailable(broughtBack, retry)
             // The help under the checklist is New task's own, as on the iPhone.
-            val helper = engine.taskCopyGroup("form")?.get(CHECKLIST_HELPER) ?: return@launch rulesUnavailable(retry, broughtBack)
+            val helper = engine.taskCopyGroup("form")?.get(CHECKLIST_HELPER) ?: return@launch rulesUnavailable(broughtBack, retry)
             val copy = words + (CHECKLIST_HELPER to helper)
-            val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry, broughtBack)
-            val ticked = tickedIn(items, ticks) ?: return@launch rulesUnavailable(retry, broughtBack)
-            val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry, broughtBack)
-            if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(retry, broughtBack)
+            val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(broughtBack, retry)
+            val ticked = tickedIn(items, ticks) ?: return@launch rulesUnavailable(broughtBack, retry)
+            val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(broughtBack, retry)
+            if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(broughtBack, retry)
             _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"], task = task, ticked = ticked)
         }
     }
@@ -843,7 +843,7 @@ class TaskEditController(
         TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> null
     }
 
-    private fun rulesUnavailable(retry: () -> Unit, broughtBack: Boolean = false) {
+    private fun rulesUnavailable(broughtBack: Boolean = false, retry: () -> Unit) {
         _alert.value = TaskAlert.RulesUnavailable(retry, broughtBack)
     }
 
