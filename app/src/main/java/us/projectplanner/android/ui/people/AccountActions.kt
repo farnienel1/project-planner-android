@@ -171,10 +171,13 @@ class AccountActionsController(
     /** As [EditUserController]'s: until the page closes. An email being sent runs in [scope]. */
     sharing: SharingStarted = SharingStarted.Eagerly,
     private val superAdmins: SuperAdminTransferring? = null,
-    /** Whether the page is still open; once it has closed, an invitation or its email that did not go is [late]'s to tell. */
+    /** Whether the page is still open; once it has closed, an invitation or an email that did not go is [late]'s to tell. */
     private val pageOpen: () -> Boolean = { true },
-    /** Whose invitation, why it or its set-up email did not go, and the invitation when only its email did not ([LateInvitations]). */
-    private val late: (person: String, why: String, unsent: UnsentInvite?) -> Unit = { _, _, _ -> },
+    /**
+     * Whose invitation, why it or its set-up email did not go, and the invitation when only its email did not; or whose
+     * password reset email did not go, and why ([LateInvitations]).
+     */
+    private val late: (person: String, why: String, unsent: UnsentInvite?, passwordReset: Boolean) -> Unit = { _, _, _, _ -> },
     /** The open invitation once more (P694); the iPhone writes a new one each time. */
     private val signUp: SignUpEmailResending? = null,
 ) : AccountActions {
@@ -224,20 +227,23 @@ class AccountActionsController(
     private val offlineWords get() = loaded.value?.onlineOnlyMessage ?: words.rules
 
     override fun sendPasswordReset() {
-        val person = loaded.value?.person ?: return
-        val id = person.text("id") ?: return
-        val email = person.text("email")?.trim()?.ifEmpty { null } ?: return
+        val page = loaded.value ?: return
+        val id = page.person.text("id") ?: return
+        val email = page.person.text("email")?.trim()?.ifEmpty { null } ?: return
         if (!ui.value.passwordReset) return
         once {
-            val result = reset(id)
-            Feedback.saved(result == AuthResult.Done)
-            val said = when (result) {
-                AuthResult.Done -> words.resetSent(email)
-                AuthResult.Offline -> offlineWords
-                is AuthResult.Failed -> if (result.unconfirmed) result.message else words.resetNotSent(result.message)
-            }
-            it.copy(note = said, unsent = null)
+            // Once started it finishes, as the iPhone's; the page left meanwhile, a failure is told over the page the person is on.
+            val problem = withContext(NonCancellable) { resetProblem(reset(id)).also { why -> tellIfLeft(page, why, null, passwordReset = true) } }
+            Feedback.saved(problem == null)
+            it.copy(note = problem ?: words.resetSent(email), unsent = null)
         }
+    }
+
+    /** Why the password reset email did not go; null when it did. */
+    private fun resetProblem(result: AuthResult): String? = when (result) {
+        AuthResult.Done -> null
+        AuthResult.Offline -> offlineWords
+        is AuthResult.Failed -> if (result.unconfirmed) result.message else words.resetNotSent(result.message)
     }
 
     override fun resendSignUpEmail() {
@@ -317,8 +323,8 @@ class AccountActionsController(
     }
 
     /** [invite]: the invitation, when it was written and only its set-up email can have failed. */
-    private fun tellIfLeft(page: EditUserState.Ready, problem: String?, invite: UnsentInvite?) {
-        if (problem != null && !(scope.isActive && pageOpen())) late(nameOf(page.person), problem, invite)
+    private fun tellIfLeft(page: EditUserState.Ready, problem: String?, invite: UnsentInvite?, passwordReset: Boolean = false) {
+        if (problem != null && !(scope.isActive && pageOpen())) late(nameOf(page.person), problem, invite, passwordReset)
     }
 
     override fun sendSetupEmailAgain() {

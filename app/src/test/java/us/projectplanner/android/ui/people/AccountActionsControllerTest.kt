@@ -227,7 +227,7 @@ class AccountActionsControllerTest {
             val late = mutableListOf<Triple<String, String, UnsentInvite?>>()
             val c = AccountActionsController(
                 scope, session, Engine(true), MutableStateFlow(ready(passwordSet = false)), Giving(given), { AuthResult.Done }, MutableStateFlow(true), Words,
-                pageOpen = { open }, late = { person, said, invite -> late += Triple(person, said, invite) },
+                pageOpen = { open }, late = { person, said, invite, reset -> assertFalse("no password reset", reset); late += Triple(person, said, invite) },
                 signUp = SignUpEmailResending { _, _, passedOn -> hold.await(); if (case == "asked again") passedOn(); result },
             )
             runCurrent()
@@ -262,6 +262,39 @@ class AccountActionsControllerTest {
         offline.controller.sendPasswordReset()
         runCurrent()
         assertEquals("ONLINE ONLY", offline.ui.note)
+    }
+
+    /** The same for the password reset: told as one, so the alert does not call it an invitation. */
+    @Test
+    fun aPasswordResetThatFailsAfterThePageIsLeftIsToldWithWhoseItWas() = runTest {
+        val refused = AuthResult.Failed("500")
+        for ((case, result, why) in listOf<Triple<String, AuthResult, String?>>(
+            Triple("left", refused, "not sent: 500"),
+            Triple("left", AuthResult.Failed("It may be on its way.", unconfirmed = true), "It may be on its way."),
+            Triple("left", AuthResult.Offline, "ONLINE ONLY"),
+            Triple("session over", refused, "not sent: 500"),
+            Triple("open", refused, null),
+            Triple("left", AuthResult.Done, null),
+        )) {
+            val hold = CompletableDeferred<Unit>()
+            val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+            var open = true
+            val late = mutableListOf<Pair<List<String>, UnsentInvite?>>()
+            val c = AccountActionsController(
+                scope, session, Engine(true), MutableStateFlow(ready()), Giving(given), { hold.await(); result }, MutableStateFlow(true), Words,
+                pageOpen = { open }, late = { person, said, invite, reset -> late += listOf(person, said, "$reset") to invite },
+            )
+            runCurrent()
+            c.sendPasswordReset()
+            runCurrent()
+            if (case != "open") open = false
+            if (case == "session over") scope.cancel()
+            hold.complete(Unit)
+            runCurrent()
+            assertEquals("$case, $result", listOfNotNull(why).map { listOf("Gus Ghost", it, "true") to null }, late)
+            if (case == "open") assertEquals("not sent: 500", c.ui.value.note)
+            scope.cancel()
+        }
     }
 
     private class Spy : FeedbackPlaying {
@@ -375,7 +408,7 @@ class AccountActionsControllerTest {
             val late = mutableListOf<Triple<String, String, UnsentInvite?>>()
             val c = AccountActionsController(
                 scope, session, Engine(true), MutableStateFlow(ready(ghost = true)), giving, { AuthResult.Done }, MutableStateFlow(true), Words,
-                pageOpen = { open }, late = { person, said, invite -> late += Triple(person, said, invite) },
+                pageOpen = { open }, late = { person, said, invite, reset -> assertFalse("no password reset", reset); late += Triple(person, said, invite) },
             )
             runCurrent()
             c.openAppAccess()
@@ -406,7 +439,7 @@ class AccountActionsControllerTest {
             val late = mutableListOf<String>()
             val c = AccountActionsController(
                 backgroundScope, session, Engine(true), MutableStateFlow(ready(ghost = true)), giving, { AuthResult.Done }, MutableStateFlow(true), Words,
-                pageOpen = { false }, late = { _, said, _ -> late += said },
+                pageOpen = { false }, late = { _, said, _, _ -> late += said },
             )
             runCurrent()
             c.openAppAccess()
