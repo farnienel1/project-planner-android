@@ -18,6 +18,7 @@ class AnswersWaitForTheLockTest {
     private val others = setOf(
         "JobTypeAlert", "EntryFormWaiting", "EntryFormGone", "BookingRemovalDialog", "TimesheetRebuildQuestion", "RowResetDialog",
         "ManageUsersDeleteNotice", "UploadResult", "ProgressOverlay", "ToolboxTalkPdfOutcome",
+        "OwnDocumentDialogs", "MissingPhotosQuestion",
     )
 
     /** What holds such a box among other things, and checks the lock for that box alone. */
@@ -34,7 +35,7 @@ class AnswersWaitForTheLockTest {
             box.findAll(source).toList().let { all -> all.zip(all.drop(1).map { it.range.first } + source.length) }
                 .map { (its, next) -> its.groupValues[1] to source.substring(its.range.first, next).substringBefore("\n}\n") }
         }.filter { (name, _) -> byName.matches(name) || name in others || name in holdOne }.toList()
-        assertTrue("${found.size} found", found.size >= 38)
+        assertTrue("${found.size} found", found.size >= 40)
         assertEquals("renamed or gone", emptySet<String>(), others + holdOne - found.map { it.first }.toSet())
         assertEquals(emptyList<String>(), found.filter { (_, body) -> "LocalAppLockCovering.current" !in body }.map { it.first }.sorted())
     }

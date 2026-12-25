@@ -45,9 +45,14 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
@@ -55,12 +60,17 @@ import us.projectplanner.android.data.OwnDocumentOffer
 import us.projectplanner.android.data.OwnDocumentOutcome
 import us.projectplanner.android.data.OwnDocumentRequest
 import us.projectplanner.android.data.OwnTimesheetDocuments
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.startedAgain
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import java.io.File
 import javax.inject.Inject
 
@@ -80,6 +90,15 @@ data class OwnDocumentUi(
 
 /** The button's own words (`TIMESHEET_GENERATE_LABEL`, `TIMESHEET_GENERATED_TITLE`, `TIMESHEET_SHARE_LABEL`). */
 data class OwnDocumentWords(val generate: String, val generated: String, val share: String)
+
+/** Those words, asked for each time the engine is ready, and again on each ask while one had no answer (null). */
+internal fun RulebookEngine.ownDocumentWords(asked: Flow<Unit>): Flow<OwnDocumentWords?> = state.filterIsInstance<EngineState.Ready>().map {
+    OwnDocumentWords(
+        generate = textConstant("TIMESHEET_GENERATE_LABEL") ?: return@map null,
+        generated = textConstant("TIMESHEET_GENERATED_TITLE") ?: return@map null,
+        share = textConstant("TIMESHEET_SHARE_LABEL") ?: return@map null,
+    )
+}.startedAgain(asked) { it == null }
 
 internal data class OwnDocumentActions(
     /** Null while they are read, or without an answer: no button. */
@@ -102,26 +121,19 @@ internal data class OwnDocumentActions(
 @HiltViewModel
 class OwnDocumentViewModel @Inject constructor(
     private val documents: OwnTimesheetDocuments,
-    private val engine: RulebookEngine,
+    engine: RulebookEngine,
+    retries: ReadRetries,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val state = MutableStateFlow(OwnDocumentUi())
     val ui: StateFlow<OwnDocumentUi> = state.asStateFlow()
 
-    private val wordsState = MutableStateFlow<OwnDocumentWords?>(null)
-    val words: StateFlow<OwnDocumentWords?> = wordsState.asStateFlow()
+    val words: StateFlow<OwnDocumentWords?> = engine.ownDocumentWords(retries.asked).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {
         viewModelScope.launch {
             // An earlier PDF holds pay: gone once it is ten minutes old, as when User timesheets opens.
             withContext(Dispatchers.IO) { TimesheetExportFiles.clean(context.cacheDir) }
-        }
-        viewModelScope.launch {
-            wordsState.value = OwnDocumentWords(
-                generate = engine.textConstant("TIMESHEET_GENERATE_LABEL") ?: return@launch,
-                generated = engine.textConstant("TIMESHEET_GENERATED_TITLE") ?: return@launch,
-                share = engine.textConstant("TIMESHEET_SHARE_LABEL") ?: return@launch,
-            )
         }
     }
 
@@ -179,7 +191,9 @@ internal fun LazyListScope.ownDocument(sheet: SheetDetail, actions: OwnDocumentA
     val words = actions.words ?: return
     when (offer) {
         is OwnDocumentOffer.Ready -> item { ReadyDocument(offer, words, actions) }
-        OwnDocumentOffer.RulesUnavailable -> item { DocumentNote(stringResource(R.string.engine_failed), "pay.sheet.document.why", PPInk.RedText) }
+        OwnDocumentOffer.RulesUnavailable -> item {
+            RulesUnavailableRow("pay.sheet.document", color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "pay.sheet.document.why")
+        }
         is OwnDocumentOffer.Checking -> {
             item { GenerateButton(words.generate, enabled = false, busy = false) {} }
             item {
@@ -225,9 +239,10 @@ internal fun StatusGenerateButton(offer: OwnDocumentOffer?, actions: OwnDocument
     GenerateButton(words.generate, enabled = !actions.ui.busy, busy = actions.ui.busy, tag = "pay.sheet.statusCard.generate") { actions.generate(offer) }
 }
 
-/** The blank UTR question and "generated successfully", over the page whichever button was pressed. */
+/** The blank UTR question and "generated successfully", over the page whichever button was pressed: after the unlock, as they open by themselves. */
 @Composable
 internal fun OwnDocumentDialogs(offer: OwnDocumentOffer?, actions: OwnDocumentActions) {
+    if (LocalAppLockCovering.current) return
     val ui = actions.ui
     if (ui.blankUtr && offer is OwnDocumentOffer.Ready) BlankUtrQuestion(onBack = actions.onClose) { actions.generate(offer, acceptBlankUtr = true) }
     val words = actions.words ?: return

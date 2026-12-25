@@ -1,7 +1,6 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -56,11 +55,15 @@ data class OwnDocumentRequest(
 /** Decides [OwnDocumentOffer] for each state of the person's own page. */
 internal class OwnDocumentOffers(private val engine: RulebookEngine, private val session: Session) {
 
-    /** [page] with [SheetDetail.ownDocument], where the person signs here ([SheetDetail.signing]). */
-    fun with(page: Flow<PayLoad<SheetDetail>>): Flow<PayLoad<SheetDetail>> = page.map { load ->
-        val sheet = (load as? PayLoad.Ready)?.value?.takeIf { it.signing != null } ?: return@map load
-        load.copy(value = sheet.copy(ownDocument = offer(sheet) ?: OwnDocumentOffer.RulesUnavailable))
-    }
+    /**
+     * [page] with [SheetDetail.ownDocument], where the person signs here ([SheetDetail.signing]). Only it is asked for again on each
+     * ask while it had no answer, never the sheet.
+     */
+    fun with(page: Flow<PayLoad<SheetDetail>>, asked: Flow<Unit>? = null): Flow<PayLoad<SheetDetail>> =
+        page.mapLatestAgain(asked, { (it as? PayLoad.Ready)?.value?.ownDocument == OwnDocumentOffer.RulesUnavailable }) { load ->
+            val sheet = (load as? PayLoad.Ready)?.value?.takeIf { it.signing != null } ?: return@mapLatestAgain load
+            load.copy(value = sheet.copy(ownDocument = offer(sheet) ?: OwnDocumentOffer.RulesUnavailable))
+        }
 
     /** Null: the engine had no answer. */
     private suspend fun offer(sheet: SheetDetail): OwnDocumentOffer? {

@@ -122,6 +122,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.personalSiteAuditSectionLabel
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GradientIconTile
@@ -754,9 +755,10 @@ internal fun SiteAuditDetailContent(
     report.missingPhotos?.let { MissingPhotosQuestion(it, onShareAnyway, onCancelShare) }
 }
 
-/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPhotosNotLoadedText`. */
+/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPhotosNotLoadedText`. It opens once the PDF is made: after the unlock. */
 @Composable
 internal fun MissingPhotosQuestion(message: String, onShareAnyway: () -> Unit, onCancel: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.site_audit_photos_missing)) },

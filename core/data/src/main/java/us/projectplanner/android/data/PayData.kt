@@ -1574,7 +1574,8 @@ class PayData(
             }
         if (reviewing) ReviewSheetLeaveReads(engine, org.leave, org.readsEveryLeave, zone, bankHolidays, offlineWaitMs, asked).with(page, b.organization, b.operatives)
         else if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs, asked)
-            .with(engine.payRunsAgain(OwnDocumentOffers(engine, session).with(page), b.invoicing, asked), myIds, b.organization, b.users, b.operatives)
+            // The document outside the payment runs: asked for again it keeps their answer, so one tap brings both.
+            .with(OwnDocumentOffers(engine, session).with(engine.payRunsAgain(page, b.invoicing, asked), asked), myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 
     /**
