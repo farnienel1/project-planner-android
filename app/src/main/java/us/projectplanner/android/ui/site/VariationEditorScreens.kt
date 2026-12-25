@@ -54,15 +54,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -92,6 +86,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.dashedEdge
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.materials.OfflineNote
@@ -296,15 +291,6 @@ private fun Modifier.takesFocus(asked: Boolean, onFocused: () -> Unit): Modifier
         }
     }
     return focusRequester(requester)
-}
-
-/** iOS `.strokeBorder(…, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))`. */
-private fun Modifier.dashedEdge(radius: Dp, colour: Color): Modifier = drawBehind {
-    val width = 1.5.dp.toPx()
-    drawRoundRect(
-        colour, topLeft = Offset(width / 2, width / 2), size = Size(size.width - width, size.height - width), cornerRadius = CornerRadius(radius.toPx()),
-        style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
-    )
 }
 
 /** Two fields side by side (iOS), or one under the other when [room], at the phone's text size, is not there for both. */
