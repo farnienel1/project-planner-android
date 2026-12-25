@@ -456,6 +456,27 @@ class VariationEditorControllerTest {
         assertEquals(24.0, c.ui.figures.labourHours!!, 0.0)
     }
 
+    @Test fun aLineRemovedWhileItIsMergedLosesNothingTyped() = test {
+        val c = controller()
+        c.openNew()
+        c.chooseTrade("Electrician")
+        c.commitLabour()
+        c.chooseTrade("Electrician")
+        c.setHours("3")
+        c.commitLabour()
+        val hold = CompletableDeferred<Unit>()
+        rules.hold = hold
+        c.mergeLabour()
+        c.removeLabour("N1")
+        rules.hold = null
+        hold.complete(Unit)
+        assertTrue(c.ui.labour.isEmpty())
+        assertEquals("what was typed stays, to add", LabourComposer(open = true, trade = "Electrician", hours = "3"), c.ui.labourComposer)
+        assertEquals("not said to be merged", VariationToast.Removed("Electrician"), c.ui.toast)
+        c.undo()
+        assertEquals("and Undo still brings the line back as it was", listOf("N1" to 8.0), c.ui.labour.map { it.id to it.number("hours") })
+    }
+
     @Test fun theQuestionGoesWithAnotherTradeOrTheLineItIsAbout() = test {
         val c = controller()
         c.openNew()
@@ -587,6 +608,36 @@ class VariationEditorControllerTest {
         assertEquals("not listed twice", listOf("Glazier", "Electrician", "Plumber", "Roofer"), c.ui.trades)
         assertEquals("nor saved again", listOf("Glazier"), saving.savedNow)
         assertNull(c.ui.error)
+    }
+
+    @Test fun aTypedTradeIsSavedWhenTheFormIsClosedBeforeTheRulesAnswer() = test {
+        val c = controller()
+        c.openNew()
+        val hold = CompletableDeferred<Unit>()
+        rules.hold = hold
+        c.addTrade("Glazier")
+        c.cancel()
+        rules.hold = null
+        c.openNew()
+        assertTrue(saving.savedNow.isEmpty())
+        hold.complete(Unit)
+        assertEquals(listOf("Glazier"), saving.savedNow)
+        assertEquals("not a trade typed on the next form", 0, c.ui.typedTrades)
+        assertEquals(listOf("Electrician", "Plumber", "Roofer"), c.ui.trades)
+        assertNull(c.ui.error)
+    }
+
+    @Test fun aTypedTradeIsSavedWhenThePageIsLeftBeforeTheRulesAnswer() = test {
+        val pageScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = controller(scope = pageScope)
+        c.openNew()
+        val hold = CompletableDeferred<Unit>()
+        rules.hold = hold
+        c.addTrade("Glazier")
+        pageScope.cancel()
+        rules.hold = null
+        hold.complete(Unit)
+        assertEquals(listOf("Glazier"), saving.savedNow)
     }
 
     /** iOS `tradeChips`: the first five of the list, and up to six with a trade typed here. */
