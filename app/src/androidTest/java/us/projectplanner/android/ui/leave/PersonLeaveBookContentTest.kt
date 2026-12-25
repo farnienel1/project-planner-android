@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -98,6 +99,22 @@ class PersonLeaveBookContentTest {
         rule.onNodeWithTag("personLeave.confirm.cancel").performClick()
         rule.onNodeWithTag("personLeave.confirm").assertDoesNotExist()
         assertEquals(emptyList<String>(), booked)
+    }
+
+    /** Turning the phone draws the page anew: the open question stays, and books what it asked about. */
+    @Test fun theConfirmStaysWhenThePhoneIsTurned() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            PersonLeaveContent(page(), onBack = {}, onMonth = {}, onReport = {}, book = PersonLeaveBookActions(onBook = { d, s -> booked += "$d:$s" }, onChange = { _, _ -> }))
+        }
+        tapDay("2026-12-22")
+        scrollTo("personLeave.book")
+        rule.onNodeWithTag("personLeave.book.slot.PM").performClick()
+        rule.onNodeWithTag("personLeave.book.confirm").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("personLeave.confirm.text").assertTextEquals("Book PM annual leave for Ollie Op on 22 Dec 2026?")
+        rule.onNodeWithTag("personLeave.confirm.yes").performClick()
+        assertEquals(listOf("2026-12-22:PM"), booked)
     }
 
     @Test fun someoneTheRulebookDoesNotAllowSeesWhy() {

@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -160,7 +162,8 @@ internal fun DeclineRequestDialog(draft: DeclineDraft, enabled: Boolean, onReaso
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.leave_decline_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // It scrolls when the phone is on its side or the text is large: the reason can always be reached.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(stringResource(R.string.leave_decline_message, draft.name, draft.dates), style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink2)
                 OutlinedTextField(
                     value = draft.reason,

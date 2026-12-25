@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -311,7 +313,7 @@ private fun PhotoSourceDialog(onTakePhoto: (() -> Unit)?, onPhotoLibrary: () -> 
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.profile_photo), modifier = Modifier.testTag("$tag.title")) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 onTakePhoto?.let { take ->
                     TextButton(onClick = take, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag.takePhoto")) {
                         Text(stringResource(R.string.profile_photo_take))

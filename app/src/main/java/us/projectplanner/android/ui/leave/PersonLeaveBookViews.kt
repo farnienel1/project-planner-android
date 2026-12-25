@@ -21,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +59,20 @@ internal data class PersonLeaveBookActions(
 internal sealed interface BookConfirm {
     data class Book(val dayKey: String, val dayText: String, val slot: String) : BookConfirm
     data class Change(val recordId: String, val dayText: String, val slot: String) : BookConfirm
+
+    companion object {
+        /** The question kept while Android draws the page anew (the phone turned). */
+        val Saver = listSaver<BookConfirm?, String>(
+            save = { asked ->
+                when (asked) {
+                    is Book -> listOf("book", asked.dayKey, asked.dayText, asked.slot)
+                    is Change -> listOf("change", asked.recordId, asked.dayText, asked.slot)
+                    null -> emptyList()
+                }
+            },
+            restore = { (kind, id, dayText, slot) -> if (kind == "book") Book(id, dayText, slot) else Change(id, dayText, slot) },
+        )
+    }
 }
 
 /** Why a tapped day cannot be booked (iOS `AnnualLeaveCalendarRules.blockReason`): a bank holiday by name, or a weekend. */
@@ -65,6 +81,12 @@ internal sealed interface PersonDayBlocked {
     data class BankHoliday(val name: String) : PersonDayBlocked
 
     companion object {
+        /** Kept while Android draws the page anew: a bank holiday by its name, a weekend by an empty one. */
+        val Saver: Saver<PersonDayBlocked?, String> = Saver(
+            save = { why -> why?.let { (it as? BankHoliday)?.name.orEmpty() } },
+            restore = { name -> if (name.isEmpty()) Weekend else BankHoliday(name) },
+        )
+
         /** A bank holiday first (so one on a weekend shows its name), then a weekend, as iOS; else null. Display only. */
         fun of(cell: LeaveDayCell): PersonDayBlocked? = when {
             cell.bankHoliday != null -> BankHoliday(cell.bankHoliday)

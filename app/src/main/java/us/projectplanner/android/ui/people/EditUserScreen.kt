@@ -548,7 +548,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
 @Composable
 private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQualifications: () -> Unit) {
     val loaded = ui.loaded
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     Card {
         // The Super Admin needs no line manager and never sets their own (RULEBOOK §8, §16).
         if (!loaded.superAdmin) {
@@ -628,6 +628,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 value = ui.trade.custom,
                 onValueChange = actions::setTradeCustom,
                 enabled = !ui.saving,
+                singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
                 modifier = Modifier.fillMaxWidth().testTag("$tag.tradeCustom"),
@@ -715,7 +716,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.permissionItems(ui: E
 
 @Composable
 private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: EditUserState.Ready, actions: EditUserActions, tag: String) {
-    var lockedMessage by remember { mutableStateOf<String?>(null) }
+    var lockedMessage by rememberSaveable { mutableStateOf<String?>(null) }
     rows.forEachIndexed { index, row ->
         if (index > 0) RowDivider(start = 58.dp)
         val editable = row.editable && loaded.sections.permissions
@@ -946,9 +947,10 @@ internal fun LineManagersSheet(
     onDone: (List<String>, Boolean) -> Unit,
 ) {
     val tag = "lineManagersMultiSelect"
-    var ids by remember { mutableStateOf(selected) }
-    var noManager by remember { mutableStateOf(none) }
-    var alert by remember { mutableStateOf(false) }
+    // What is ticked is kept when the phone is turned (a list of its own: only some kinds of list can be kept).
+    var ids by rememberSaveable { mutableStateOf<List<String>>(ArrayList(selected)) }
+    var noManager by rememberSaveable { mutableStateOf(none) }
+    var alert by rememberSaveable { mutableStateOf(false) }
     val valid = noManager || ids.isNotEmpty() || !options.required
     Dialog(onDismissRequest = { if (valid) onDone(ids, noManager) else alert = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(PPInk.Page)) {

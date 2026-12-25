@@ -524,6 +524,8 @@ fun BookingConfirmationContent(title: String, message: String, onDone: () -> Uni
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
+            // Done is the only way out of this sheet: it can be reached on a phone on its side at the largest text too.
+            .verticalScroll(rememberScrollState())
             .padding(top = 12.dp, bottom = 24.dp)
             .testTag("bookingConfirmation"),
         horizontalAlignment = Alignment.CenterHorizontally,

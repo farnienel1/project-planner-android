@@ -919,7 +919,7 @@ internal fun SheetContent(
     manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(), note: OwnNoteActions = OwnNoteActions(),
 ) {
-    var ask by remember { mutableStateOf<EntryAsk?>(null) }
+    var ask by rememberSaveable(stateSaver = EntryAsk.Saver) { mutableStateOf(null) }
     var viewing by rememberFileViewerRequest()
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value

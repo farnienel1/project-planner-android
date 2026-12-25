@@ -127,7 +127,7 @@ private const val TAG = "addUser"
 @Composable
 internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, onClose: () -> Unit) {
     val ready = (ui as? PageState.Ready)?.value
-    var pickingLineManagers by remember { mutableStateOf(false) }
+    var pickingLineManagers by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) { WizardPage(ui, actions, onClose) { pickingLineManagers = true } }
         if (ready != null && ready.form.created == null) Footer(ready, actions)

@@ -53,7 +53,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -230,7 +229,8 @@ internal fun MyScheduleContent(
     /** The manager view's leave row opens Annual leave (iOS posts `openHoliday`). */
     onOpenLeave: () -> Unit = {},
 ) {
-    var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
+    // The marker's box, kept when the phone is turned.
+    var marker by rememberSaveable(stateSaver = ClashMarkerUi.Saver) { mutableStateOf(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
     var choosingDay by rememberSaveable { mutableStateOf(false) }
     // The row trash deletes at once, as iOS (`MyScheduleView.swift:333–343`, :1926–1931, :1965–1970; owner decision

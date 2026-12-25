@@ -432,10 +432,13 @@ private fun QuestionMessage(text: String) {
 @Composable
 private fun Centered(content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) { content() }
+        // In the middle; it scrolls where the phone is too low for it (on its side, or at the largest text).
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { content() }
+        }
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -423,6 +424,19 @@ class EditUserContentTest {
         rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
         rule.onNodeWithTag("lineManagersMultiSelect.done").performClick()
         assertEquals(listOf(listOf("m2") to false), picked)
+    }
+
+    /** Turning the phone draws the page anew: the ticks stay. */
+    @Test fun theLineManagersTickedStayWhenThePhoneIsTurned() {
+        val picked = mutableListOf<Pair<List<String>, Boolean>>()
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            LineManagersSheet(loaded().candidates, listOf("m1"), none = false, options = loaded().lineManagerOptions, onDone = { ids, none -> picked += ids to none })
+        }
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("lineManagersMultiSelect.done").performClick()
+        assertEquals(listOf(listOf("m1", "m2") to false), picked)
     }
 
     @Test fun changeUserTypeListsTheRulebooksRowsForTheChosenType() {

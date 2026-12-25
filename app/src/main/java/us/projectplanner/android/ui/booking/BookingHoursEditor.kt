@@ -800,7 +800,8 @@ private fun RateSheetHost(sheet: RateSheet, actions: BookingEditorActions) {
 /** "More rates" for one state (iOS `OvertimeRateSheet`). */
 @Composable
 fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // A sheet does not scroll by itself: on a phone on its side its last rates would be out of reach.
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             IconTile(Icons.Rounded.Bolt, PPFamily.Trade, size = 40.dp)
             Spacer(Modifier.width(12.dp))
@@ -930,7 +931,7 @@ fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: Boo
 
 @Composable
 internal fun BreakWarningChoices(warning: BreakWarning, timeline: Timeline?, onKeepBreak: () -> Unit, onPayFullDay: () -> Unit, onGoBack: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // iOS `UnpaidBreakWarningSheet` (BookingHoursEditSheet.swift:2120).
         Box(Modifier.testTag("bookingEditor.breakWarning.icon")) { IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp, lifted = true) }
         Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText, letterSpacing = 1.1.sp)

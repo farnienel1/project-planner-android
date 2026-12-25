@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.pluralStringResource
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import java.util.UUID
@@ -371,7 +373,7 @@ private fun GridChooserSheet(chooser: GridChooserUi, job: String, onPick: (Strin
 /** The chooser for one state (tests). [job] is "C1 One" for the place lines. */
 @Composable
 internal fun GridChooserContent(chooser: GridChooserUi, job: String, onPick: (String) -> Unit, onCancel: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("jobgrid.chooser.cancel")) { Text(stringResource(R.string.jobgrid_chooser_cancel)) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {

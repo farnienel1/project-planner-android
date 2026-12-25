@@ -213,7 +213,7 @@ internal fun OrgSettingsEditContent(
     // iOS closes Currency and Company details once they are saved (`dismiss()`; Company details after 0.6 s of "Saved."),
     // and Warnings when it was opened from the Warnings page ([closesWhenSaved], iOS `onSaved`).
     // Only a Save pressed on this visit closes the page: a note left by an earlier one does not.
-    var closeWhenSaved by remember { mutableStateOf(false) }
+    var closeWhenSaved by rememberSaveable { mutableStateOf(false) }
     val savedNow = edit.saving == null && edit.notes[page] == OrgNote.Saved && !dirty
     LaunchedEffect(closeWhenSaved, savedNow) {
         if (!closeWhenSaved || !savedNow) return@LaunchedEffect
