@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -98,6 +99,8 @@ class QualificationsContentTest {
         val done = mutableListOf<String>()
         rule.setContent { QualificationLibraryContent(ui, "", onBack = {}, onSearch = {}, onChip = {}, keeper, onAdd = { done += "add" }, onEdit = { done += it.key }) }
         rule.onNodeWithTag("qualifications.add").assertTextEquals("Add").performClick()
+        // iOS `chevron.right`: the row opens something, for whoever may change it.
+        rule.onNodeWithTag("qualifications.row.Q1.chevron", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("qualifications.row.Q1").performClick()
         ui = library(rows = emptyList(), total = 0)
         rule.onNodeWithText("Add organisation qualification templates. Staff can then assign them on My Qualifications, with their own expiry dates and certificates.").assertIsDisplayed()
@@ -111,6 +114,7 @@ class QualificationsContentTest {
         rule.setContent { QualificationLibraryContent(ui, "", onBack = {}, onSearch = {}, onChip = {}, who) }
         rule.onNodeWithTag("qualifications.add").assertDoesNotExist()
         rule.onNodeWithTag("qualifications.row.Q1").assertHasNoClickAction()
+        rule.onNodeWithTag("qualifications.row.Q1.chevron", useUnmergedTree = true).assertDoesNotExist()
         who = LibraryKeeperUi(allowed = true, enabled = false, message = "Connect to the internet to change this")
         rule.onNodeWithTag("qualifications.add").assertIsNotEnabled()
         rule.onNodeWithTag("qualifications.row.Q1").assertIsNotEnabled()
@@ -220,8 +224,8 @@ class QualificationsContentTest {
         rule.onNodeWithTag("myQualifications.row.Q2.expiry").assertDoesNotExist()
         rule.onNodeWithTag("myQualifications.row.Q2.expires.no").assertIsSelected()
         rule.onNodeWithTag("myQualifications.row.Q2.certificate").assertTextEquals("Certificate uploaded")
-        // Nothing to save yet: no Save and no Cancel.
-        rule.onNodeWithTag("myQualifications.save").assertDoesNotExist()
+        // Nothing to save yet: Save is there and greyed, as on the iPhone, and there is no Cancel.
+        rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
         rule.onNodeWithTag("myQualifications.cancel").assertDoesNotExist()
         for (tag in listOf("row.Q1.expires.no", "row.Q1.expires.yes", "row.Q1.upload", "row.Q2.expires.yes", "row.Q2.view", "row.Q2.removeCertificate", "row.Q2.remove", "add")) {
             reach("myQualifications", tag).performClick()
@@ -555,6 +559,13 @@ class QualificationsContentTest {
         rule.onNodeWithTag("qualificationEntry.notSaved").assertTextEquals("A qualification with this name already exists.")
         rule.onNodeWithTag("qualificationEntry.notSaved.ok").performClick()
         assertEquals(1, closed)
+    }
+
+    /** iOS `QualificationLibraryBrowser`: the search, the chips, the hint, then the rows. */
+    @Test fun thePickersHintIsUnderTheChips() {
+        rule.setContent { QualificationPickerContent(QualificationPickerUi(library(), emptySet(), ""), {}, {}, {}, {}) }
+        val tops = listOf("search", "chip.Electrical", "hint", "row.Q1").map { rule.onNodeWithTag("qualificationPicker.$it").getUnclippedBoundsInRoot().top }
+        assertEquals("in this order", tops.sorted(), tops)
     }
 
     @Test fun theFilterSheetFitsEveryPhone() = rule.showUnderEachCondition(content = { QualificationsFilterContent("gold", "filter", {}, {}) }) { _ ->
