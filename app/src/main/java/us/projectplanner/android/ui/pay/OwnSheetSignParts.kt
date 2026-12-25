@@ -283,14 +283,15 @@ internal fun SignTimesheetSheet(state: PageState<SheetDetail>, actions: SheetSig
  * iOS `SignTimesheetView`: "You're approving" with the period, the figures and the navy total, the line manager's changes
  * when there are any, the signature, the statement and the confirm button. A drawing belongs to the figures it was made
  * under: given others, the page clears it ([SignTimesheetSheet] keeps the figures it opened with). Under the same ones it stays
- * when the phone turns ([rememberSignaturePad]).
+ * when the phone turns ([rememberSignaturePad]), unless the sheet or a booking changed meanwhile, also under equal totals
+ * ([SignPage.shown]): the page is then made from the new ones, and the save would no longer see that anything moved.
  * [held]: why it cannot be signed just now; the drawing stays and the confirm button waits.
  */
 @Composable
 internal fun SignTimesheetContent(
     page: SignPage, period: String, counterSigned: Boolean, ui: SheetSignUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null,
 ) {
-    val pad = rememberSignaturePad(page.request.documentId, period, page.labour, page.priceWork, page.expenses, page.total, page.changes)
+    val pad = rememberSignaturePad(page.request.documentId, period, page.labour, page.priceWork, page.expenses, page.total, page.changes, page.shown)
     val density = LocalDensity.current.density
     PPPage(title = stringResource(R.string.pay_sign_title), tag = "pay.sign", onBack = onBack, systemBar = true) {
         item {

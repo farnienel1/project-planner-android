@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -86,6 +87,23 @@ class StartupScreensTest {
         rule.onNodeWithTag("opening").assertDoesNotExist()
         ui = SessionUi.Checking
         assertOpening(dark = true)
+    }
+
+    /** The phone turned meanwhile: still pale. Closed by Android and opened again, the app starts on the dark ground, as ever. */
+    @Test fun aTurnedPhoneKeepsTheOpeningPagePaleAndAnAppOpenedAgainStartsDark() {
+        var ui by mutableStateOf<SessionUi>(SessionUi.SignedIn(SignedInUser("u1", email = null, emailVerified = true), SessionGate.RulesUnavailable))
+        var run = "first"
+        val tester = StateRestorationTester(rule)
+        tester.setContent { OpeningAccount(ui, run) }
+        rule.waitForIdle()
+        ui = SessionUi.Checking
+        rule.onNodeWithTag("opening").assertIsDisplayed()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("opening").assertIsDisplayed()
+        rule.onNodeWithTag("signInGround").assertDoesNotExist()
+        run = "second"
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("signInGround").assertIsDisplayed()
     }
 
     @Test fun atTwiceTheFontSizeTheOpeningWordsAreWhole() {

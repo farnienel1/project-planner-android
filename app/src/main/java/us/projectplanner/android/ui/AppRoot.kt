@@ -104,6 +104,7 @@ import us.projectplanner.android.ui.nav.PageRegistry
 import us.projectplanner.android.ui.works.WorksKind
 import us.projectplanner.android.ui.works.WorksListScreen
 import us.projectplanner.android.ui.components.LocalAskAgain
+import java.util.UUID
 
 /**
  * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
@@ -171,21 +172,25 @@ private fun SessionRoot(viewModel: SessionViewModel, lockFor: String?, sync: Off
  * [SessionUi.Checking]: somebody's account is being opened. As the app opens, or after sign-in, on the dark ground of the page
  * before it ([CheckingScreen]). Opened again over a page of somebody signed in (the terms accepted, "Try again"), which is pale,
  * on a pale one ([OpeningScreen]), so nothing flashes dark. Composed whatever [ui] is, to know what was up; it draws only then.
+ * What was up is kept when the phone turns, but not into the next [run]: opened again after Android closed it, the app starts dark.
  */
 @Composable
-internal fun OpeningAccount(ui: SessionUi) {
-    var overSignedIn by remember { mutableStateOf(false) }
+internal fun OpeningAccount(ui: SessionUi, run: String = ThisRun) {
+    var signedInDuring by rememberSaveable { mutableStateOf<String?>(null) }
     SideEffect {
         when (ui) {
-            is SessionUi.SignedIn -> overSignedIn = true
-            SessionUi.SignedOut -> overSignedIn = false
+            is SessionUi.SignedIn -> signedInDuring = run
+            SessionUi.SignedOut -> signedInDuring = null
             SessionUi.Checking, SessionUi.Switching -> Unit
         }
     }
     if (ui == SessionUi.Checking) {
-        if (overSignedIn) OpeningScreen() else CheckingScreen()
+        if (signedInDuring == run) OpeningScreen() else CheckingScreen()
     }
 }
+
+/** This run of the app, for what is kept over a turned phone and not over the app being closed. */
+private val ThisRun = UUID.randomUUID().toString()
 
 @Composable
 private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {

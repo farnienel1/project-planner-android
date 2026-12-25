@@ -62,7 +62,10 @@ class PasswordResetSenderTest {
 
     /** No answer in time, or a broken one: it may have gone, so it is never called unsent, and Firebase sends no second one. */
     @Test fun anEmailTheWebsiteDidNotConfirmIsNotCalledUnsent() = runTest {
-        assertEquals(AuthResult.Failed(PasswordResetSender.UNCONFIRMED, unconfirmed = true), sender(PasswordResetAnswer.Unclear).send("ollie@example.com"))
+        val unconfirmed = AuthResult.Failed(PasswordResetSender.UNCONFIRMED, unconfirmed = true)
+        assertEquals(unconfirmed, sender(PasswordResetAnswer.Unclear).send("ollie@example.com"))
+        // The website's host gave up on the route: no words of the route's own.
+        for (status in listOf(500, 502, 503, 504)) for (page in listOf("", "<html>", """{"errorMessage":"Task timed out"}""")) assertEquals("$status $page", unconfirmed, send(status, page))
         assertTrue(firebase.isEmpty())
     }
 
@@ -82,14 +85,21 @@ class PasswordResetSenderTest {
             AuthResult.Failed("You cannot send a password reset to this person."),
             staffReset(PasswordResetAnswer.Response(403, """{"error":"You cannot send a password reset to this person."}""")),
         )
-        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(502, "<html>")))
+        assertEquals(
+            AuthResult.Failed("Could not send the password reset email. Try again."),
+            staffReset(PasswordResetAnswer.Response(502, """{"error":"Could not send the password reset email. Try again."}""")),
+        )
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(404, "<html>")))
         assertEquals("an answer that does not say it was sent", notSent, staffReset(PasswordResetAnswer.Response(200, "<html>")))
         assertEquals(AuthResult.Offline, staffReset(PasswordResetAnswer.NoConnection))
     }
 
     /** No answer in time, or a broken one: the email may have gone, so it is never called unsent. */
     @Test fun aResetTheWebsiteDidNotConfirmIsNotCalledUnsent() = runTest {
-        assertEquals(AuthResult.Failed(StaffPasswordResetSender.UNCONFIRMED, unconfirmed = true), staffReset(PasswordResetAnswer.Unclear))
+        val unconfirmed = AuthResult.Failed(StaffPasswordResetSender.UNCONFIRMED, unconfirmed = true)
+        assertEquals(unconfirmed, staffReset(PasswordResetAnswer.Unclear))
+        // The website's host gave up on the route: no words of the route's own.
+        for (status in listOf(500, 502, 503, 504)) assertEquals("$status", unconfirmed, staffReset(PasswordResetAnswer.Response(status, "<html>")))
     }
 
     @Test fun withoutASignInNothingIsAsked() = runTest {
