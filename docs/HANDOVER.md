@@ -49,13 +49,16 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 - **Rulebook 1.179.0 (batch 25):** P791 and P154 (A42), P793 (A43), P796 (A55, A56), P781 (A65), P782 (A48) and issue 823. What to pass is in web's
   `docs/ios-handoff/v1.179.0.md`, under the same heading.
 - **Rulebook 1.181.0 is coming** with what the owner answered on 25 Dec (told by the website chat): P778 and P497 (a typed amount), P592 (variation
-  hours), P767 (a new task's maker), P700, P701 and P702 (site audits), P631 and P632 (a deadline's people), P694 (sending an invitation again), P483 (the
-  question before a delete), P671 (the other line managers' notice) and P765 (the grey "Generate Timesheet"). Who builds what:
-  `docs/coordinator/plans-1181/README.md`. P694 is on Android already (1.178.0); nothing else of it is built before it is on web's main. **P670, P498 and
-  P795 are not answered.**
+  hours), P767 (a new task's maker), P700 (the date on a site audit's photo), P631 and P632 (a deadline's people), P483 (the question before a delete), P671
+  (the other line managers' notice) and P765 (the grey "Generate Timesheet"), and with P811 (whose rate Edit user starts from). P694 (sending an
+  invitation again) is on Android already. The number 1.180.0 was skipped. **1.182.0 comes after it** with P701 and P702 (hiding and changing a site
+  audit), a manager's own bookings and deadlines: the owner publishes its Firestore rules first. **1.183.0 then** with P110, P111 (e), P709, P710, P776
+  and P812; P110, P111 (e) and P710 each need an answer of his first. Who builds what: `docs/coordinator/plans-1181/README.md`, and what each screen still needs:
+  `LAST_14.md` beside it. Nothing is built before its version is on web's main. **P670, P498 and P795 are not answered.**
 - **Branch `use-rulebook-1167`**: its "Generate Timesheet" part was built anew on 1.178.0. Never merge that branch.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
-- **After launch, by web's own list:** P709, P710, P111 (e), P530, P110, P780. Screens whose only open part is one of these stay 🟡 until then.
+- **After launch, by web's own list:** P530 and P780. Neither holds a screen back by `LAST_14.md`; the row of A71 still names P530 (the logo's words). P709, P710, P111 (e) and P110
+  were on that list and now come with 1.183.0.
 - **#387** (sign-out clears the phone's saved copy) and the library updates #326 to #328: after launch.
 
 ### What the owner must do
