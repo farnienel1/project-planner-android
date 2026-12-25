@@ -296,7 +296,7 @@ internal fun MyQualificationsContent(
         onBack = if (mine) back else null,
         // The iPhone's Save is in its bar, and the title and the two tabs under it stay as well (QualificationsManagementView.swift:45).
         barStays = true,
-        headerStays = !mine || keepsMoreThanTheBar(),
+        headerStays = if (mine) keepsMoreThanTheBar() else null,
         actions = {
             // iOS `line.3.horizontal.decrease.circle`: "Filter list".
             if (form != null) IconButton(onClick = { filtering = true }, modifier = Modifier.testTag("$tag.filter")) {
@@ -385,6 +385,8 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
         is ActionGate.Disabled -> item { QualificationsNote(gate.message, "$tag.offline") }
         ActionGate.RulesUnavailable -> item { QualificationsReason(stringResource(R.string.engine_failed), "$tag.gate") }
     }
+    // Save waits for a file whose row "Filter list" leaves out: the row's own sign cannot be seen, so it is said here.
+    if (form.preparing.any { id -> form.rows.none { it.id == id } }) item { QualificationsNote(stringResource(R.string.hsu_reading), "$tag.reading") }
     item { GroupTitle(stringResource(if (mine) R.string.my_qualifications_section else R.string.person_qualifications_section)) }
     if (form.rows.isEmpty()) item {
         EmptyCard(
@@ -449,8 +451,9 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
         }
         val preparing = row.id in form.preparing
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { actions.upload(row.id) }, enabled = form.canEdit && !preparing, modifier = Modifier.testTag("$tag.upload")) { Text(stringResource(R.string.qualifications_edit_upload)) }
-            // A large file from a cloud drive takes a while to copy: until it is ready, this says it is coming.
+            TextButton(onClick = { actions.upload(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.upload")) { Text(stringResource(R.string.qualifications_edit_upload)) }
+            // A large file from a cloud drive takes a while to copy: until it is ready, this says it is coming. One that
+            // never comes is let go by picking another, or by "Remove Certificate" below.
             if (preparing) {
                 val words = stringResource(R.string.hsu_reading)
                 CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = words }.testTag("$tag.preparing"), strokeWidth = 2.dp)
@@ -478,7 +481,7 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 FileReportMenu(menu, "$tag.view", actions::report)
             }
         }
-        if (pending != null || row.certificateUrl != null) {
+        if (pending != null || preparing || row.certificateUrl != null) {
             TextButton(onClick = { actions.removeCertificate(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.removeCertificate")) {
                 Text(stringResource(R.string.qualifications_edit_remove_certificate), color = if (form.canEdit) PPInk.RedText else PPInk.Ink2)
             }

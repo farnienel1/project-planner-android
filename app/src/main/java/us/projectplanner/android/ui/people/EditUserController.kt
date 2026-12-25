@@ -107,6 +107,8 @@ data class EditUserDraft(
      * Save copies the row again. Null once a save settles it.
      */
     val rowLeft: String? = null,
+    /** That save turned them on or off: the row is copied again with their status here ([UserEdit.retryActive]). */
+    val rowActive: Boolean = false,
 )
 
 /** What Edit user asks before a pay change is saved (iOS `EditUserDialogModifier`). */
@@ -148,6 +150,8 @@ data class EditPayUi(
     val previousRates: List<PreviousRate>,
     /** A rate is typed and not saved yet: the field keeps it; else it follows the stored one. */
     val rateEdited: Boolean = false,
+    /** Beside the rate, read only: why it can't be changed here ([EditPay.elsewhereMessage]). */
+    val elsewhereMessage: String? = null,
 )
 
 /** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
@@ -528,6 +532,7 @@ class EditUserController(
         rateError = rateError,
         previousRates = pay.previousRates,
         rateEdited = d.rateText != null,
+        elsewhereMessage = pay.elsewhereMessage,
     )
 
     private fun name(loaded: EditUserState.Ready, d: EditUserDraft): NameEdit =
@@ -577,6 +582,7 @@ class EditUserController(
             trade = d.trade?.takeIf { sections.trade && it != TradePick(loaded.tradePreset, loaded.tradeCustom) },
             leave = leaveShown(loaded, d)?.let { d.leave.against(it, mayDate = loaded.viewerIsAdmin) },
             retryRow = d.rowLeft != null,
+            retryActive = d.rowLeft != null && d.rowActive,
             pay = loaded.pay?.takeIf { it.canChange }?.let { pay ->
                 EditPayChange(
                     employmentType = d.employmentType?.takeIf { it != pay.terms.type },
@@ -608,6 +614,7 @@ class EditUserController(
         val trade: String?, val tradeWords: String, val leaveDays: String?, val leaveStart: Int?, val leaveEnd: Int?, val carriesOver: Boolean?,
         val startDayPicked: Boolean, val startDay: String?, val firstName: String?, val surname: String?, val mobile: String?, val rowLeft: String?,
         val vatRemoved: Boolean, val utrRemoved: Boolean, val vat: Boolean, val utr: Boolean, val employmentType: Boolean, val rate: Boolean,
+        val rowActive: Boolean = false,
     )
 
     /** What the page keeps; null while nothing is changed, and while it is being saved or saved. */
@@ -620,6 +627,7 @@ class EditUserController(
                 leave.daysText, leave.startMonth, leave.endMonth, leave.carriesOver, leave.startDay != null, leave.startDay?.value, firstName, surname, mobile, rowLeft,
                 vatRemoved = vat.removed, utrRemoved = utr.removed, vat = vat.typed.isNotBlank() || lost?.vat == true, utr = utr.typed.isNotBlank() || lost?.utr == true,
                 employmentType = employmentType != null || lost?.employmentType == true, rate = rateText != null || lost?.rate == true,
+                rowActive = rowActive,
             ).asFilled()
         }
     }
@@ -633,7 +641,7 @@ class EditUserController(
                 lineManagers = lineManagers?.let { LineManagerPick(it, noLineManager) }, toggles = toggles, annualLeave = annualLeave, active = active,
                 vat = SensitiveDraft(removed = vatRemoved), utr = SensitiveDraft(removed = utrRemoved), trade = trade?.let { TradePick(it, tradeWords) },
                 leave = LeaveEntitlementChange(leaveDays, leaveStart, leaveEnd, carriesOver, if (startDayPicked) Answered(startDay) else null),
-                firstName = firstName, surname = surname, mobile = mobile, rowLeft = rowLeft,
+                firstName = firstName, surname = surname, mobile = mobile, rowLeft = rowLeft, rowActive = rowActive,
             )
         }
         if (before.run { vat || utr || employmentType || rate }) {
@@ -788,7 +796,8 @@ class EditUserController(
         val loaded = latest.value as? EditUserState.Ready ?: return
         // Deactivate / Reactivate only where `editUserAccess` offers it (`sections.activeAction`, P226).
         if (saving.value || !loaded.sections.activeAction || !editing.connection.value) return
-        run(UserEdit(loaded.copy(repairLevel = null), active = active, retryRow = draft.value.rowLeft != null), closeOnSave = true)
+        val left = draft.value
+        run(UserEdit(loaded.copy(repairLevel = null), active = active, retryRow = left.rowLeft != null, retryActive = left.rowLeft != null && left.rowActive), closeOnSave = true)
     }
 
     private fun run(edit: UserEdit, closeOnSave: Boolean) {
@@ -812,7 +821,7 @@ class EditUserController(
             val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
             val wrote = result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated
             draft.update { d ->
-                d.copy(rowLeft = rowLeft, leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave)
+                d.copy(rowLeft = rowLeft, rowActive = rowLeft != null && (d.rowActive || edit.active != null), leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave)
                     // So did the pay, the name and the mobile: a second Save (for the roster row) never asks or writes them again.
                     .let { if (wrote && edit.pay != null) it.copy(employmentType = null, rateText = null) else it }
                     .let { if (wrote && edit.name != null) it.copy(firstName = null, surname = null) else it }

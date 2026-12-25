@@ -580,27 +580,51 @@ class EditUserContentTest {
     }
 
     /**
-     * Known issue #877: somebody at home in another company. What this company keeps for them is there; their pay, VAT and
-     * UTR, photo and Delete user are not, wherever the page is scrolled to.
+     * Known issue #877: somebody at home in another company, rulebook 1.179.0 (P796). What this company keeps for them is
+     * there, and the camera and the mobile as on the iPhone; their pay is read only with whose it is to change; VAT and UTR
+     * and Delete user are not there, wherever the page is scrolled to.
      */
     @Test fun anotherCompanysPersonShowsOnlyWhatThisCompanyKeeps() {
         val own = loaded(canDelete = true).copy(canChangePhoto = true)
+        val payUi = EditPayUi("paye", "", hourly = false, rateText = "180.00", currencySymbol = "£", canChange = false, saveNote = "", rateError = null, previousRates = emptyList())
         var shown by mutableStateOf(own)
-        rule.setContent { EditUserContent(PageState.Ready(ui(shown)), NoEditUserActions, onCancel = {}) }
+        var pay by mutableStateOf(payUi)
+        var mobile by mutableStateOf<String?>(null)
+        rule.setContent { EditUserContent(PageState.Ready(ui(shown).copy(pay = pay, mobile = mobile)), NoEditUserActions, onCancel = {}) }
         fun scrollTo(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
-        val theirs = listOf("editUser.camera", "editUser.detail.employment", "editUser.dayRate", "sensitiveField.editUser.utrNumber.input", "editUser.delete")
-        theirs.forEach(::scrollTo)
+        val theirs = listOf("sensitiveField.editUser.utrNumber.input", "editUser.delete")
+        val both = listOf("editUser.camera", "editUser.mobile", "editUser.dayRate")
+        (theirs + both - "editUser.mobile").forEach(::scrollTo)
+        rule.onNodeWithTag("editUser.payElsewhere").assertDoesNotExist()
 
         shown = own.copy(
-            summary = own.summary.copy(pay = ProfilePay.Hidden, paySource = null), sensitive = SensitiveFields.OtherCompanys,
-            canChangePhoto = false, canDelete = false, active = false,
+            sensitive = SensitiveFields.OtherCompanys, canChangeMobile = true, canDelete = false, active = false,
         )
+        mobile = "07700 900100"
+        pay = payUi.copy(canChange = false, elsewhereMessage = "Change this in Olly's own company.")
         rule.waitForIdle()
+        both.forEach(::scrollTo)
+        scrollTo("editUser.payElsewhere")
+        rule.onNodeWithTag("editUser.payElsewhere").assertTextEquals("Change this in Olly's own company.")
+        rule.onNodeWithTag("editUser.dayRate.field").assertDoesNotExist()
         listOf("editUser.lineManagers", "editUser.changeUserType", "editUser.activeAction").forEach(::scrollTo)
         rule.onNodeWithText("Reactivate user").assertIsDisplayed()
         for (tag in theirs) assertThrows(tag, AssertionError::class.java) { scrollTo(tag) }
         scrollTo("editUser.chips")
         rule.onNodeWithText("Inactive").assertIsDisplayed()
+    }
+
+    /** The sentence beside a rate that is another company's to change: whole on a small phone with the largest text, and readable in the dark. */
+    @Test fun whosePayItIsToChangeIsSaidWhole() {
+        val pay = EditPayUi(
+            "paye", "", hourly = false, rateText = "180.00", currencySymbol = "£", canChange = false, saveNote = "", rateError = null, previousRates = emptyList(),
+            elsewhereMessage = "Change this in Olly's own company.",
+        )
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui().copy(pay = pay)), NoEditUserActions, onCancel = {}) }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.payElsewhere"))
+            rule.onNodeWithTag("editUser.payElsewhere").assertTextNotCut()
+            if (condition.dark) rule.textOf("editUser.payElsewhere").assertStandsOutInDark()
+        }
     }
 
     /** A viewer who may not read whether the person is active here is not told either way. */

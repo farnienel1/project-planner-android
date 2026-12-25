@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -363,14 +364,15 @@ fun PPPage(
     leading: (@Composable RowScope.() -> Unit)? = null,
     /**
      * The bar (with the [header], if any) stays at the top while the page scrolls, as every iPhone bar does: for a form or a
-     * list to pick from whose only Save is in it. Navy bar only (not [systemBar]).
+     * list to pick from whose only Save is in it. Navy bar only (not [systemBar]). It has 6 under it, not 20: on a small
+     * phone on its side, with the keyboard open, little is left for the page.
      */
     barStays: Boolean = false,
     /**
-     * With [barStays]: false lets what stands under the bar (the large title, the [header]) scroll with the page, the bar alone
-     * stays. For a tall header, where [keepsMoreThanTheBar] says there is no room for it.
+     * With [barStays], on a page with a [header] under the bar: true keeps it in sight too, with its 20 under it; false lets it
+     * scroll with the page and the bar alone stays, where [keepsMoreThanTheBar] says there is no room for both. Null: no header.
      */
-    headerStays: Boolean = true,
+    headerStays: Boolean? = null,
     /** Where the page is scrolled to, for a page that moves itself (the site map, to the card just opened). */
     listState: LazyListState = rememberLazyListState(),
     body: LazyListScope.() -> Unit,
@@ -392,7 +394,7 @@ fun PPPage(
         LazyColumn(Modifier.fillMaxSize().background(page).clearOfTheSides().testTag("$tag.page"), state = listState) {
             item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
             body()
-            item { Spacer(Modifier.height(32.dp)) }
+            item { PageFoot() }
         }
         return
     }
@@ -402,9 +404,10 @@ fun PPPage(
         // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners
         // (flat navy where the iOS twin has only the navy bar).
         val overhang = if (contentSheet && under) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
+        val below = if (!barStays || (headerStays != null && under)) 20.dp else 6.dp
         // In two parts the navy is flat: the grid would start anew at the second.
         Column(Modifier.fillMaxWidth().then(if (plainBar || !bar || !under) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
-            Column(Modifier.fillMaxWidth().then(if (bar) Modifier.statusBarsPadding().padding(top = 6.dp) else Modifier).padding(horizontal = 16.dp).padding(bottom = if (under) 20.dp else 6.dp)) {
+            Column(Modifier.fillMaxWidth().then(if (bar) Modifier.statusBarsPadding().padding(top = 6.dp) else Modifier).padding(horizontal = 16.dp).padding(bottom = below)) {
                 val start: @Composable RowScope.() -> Unit = {
                     if (onBack != null && glassBack) {
                         OnNavyCircleButton(36.dp, "$tag.back", onBack)
@@ -434,13 +437,13 @@ fun PPPage(
     }
     val rows: LazyListScope.() -> Unit = {
         body()
-        item { Spacer(Modifier.height(32.dp)) }
+        item { PageFoot() }
     }
     if (barStays) {
         Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
-            top(true, headerStays)
+            top(true, headerStays != false)
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("$tag.page"), state = listState) {
-                if (!headerStays) item { top(false, true) }
+                if (headerStays == false) item { top(false, true) }
                 rows()
             }
         }
@@ -465,6 +468,14 @@ private const val ROOMY_PHONE_MAX_SCALE = 1.3f
 @Composable
 internal fun keepsMoreThanTheBar(): Boolean =
     LocalDensity.current.fontScale <= ROOMY_PHONE_MAX_SCALE && LocalConfiguration.current.screenHeightDp >= ROOMY_PHONE_HEIGHT
+
+/**
+ * The space under a page's last row: [atLeast], or what Android's own buttons take where that is more (three buttons: 48),
+ * so the page can be scrolled until the row stands clear of them. Never the two added up, and nothing for room already made
+ * (the tab bar's, the keyboard's).
+ */
+@Composable
+internal fun PageFoot(atLeast: Dp = 32.dp) = Spacer(Modifier.heightIn(min = atLeast).navigationBarsPadding())
 
 /**
  * True while drawing on the navy header (the default), false under [PPSystemBar], where iOS has no navy: the header

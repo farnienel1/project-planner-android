@@ -132,7 +132,8 @@ class QualificationsEditorViewModel @Inject constructor(
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
         val keeper: LibraryKeeperUi = LibraryKeeperUi(),
-        val preparing: Set<String> = emptySet(),
+        /** The certificates still being made ready, by qualification: the number of the file picked last for each. */
+        val preparing: Map<String, Int> = emptyMap(),
     )
 
     private val working = MutableStateFlow(Working())
@@ -164,7 +165,7 @@ class QualificationsEditorViewModel @Inject constructor(
                             now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = !filling && libraryEmpty(templates),
                             keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
-                            certificatePeople = certificatePeople, preparing = now.preparing,
+                            certificatePeople = certificatePeople, preparing = now.preparing.keys,
                         ),
                     )
                 },
@@ -240,7 +241,13 @@ class QualificationsEditorViewModel @Inject constructor(
 
     private fun storedRow(id: String) = ((stored.value as? ReadState.Ready)?.value as? MyQualifications.Listed)?.items?.firstOrNull { it.row.text("id") == id }
 
-    fun remove(id: String) = change { it.remove(id) }
+    fun remove(id: String) {
+        letGo(id)
+        change { it.remove(id) }
+    }
+
+    /** A file still being made ready for [id] is wanted no longer: Save stops waiting for it, and it is dropped when it comes. */
+    private fun letGo(id: String) = working.update { it.copy(preparing = it.preparing - id) }
 
     /** Expiry date "Yes": today on the organisation's calendar (`dayKeyInOrganizationZone`), as iOS. */
     fun setExpires(id: String, on: Boolean) {
@@ -254,12 +261,14 @@ class QualificationsEditorViewModel @Inject constructor(
 
     fun setExpiryDay(id: String, day: String?) = change { it.setExpiry(id, day, storedRow(id)?.expiryDayKey) }
 
-    fun removeCertificate(id: String) = change { it.removeCertificate(id, stored = !storedRow(id)?.row?.text("certificateUrl").isNullOrBlank()) }
+    fun removeCertificate(id: String) {
+        letGo(id)
+        change { it.removeCertificate(id, stored = !storedRow(id)?.row?.text("certificateUrl").isNullOrBlank()) }
+    }
 
     /** The form as saved again; a file still being made ready is dropped with the rest. */
     fun cancel() {
-        visit++
-        working.update { it.copy(preparing = emptySet()) }
+        working.update { it.copy(preparing = emptyMap()) }
         change { QualificationsDraft() }
     }
 
@@ -292,23 +301,30 @@ class QualificationsEditorViewModel @Inject constructor(
         starter.closed()
     }
 
-    /** Counts the times the page was opened anew or put back as saved: a file still being made ready for the last one is not this one's. */
-    private var visit = 0
+    /** The number of the file picked last. */
+    private var picks = 0
 
-    /** A file picked for [id]: copied, a photo redrawn, checked with `uploadAllowed`, then offered with Save. */
+    /**
+     * A file picked for [id]: copied, a photo redrawn, checked with `uploadAllowed`, then offered with Save. It takes the
+     * place of one still being copied for [id], which may never come (a cloud drive that stops answering).
+     */
     fun attach(id: String, uri: Uri) {
-        val pickedOn = visit
-        working.update { it.copy(preparing = it.preparing + id) }
+        val pick = ++picks
+        working.update { it.copy(preparing = it.preparing + (id to pick)) }
         viewModelScope.launch {
-            makeReady(id, uri, pickedOn)
-            if (visit == pickedOn) working.update { it.copy(preparing = it.preparing - id) }
+            val wanted = { working.value.preparing[id] == pick }
+            makeReady(id, uri, wanted)
+            if (wanted()) letGo(id)
         }
     }
 
-    private suspend fun makeReady(id: String, uri: Uri, pickedOn: Int) {
+    /** [wanted]: whether the form still waits for this file; if not it is dropped, and nothing is said of it. */
+    private suspend fun makeReady(id: String, uri: Uri, wanted: () -> Boolean) {
         val facts = pickedFacts(context, uri)
         val name = facts?.name.orEmpty()
-        when (val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }) {
+        val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }
+        if (!wanted()) return
+        when (early) {
             is UploadCheckResult.Refused -> return refuse(early.message)
             UploadCheckResult.RulesUnavailable -> return refuse(context.getString(R.string.engine_failed))
             null, is UploadCheckResult.Allowed -> Unit
@@ -317,7 +333,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
         val picked = UploadSource(copy, name, facts?.type, photo = false)
         val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
-        if (visit != pickedOn) {
+        if (!wanted()) {
             if (prepared is CertificatePick.Ready) prepared.source.file.delete()
             return
         }
@@ -410,6 +426,7 @@ class QualificationsEditorViewModel @Inject constructor(
 
     fun toggle(id: String) {
         val record = (everything.value as? ReadState.Ready)?.value?.rows?.firstOrNull { it.id == id } ?: return
+        letGo(id)
         change { it.toggle(record) }
     }
 

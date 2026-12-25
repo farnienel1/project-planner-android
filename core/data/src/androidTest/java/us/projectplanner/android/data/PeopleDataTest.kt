@@ -167,9 +167,11 @@ class PeopleDataTest {
         )
     }
 
-    private suspend fun visitorsPage(viewer: String, membership: StoredDocument? = null, creator: String? = null): EditUserState.Ready =
-        pages(viewer, withVisitor(membership, creator), config = JsonObject(emptyMap())).second.state("vi")
-            .first { it is EditUserState.Ready && it.linkedRow != null && it.selectedLineManagerIds == listOf("mia") } as EditUserState.Ready
+    private suspend fun visitorsPage(
+        viewer: String, membership: StoredDocument? = null, creator: String? = null, config: JsonObject = JsonObject(emptyMap()), docs: Map<String, List<StoredDocument>> = emptyMap(),
+    ): EditUserState.Ready =
+        pages(viewer, withVisitor(membership, creator) + docs, config = config).second.state("vi")
+            .first { it is EditUserState.Ready && it.linkedRow != null && it.selectedLineManagerIds == listOf("mia") && it.summary.pay !is ProfilePay.Loading } as EditUserState.Ready
 
     /**
      * Known issues #594 and #734: a member whose users document names another company is on Manage Users at their level
@@ -188,44 +190,57 @@ class PeopleDataTest {
         assertEquals("no membership of its own: active here, off in her own company", true to true, vi.active to vi.activeKnown)
         val off = visitorsPage("ada", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to true, off.active to off.activeKnown)
-        assertEquals("a save copies this company's status onto their row here", JsonPrimitive(false), off.linkedRow!!.profile["isActive"])
 
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
         assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
     }
 
-    /** Known issue #877: what is on a visitor's one account and has no rule for another company has nothing to press here. */
+    /**
+     * Known issue #877 with rulebook 1.179.0 (P796): Vi's pay is on her account while private pay is off here, so it is read
+     * only, with whose it is to change; Delete is not there; her mobile and photo are refused in the same sentence when they
+     * are sent ([UserEditor], [ProfilePhotoSaver]). VAT and UTR are not shown (with the owner).
+     */
     @Test fun aVisitorsPayTaxNumbersPhotoMobileAndAccountStayWithTheirOwnCompany() = runTest(timeout = 120.seconds) {
         val vi = visitorsPage("ada")
-        assertEquals(null to ProfilePay.Hidden, vi.pay to vi.summary.pay)
+        assertTrue("${vi.summary.pay}", vi.summary.pay is ProfilePay.Shown)
+        assertEquals(false to "Change this in Vi's own company.", vi.pay!!.let { it.canChange to it.elsewhereMessage })
         assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
-        assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
-        assertEquals("their pay is not copied onto their row here", true, vi.linkedRow!!.privatePay)
+        assertEquals(listOf(true, true, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
+        assertEquals("the row's rule is told what is so", false to JsonPrimitive(false), vi.linkedRow!!.let { it.privatePay to it.profile["isActive"] })
         // The same company's own operative has every one of them, with the same switches.
         val ollie = pages("ada", withVisitor(), config = JsonObject(emptyMap())).second.state("ollie")
             .first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertTrue(ollie.sensitive is SensitiveFields.Shown)
         assertEquals(listOf(true, true, true, true), listOf(ollie.canChangePhoto, ollie.canChangeMobile, ollie.canDelete, ollie.deleteAllowed))
         assertEquals(false, ollie.linkedRow!!.privatePay)
+        assertEquals(true to null, ollie.pay!!.let { it.canChange to it.elsewhereMessage })
+    }
+
+    /** While private pay is on here, what this company pays Vi is its own record: hers to change here. */
+    @Test fun withPrivatePayAVisitorsPayIsThisCompanysToChange() = runTest(timeout = 120.seconds) {
+        val theirs = "organizations/orgA/payProfiles/vi" to listOf(doc("vi", "userId" to "vi", "payBasis" to "hourly", "hourlyRate" to 25))
+        val vi = visitorsPage("ada", config = privatePay, docs = mapOf(theirs))
+        assertEquals(ProfilePay.Shown("self_employed", "hourly", "£25.00"), vi.summary.pay)
+        assertEquals(true to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
+        assertEquals(true, vi.linkedRow!!.privatePay)
     }
 
     /**
      * Mia made this company, so `editUserAccess` lets her edit Vi though her own user type is manager: the page reads the
-     * membership for her as for an admin, and a save never puts Vi's status in her own company on her row here.
+     * membership for her as for an admin.
      */
     @Test fun theCompanysCreatorIsToldWhetherAVisitorIsActiveHere() = runTest(timeout = 120.seconds) {
         for (on in listOf(true, false)) {
             val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to on), creator = "mia")
             assertEquals(false to true, vi.viewerIsAdmin to vi.canEdit)
             assertEquals(on to true, vi.active to vi.activeKnown)
-            assertEquals(JsonPrimitive(on), vi.linkedRow!!.profile["isActive"])
         }
     }
 
     /**
      * Known issue #877: "Change Super Admin" on one's own page. Ada is offered it in her own company, which she made. Cat made
-     * this one too, but her own is another: it can't be passed on from there, and neither her pay nor Delete is there.
+     * this one too, but her own is another: it can't be passed on from there, her pay is not changed there and Delete is not there.
      */
     @Test fun inASecondCompanyItsCreatorIsNotOfferedChangeSuperAdmin() = runTest(timeout = 120.seconds) {
         val members = mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "cat" to "admin")
@@ -241,7 +256,7 @@ class PeopleDataTest {
             .second.state("cat").first { it is EditUserState.Ready && it.linkedRow != null } as EditUserState.Ready
         assertEquals(listOf(true, true, true), listOf(own.isSelf, own.superAdmin, own.canEdit))
         assertNull(own.superAdminChange)
-        assertEquals(null to ProfilePay.Hidden, own.pay to own.summary.pay)
+        assertTrue("${own.pay}", own.pay?.canChange != true)
         assertEquals(false to false, own.canDelete to own.deleteAllowed)
     }
 
@@ -250,7 +265,7 @@ class PeopleDataTest {
         val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to false, vi.canEdit to vi.activeKnown)
         assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
-        assertEquals(null, vi.pay)
+        assertTrue("${vi.pay}", vi.pay?.canChange != true)
     }
 
     /** Whether they are active here could not be read: the page guesses nothing. */

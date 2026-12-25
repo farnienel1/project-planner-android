@@ -3,9 +3,11 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -101,10 +103,12 @@ class OrganizationVisitorsTest {
 
     private fun TestScope.seen(engine: CannedEngine = CannedEngine(answers)): List<Any?> = seen(organization(engine).users)
 
+    /** Each list of people, once: [Live.Rows.moreToCome] is asked on its own below. */
     private fun TestScope.seen(roster: Flow<Live>): List<Any?> {
         val out = mutableListOf<Any?>()
         backgroundScope.launch {
-            roster.collect { live -> out += (live as? Live.Rows)?.items?.map { "${it.text("id")} ${it.text("role")} ${it.text("lineManager")}" } ?: live }
+            roster.map { live -> (live as? Live.Rows)?.items?.map { "${it.text("id")} ${it.text("role")} ${it.text("lineManager")}" } ?: live }
+                .distinctUntilChanged().collect { out += it }
         }
         return out
     }
@@ -149,6 +153,37 @@ class OrganizationVisitorsTest {
         assertEquals(listOf<Any?>(listOf("ann admin null")), seen)
         assertEquals(emptySet<String>(), listener.people.keys.toSet())
         assertFalse("withOrganizationLineManager" in engine.calls)
+    }
+
+    /**
+     * The pages have the list at once, and it says that somebody may still come until each visiting member has been asked for:
+     * a remembered Tasks filter by one of them is not dropped before that (RULEBOOK §34, P154).
+     */
+    @Test fun theListSaysWhileSomebodyVisitingIsStillToBeRead() = runTest {
+        val seen = mutableListOf<Pair<Int, Boolean>>()
+        val org = organization()
+        backgroundScope.launch { org.users.collect { live -> (live as Live.Rows).let { seen += it.items.size to it.moreToCome } } }
+        listener.users.value = rows(ann)
+        listener.lineManagers.value = rows()
+        runCurrent()
+        assertEquals("nobody knows yet whether there is anybody", listOf(1 to true), seen)
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "refused" to "operative")
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        assertEquals("one of the two has said nothing", listOf(1 to true), seen)
+        listener.person("refused").value = rows(failed = 1)
+        runCurrent()
+        assertEquals("one refused is asked for no more", listOf(1 to true, 2 to false), seen)
+    }
+
+    @Test fun withNobodyVisitingNobodyIsStillToCome() = runTest {
+        val seen = mutableListOf<Boolean>()
+        val org = organization()
+        backgroundScope.launch { org.users.collect { seen += (it as Live.Rows).moreToCome } }
+        listener.users.value = rows(ann)
+        listener.organization.value = company("ann" to "admin")
+        runCurrent()
+        assertFalse(seen.last())
     }
 
     /** Who is on the roster is not known: never a list that may lack somebody, with nothing said. */

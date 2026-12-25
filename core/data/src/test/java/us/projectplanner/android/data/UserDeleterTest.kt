@@ -89,7 +89,12 @@ class UserDeleterTest {
         val engine = CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
             "staffAccountRoleOf" to { args -> if (args[0].jsonObject["id"]?.jsonPrimitive?.content == "a1") c["staffAccountRoleAdmin"]!! else c["staffAccountRoleOperative"]!! },
             "userDeleteRefusal" to { _ -> refusal },
-            "USER_DELETE_REFUSAL_MESSAGES" to { _ -> c["USER_DELETE_REFUSAL_MESSAGES"]!! },
+            // 1.179.0: the sentence of the code, with the name in the one that has it.
+            "userDeleteRefusalText" to { args ->
+                val (code, name) = args.map { it.jsonPrimitive.content }
+                if (code == "other_company") JsonPrimitive("$name's account belongs to another company, so it can only be deleted there.")
+                else c["USER_DELETE_REFUSAL_MESSAGES"]!!.jsonObject.getValue(code)
+            },
             "lineManagerChangeBlock" to { _ ->
                 if (blocked) json("""{"blocked":true,"reports":[{"name":"Olly Operative"}],"message":"This person is a line manager."}""") else c["lineManagerChangeBlock"]!!
             },
@@ -475,6 +480,29 @@ class UserDeleterTest {
         assertEquals(1, s.sink.batches.size)
         assertTrue(s.sink.committed.isEmpty())
         assertTrue(s.jobs.isEmpty())
+    }
+
+    /** 1.179.0 (P796): the rule is told the open company and the one their account names, and its sentence is said. */
+    @Test
+    fun somebodyOfAnotherCompanyIsNotDeletedHere() = runTest {
+        val asked = mutableListOf<JsonArray>()
+        val s = setup()
+        val engine = CannedEngine(s.engine.answers + ("userDeleteRefusal" to { args: JsonArray ->
+            asked.add(args)
+            if (args[1].jsonObject["homeOrganizationId"] == args[2].jsonObject["organizationId"]) JsonNull else JsonPrimitive("other_company")
+        }))
+        val deleter = UserDeleter(engine, FirestoreWriter(engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), MutableStateFlow(true))
+        val visitor = JsonObject(operative + ("organizationId" to JsonPrimitive("org2")))
+        // The reader's person is this company's (`personHere`): the company is the stored account's.
+        val refused = deleter.delete(session, loaded().copy(stored = visitor, canDelete = true))
+        assertEquals(UserDeleteResult.Refused("Olly's account belongs to another company, so it can only be deleted there."), refused)
+        assertEquals(listOf(JsonPrimitive("org2"), JsonPrimitive("org1")), listOf(asked.single()[1].jsonObject["homeOrganizationId"], asked.single()[2].jsonObject["organizationId"]))
+        assertTrue(s.sink.batches.isEmpty() && s.sink.committed.isEmpty() && s.jobs.isEmpty() && s.reads.asked.isEmpty())
+        // The words have no answer: nothing is made up, and nothing is written.
+        val wordless = CannedEngine(engine.answers - "userDeleteRefusalText")
+        val silent = UserDeleter(wordless, FirestoreWriter(wordless, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), MutableStateFlow(true))
+        assertEquals(UserDeleteResult.RulesUnavailable, silent.delete(session, loaded().copy(stored = visitor)))
+        assertTrue(s.sink.batches.isEmpty())
     }
 
     @Test

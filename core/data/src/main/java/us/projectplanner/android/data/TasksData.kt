@@ -195,8 +195,9 @@ sealed interface TaskBoardState {
         /** [Live.Rows.moreToCome] of the jobs: one that is not loaded may still be on its way. */
         val moreJobsToCome: Boolean = false,
         /**
-         * The server answered for the tasks, the jobs, the users, the Operatives and the Managers rows, and every job is here:
-         * only then may a remembered filter be dropped (`pruneTaskFilters`' `loaded`).
+         * The server answered for the tasks, the jobs, the users, the Operatives and the Managers rows, and no job and nobody
+         * visiting is still to come ([Live.Rows.moreToCome]): only then may a remembered filter be dropped (`pruneTaskFilters`'
+         * `loaded`).
          */
         val listsLoaded: Boolean = false,
     ) : TaskBoardState {
@@ -366,7 +367,7 @@ class TasksData(
             jobs = jobs.items.associateBy { it.text("id").orEmpty() },
             everyJob = jobs.everyJob,
             moreJobsToCome = jobs.moreToCome,
-            listsLoaded = rows.all { it.serverAnswered && it.failedSources == 0 } && !jobs.moreToCome,
+            listsLoaded = rows.all { it.serverAnswered && it.failedSources == 0 } && rows.none { it.moreToCome },
             nowMs = now,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },

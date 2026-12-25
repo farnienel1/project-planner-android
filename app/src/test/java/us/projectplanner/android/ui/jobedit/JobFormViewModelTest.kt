@@ -1,10 +1,8 @@
 package us.projectplanner.android.ui.jobedit
 
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +44,7 @@ import us.projectplanner.android.rulebook.JobManagerCandidate
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.endAll
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.nav.SessionModels
 
@@ -223,7 +222,7 @@ class JobFormViewModelTest {
             states.value = JobFormState.Loading
             assertEquals(shown, model.ui.value)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }
@@ -247,7 +246,7 @@ class JobFormViewModelTest {
             runCurrent()
             assertFalse("${model.ui.value}", model.ui.value == JobFormUi.RulesUnavailable)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }
@@ -279,7 +278,7 @@ class JobFormViewModelTest {
             assertEquals("Please assign at least one manager", shown.requiredMessage)
             assertEquals("High Street", shown.input.siteName)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }

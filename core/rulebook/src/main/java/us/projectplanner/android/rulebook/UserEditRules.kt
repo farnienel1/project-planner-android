@@ -182,11 +182,13 @@ suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonO
         ?.takeUnless { it.isString }?.booleanOrNull
 
 /**
- * `superAdminSuccessors(roster, currentUserId)` (1.170.0, P695): who may take over, in the order shown. [roster] is the
- * folded roster (`rosterPeople`), as `parseUserDocument` reads it. iOS: `EditUserView.superAdminTransferCandidates` in Swift.
+ * `superAdminSuccessors(roster, currentUserId, { organizationId })` (1.170.0, P695): who may take over, in the order shown.
+ * [roster] is the folded roster (`rosterPeople`), as `parseUserDocument` reads it; [organizationId] the open company, so that
+ * nobody whose own company is another one is among them (1.179.0, P796). iOS: `EditUserView.superAdminTransferCandidates`
+ * in Swift.
  */
-suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String): List<JsonObject>? =
-    answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId)).asObjects()
+suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String, organizationId: String): List<JsonObject>? =
+    answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId), JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId)))).asObjects()
 
 /** `SUPER_ADMIN_SUCCESSOR_EMPTY`: what the list says when nobody may take over. */
 suspend fun RulebookEngine.superAdminSuccessorEmptyMessage(): String? = textConstant("SUPER_ADMIN_SUCCESSOR_EMPTY")
@@ -300,24 +302,39 @@ suspend fun RulebookEngine.orgLineManagerEditTarget(organizationId: String, home
     }
 
 /**
- * `homeCompanyEditRefusal({ organizationId, homeOrganizationId, changedFields, firstName })` (1.174.0, RULEBOOK §11
- * "Settings that belong to the person's own company"): the sentence that refuses a save of [changedFields], the
- * `users/{uid}` fields it would write, because one of them (a toggle, the trade, Timesheets on or off, an annual leave
- * setting) belongs to the person's own company and another is open: "Change this in Sam's own company."; `Answered(null)`
- * when the save may go on. Null: no answer, and nothing is written. iOS: a wrapper of the same name beside
- * `orgLineManagerEditTarget` (web's note `docs/ios-handoff/notes/v1.174.0.md`, 4a).
+ * `ownCompanyIsAnother({ organizationId, homeOrganizationId })` (1.179.0, P796): whether a person's own company, the one their
+ * account names ([homeOrganizationId], as stored), is another one than [organizationId], the open one. False while the
+ * account names none. Null: no answer. iOS: none yet (web's note `docs/ios-handoff/v1.179.0.md`, 13).
+ */
+suspend fun RulebookEngine.ownCompanyIsAnother(organizationId: String, homeOrganizationId: JsonElement?): Boolean? =
+    (answer("ownCompanyIsAnother", JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId), "homeOrganizationId" to (homeOrganizationId ?: JsonNull)))) as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.booleanOrNull
+
+/**
+ * `homeCompanyEditRefusal({ organizationId, homeOrganizationId, changedFields, firstName, privatePay, isSelf })` (1.174.0,
+ * 1.179.0; RULEBOOK §11 "Settings that belong to the person's own company"): the sentence that refuses a save of
+ * [changedFields], the `users/{uid}` fields it would write, because one of them belongs to the person's own company and
+ * another is open: "Change this in Sam's own company."; `Answered(null)` when the save may go on. A toggle, the trade,
+ * Timesheets on or off and an annual leave setting always do; the pay does unless [privatePay] is on for the open company
+ * (null: not known, taken as off); the mobile number and the photo do unless [isSelf], the signed-in person changing their
+ * own. Null: no answer, and nothing is written. iOS: `CanonicalBusinessEngine.homeCompanyEditRefusal`
+ * (`Rulebook+OrgLineManagers.swift`).
  */
 suspend fun RulebookEngine.homeCompanyEditRefusal(
     organizationId: String,
     homeOrganizationId: JsonElement?,
     changedFields: Collection<String>,
     firstName: String?,
+    privatePay: Boolean?,
+    isSelf: Boolean,
 ): Answered<String>? {
     val input = JsonObject(mapOf(
         "organizationId" to JsonPrimitive(organizationId),
         "homeOrganizationId" to (homeOrganizationId ?: JsonNull),
         "changedFields" to JsonArray(changedFields.map(::JsonPrimitive)),
         "firstName" to JsonPrimitive(firstName),
+        "privatePay" to JsonPrimitive(privatePay),
+        "isSelf" to JsonPrimitive(isSelf),
     ))
     return when (val v = answer("homeCompanyEditRefusal", input)) {
         null -> null

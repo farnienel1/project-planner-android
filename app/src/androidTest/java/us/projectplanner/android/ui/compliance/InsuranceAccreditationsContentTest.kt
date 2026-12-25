@@ -289,7 +289,7 @@ class InsuranceAccreditationsContentTest {
         assertEquals(1, closed)
         rule.onNodeWithTag("orgCompliance.form.back").assertExists()
         // A picked file still being copied: said beside "Choose a file", and Save waits for it.
-        form = form.copy(reading = 1)
+        form = form.copy(reading = true)
         rule.waitForIdle()
         rule.onNodeWithTag("orgCompliance.form.save").assertIsNotEnabled()
         rule.onNodeWithTag("orgCompliance.form.page").performScrollToNode(hasTestTag("orgCompliance.form.fileCard"))

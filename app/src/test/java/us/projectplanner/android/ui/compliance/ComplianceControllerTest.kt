@@ -316,7 +316,7 @@ class ComplianceControllerTest {
         val first = pick("first.pdf")
         r.controller.pick(first, r.controller.pickStarted()!!)
         advanceUntilIdle()
-        assertEquals(0, r.controller.ui.value.form!!.reading)
+        assertFalse(r.controller.ui.value.form!!.reading)
         val form = r.controller.pickStarted()!!
         assertFalse(r.controller.ui.value.form!!.mayPressSave)
         r.controller.save()
@@ -329,6 +329,30 @@ class ComplianceControllerTest {
         assertTrue(r.controller.ui.value.form!!.mayPressSave)
         r.controller.pickFailed(ComplianceProblem.ChooseFile, r.controller.pickStarted()!!)
         assertTrue("a refused one is waited for no longer", r.controller.ui.value.form!!.mayPressSave)
+    }
+
+    /** A file that never comes held Save until Cancel, and all that was typed went with it: "Change file" takes its place. */
+    @Test
+    fun anotherFileTakesThePlaceOfOneThatNeverComes() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        r.controller.edit { it.copy(issuer = "Aviva") }
+        val stuck = r.controller.pickStarted()!!
+        val second = pick("second.pdf")
+        r.controller.pick(second, r.controller.pickStarted()!!)
+        advanceUntilIdle()
+        val form = r.controller.ui.value.form!!
+        assertTrue("Save waits for the second alone", form.mayPressSave)
+        assertEquals("Aviva", form.issuer)
+
+        // The first does come after all: the one picked last stays.
+        val late = pick("late.pdf")
+        r.controller.pick(late, stuck)
+        r.controller.pickFailed(ComplianceProblem.ChooseFile, stuck)
+        advanceUntilIdle()
+        assertEquals(second, r.controller.ui.value.form!!.file)
+        assertNull(r.controller.ui.value.form!!.problem)
+        assertFalse("and its copy is gone", late.source.file.exists())
     }
 
     /** Cancelled while its file was still being copied, then another document's form: the file is not that one's. */

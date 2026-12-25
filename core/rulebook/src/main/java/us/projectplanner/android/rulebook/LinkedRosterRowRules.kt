@@ -69,9 +69,14 @@ suspend fun RulebookEngine.linkedRosterRowFor(
 }
 
 /**
- * `linkedRosterRowProfileFields({ user, row, actor, privatePay, kind })` → `{ set, remove }` for the stored [row]
- * (RULEBOOK §1 partial writes): names, phone and trade; staff also email, active flag and pay (none of the pay keys
- * while [privatePay] is on); a self save only `LINKED_ROW_SELF_FIELDS`. [user] is the profile's data (not `{ id, data }`).
+ * `linkedRosterRowProfileFields({ user, row, actor, privatePay, kind, organizationId, homeOrganizationId, activeHere })` →
+ * `{ set, remove }` for the stored [row] (RULEBOOK §1 partial writes): names, phone and trade; staff also email, active
+ * flag and pay (none of the pay keys while [privatePay] is on); a self save only `LINKED_ROW_SELF_FIELDS`. [user] is the
+ * profile's data (not `{ id, data }`).
+ *
+ * 1.179.0 (P796): when [homeOrganizationId], the company the person's account names as it is stored, is another one than
+ * [organizationId], the open one, neither the status nor the pay of their account is copied: only [activeHere], the status
+ * this save gave them in the open company (null: it did not change it).
  *
  * iOS: `CanonicalBusinessEngine.linkedRosterRowProfileFields(user:row:actor:privatePay:kind:)` (`UserStore.linkedRowCopy`).
  * Null: no answer, so nothing is written.
@@ -81,6 +86,9 @@ suspend fun RulebookEngine.linkedRosterRowProfileFields(
     row: JsonObject,
     actor: LinkedRowActor,
     privatePay: Boolean,
+    organizationId: String,
+    homeOrganizationId: JsonElement?,
+    activeHere: Boolean? = null,
     kind: String = "operatives",
 ): JsonObject? =
     call(
@@ -91,6 +99,9 @@ suspend fun RulebookEngine.linkedRosterRowProfileFields(
             "actor" to JsonPrimitive(actor.token),
             "privatePay" to JsonPrimitive(privatePay),
             "kind" to JsonPrimitive(kind),
+            "organizationId" to JsonPrimitive(organizationId),
+            "homeOrganizationId" to (homeOrganizationId ?: JsonNull),
+            "activeHere" to JsonPrimitive(activeHere),
         ))),
     ).valueOrNull() as? JsonObject
 

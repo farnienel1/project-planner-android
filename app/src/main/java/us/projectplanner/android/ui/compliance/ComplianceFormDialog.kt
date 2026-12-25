@@ -79,7 +79,7 @@ internal fun ComplianceFormDialog(
                             TextButton(onClick = onChooseFile, modifier = Modifier.padding(horizontal = 6.dp).testTag("orgCompliance.form.chooseFile")) {
                                 Text(stringResource(if (form.file == null) R.string.compliance_choose_file else R.string.compliance_change_file), fontWeight = FontWeight.SemiBold)
                             }
-                            if (form.reading > 0) {
+                            if (form.reading) {
                                 val reading = stringResource(R.string.hsu_reading)
                                 CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = reading }.testTag("orgCompliance.form.reading"), strokeWidth = 2.dp)
                             }
