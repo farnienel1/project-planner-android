@@ -335,6 +335,90 @@ class OperativeJobReadsTest {
         assertEquals("one spinner, before the first list", 1, shown.count { it == WorksListState.Loading })
     }
 
+    /** What the Projects list of [rig]'s person shows, in order. */
+    private fun TestScope.projectsList(rig: Rig): List<WorksListState> {
+        val shown = mutableListOf<WorksListState>()
+        val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
+        backgroundScope.launch { works.list.collect { shown += it } }
+        runCurrent()
+        return shown
+    }
+
+    private fun WorksListState.jobIds() = (this as WorksListState.Ready).visible.map { it.text("id") }.toSet()
+
+    /** A list kept while one more job is read is never one made for other ids than the person has now. */
+    @Test fun aKeptListIsNotShownToAViewerWhoHasChanged() = runTest {
+        var people = sam
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules + ("personIdSet" to { _: JsonArray -> people }))
+        val shown = projectsList(rig)
+        val two = setOf<String?>("job-booked", "job-task")
+        assertEquals(two, shown.last().jobIds())
+        rig.listener.unread.value = setOf("job-dated")
+        rig.listener.deadlines.value = dated
+        runCurrent()
+        assertTrue("one more is on its way", rig.last().moreToCome)
+        assertEquals("the list stays", two, shown.last().jobIds())
+
+        people = ids("sam", "sam-before")
+        rig.listener.operatives.value = server(StoredDocument("sam-before", json("{}")))
+        runCurrent()
+        assertTrue("still on its way", rig.last().moreToCome)
+        assertEquals("not for the ids they have now", WorksListState.Loading, shown.last())
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals(two + "job-dated", shown.last().jobIds())
+    }
+
+    /** Taken off a job: it goes at once, or, with another job still to be read, together with that one's arrival. */
+    @Test fun aJobTheyWereTakenOffLeavesTheList() = runTest {
+        val off = server(task("t2", "job-other", person = "kim"))
+        val alone = Rig(this, bookings = booked, tasks = tasked, rules = pageRules)
+        val shownAlone = projectsList(alone)
+        assertEquals(setOf<String?>("job-booked", "job-task"), shownAlone.last().jobIds())
+        alone.listener.tasks.value = off
+        runCurrent()
+        assertEquals("nothing else to read", setOf<String?>("job-booked"), shownAlone.last().jobIds())
+
+        val another = Rig(this, bookings = booked, tasks = tasked, rules = pageRules)
+        val shown = projectsList(another)
+        another.listener.unread.value = setOf("job-dated")
+        another.listener.deadlines.value = dated
+        runCurrent()
+        another.listener.tasks.value = off
+        runCurrent()
+        assertTrue("the other is on its way", another.last().moreToCome)
+        another.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals(setOf<String?>("job-booked", "job-dated"), shown.last().jobIds())
+    }
+
+    /** Site audits' own list of jobs neither shrinks nor grows back while the jobs are read again for one more. */
+    @Test fun theSiteAuditJobsStayWhileOneMoreIsRead() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "siteAuditAuthoredJobIds" to { JsonArray(emptyList()) },
+            "normalizeDocumentId" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.lowercase()) },
+        ))
+        val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
+        val audits = SiteAuditJobsData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, works.list, nowMs = { now })
+        val shown = mutableListOf<SiteState<SiteAuditBrowse>>()
+        backgroundScope.launch { audits.browse.collect { shown += it } }
+        runCurrent()
+        fun lists() = shown.filterIsInstance<SiteState.Ready<SiteAuditBrowse>>().map { ready -> ready.value.jobs.map { it.id }.toSet() }.distinct()
+        val two = setOf("job-booked", "job-task")
+        assertEquals(listOf(two), lists())
+
+        // The new read gives one job first, as Firestore does.
+        rig.listener.unread.value = setOf("job-task", "job-dated")
+        rig.listener.deadlines.value = dated
+        runCurrent()
+        assertEquals("half read", setOf("job-booked"), jobs(rig.last()))
+        assertEquals("the two stay", listOf(two), lists())
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals(listOf(two, two + "job-dated"), lists())
+        assertTrue("never a spinner in between", shown.dropWhile { it !is SiteState.Ready<*> }.all { it is SiteState.Ready<*> })
+    }
+
     /** A job's Deadlines page: "not found" only once every job named has been read. */
     @Test fun aJobsDeadlinesWaitForEveryJobToBeRead() = runTest {
         val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules, unread = setOf("job-task"))
