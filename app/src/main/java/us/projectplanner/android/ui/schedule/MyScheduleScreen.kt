@@ -687,7 +687,9 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
             }
         }
         if (!day.hasBookings && day.leaveSlot == null) {
-            item(key = "none-${day.dayKey}") { EmptyCard(stringResource(R.string.schedule_no_bookings), "schedule.none.${day.dayKey}", radius = 20.dp) }
+            item(key = "none-${day.dayKey}") {
+                if (ui.noBookings != null) EmptyCard(ui.noBookings, "schedule.none.${day.dayKey}", radius = 20.dp) else RulesUnavailableRow("schedule.none.${day.dayKey}")
+            }
         }
         // iOS shows the hours only on a day with bookings (:3189).
         if (day.hasBookings) day.hours?.let { hours -> item(key = "hours-${day.dayKey}") { ScheduleHoursCard(day, hours) } }
@@ -739,10 +741,10 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 if (b.pendingSync && pendingLabel != null) PendingSyncMark(pendingLabel, b.pendingChange, tag = "schedule.booking.${b.id}.pendingSync")
             }
             b.marker?.let { m ->
-                val label = stringResource(R.string.schedule_clash_marker)
+                // TalkBack reads the marker's own title, "Booking clash" or "Clash approved" (iOS `.accessibilityLabel(marker.title)`).
                 Box(
                     Modifier.size(MarkerSide).clip(CircleShape).clickable(role = Role.Button) { onMarker(m) }
-                        .semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.marker"),
+                        .semantics { contentDescription = m.title }.testTag("schedule.booking.${b.id}.marker"),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) }
             }

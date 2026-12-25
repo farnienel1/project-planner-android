@@ -56,7 +56,7 @@ class DayPickersContentTest {
 
     private fun schedule(operative: Boolean = false) = MyScheduleUi.Ready(
         operative, "2026-12-08", "2026-12-08", "2026-12-07", "2026-12-13",
-        week.map { ScheduleDayUi(it, it == "2026-12-08", null, false, emptyList(), emptyList()) }, offline = false,
+        week.map { ScheduleDayUi(it, it == "2026-12-08", null, false, emptyList(), emptyList()) }, offline = false, noBookings = "No bookings".takeIf { operative },
     )
 
     @Test fun theCaptionOpensChooseADayAndAPickClosesIt() {

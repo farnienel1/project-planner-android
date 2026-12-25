@@ -67,6 +67,9 @@ class MyScheduleCalendarWiringTest {
         val names = mutableListOf<JsonElement>()
         /** False: no answer for the words on "Add this week to Calendar". */
         var calendarWords = true
+
+        /** False: no answer for what an empty day says. */
+        var emptyDayWords = true
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
@@ -87,6 +90,7 @@ class MyScheduleCalendarWiringTest {
                 "scheduleCalendarIcs" -> JsonPrimitive("BEGIN:VCALENDAR")
                 "scheduleCalendarFileName" -> JsonPrimitive("week-${(args[0] as JsonPrimitive).content}.ics")
                 "SCHEDULE_CALENDAR_COPY" -> if (!calendarWords) JsonNull else JsonObject(mapOf("button" to JsonPrimitive("Add this week to Calendar"), "noBookings" to JsonPrimitive("No bookings this week to add.")))
+                "JOB_SCHEDULE_NO_BOOKINGS_TEXT" -> if (emptyDayWords) JsonPrimitive("No bookings") else JsonNull
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             }
             return RuleAnswer.Value(value)
@@ -187,6 +191,21 @@ class MyScheduleCalendarWiringTest {
         runCurrent()
         assertEquals("Add this week to Calendar", rig.page.calendarButton)
         assertEquals("2026-12-21", rig.page.weekStartKey)
+    }
+
+    /** The same for what an empty day of the operative week says. */
+    @Test fun tryAgainAsksForAnEmptyDaysWordsAgain() = runTest {
+        val rig = Rig(this)
+        val retries = ReadRetries()
+        rig.engine.emptyDayWords = false
+        rig.weeks.of("2026-12-21").value = week("2026-12-21")
+        rig.open(retries.asked)
+        assertNull(rig.page.noBookings)
+        assertEquals("the rest of the page stands", "Add this week to Calendar", rig.page.calendarButton)
+        rig.engine.emptyDayWords = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals("No bookings", rig.page.noBookings)
     }
 
     @Test fun aPressFromTheLastWeeksPageNeverSharesTheNextWeek() = runTest {
