@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.personAccessChange
 import us.projectplanner.android.rulebook.personRosterRowBelongs
 import us.projectplanner.android.rulebook.personRosterRowLink
 import us.projectplanner.android.rulebook.personRosterRowsReadPlan
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.staffAccountRoleOf
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -47,9 +48,10 @@ import java.time.Instant
 sealed interface UserDeleteResult {
     /**
      * The account step and every later step the server accepted are done. [notice] is
-     * `FORMER_PERSON_RECORD_SKIPPED_MESSAGE` when a former-person record was due but could not be kept.
+     * `FORMER_PERSON_RECORD_SKIPPED_MESSAGE` when a former-person record was due but could not be kept. When a later step
+     * was refused ([complete] false) it says first what was not removed, in iOS `PersonDeleteStopped`'s words.
      */
-    data class Deleted(val notice: String? = null) : UserDeleteResult
+    data class Deleted(val notice: String? = null, val complete: Boolean = true) : UserDeleteResult
 
     /** Offline: a delete is online only, as iOS (its Delete is disabled offline). Nothing was written. */
     data object Offline : UserDeleteResult
@@ -89,12 +91,12 @@ interface ManagedJobsRemoval {
  *    delete before anything is written.
  * 3. `formerPersonRecordFields` for the person and each row when a record is needed, then `userDeleteWrites`: one batch
  *    per step, in order (bookings with their tombstones in one transaction each). The account step first, so a refusal
- *    there changes nothing; a later refused step stops the steps after it. A write the plan marks `optional` (the
- *    former-person record, the `memberNames` and `memberLineManagers` entries) never stops the delete: when the security
+ *    there changes nothing; a later refused step stops the steps after it, and what they held is told. A write the plan
+ *    marks `optional` (the former-person record, the `memberNames` and `memberLineManagers` entries) never stops the delete: when the security
  *    rules refuse its batch, the batch runs again without it and a dropped record is told
  *    (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). The plan's writes carry no write metadata on web or iOS (deletes, the
  *    `members.{uid}` field delete, tombstones and records with their own server times), so none is added here.
- * 4. The jobs the person managed lose them (`changeRemovesJobManager`, `jobManagerRemovalWrites`), best effort, as iOS,
+ * 4. The jobs the person managed lose them (`changeRemovesJobManager`, `jobManagerRemovalWrites`), told when it fails, as iOS,
  *    and the admins are told of it ([ManagerRemovedNotices]) and of a deleted operative ([OperativeDeletedNotices]).
  *
  * Runs in [NonCancellable]: leaving the page mid-delete never stops it between steps.
@@ -251,19 +253,32 @@ class UserDeleter(
         ))
         val steps = engine.userDeleteWrites(input)?.takeIf { it.isNotEmpty() } ?: return UserDeleteResult.RulesUnavailable
 
+        var stopped: String? = null
         for ((index, step) in steps.withIndex()) {
             when (val sent = sendStep(session, step)) {
                 StepOutcome.Done -> Unit
                 StepOutcome.DoneWithoutRecord -> recordSkipped = true
-                StepOutcome.RulesUnavailable -> if (index == 0 || step.step == ACCOUNT) return UserDeleteResult.RulesUnavailable else break
+                StepOutcome.RulesUnavailable -> {
+                    if (index == 0 || step.step == ACCOUNT) return UserDeleteResult.RulesUnavailable
+                    stopped = stoppedWords(shownName(loaded, email), steps.drop(index), UserEditor.RULES_UNAVAILABLE)
+                    break
+                }
                 // Any refused `account` step stops the delete (an Operatives manager's account step is several single
                 // writes, RULEBOOK 1.31.0); a later step stops the steps after it, the person is deleted.
-                is StepOutcome.Failed -> if (index == 0 || step.step == ACCOUNT) return UserDeleteResult.Failed(sent.message) else break
+                is StepOutcome.Failed -> {
+                    if (index == 0 || step.step == ACCOUNT) return UserDeleteResult.Failed(sent.message)
+                    stopped = stoppedWords(shownName(loaded, email), steps.drop(index), sent.message)
+                    break
+                }
             }
         }
 
-        // 4. Off their jobs, and the admins are told, of the person as they were (best effort: the delete is done).
-        jobs.remove(session, loaded, personAccessChange(DELETE))
+        // 4. Off their jobs, and the admins are told, of the person as they were (the delete is done; a refusal here is said).
+        val jobsLeft = when (val removed = jobs.remove(session, loaded, personAccessChange(DELETE))) {
+            is UserEditSave.Failed -> jobsStoppedWords(shownName(loaded, email), if (removed.message == UserEditor.JOBS_UNREAD) JOBS_NOT_READ else removed.message)
+            UserEditSave.RulesUnavailable -> jobsStoppedWords(shownName(loaded, email), UserEditor.RULES_UNAVAILABLE)
+            else -> null
+        }
         deletedNotices.deleted(session, JsonObject(mapOf(
             "id" to JsonPrimitive(userId),
             "firstName" to (loaded.person["firstName"] ?: JsonNull),
@@ -272,8 +287,14 @@ class UserDeleter(
             "role" to targetRole,
         )))
         val notice = if (recordSkipped) engine.textConstant(FORMER_PERSON_RECORD_SKIPPED_MESSAGE) else null
-        return UserDeleteResult.Deleted(notice)
+        // One message, as iOS.
+        val told = listOfNotNull(stopped, jobsLeft, notice).joinToString(" ").ifEmpty { null }
+        return UserDeleteResult.Deleted(told, complete = stopped == null && jobsLeft == null)
     }
+
+    /** iOS `shownName`: the person's name, else their email. */
+    private suspend fun shownName(loaded: EditUserState.Ready, email: String): String =
+        engine.personSignatureName(loaded.person)?.ifBlank { null } ?: email
 
     private sealed interface StepOutcome {
         data object Done : StepOutcome
@@ -412,6 +433,35 @@ class UserDeleter(
         private const val PERMISSION_DENIED = "permission-denied"
         private const val FORMER_PERSON_RECORD_SKIPPED_MESSAGE = "FORMER_PERSON_RECORD_SKIPPED_MESSAGE"
         private const val NOT_ALLOWED = "This change can't be saved."
+        private const val JOBS_NOT_READ = "the jobs could not be read."
+
+        private const val FUTURE_BOOKINGS = "their future bookings"
+
+        /** iOS `PersonDeleteStopped.leftWords`: what each step of `userDeleteWrites` after the account step removes. */
+        private val LEFT_WORDS = mapOf(
+            "bookings" to FUTURE_BOOKINGS,
+            "rosterRows" to "their row in the Operatives and Managers lists",
+            "invitations" to "their invitation",
+        )
+
+        /** iOS `PersonDeleteStopped.after`: [steps] (the refused one and those after it) were not sent. Null when they held nothing. */
+        private fun stoppedWords(name: String, steps: List<UserDeleteStep>, reason: String): String? {
+            val left = steps.filter { it.writes.isNotEmpty() }.mapNotNull { LEFT_WORDS[it.step] }.distinct()
+            if (left.isEmpty()) return null
+            val what = if (left.size == 1) left.single() else left.dropLast(1).joinToString(", ") + " and " + left.last()
+            val check = if (FUTURE_BOOKINGS in left) " Check the schedule." else ""
+            return "$name was deleted, but removing $what failed: ${sentence(reason)}$check"
+        }
+
+        /** iOS `PersonDeleteStopped.jobsLeft`, the website's own sentence. */
+        private fun jobsStoppedWords(name: String, reason: String): String =
+            "$name was deleted, but removing them from their jobs failed: ${sentence(reason)} Check their jobs' managers."
+
+        private fun sentence(reason: String): String {
+            val words = reason.trim()
+            return if (words.isEmpty()) "the server refused it." else if (words.last() in ".!?") words else "$words."
+        }
+
         /** Firestore's `in` limit (30 values). Not a business rule. */
         private const val IN_LIMIT = 30
 

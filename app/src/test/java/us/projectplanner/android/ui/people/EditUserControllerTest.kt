@@ -128,6 +128,9 @@ class EditUserControllerTest {
         override suspend fun tradeLabel(preset: String, custom: String): String =
             if (preset == "Other") custom.trim().ifEmpty { "Other" } else preset.ifEmpty { "—" }
         override suspend fun tradeNeedsWords(preset: String): Boolean = preset == "Other"
+        /** `canSelfBookAnnualLeave` before and after the save; null: no answer. */
+        var selfBookStops: Boolean? = false
+        override suspend fun stopsSelfBooking(before: JsonObject, after: JsonObject, roster: List<JsonObject>): Boolean? = selfBookStops
         var rowWords = true
         /** As `profileSaveStepFailedText` answers for "operativesRecord" (the contract's cases). */
         override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? =
@@ -165,6 +168,36 @@ class EditUserControllerTest {
         assertTrue(again.ui.hasChanges)
         pages.nav.back()
         assertFalse(pages.open(Routes.EDIT_USER, "id" to "o1").ui.hasChanges)
+    }
+
+    /** iOS "Turn off Annual Leave Management?" (`willDisableAnnualLeaveSelfBookOnSave`): asked before the save, which waits for Continue. */
+    @Test
+    fun turningOffTheirOwnLeaveIsAskedBeforeItIsSaved() = runTest {
+        val run = start(rules = FakeRules().apply { selfBookStops = true })
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals(PayQuestion.SelfBookOff, run.ui.question)
+        run.controller.closeQuestion()
+        run.controller.confirmSelfBookOff()
+        runCurrent()
+        assertTrue("Cancel saves nothing", run.editing.saves.isEmpty())
+        assertTrue("and what was changed is kept", run.ui.canSave)
+        run.controller.save()
+        runCurrent()
+        run.controller.confirmSelfBookOff()
+        runCurrent()
+        assertEquals(1, run.editing.saves.size)
+        assertTrue(run.controller.closed.value)
+        // No answer is never taken for a no.
+        val silent = start(rules = FakeRules().apply { selfBookStops = null })
+        silent.controller.setToggle("siteAudit", true)
+        runCurrent()
+        silent.controller.save()
+        runCurrent()
+        assertTrue(silent.editing.saves.isEmpty())
+        assertEquals(EditUserController.RULES_UNAVAILABLE, silent.ui.blockingMessage)
     }
 
     @Test

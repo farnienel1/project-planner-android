@@ -367,6 +367,9 @@ class AddUserController(
             canProceed || f.step == AddUserForm.STEPS -> null
             lineManagerMessage != null -> lineManagerMessage
             ghostMode && f.step == 2 && ghostError != null -> ghostError
+            // Everything is filled in and something in it is not right (a misspelled email, no trade): the rulebook's own
+            // sentence, as on the web. The iPhone says "Fill in the required fields" here too.
+            detailsError != null && listOf(f.firstName, f.surname, f.email).none { it.isBlank() } -> detailsError
             else -> FILL_IN
         }
         return AddUserUi(

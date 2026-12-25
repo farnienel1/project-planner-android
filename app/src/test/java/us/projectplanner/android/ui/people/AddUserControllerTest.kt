@@ -188,6 +188,8 @@ class AddUserControllerTest {
         s.controller.selectLevel("operative")
         runCurrent()
         s.controller.next()
+        runCurrent()
+        assertEquals("fields are still blank", AddUserController.FILL_IN, s.ui().disabledTitle)
         s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test") }
         runCurrent()
         // `inviteDetailsError`: an operative needs a trade; its message is not the line manager's.
@@ -196,7 +198,7 @@ class AddUserControllerTest {
         assertEquals(25, noTrade.tradeTypes.size)
         assertFalse(noTrade.canProceed)
         assertNull(noTrade.lineManagerMessage)
-        assertEquals(AddUserController.FILL_IN, noTrade.disabledTitle)
+        assertEquals("Trade is required.", noTrade.disabledTitle)
         s.controller.update { it.copy(tradePreset = "Electrician") }
         runCurrent()
         val blocked = s.ui()
@@ -222,7 +224,8 @@ class AddUserControllerTest {
         s.controller.update { it.copy(email = "not an email") }
         runCurrent()
         assertFalse(s.ui().canProceed)
-        assertEquals(AddUserController.FILL_IN, s.ui().disabledTitle)
+        // Nothing is left to fill in: the button says what is wrong.
+        assertEquals("Enter a valid email address.", s.ui().disabledTitle)
     }
 
     @Test

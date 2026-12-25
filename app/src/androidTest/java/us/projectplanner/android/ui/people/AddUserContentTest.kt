@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,12 +13,15 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,6 +47,7 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.pressBack
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -130,6 +135,50 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.accountType.manager").performClick()
         rule.onNodeWithTag("addUser.next").performClick()
         assertEquals(listOf("ghost true", "level manager", "next"), actions.calls)
+    }
+
+    /** The phone's Back closed the whole page from any step, with everything typed; it is the wizard's own Back, as on Book labour. */
+    @Test fun thePhonesBackGoesBackAStep() {
+        val actions = Recorder()
+        var left = 0
+        var form by mutableStateOf(filled.copy(step = 3))
+        rule.setContent {
+            // Where the app's own Back stands (`PageHost`).
+            BackHandler { left++ }
+            AddUserContent(PageState.Ready(ui(form)), actions, onClose = {})
+        }
+        rule.pressBack()
+        assertEquals(listOf("back") to 0, actions.calls to left)
+        // The first step has none before it, and a person being added is not stopped: the page closes, as Cancel.
+        form = filled.copy(step = 1)
+        rule.pressBack()
+        form = filled.copy(step = 4, saving = true)
+        rule.pressBack()
+        assertEquals(listOf("back") to 2, actions.calls to left)
+    }
+
+    /** All steps are one list: Next at the foot of a long one opened the next part way down, past its title. */
+    @Test fun eachStepOpensAtItsTop() {
+        var form by mutableStateOf(filled)
+        // Long enough that the place in the step before would hide the title.
+        val rows = List(20) { PermissionToggleRow("module$it", "Module $it", "What it does.", true, true, true, null) }
+        rule.setContent { AddUserContent(PageState.Ready(ui(form).copy(permissionRows = rows)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performTouchInput { swipeUp(); swipeUp() }
+        form = filled.copy(step = 3)
+        rule.waitForIdle()
+        rule.onNodeWithTag("addUser.stepTitle").assertIsDisplayed()
+        rule.onNodeWithTag("addUser.stepTracker").assertIsDisplayed()
+    }
+
+    /** "What is a ghost account?" stays open when the phone is turned. */
+    @Test fun theGhostExplanationStaysOpenOverATurn() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1))), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostExplanation"))
+        rule.onNodeWithTag("addUser.ghostExplanation").performClick()
+        rule.onNodeWithText("A ghost is a person with no login.").assertExists()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("A ghost is a person with no login.").assertExists()
     }
 
     /** iOS `accountTypeCard` (AddUserView.swift:619–636): each type's icon in its family's colours. */
