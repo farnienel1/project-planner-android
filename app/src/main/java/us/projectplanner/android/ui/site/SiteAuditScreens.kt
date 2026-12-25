@@ -627,7 +627,7 @@ private fun AuditCard(audit: SiteAuditView, onClick: (() -> Unit)? = null) {
                 Text(listOf(audit.jobNumber, audit.jobName).filter { it.isNotEmpty() }.joinToString(" "), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconWords(Icons.Rounded.Person, audit.authorName)
-                    IconWords(Icons.Rounded.ViewInAr, stringResource(R.string.site_audit_items_count, audit.items.size))
+                    IconWords(Icons.Rounded.ViewInAr, pluralStringResource(R.plurals.site_audit_item_total, audit.items.size, audit.items.size))
                     if (onClick != null) IconWords(Icons.Rounded.CalendarToday, audit.dayText)
                 }
             }

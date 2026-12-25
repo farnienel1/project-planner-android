@@ -252,7 +252,10 @@ internal fun VariationTrackerContent(
                     modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(
-                    stringResource(R.string.variation_tracker_totals, numberInput(tracker.hours), tracker.materials, tracker.evidence),
+                    stringResource(
+                        R.string.variation_tracker_totals, numberInput(tracker.hours),
+                        pluralStringResource(R.plurals.variation_editor_materials, tracker.materials, tracker.materials), tracker.evidence,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = PPColor.OnNavySecondary,
                     modifier = Modifier.padding(top = 8.dp).testTag("variationTracker.totals"),
