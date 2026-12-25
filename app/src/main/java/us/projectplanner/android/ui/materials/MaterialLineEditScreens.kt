@@ -111,6 +111,7 @@ internal fun MaterialLineEditorContent(
         tag = "materialLine",
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("materialLine.cancel")) {
                 Text(stringResource(R.string.material_line_cancel), color = Color.White)

@@ -523,6 +523,8 @@ internal fun JobTypesContent(
         title = stringResource(R.string.job_types_title),
         tag = tag,
         onBack = onBack,
+        // iOS: `jobTypesNavyHeader` is over the list, not in it (JobTypesManagementView.swift:12).
+        barStays = true,
         actions = { if (list != null) BarAction(stringResource(R.string.job_types_add), "$tag.add", editing.canChange, onAdd) },
         header = {
             if (list != null) OverviewTitle(
@@ -586,7 +588,7 @@ private fun JobTypeMenu(name: String, enabled: Boolean, onDelete: () -> Unit) {
 internal fun AddJobTypeContent(ui: JobTypesEditUi, onType: (String) -> Unit = {}, onCreate: () -> Unit = {}, onDone: () -> Unit = {}, onRetry: () -> Unit = {}) {
     val tag = "addJobType"
     PPPage(
-        plainBar = true, title = stringResource(R.string.job_type_new_title), tag = tag, onBack = null, inlineTitle = true,
+        plainBar = true, title = stringResource(R.string.job_type_new_title), tag = tag, onBack = null, inlineTitle = true, barStays = true,
         actions = { BarAction(stringResource(R.string.job_type_done), "$tag.done", true, onDone) },
     ) {
         item {

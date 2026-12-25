@@ -212,7 +212,7 @@ internal fun LibraryEntryContent(ui: LibraryEntryUi, actions: LibraryEntryAction
     val canSave = ui.canSave && !ui.busy
     PPPage(
         title = stringResource(if (entry == null) R.string.qualifications_add_title else R.string.qualifications_edit_title),
-        tag = tag, onBack = null, plainBar = true, inlineTitle = true,
+        tag = tag, onBack = null, plainBar = true, inlineTitle = true, barStays = true,
         actions = {
             TextButton(onClick = actions::cancel, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White) }
             TextButton(onClick = actions::save, enabled = canSave, modifier = Modifier.testTag("$tag.save")) {

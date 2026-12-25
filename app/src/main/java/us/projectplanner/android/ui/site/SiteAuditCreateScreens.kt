@@ -448,7 +448,7 @@ internal fun SiteAuditCreateContent(
     }
 }
 
-/** The bar's "Next" / "Preview" (iOS `SiteAuditToolbarPill`). */
+/** The bar's "Next", "Preview", "Save" (iOS `SiteAuditToolbarPill`). */
 @Composable
 internal fun BarPill(text: String, tag: String, enabled: Boolean = true, label: String? = null, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).then(if (label == null) Modifier else Modifier.semantics { contentDescription = label })) {
@@ -531,7 +531,7 @@ internal fun ButtonIcon(icon: ImageVector, tag: String = "") {
 @Composable
 private fun DetailsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, onClose: () -> Unit, onPickJob: () -> Unit) {
     PPPage(
-        title = stringResource(R.string.site_audit_create_title), tag = "siteAuditCreate", onBack = onClose,
+        title = stringResource(R.string.site_audit_create_title), tag = "siteAuditCreate", onBack = onClose, barStays = true,
         actions = { BarPill(stringResource(R.string.site_audit_next), "siteAuditCreate.next", ui.canGoToItems, onClick = actions::next) },
     ) {
         item { SectionTitle(stringResource(R.string.site_audit_type)) }
@@ -642,7 +642,7 @@ internal fun Chip(text: String, chosen: Boolean, tag: String, onClick: () -> Uni
 @Composable
 private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
     PPPage(
-        title = stringResource(R.string.site_audit_items), tag = "siteAuditItems", onBack = { actions.back() },
+        title = stringResource(R.string.site_audit_items), tag = "siteAuditItems", onBack = { actions.back() }, barStays = true,
         actions = { BarPill(stringResource(R.string.site_audit_preview), "siteAuditItems.preview", ui.canPreview, onClick = actions::next) },
     ) {
         item {
@@ -749,8 +749,10 @@ private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClic
 @Composable
 private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
     PPPage(
-        title = stringResource(if (ui.itemIsNew) R.string.site_audit_new_item else R.string.site_audit_edit_item), tag = "siteAuditItem", onBack = null,
+        title = stringResource(if (ui.itemIsNew) R.string.site_audit_new_item else R.string.site_audit_edit_item), tag = "siteAuditItem", onBack = null, barStays = true,
         leading = { BarPill(stringResource(R.string.cancel), "siteAuditItem.cancel", onClick = actions::closeItem) },
+        // iOS: Save is in the bar, across from Cancel (SiteAuditView.swift:2019).
+        actions = { BarPill(stringResource(R.string.site_audit_save_item), "siteAuditItem.save", ui.canSaveItem, onClick = actions::saveItem) },
     ) {
         val photo = actions.photo(item)
         // One photo at a time: with two on their way the slower one would win, not the one taken last.
@@ -794,11 +796,6 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
                     ItemField(ui, "location", item.location, R.string.site_audit_item_location_hint) { text -> actions.editItem { it.copy(location = text) } }
                     ItemField(ui, "annotations", item.annotations, null, singleLine = false) { text -> actions.editItem { it.copy(annotations = text) } }
                 }
-            }
-        }
-        item {
-            Button(onClick = actions::saveItem, enabled = ui.canSaveItem, modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("siteAuditItem.save")) {
-                Text(stringResource(R.string.site_audit_save_item))
             }
         }
     }
