@@ -379,7 +379,7 @@ class OwnAccountRulesEmulatorTest {
         val (rowId, inputs) = linkedRow()
         val path = "organizations/${r.org}/operatives/$rowId"
         val profile = JsonObject(inputs.profile + ("mobileNumber" to JsonPrimitive("07700 900777")))
-        val answer = engine.linkedRosterRowProfileFields(profile, r.stored(admin.db, path)!!, LinkedRowActor.SELF, privatePay = true)
+        val answer = engine.linkedRosterRowProfileFields(profile, r.stored(admin.db, path)!!, LinkedRowActor.SELF, privatePay = true, r.org, homeOrganizationOf(profile))
         val write = RulebookWrite.fromAnswer(answer)!!
         for (who in listOf(colleague, outsider)) {
             val result = r.writer(who.db).update(path, write, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)

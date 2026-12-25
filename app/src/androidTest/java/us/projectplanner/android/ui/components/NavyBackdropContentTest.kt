@@ -163,7 +163,7 @@ class NavyBackdropContentTest {
 
     @Test fun theOvertimeLinesPageKeepsIosFlatBar() {
         rule.showUnderEachCondition(content = {
-            OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), 0.0, "", "")), onBack = {})
+            OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), "", "", "")), onBack = {})
         }) {
             rule.assertPlainNavyBar()
         }

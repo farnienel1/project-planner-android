@@ -18,6 +18,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -121,6 +122,23 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.upcoming.h1.title").assertTextEquals("Fri 11 Dec – Tue 15 Dec · 3 days")
         rule.onNodeWithTag("leave.upcoming.h1.slot").assertTextEquals("Full day")
         rule.onNodeWithTag("leave.upcoming.h1.status").assertTextEquals("Approved")
+    }
+
+    /** iOS `HolidayView`'s toolbar (`leave.back`): Back over the title, on My leave and on Team, while loading too. */
+    @Test fun backGoesHome() {
+        var ui by mutableStateOf<LeaveUi>(LeaveUi.Loading)
+        var backs = 0
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, onBack = { backs++ }) }) {
+            listOf(LeaveUi.Loading, ready(), ready(LeavePage.Team)).forEach { shown ->
+                ui = shown
+                rule.waitForIdle()
+                rule.onNodeWithTag("leave.back").assertIsDisplayed().assertContentDescriptionEquals("Back")
+                assertTrue("over the title", rule.onNodeWithTag("leave.back").getUnclippedBoundsInRoot().bottom <= rule.onNodeWithTag("leave.title").getUnclippedBoundsInRoot().top)
+                val before = backs
+                rule.onNodeWithTag("leave.back").performClick()
+                assertEquals(before + 1, backs)
+            }
+        }
     }
 
     /** Parity A61, iOS `ownRequestsSection`: what waits and what was declined, in the rulebook's words, with no buttons. */
@@ -344,8 +362,9 @@ class AnnualLeaveContentTest {
             "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25), "allowance" to JsonPrimitive(25),
         ))
         val notes = JsonObject(emptyMap())
-        assertEquals(BalanceUi.RulesUnavailable, AnnualLeaveViewModel.balance(LeaveBalance.Shown(answer, notes, null)))
-        val complete = AnnualLeaveViewModel.balance(LeaveBalance.Shown(JsonObject(answer + ("remaining" to JsonPrimitive(19.5))), notes, null))
+        val words = mapOf("remaining" to "19.5", "shownTaken" to "5", "shownPending" to "0.5", "carriedForward" to "0", "allowance" to "25")
+        assertEquals(BalanceUi.RulesUnavailable, AnnualLeaveViewModel.balance(LeaveBalance.Shown(answer, notes, null, dayWords = words)))
+        val complete = AnnualLeaveViewModel.balance(LeaveBalance.Shown(JsonObject(answer + ("remaining" to JsonPrimitive(19.5))), notes, null, dayWords = words))
         assertEquals("19.5", (complete as BalanceUi.Shown).hero.headline)
         show(ready().copy(balance = BalanceUi.RulesUnavailable))
         rule.onNodeWithTag("leave.balance.rulesUnavailable").assertIsDisplayed()
@@ -575,6 +594,21 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.trade").performClick()
         rule.onNodeWithTag("leave.trade.all").performClick()
         assertEquals(listOf("search ele", "sort surname", "trade Plumber", "trade null"), listCalls)
+    }
+
+    /** Known issue #1162: the tab keeps its page's saved state, but its list starts again at each visit; the box must not still say the last search. */
+    @Test fun theSearchBoxStartsAgainWithTheList() {
+        var ui by mutableStateOf(ready(page = LeavePage.Team))
+        val search = TeamListActions(onSearch = { ui = ui.copy(team = ui.team.copy(query = ui.team.query.copy(search = it))) })
+        val tester = StateRestorationTester(rule)
+        tester.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, teamList = search) }
+        scrollTo("leave.searchNameOrTrade")
+        rule.onNodeWithTag("leave.searchNameOrTrade").performTextInput("ele")
+        rule.onNodeWithTag("leave.searchNameOrTrade").assertTextContains("ele")
+        ui = ready(page = LeavePage.Team)
+        tester.emulateSavedInstanceStateRestore()
+        scrollTo("leave.searchNameOrTrade")
+        rule.onNodeWithText("ele").assertDoesNotExist()
     }
 
     @Test fun nobodyMatchingSaysHowToSeeTheTeam() {

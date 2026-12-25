@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.schedule
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
+import androidx.compose.runtime.saveable.listSaver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -47,6 +48,7 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.noBookingsText
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.pageDayKey
@@ -70,7 +72,15 @@ import us.projectplanner.android.ui.booking.PendingChangeUi
 import us.projectplanner.android.ui.booking.pendingChange
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
-data class ClashMarkerUi(val approved: Boolean, val title: String, val message: String, val actionLabel: String?)
+data class ClashMarkerUi(val approved: Boolean, val title: String, val message: String, val actionLabel: String?) {
+    companion object {
+        /** The open marker, kept while Android draws the page anew (the phone turned). */
+        val Saver = listSaver<ClashMarkerUi?, Any?>(
+            save = { it?.run { listOf(approved, title, message, actionLabel) }.orEmpty() },
+            restore = { (approved, title, message, action) -> ClashMarkerUi(approved as Boolean, title as String, message as String, action as String?) },
+        )
+    }
+}
 
 /**
  * One booking row (iOS `MyScheduleBookingStripeRow`). Read only in operative mode; in the manager view [canEdit] and
@@ -161,6 +171,8 @@ sealed interface MyScheduleUi {
         val calendarButton: String? = null,
         /** The week's bookings are still being downloaded ([WeekBookings.Loading]): the button waits and says so. */
         val bookingsLoading: Boolean = false,
+        /** What an empty day of the operative week says (`JOB_SCHEDULE_NO_BOOKINGS_TEXT`). Null there: no answer, and the day says so in its place. */
+        val noBookings: String? = null,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         /** The header's counts of the rows shown (iOS `managerNavyHeader`, `operativeNavyHeader`): days with a booking, bookings, days of approved leave. */
@@ -227,8 +239,8 @@ class MyScheduleViewModel @Inject constructor(
                     Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
                     Mode.Locked -> flowOf(MyScheduleUi.Locked)
                     else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s, connectivity.isOnline), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
-                        // The words on "Add to Calendar", while the rest of the page stands.
-                        .startedAgain(retryAsks) { it is MyScheduleUi.Ready && it.calendarButton == null }
+                        // The words on "Add to Calendar" and of an empty day, while the rest of the page stands.
+                        .startedAgain(retryAsks) { it is MyScheduleUi.Ready && (it.calendarButton == null || it.operative && it.noBookings == null) }
                 }
             }
             .combine(multiDays) { page, picked -> if (page is MyScheduleUi.Ready && !page.operative) page.copy(multiDays = picked) else page },
@@ -388,6 +400,7 @@ class MyScheduleViewModel @Inject constructor(
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 calendarButton = engine.scheduleCalendarCopy()?.button,
                 bookingsLoading = state.bookings == WeekBookings.Loading,
+                noBookings = if (operative) engine.noBookingsText() else null,
             ).also { week = state }
         }
     }

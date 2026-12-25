@@ -1,6 +1,6 @@
 # Release guide for the owner: Google Play, upload key, Firebase
 
-**Corrected:** 25 Dec 2026, against the app at batch 22 (0bb33936, rulebook 1.176.0) and Google's help pages of that day. **Short of time? [OWNER_MORNING.md](OWNER_MORNING.md) is the one-page version**, in the order that unblocks the most. This page has the reasons and what comes after. It replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
+**Corrected:** 25 Dec 2026, against the app at batch 22 (0bb33936, rulebook 1.176.0) and Google's help pages of that day. **Short of time? [OWNER_FIRST_30_MINUTES.md](OWNER_FIRST_30_MINUTES.md) has the fewest steps before a test build can go out, and [OWNER_MORNING.md](OWNER_MORNING.md) is the one-page version of the rest**, in the order that unblocks the most. This page has the reasons and what comes after. It replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
 
 **Who does what.** You do every step here, in your own accounts, when you choose to. Claude never opens Play Console, never changes Firebase or Google Cloud settings, and never uploads a build.
 
@@ -34,7 +34,8 @@
 
 | When | Steps |
 |---|---|
-| Now (nothing is uploaded) | O1, O2, O3 steps 1, 2 and 4, O4 steps 1 to 4, O5, O8 steps 1 to 4: all on one page in [OWNER_MORNING.md](OWNER_MORNING.md) |
+| Now (nothing is uploaded) | O1, O2, O3 steps 1, 2 and 4, O4 steps 1 to 4, O5 up to its draft (step 14), O8 steps 1 to 4: all on one page in [OWNER_MORNING.md](OWNER_MORNING.md) |
+| Any day before testers start | O7 step 1: one push function |
 | Before the first test build | "Before the first internal build", below |
 | The first test build, when you say yes | O6 steps 1 to 5 |
 | Each later build | O6 step 6 |
@@ -65,7 +66,7 @@
    8. **Government app:** choose **No**.
    9. **Financial features:** choose "My app doesn't provide any financial features".
    10. **Health:** choose that the app has no health features. "Health & Safety" in our app is site paperwork.
-   11. **Data safety:** do O5.
+   11. **Data safety:** do O5, but **leave it as a draft** until testers have the first test build (O5 says why).
 6. Fill in the store page. Internal testing doesn't need it, so it can wait:
    1. Click **Grow users**, **Store presence**, then **Store listings**, and open the main one. You should see boxes for the name and two descriptions.
    2. Copy each text from `docs/release/PLAY_STORE_LISTING.md` into its box, once you have approved the words. You should see each count stay under its limit.
@@ -155,7 +156,9 @@ You did part of this on 8 Dec, so some of it may be there already.
 
 ## O5 — Data safety form
 
-**Fill it in now.** The page Google asks for is live: `https://projectplanner.us/account/delete`. Google doesn't ask for this form while the app is on internal testing only, so it never holds up a test build. It must be done before any wider release.
+**Fill it in now, but submit it only after the first test build is out.** The page Google asks for is live: `https://projectplanner.us/account/delete`. Google doesn't ask for this form while the app is on internal testing only. It must be done before any wider release.
+
+**Why wait with the last press:** Google says a **first** test build "must be reviewed before it can be published", which takes "a few hours or up to seven days (or longer in exceptional cases)". It says this doesn't apply to an app that is "not fully configured" [Certain: [its help page](https://support.google.com/googleplay/android-developer/answer/9859654), read 25 Dec 2026]. A form that is still a draft should count as that [Likely].
 
 Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
 
@@ -174,7 +177,8 @@ Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
     - **Optional** ("users can choose"): Precise location, Phone number, Other info, Other financial info, Emails, Photos, Files and docs.
 12. Do step 11 for each of the others. You should see all of them marked as done.
 13. Click **Next**. You should see a preview. Compare it with `PLAY_DATA_SAFETY.md`.
-14. Click **Submit** (or **Save**). You should see the form as done in the App content list.
+14. Before the first test build: click **Save as draft** and stop. You should see the form as not finished in the App content list.
+15. After testers have the first test build: open it again and click **Submit** (or **Save**). You should see it as done.
 
 ## Before the first internal build (checklist)
 
@@ -192,8 +196,8 @@ Still to do, in this order:
    5. Lock the phone.
    6. On the website, signed in to the test organisation as a manager, book that person for tomorrow. A notification should appear on the phone within a minute or so [Likely].
    7. Tap the notification. Project Planner should open on the page it is about, not just on Home.
-   8. Try each thing you would do in a normal week, and the app lock. The list is `docs/release/PHONE_WALKTHROUGH.md` (60 steps; the three steps above are its steps 1, 4 and 5). Tell me anything that looks wrong.
-4. Do the walkthrough's steps 57 to 60 on the oldest phone you can borrow with Android 10, and on a cheap one: neither has been tried (known issues #3 and #5). Home should open within a few seconds.
+   8. Try each thing you would do in a normal week, and the app lock. The list is `docs/release/PHONE_WALKTHROUGH.md` (70 steps; the three steps above are its steps 1, 4 and 5). Tell me anything that looks wrong.
+4. Do the walkthrough's steps 57 and 64 to 70 on the oldest phone you can borrow with Android 10, and steps 58 to 60 on a cheap one: neither has been tried (known issues #3 and #5). Home should open within a few seconds.
 5. Look at the app's icon on the phone. It is the iPhone's icon now (known issue #6). Send me another only if you want to change it.
 6. Sign in once as the reviewer account from O1 step 5, on the phone, and accept anything it asks. You should see Home. Google's reviewer must land there too, with no other code or email to wait for.
 7. Tell me you are ready to upload. You do the upload yourself, in O6, and nothing goes to Google before that.
@@ -210,17 +214,17 @@ Still to do, in this order:
    2. Run `./gradlew :app:signingReport`. This checks the key. You should see "Variant: release" with `upload.jks` under it. If it has no key, **stop**: go back to O2 step 7.
    3. Run `./gradlew :app:bundleRelease`. This builds the signed app and sends Crashlytics the file it needs to read crash reports. It can take several minutes. You should see `BUILD SUCCESSFUL` and no line saying "UNSIGNED".
    4. Run `open app/build/outputs/bundle/release`. This opens the folder. You should see `app-release.aab`.
-3. Upload it:
+3. Upload it. **The first time, look at App content first:** Data safety should still be a draft (O5 step 14). If every form is finished, Google may check this first build before testers get it, for up to seven days.
    1. In **Internal testing**, click **Create new release**. You should see a page with an upload box. If the button is grey, finish what the Dashboard still asks for.
    2. If it asks about Play App Signing, accept the key that Google makes (first time only).
    3. Drag `app-release.aab` into the upload box. You should see it listed with its version number: 1 the first time.
    4. Type a short line under **Release notes**.
    5. Click **Next**. You should see a summary. A warning is fine. A red error is not: stop and send me its words.
-   6. Click **Save and publish** (it may say **Publish** or **Start rollout**). You should see the release as available to internal testers.
+   6. Click **Save and publish** (it may say **Publish** or **Start rollout**). You should see the release as available to internal testers. If it says **In review**, Google is checking it: wait, change nothing, and tell me.
 4. Invite the testers:
-   1. Click the **Testers** tab, then **Copy link**. If there is no link yet, wait until the release shows as published.
+   1. Click the **Testers** tab, then **Copy link**. If there is no link yet, wait until the release shows as published. The first link can take several hours to work.
    2. **On any phone that got the app from your Mac, yours included, remove that copy first** (press on its icon, then **Uninstall**). It is signed with another key, so Google Play can't replace it and says the app can't be installed.
-   3. Send the link to the testers. On their Android phone they open it, tap **Accept**, then install from Google Play. They should see Project Planner on their phone.
+   3. Send the link to the testers, with the text in [TESTER_WELCOME.md](TESTER_WELCOME.md). On their Android phone they open it, tap **Accept**, then install from Google Play. They should see Project Planner on their phone.
 5. After the first upload only, in this order:
    1. Do O3 step 3 (Google's fingerprints).
    2. Ask one tester to sign in. They should see Home.
@@ -231,7 +235,12 @@ Still to do, in this order:
 
 ## O7 — Firebase steps that follow web changes
 
-1. **Nothing to do**, and nothing to deploy (checklist line 3.7 still names it). This was the rules change for Android's own error reports (P8). You chose Crashlytics instead, so it is no longer needed.
+1. **Publish one push function, unless you know you did it after 22 December** (checklist line 3.7). Until it is published, a cancelled booking is in Notifications but sends no push. Doing it twice does no harm. In Terminal, in your `project-planner-web` folder:
+   1. Run `git checkout main`. This moves to the main version. You should see "Already on 'main'" or "Switched to branch 'main'".
+   2. Run `git pull`. This fetches the newest files. You should see "Already up to date" or a list of files.
+   3. Run `firebase deploy --only functions:inbox-push:sendDevicePushOnNotificationCreate --project project-planner-f986c`. This updates that one function. You should see `Deploy complete!`.
+
+   If you think it was done, tell me the day and I tick it off. What was checked, and why nothing else needs publishing today, is in [FIREBASE_CHECK_25DEC.md](../reports/FIREBASE_CHECK_25DEC.md) (these are its steps B). New Firestore rules come later, with their own steps.
 2. To make testers update, **only after every step of "Before raising `minimumAndroidBuild`"**:
    1. In the Firebase console, click **Firestore Database**. You should see a list of collections.
    2. Click `platformConfig`, then `app`. You should see its fields.

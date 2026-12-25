@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.ComingFiles
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
@@ -375,14 +376,17 @@ class DeadlineEditController(
     /**
      * Somebody else changed or deleted the deadline while the form was open ([result]): what was typed is kept over theirs
      * and the form says so in the rulebook's words (`deadlineFormOverNewer`); saving again is made on theirs. One deleted
-     * can't be saved: what was typed stays to be copied. The picked file stays, up or not. No answer: nothing changes, that
-     * copy is never sent again, and it can be asked again ([refreshForm]).
+     * can't be saved: what was typed stays to be copied. The picked file stays, up or not, and is named when they attached
+     * another one, which saving again replaces (P793). No answer: nothing changes, that copy is never sent again, and it can
+     * be asked again ([refreshForm]).
      */
     private suspend fun keepTyped(result: DeadlineSave) {
         val ui = _form.value ?: return
         val mine = formsClosed
         val newer = result.newer
-        val over = engine.deadlineFormOverNewer(ui.opened?.item, ui.draft.values(), newer?.item, session.timeZone)
+        val over = engine.deadlineFormOverNewer(
+            ui.opened?.item, ui.draft.values(), newer?.item, session.timeZone, pickedFileName = ui.picked?.name, pickedFileURL = ui.stored?.url,
+        )
         val next = when {
             over == null -> null
             newer == null -> ui.copy(overtaken = result, said = over.message)
@@ -550,6 +554,15 @@ class DeadlineEditController(
 
     // MARK: - Attach
 
+    private val _fileComing = MutableStateFlow(false)
+
+    /** A file is on its way from the phone, or being checked: Save waits for it, or it would go without it. */
+    val fileComing: StateFlow<Boolean> = _fileComing
+    private val coming = ComingFiles(scope) { n -> _fileComing.value = n > 0 }
+
+    /** Copies a picked file here, with the form: turning the phone does not lose it. The one picked last is kept, whichever comes last. */
+    fun bringFile(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bringInstead(work)
+
     /** Whether a file with this name, type and size may be picked; when not, it says why. */
     suspend fun mayPick(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = attaching?.intake?.before(name, type, sizeBytes)) {
         null -> true
@@ -560,9 +573,9 @@ class DeadlineEditController(
     fun pickFile(source: UploadSource) {
         val intake = attaching?.intake ?: return
         val form = _form.value?.id
-        scope.launch {
+        coming.bringInstead { wanted ->
             val result = intake.take(source)
-            val now = _form.value?.takeIf { it.id == form && !it.busy }
+            val now = _form.value?.takeIf { wanted() && it.id == form && !it.busy }
             when {
                 now == null -> intake.drop(source)
                 result is PickResult.Ready -> {
@@ -636,6 +649,7 @@ class DeadlineEditController(
         checking?.cancel()
         formsClosed++
         _form.value = null
+        coming.formClosed()
         if (ui.busy && !ui.uploading) return
         // Only this form's own upload: one closed before it may still be saving.
         if (ui.uploading) saving?.cancel()
@@ -646,7 +660,7 @@ class DeadlineEditController(
 
     fun saveForm() {
         val ui = _form.value ?: return
-        if (ui.busy || ui.overtaken != null) return
+        if (ui.busy || ui.overtaken != null || _fileComing.value) return
         _form.value = ui.copy(busy = true)
         val mine = formsClosed
         saving = scope.launch {
@@ -668,6 +682,7 @@ class DeadlineEditController(
                 draft.file?.let { perhapsSaved += it.url }
                 _form.value?.let(::dropFile)
                 _form.value = null
+                coming.formClosed()
             } else if (result.newer != null || result.deleted) {
                 keepTyped(result)
             } else {

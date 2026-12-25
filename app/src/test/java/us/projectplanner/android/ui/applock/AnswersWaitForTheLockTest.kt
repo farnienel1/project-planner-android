@@ -18,6 +18,7 @@ class AnswersWaitForTheLockTest {
     private val others = setOf(
         "JobTypeAlert", "EntryFormWaiting", "EntryFormGone", "BookingRemovalDialog", "TimesheetRebuildQuestion", "RowResetDialog",
         "ManageUsersDeleteNotice", "UploadResult", "ProgressOverlay", "ToolboxTalkPdfOutcome",
+        "OwnDocumentDialogs", "MissingPhotosQuestion",
     )
 
     /** What holds such a box among other things, and checks the lock for that box alone. */
@@ -27,13 +28,14 @@ class AnswersWaitForTheLockTest {
     )
 
     @Test fun everyBoxThatOpensOnAnAnswerWaits() {
-        val found = File("src/main").walk().filter { it.extension == "kt" }.flatMap { file ->
+        // `components/AlertDialog.kt` is the frame of every box, not a box that opens by itself.
+        val found = File("src/main").walk().filter { it.extension == "kt" && it.name != "AlertDialog.kt" }.flatMap { file ->
             val source = file.readText()
             // Each function alone: to its last line, or to the next function where it is one expression and has no such line.
             box.findAll(source).toList().let { all -> all.zip(all.drop(1).map { it.range.first } + source.length) }
                 .map { (its, next) -> its.groupValues[1] to source.substring(its.range.first, next).substringBefore("\n}\n") }
         }.filter { (name, _) -> byName.matches(name) || name in others || name in holdOne }.toList()
-        assertTrue("${found.size} found", found.size >= 38)
+        assertTrue("${found.size} found", found.size >= 40)
         assertEquals("renamed or gone", emptySet<String>(), others + holdOne - found.map { it.first }.toSet())
         assertEquals(emptyList<String>(), found.filter { (_, body) -> "LocalAppLockCovering.current" !in body }.map { it.first }.sorted())
     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +17,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.ui.components.LocalOnNavy
@@ -24,6 +28,7 @@ import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.statTint
+import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
 import java.time.ZoneId
@@ -50,10 +55,18 @@ object SiteText {
         runCatching { Instant.ofEpochMilli(it).atZone(ZoneId.of(timeZone)).format(moment) }.getOrNull()
     }.orEmpty()
 
-    /** Hours as the iPhone writes them (`formatHours`): "8", "7.5". */
+    /** Hours as the iPhone writes them (`formatHours`): "8", "7.5". A quarter hour is "7.2" and "7.8" ([swiftDecimals]). */
     fun hours(value: Double): String =
-        if (kotlin.math.abs(value - Math.rint(value)) < 0.05) String.format(Locale.UK, "%.0f", value) else String.format(Locale.UK, "%.1f", value)
+        if (kotlin.math.abs(value - Math.rint(value)) < 0.05) String.format(Locale.UK, "%.0f", value)
+        else swiftDecimals(value, 1)
 }
+
+/** The keyboard of a variation's and an audit's fields: words start with a capital letter, as the iPhone's; a number has none. */
+internal fun siteKeyboard(decimal: Boolean = false, imeAction: ImeAction = ImeAction.Default) = KeyboardOptions(
+    capitalization = if (decimal) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
+    keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Text,
+    imeAction = imeAction,
+)
 
 /**
  * Opens a file link the rulebook's `safeExternalUrl` accepted, in the phone's browser or viewer. [url] is that answer;

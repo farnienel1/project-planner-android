@@ -224,4 +224,10 @@ class EditUserLeaveTest {
         assertEquals(LeaveRemaining.HolidaysMissing, LeaveRemaining.of(engine, LeaveBalance.HolidaysMissing))
         assertEquals(LeaveRemaining.Counting, LeaveRemaining.of(engine, LeaveBalance.Loading))
     }
+
+    /** iOS `formatAnnualLeaveDaysText` rounds to a tenth itself, a half going up: 12.25 is "12.3" here, not "12.2". */
+    @Test fun theDaysFieldStartsAsTheIPhoneWritesIt() {
+        val written = listOf(25.0, 22.5, 12.25, 12.75, 0.0625, 22.96, 0.0).map(::leaveDaysField)
+        assertEquals(listOf("25", "22.5", "12.3", "12.8", "0.1", "23", "0"), written)
+    }
 }

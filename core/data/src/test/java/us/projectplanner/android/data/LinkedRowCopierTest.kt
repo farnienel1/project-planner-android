@@ -169,6 +169,22 @@ class LinkedRowCopierTest {
         assertEquals(JsonPrimitive("self"), f["actor"])
         assertEquals(JsonPrimitive(true), f["privatePay"])
         assertEquals(JsonPrimitive("operatives"), f["kind"])
+        assertEquals(listOf(JsonPrimitive("o1"), JsonNull, JsonNull), listOf(f["organizationId"], f["homeOrganizationId"], f["activeHere"]))
+    }
+
+    /** 1.179.0 (P796): the open company, the one their account names, and the status only when the save changed it here. */
+    @Test fun aStaffSaveSaysWhoseAccountItIsAndTheirStatusHere() = runTest {
+        for (active in listOf(null, false, true)) {
+            val e = engine()
+            assertEquals(LinkedRowCopyResult.Written("R-jo"), copier(e).copyStaffSave(session, inputs(), "uid-jo", inputs().profile, JsonPrimitive("o2"), active))
+            val f = e.input("linkedRosterRowProfileFields")
+            assertEquals(JsonPrimitive("staff"), f["actor"])
+            assertEquals(listOf(JsonPrimitive("o1"), JsonPrimitive("o2"), JsonPrimitive(active)), listOf(f["organizationId"], f["homeOrganizationId"], f["activeHere"]))
+        }
+        // Their own mobile on My Profile, in a second company: the session's copy names their own.
+        val e = engine()
+        copier(e).copyOwnMobile(session.copy(userDocument = JsonObject(mapOf("homeOrganizationId" to JsonPrimitive("o2")))), inputs(), "0712")
+        assertEquals(JsonPrimitive("o2"), e.input("linkedRosterRowProfileFields")["homeOrganizationId"])
     }
 
     @Test fun aBlankNumberIsPassedAsNull() = runTest {

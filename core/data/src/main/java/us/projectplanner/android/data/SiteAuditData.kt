@@ -6,12 +6,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -311,7 +313,7 @@ class SiteAuditJobsData(
                 true -> SiteState.Ready(
                     SiteAuditJobChoice(
                         allowed = true,
-                        jobs = state.visible.map(::job),
+                        jobs = state.jobs(),
                         tabs = state.tabs.ids(),
                         reportJobs = state.visible.mapNotNull { row -> siteAuditReportJob(row)?.let { row.text("id").orEmpty() to it } }.toMap(),
                     ),
@@ -321,7 +323,8 @@ class SiteAuditJobsData(
         }
     }.startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }.distinctUntilChanged()
 
-    val browse: Flow<SiteState<SiteAuditBrowse>> = org.viewer.flatMapLatest { viewer ->
+    // Who they are, not how they read: a security switch arriving starts nothing again (as [WorksListData] compares).
+    val browse: Flow<SiteState<SiteAuditBrowse>> = org.viewer.distinctUntilChangedBy { (it as? ViewerState.Ready)?.viewer?.viewer ?: it }.flatMapLatest { viewer ->
         when (viewer) {
             ViewerState.Loading -> flowOf(SiteState.Loading)
             ViewerState.RulesUnavailable -> flowOf(SiteState.RulesUnavailable)
@@ -332,12 +335,13 @@ class SiteAuditJobsData(
                         WorksListState.Loading -> SiteState.Loading
                         WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
                         is WorksListState.Ready -> SiteState.Ready(
-                            SiteAuditBrowse(state.visible.map(::job), state.counts, state.tabs.ids(), operative = false),
+                            SiteAuditBrowse(state.jobs(), state.counts, state.tabs.ids(), operative = false),
                             offline = state.failedSources > 0,
                         )
                     }
                 }
-                true -> withTheirOwn(viewer.personIds())
+                // Until their own jobs are read: never the list of who they were (staff made an operative, other ids).
+                true -> withTheirOwn(viewer.personIds()).onStart { emit(SiteState.Loading) }
             }
         }
     }.startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }.distinctUntilChanged()
@@ -360,15 +364,19 @@ class SiteAuditJobsData(
             val counts = PICKER_TABS.associateWith { key ->
                 (tabs.counts[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return@mapLatest SiteState.RulesUnavailable
             }
-            SiteState.Ready(SiteAuditBrowse(theirs.map(::job), counts, tabs.tabs.ids(), operative = true), offline = seen.failedSources > 0 || written.failedSources > 0)
+            // Not only [list]'s jobs: those of the audits they wrote too.
+            val addresses = engine.addressesAsShown(theirs, "siteAddress") ?: return@mapLatest SiteState.RulesUnavailable
+            SiteState.Ready(SiteAuditBrowse(theirs.zip(addresses, ::job), counts, tabs.tabs.ids(), operative = true), offline = seen.failedSources > 0 || written.failedSources > 0)
         }
     }
 
     private fun Map<String, List<JsonObject>>.ids(): Map<String, Set<String>> = mapValues { (_, jobs) -> jobs.mapNotNull { it.text("id") }.toSet() }
 
-    private fun job(row: JsonObject) = SiteAuditJob(
-        id = row.text("id").orEmpty(), kind = kind, jobNumber = row.text("jobNumber").orEmpty(), siteName = row.text("siteName").orEmpty(),
-        address = row.text("siteAddress")?.takeIf { it.isNotBlank() },
+    private fun WorksListState.Ready.jobs(): List<SiteAuditJob> = visible.map { row -> job(row, addresses[row.text("id").orEmpty()]) }
+
+    /** [address]: its `siteAddress` as shown (`tidyUkPostcodesInText`; iOS `displaySiteAddress` on both lists' cards); null for a blank one. */
+    private fun job(row: JsonObject, address: String?) = SiteAuditJob(
+        id = row.text("id").orEmpty(), kind = kind, jobNumber = row.text("jobNumber").orEmpty(), siteName = row.text("siteName").orEmpty(), address = address,
     )
 
     private companion object {

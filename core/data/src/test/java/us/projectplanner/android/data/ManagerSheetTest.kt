@@ -109,6 +109,10 @@ class ManagerSheetTest {
             "timesheetLateExtraReviewable" to { a -> flag(a[0].jsonObject["state"] != JsonPrimitive("ignored") && a[1].jsonObject["exported"] != JsonPrimitive(true)) },
             "timesheetLateExtraLabel" to { _ -> JsonPrimitive("Waiting for the line manager") },
             "claimEvidenceCountText" to { _ -> JsonPrimitive("1 piece of evidence") },
+            // The canned amounts are whole pence already.
+            "roundPennies" to { a -> a[0] },
+            // The hours as the rulebook writes them ("8"): these lines hold whole hours only.
+            "formatOverviewHours" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.removeSuffix(".0")) },
         ) + cannedMakeChangesRules + changes.associate { (name, answer) -> name to { _: JsonArray -> answer } }
         return base.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
     }
@@ -263,6 +267,17 @@ class ManagerSheetTest {
         assertEquals(listOf("e9", "Parking", "2026-11-20", "£12.50", "1 piece of evidence"), listOf(entry.id, entry.title, entry.dayKey, entry.amount, entry.evidenceCount))
         // The signed copy's money rows count as they stand now.
         assertEquals(2, asked.getValue("timesheetSnapshotMoneyRowsCurrent").size)
+    }
+
+    /** A late extra's ⚙ box opens in whole pence, rounded by the rulebook (`roundPennies`; its own answers, node), and never on a guess. */
+    @Test fun aLateExtrasBoxOpensInTheRulebooksPennies() = runTest {
+        val signedOff = json("""{"person":true,"manager":true}""")
+        for ((amount, pennies) in listOf(22.125 to 22.13, 22.135 to 22.14, 1.005 to 1.0)) {
+            val extra = "[${late("e9", "approved").replace("\"amount\":12.5", "\"amount\":$amount")}]"
+            val rules = answers() + ("roundPennies" to { a: JsonArray -> JsonPrimitive(if (a[0] == JsonPrimitive(amount)) pennies else -1.0) })
+            assertEquals(pennies, build(signedOff, rules, late = extra)!!.lateExtras.single().entry.editAmount)
+            assertNull(build(signedOff, rules - "roundPennies", late = extra))
+        }
     }
 
     @Test fun aSignedOffOrExportedSheetIsDone() = runTest {

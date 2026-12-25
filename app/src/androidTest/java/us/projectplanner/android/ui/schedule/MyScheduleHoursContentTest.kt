@@ -44,7 +44,7 @@ class MyScheduleHoursContentTest {
                 hours = if (shown) card else card.copy(hours = hours.copy(totalText = "0", overtimeText = null), pieces = emptyList(), unpaidBreak = null, breakPiece = null),
             )
         },
-        offline = false,
+        offline = false, noBookings = "No bookings".takeIf { operative },
     )
 
     private fun show(ui: MyScheduleUi) = rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }

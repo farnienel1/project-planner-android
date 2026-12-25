@@ -7,10 +7,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -97,17 +100,18 @@ class TasksDataTest {
 
     /**
      * [tasksSilent]: the tasks and the jobs' deadlines have said nothing yet, as online on a phone that has never read them.
-     * [deadlinesSilent]: the deadlines only.
+     * [deadlinesSilent]: the deadlines only. [arriving]: documents that answer when the test says, by path.
      */
     private class Listener(
         private val stored: Map<String, List<StoredDocument>>, private val tasksSilent: Boolean, private val deadlinesSilent: Boolean,
+        private val arriving: Map<String, Flow<PlannedRows>>,
     ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             if (tasksSilent && queries.any { it.collection == "tasks" }) flow { awaitCancellation() } else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String): Flow<PlannedRows> =
-            if (deadlinesSilent && path.endsWith("/deadlineAssignments")) flow { awaitCancellation() } else flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+            arriving[path] ?: if (deadlinesSilent && path.endsWith("/deadlineAssignments")) flow { awaitCancellation() } else flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
     private suspend fun session(uid: String, level: String, stored: Map<String, List<StoredDocument>>): Session {
@@ -122,8 +126,9 @@ class TasksDataTest {
 
     private suspend fun world(
         uid: String, level: String, stored: Map<String, List<StoredDocument>> = this.stored, tasksSilent: Boolean = false, deadlinesSilent: Boolean = tasksSilent,
+        arriving: Map<String, Flow<PlannedRows>> = emptyMap(),
     ): World {
-        val listener = Listener(stored, tasksSilent, deadlinesSilent)
+        val listener = Listener(stored, tasksSilent, deadlinesSilent, arriving)
         val scope = CoroutineScope(Dispatchers.Default)
         val session = session(uid, level, stored)
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
@@ -174,6 +179,61 @@ class TasksDataTest {
         // taskScopeFor: an operative never gets Everyone.
         assertEquals("mine", hub.scope)
         assertEquals(setOf("t-late", "t-elsewhere"), hub.board.visible.map { it.text("id") }.toSet())
+    }
+
+    /** RULEBOOK 1.179.0 §34 (P791): every `operatives` row of their account, one under a former id too, and nobody else's. */
+    @Test fun anOperativesOwnQualificationsAreAboveTheirTasks() = runTest(timeout = 120.seconds) {
+        fun held(id: String, email: String, name: String, expires: String) = doc(id, "firstName" to "Al", "lastName" to "Op", "email" to email, "isActive" to true,
+            "qualifications" to listOf(mapOf("id" to "q-$id", "name" to name)), "qualificationExpiryDates" to mapOf("q-$id" to day(expires)))
+        val docs = stored + ("operatives" to listOf(
+            held("op-row", "op@example.test", "IPAF", "2026-12-20T12:00:00Z"),
+            held("invite-op", "old@example.test", "CSCS card", "2026-12-05T12:00:00Z"),
+            held("pat-row", "pat@example.test", "First aid", "2026-12-09T12:00:00Z"),
+        ))
+        suspend fun shown(uid: String, level: String) = world(uid, level, docs).let { w ->
+            OwnQualificationRemindersData.build(engine, zone, w.org.viewer.first { it is ViewerState.Ready }, w.org.operatives.first(), nowMs)
+        }
+        val own = shown("op-uid", "operative")
+        assertTrue("got $own", own is OwnQualificationReminders.Shown)
+        own as OwnQualificationReminders.Shown
+        assertEquals("Qualification reminders", own.heading)
+        assertEquals(listOf(
+            "Qualification expired: CSCS card" to "Expired 3 days ago. Tell your manager when you have renewed it.",
+            "Qualification expiry: IPAF" to "12 days remaining. Tell your manager when you have renewed it.",
+        ), own.rows.map { it.title to it.text })
+        assertEquals("an admin has none here", OwnQualificationReminders.None, shown("admin-uid", "admin"))
+    }
+
+    /** P154: a remembered filter may only be dropped once the server has answered for every list, the jobs a deadline names too. */
+    @Test fun theListsHaveLoadedOnceTheServerAnsweredForAll() = runTest(timeout = 120.seconds) {
+        val loaded = tasks(world("op-uid", "operative")).board.first { it is TaskBoardState.Ready && it.listsLoaded } as TaskBoardState.Ready
+        assertTrue(!loaded.moreJobsToCome)
+        val waiting = tasks(world("op-uid", "operative", deadlinesSilent = true)).board
+            .first { it is TaskBoardState.Ready && it.moreJobsToCome } as TaskBoardState.Ready
+        assertTrue("a job may still come", !waiting.listsLoaded)
+    }
+
+    /**
+     * Nor while somebody of this company whose own users document names another one is still to be read: their name and key come
+     * with it, and an "Assigned by" remembered for them would be lost for good.
+     */
+    @Test fun theListsHaveNotLoadedWhileSomebodyVisitingIsStillToBeRead() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB",
+            "members" to mapOf("admin-uid" to "admin", "op-uid" to "operative", "visitor-uid" to "operative"))))
+        val visitor = MutableStateFlow<PlannedRows?>(null)
+        val board = tasks(world("admin-uid", "admin", docs, arriving = mapOf("users/visitor-uid" to visitor.filterNotNull()))).board
+        // On the real clock, as the lists are: everything else has long answered.
+        val early = withContext(Dispatchers.Default) {
+            board.first { it is TaskBoardState.Ready }
+            withTimeoutOrNull(5.seconds) { board.first { it is TaskBoardState.Ready && it.listsLoaded } }
+        }
+        assertNull("the visitor's document has said nothing", early)
+
+        visitor.value = PlannedRows(
+            listOf(doc("visitor-uid", "organizationId" to "orgB", "email" to "vi@example.test", "role" to "admin", "firstName" to "Vi", "surname" to "Sitor")), false, 0,
+        )
+        val loaded = board.first { it is TaskBoardState.Ready && it.listsLoaded } as TaskBoardState.Ready
+        assertEquals(listOf("admin-uid", "op-uid", "visitor-uid"), ids(loaded.roster))
     }
 
     @Test fun aJobsTasksAreItsOwn() = runTest(timeout = 120.seconds) {

@@ -109,6 +109,17 @@ class TypedTextTest {
         assertEquals("", field.text)
     }
 
+    /** What a slow page skipped is dropped once all is quiet, so its next word is not taken for one of them. */
+    @Test
+    fun onceQuietNothingTypedIsWaitedForAnyMore() {
+        val field = TypedText("")
+        for (typed in listOf("J", "", "J")) field.type(typed)
+        field.answered("J")
+        field.show("J")
+        field.answered("")
+        assertEquals("emptied by the page", "", field.text)
+    }
+
     @Test
     fun wordsThePageSetsItselfAreShown() {
         val field = TypedText("Ann")

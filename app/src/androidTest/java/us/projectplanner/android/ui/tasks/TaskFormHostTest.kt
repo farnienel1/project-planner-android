@@ -1,8 +1,16 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -111,6 +119,23 @@ class TaskFormHostTest {
         timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
+    /** Edit, then Cancel: the task's page is where it was left (here something opened on it), as from under the iPhone's sheet. */
+    @Test fun theTasksPageComesBackAsItWasLeft() {
+        val c = TaskEditController(Canned(), Saves(), MainScope(), session)
+        rule.setContent {
+            TaskPageHost(c, hero = null) {
+                var opened by rememberSaveable { mutableStateOf(false) }
+                Text(if (opened) "Opened" else "Closed", Modifier.testTag("page").clickable { opened = true })
+            }
+        }
+        rule.onNodeWithTag("page").performClick()
+        rule.runOnIdle { c.openEdit(board, task) }
+        rule.onNodeWithTag("taskForm.page").assertIsDisplayed()
+        rule.onNodeWithTag("page").assertDoesNotExist()
+        rule.runOnIdle { c.cancelForm() }
+        rule.onNodeWithTag("page").assertTextEquals("Opened")
+    }
+
     @Test fun aBoxIsTickedAndSavedAndDeleteTaskAsksFirst() {
         val saves = Saves()
         val c = TaskEditController(Canned(), saves, MainScope(), session)
@@ -129,8 +154,7 @@ class TaskFormHostTest {
         rule.onNodeWithTag("taskForm.item.0.tick").assertIsOff().performClick()
         rule.onNodeWithTag("taskForm.item.0.tick").assertIsOn()
         rule.onNodeWithTag("taskForm.item.1.tick").assertIsOff()
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.save"))
-        rule.onNodeWithTag("taskForm.save").performClick()
+        rule.onNodeWithTag("taskForm.save").assertIsDisplayed().performClick()
         rule.runOnIdle {
             assertEquals(listOf("i1"), saves.updated.single().ticks)
             assertNull("the form closed", c.form.value)

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -189,7 +190,11 @@ internal suspend fun RulebookEngine.qualificationsOf(
         if (!storedUsers.serverAnswered || storedUsers.failedSources > 0) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE") ?: return null, loading = true)
         val duplicate = operativeRowDuplicateOf(context, rowId, email) ?: return null
         if (duplicate.value != null) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROW_DUPLICATE_MESSAGE") ?: return null)
-        return MyQualifications.Listed(emptyList(), rowId, newRowFor = person)
+        // The company their account names, as it is stored: the reader's person has the open one for somebody signed in to a
+        // second company. Of another company's person the row takes neither the pay nor the status of their account (P796).
+        val account = storedUsers.documents.firstOrNull { it.id == personId }?.data ?: session.userDocument.takeIf { personId == session.uid }
+        val home = account?.let(::homeOrganizationOf) ?: JsonNull
+        return MyQualifications.Listed(emptyList(), rowId, newRowFor = person?.let { JsonObject(it + ("homeOrganizationId" to home)) })
     }
     val row = operatives.items.firstOrNull { it.text("id") == rowId } ?: return null
     val items = personQualifications(listOf(row), rowId) ?: return null

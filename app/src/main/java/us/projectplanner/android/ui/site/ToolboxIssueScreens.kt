@@ -34,7 +34,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,20 +68,26 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.ToolboxIssueOutcome
+import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.SearchField
+import us.projectplanner.android.ui.offline.onlineOnlyReason
 import us.projectplanner.android.ui.theme.PPSystem
 import java.util.Locale
 
@@ -117,12 +123,17 @@ internal fun ToolboxIssueDialog(form: ToolboxIssueForm, page: PageState<ToolboxI
 @Composable
 internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions) {
     var picking by rememberSaveable { mutableStateOf(false) }
-    val ready = (page as? PageState.Ready)?.value
     if (picking) {
         BackHandler { picking = false }
         ToolboxLibraryContent(form, page, actions, onClose = { picking = false }, onPick = { talk -> actions.edit { it.copy(talk = talk) }; picking = false })
-        return
     }
+    // iOS opens the library inside the form, which stays where it was scrolled to.
+    PageUnderSheet(covered = picking) { ToolboxIssueFormPage(form, page, sending, actions, onLibrary = { picking = true }) }
+}
+
+@Composable
+private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions, onLibrary: () -> Unit) {
+    val ready = (page as? PageState.Ready)?.value
     val adding = form.adding != null
     val title = when {
         ready == null -> stringResource(if (adding) R.string.tbi_send_further else R.string.tbi_quick_issue)
@@ -132,10 +143,22 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
     }
     // With the phone's text well above standard the button scrolls with the page, so it never covers half a small phone.
     val pinned = LocalDensity.current.fontScale <= 1.3f
+    val offline = onlineOnlyReason(ToolboxIssuer.ACTION)
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
             PPPage(title = title, tag = "toolboxIssue", onBack = actions::close, inlineTitle = true, plainBar = true) {
-                stateItems(page, "toolboxIssue") { p ->
+                stateItems((page as? PageState.Ready)?.copy(offline = false) ?: page, "toolboxIssue") { p ->
+                    // What comes and goes with the signal, in a row that is always there: one more row above the search takes the
+                    // keyboard from it. Where the button scrolls with the page, why it is off is said here too, before anything
+                    // is picked.
+                    item {
+                        Column {
+                            if ((page as? PageState.Ready)?.offline == true) {
+                                LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("toolboxIssue.lastUpdated"))
+                            }
+                            if (!pinned) offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offlineTop") } }
+                        }
+                    }
                     if (form.adding != null) {
                         item { CapsTitle(stringResource(R.string.tbi_selected_talk)) }
                         item { TalkCard(form.adding.title, null, "toolboxIssue.talk") }
@@ -145,7 +168,7 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
                             form.talk?.let { TalkCard(it.title, it.detailText, "toolboxIssue.talk") }
                                 ?: TalkCard(null, stringResource(R.string.tbi_no_talk), "toolboxIssue.noTalk")
                         }
-                        item { LinkButton(stringResource(R.string.tbi_view_library), "toolboxIssue.viewLibrary") { picking = true } }
+                        item { LinkButton(stringResource(R.string.tbi_view_library), "toolboxIssue.viewLibrary", onClick = onLibrary) }
                         item { CapsTitle(stringResource(R.string.tbi_when)) }
                         item { WhenCard(form, p, actions) }
                     }
@@ -156,14 +179,13 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
                         item { CapsTitle(stringResource(R.string.tbi_chosen)) }
                         item { ChosenCard(p.chosen, actions::togglePerson) }
                     }
-                    if (!pinned) item { SendFooter(form, p, sending, actions::send) }
-                    item { Spacer(Modifier.height(24.dp)) }
+                    if (!pinned) item { SendFooter(form, p, sending, held = offline, actions::send) }
                 }
             }
         }
         if (pinned && ready != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
-            SendFooter(form, ready, sending, actions::send, Modifier.background(PPInk.Card).navigationBarsPadding())
+            SendFooter(form, ready, sending, held = offline, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
         }
     }
 }
@@ -412,11 +434,11 @@ private fun ChosenCard(people: List<ToolboxChosenPerson>, onRemove: (String) -> 
  * chosen and (when scheduling) the day and time are a real moment; what may be sent is still the rulebook's to say.
  */
 @Composable
-private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
+private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, held: String?, onSend: () -> Unit, modifier: Modifier = Modifier) {
     val adding = form.adding != null
     val somebody = page.chosen.isNotEmpty() || (form.includeIssuer && !adding)
     val ready = somebody && (adding || (form.talk != null && (!form.scheduled || page.schedule.time.publishAtMs != null)))
-    val enabled = ready && !sending
+    val enabled = ready && !sending && held == null
     val label = when {
         sending -> stringResource(R.string.tbi_sending)
         adding -> page.copy.addRecipients
@@ -428,6 +450,7 @@ private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: 
         if (page.chosen.isNotEmpty() || !somebody) {
             Text(page.selectedText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.testTag("toolboxIssue.selected"))
         }
+        held?.let { OfflineNote(it, "toolboxIssue.offline") }
         Text(
             label,
             style = MaterialTheme.typography.titleMedium,

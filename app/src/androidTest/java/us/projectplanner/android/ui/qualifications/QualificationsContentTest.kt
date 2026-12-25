@@ -1,17 +1,23 @@
 package us.projectplanner.android.ui.qualifications
 
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -29,6 +35,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -45,6 +52,7 @@ import us.projectplanner.android.data.QualificationChip
 import us.projectplanner.android.data.QualificationDraftRow
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -96,6 +104,28 @@ class QualificationsContentTest {
         rule.setContent { QualificationLibraryContent(library(rows = emptyList(), filtered = true), "zz", onBack = {}, onSearch = {}, onChip = {}) }
         rule.onNodeWithTag("qualifications.noMatch").assertTextEquals("No qualifications match that search.")
     }
+
+    /** The iPhone's bar, count and two tabs are over the list: down a long one they are still there. */
+    @Test fun addAndTheTabsStayInSightDownTheLibrary() {
+        var adds = 0
+        rule.setContent { QualificationLibraryContent(library(long, total = 30), "", {}, {}, {}, keeper, onAdd = { adds++ }) { QualificationsHubSwitch(true) {} } }
+        reach("qualifications", "row.Q30").assertIsDisplayed()
+        for (tag in listOf("count", "tab.organisation", "tab.mine")) rule.onNodeWithTag("qualifications.$tag").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.add").assertIsDisplayed().performClick()
+        assertEquals(1, adds)
+    }
+
+    /** With very large text the bar alone stays: the count and the tabs would leave next to nothing of the list. */
+    @Test fun withVeryLargeTextTheBarAloneStaysOverTheLibrary() {
+        rule.setContent { OnPhone(2f, dark = false, size = null) { QualificationLibraryContent(library(long, total = 30), "", {}, {}, {}, keeper) { QualificationsHubSwitch(true) {} } } }
+        rule.onNodeWithTag("qualifications.count").assertIsDisplayed()
+        reach("qualifications", "row.Q30").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.count").assertDoesNotExist()
+        rule.onNodeWithTag("qualifications.add").assertIsDisplayed()
+        reach("qualifications", "tab.mine").assertIsDisplayed()
+    }
+
+    private val long = (1..30).map { LibraryRowUi("Q$it", "Qualification $it", "JIB") }
 
     // MARK: - Adding to and changing the library
 
@@ -190,9 +220,20 @@ class QualificationsContentTest {
             ui = edit
             rule.waitForIdle()
             for (tag in listOf("name", "note", "delete", "deleteNote", "message")) reach("qualificationEntry", tag).assertUsable()
-            // The bar scrolls with the page: back up to it.
-            for (tag in listOf("cancel", "save")) reach("qualificationEntry", tag).assertUsable()
+            // The bar stays over the page: there without going back up.
+            for (tag in listOf("cancel", "save")) rule.onNodeWithTag("qualificationEntry.$tag").assertUsable()
         }
+    }
+
+    /** The iPhone's bar stays: at the end of the form Save is still there. */
+    @Test fun saveStaysInSightDownTheEntryForm() {
+        val actions = EntryRecorder()
+        val ui = LibraryEntryUi(entry = ecs.copy(detail = "Electrical · JIB · EL-ECS"), name = "ECS Gold Card", canSave = true)
+        rule.setContent { Box(Modifier.height(240.dp)) { LibraryEntryContent(ui, actions) } }
+        reach("qualificationEntry", "deleteNote").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationEntry.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationEntry.save").assertIsDisplayed().performClick()
+        assertEquals(listOf("save"), actions.done)
     }
 
     // MARK: - The form
@@ -244,6 +285,70 @@ class QualificationsContentTest {
         )
     }
 
+    /** The iPhone's bar stays, on your own list and on somebody else's: under the last one Save is still there. */
+    @Test fun saveStaysInSightDownTheList() {
+        val actions = Recorder()
+        var mine by mutableStateOf(true)
+        rule.setContent {
+            Box(Modifier.height(400.dp)) { MyQualificationsContent(listed(form(gold, ipaf).copy(hasChanges = true)), onBack = {}, mine = mine, actions = actions) }
+        }
+        for (page in listOf("myQualifications", "personQualifications")) {
+            mine = page == "myQualifications"
+            rule.waitForIdle()
+            reach(page, "add").assertIsDisplayed()
+            rule.onNodeWithTag("$page.cancel").assertIsDisplayed()
+            rule.onNodeWithTag("$page.save").assertIsDisplayed().performClick()
+        }
+        assertEquals(listOf("save", "save"), actions.calls)
+    }
+
+    /** [content] on a phone that says it is [height] dp tall; its page has 400 of them. */
+    @Composable
+    private fun PhoneOf(height: Int, content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalConfiguration provides Configuration(LocalConfiguration.current).apply { screenHeightDp = height }) { Box(Modifier.height(400.dp)) { content() } }
+
+    /**
+     * Save can be pressed from anywhere down the list, and what comes of it is said at the top. Failed before: nothing in sight changed.
+     * On a phone under 600 dp tall the title goes with the page, and the bar alone stays.
+     */
+    @Test fun aRefusedOrWaitingSaveIsSaidInSight() {
+        val changed = form(gold, ipaf).copy(hasChanges = true)
+        var shown by mutableStateOf(changed)
+        var mine by mutableStateOf(true)
+        var height by mutableStateOf(800)
+        rule.setContent { key(mine, height) { PhoneOf(height) { MyQualificationsContent(listed(shown), onBack = {}, mine = mine) } } }
+        for (tall in listOf(800, 568)) for (page in listOf("myQualifications", "personQualifications")) {
+            shown = changed
+            height = tall
+            mine = page == "myQualifications"
+            rule.waitForIdle()
+            reach(page, "add").assertIsDisplayed()
+            shown = changed.copy(problem = "Not saved.")
+            rule.onNodeWithTag("$page.problem").assertIsDisplayed()
+            // Once: the page is the person's again, until another Save or picked file is refused, in the same words too.
+            reach(page, "add").assertIsDisplayed()
+            shown = shown.copy(refusals = 1)
+            rule.onNodeWithTag("$page.problem").assertIsDisplayed()
+            reach(page, "add").assertIsDisplayed()
+            shown = changed.copy(saving = true)
+            rule.waitForIdle()
+            shown = changed.copy(saving = true, waiting = true)
+            rule.onNodeWithTag("$page.waiting").assertIsDisplayed()
+            rule.onNodeWithTag("$page.save").assertIsDisplayed()
+        }
+    }
+
+    @Test fun aRefusalAlreadyShownMovesNothingWhenThePhoneIsTurned() {
+        var height = 800
+        val tester = StateRestorationTester(rule)
+        tester.setContent { PhoneOf(height) { MyQualificationsContent(listed(form(gold, ipaf).copy(hasChanges = true, problem = "Not saved.")), onBack = {}) } }
+        rule.onNodeWithTag("myQualifications.problem").assertIsDisplayed()
+        reach("myQualifications", "add").assertIsDisplayed()
+        height = 568
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("myQualifications.add").assertIsDisplayed()
+    }
+
     @Test fun theDayIsPickedOnTheOrganisationsCalendar() {
         val actions = Recorder()
         rule.setContent { MyQualificationsContent(listed(form(gold)), onBack = {}, actions = actions) }
@@ -289,6 +394,29 @@ class QualificationsContentTest {
         rule.onNodeWithTag("myQualifications.page").performScrollToIndex(0)
         shown = form(gold).copy(gate = ActionGate.RulesUnavailable)
         rule.onNodeWithTag("myQualifications.gate").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    /** A certificate picked from a cloud drive takes a while to copy: Save pressed meanwhile went without it. */
+    @Test fun aCertificateStillBeingCopiedIsSaidAndSaveWaitsForIt() {
+        var shown by mutableStateOf(form(gold, ipaf).copy(hasChanges = true, preparing = setOf("Q1")))
+        val actions = Recorder()
+        rule.setContent { MyQualificationsContent(listed(shown), onBack = {}, actions = actions) }
+        rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
+        rule.onNodeWithTag("myQualifications.reading").assertDoesNotExist()
+        reach("myQualifications", "row.Q1.preparing").assertIsDisplayed()
+        rule.onNodeWithTag("myQualifications.row.Q2.preparing").assertDoesNotExist()
+        // One that never comes: another file, or none.
+        reach("myQualifications", "row.Q1.upload").performClick()
+        reach("myQualifications", "row.Q1.removeCertificate").performClick()
+        assertEquals(listOf("upload Q1", "removeCertificate Q1"), actions.calls)
+        // "Filter list" leaves its row out: said above the list, or nothing would tell why Save is grey.
+        shown = shown.copy(rows = listOf(ipaf), filter = "ip")
+        reach("myQualifications", "reading").assertTextEquals("Reading the file…")
+        shown = shown.copy(rows = listOf(gold, ipaf), filter = "", preparing = emptySet())
+        rule.onNodeWithTag("myQualifications.row.Q1.preparing").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.row.Q1.removeCertificate").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.reading").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.save").assertIsEnabled()
     }
 
     @Test fun fromEditUserItIsThePersonsAndCancelLeaves() {
@@ -423,10 +551,21 @@ class QualificationsContentTest {
         rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals("No qualification templates yet. Ask someone who can manage qualifications to add them.")
     }
 
+    /** The iPhone's bar stays: down a long library Done is still there. */
+    @Test fun doneStaysInSightDownThePicker() {
+        var done = 0
+        rule.setContent { Box(Modifier.height(400.dp)) { QualificationPickerContent(QualificationPickerUi(library(long, total = 30), emptySet(), "", keeper), {}, {}, {}, { done++ }) } }
+        reach("qualificationPicker", "row.Q30").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationPicker.add").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationPicker.done").assertIsDisplayed().performClick()
+        assertEquals(1, done)
+    }
+
     @Test fun thePickerFitsEveryPhone() {
         val ui = QualificationPickerUi(library(), setOf("Q1"), "", LibraryKeeperUi(allowed = true, enabled = true, message = "Connect to the internet to change this"))
         rule.showUnderEachCondition(content = { QualificationPickerContent(ui, {}, {}, {}, {}) }) { _ ->
-            for (tag in listOf("done", "add", "message", "hint", "row.Q1")) reach("qualificationPicker", tag).assertUsable()
+            for (tag in listOf("message", "hint", "row.Q1")) reach("qualificationPicker", tag).assertUsable()
+            for (tag in listOf("done", "add")) rule.onNodeWithTag("qualificationPicker.$tag").assertUsable()
         }
     }
 
@@ -552,8 +691,8 @@ class QualificationsContentTest {
                 mine = page == "myQualifications"
                 rule.waitForIdle()
                 for (tag in listOf("problem", "row.Q1.expires.yes", "row.Q1.expiry", "row.Q1.upload", "row.Q2.view", "row.Q2.removeCertificate", "add")) reach(page, tag).assertUsable()
-                // The bar scrolls with the page, as on every page: back up to it.
-                for (tag in bar) reach(page, tag).assertUsable()
+                // The bar stays over the page: there without going back up.
+                for (tag in bar) rule.onNodeWithTag("$page.$tag").assertUsable()
             }
         }
     }
@@ -598,8 +737,10 @@ class QualificationsContentTest {
             rule.onNodeWithTag("qualificationPicker.done").assertUsable()
             picker = false
             rule.waitForIdle()
-            for (tag in listOf("add", "row.Q1")) reach("qualifications", tag).assertUsable()
-            for (tag in listOf("tab.organisation", "tab.mine")) reach("qualifications", tag).assertUsable()
+            // The page opens at its top: the tabs are there, over the list or first in it.
+            for (tag in listOf("tab.organisation", "tab.mine")) rule.onNodeWithTag("qualifications.$tag").assertUsable()
+            reach("qualifications", "row.Q1").assertUsable()
+            rule.onNodeWithTag("qualifications.add").assertUsable()
         }
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +25,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.offline.NEEDS_INTERNET
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.theme.PPFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
@@ -49,6 +52,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimNotice
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import java.io.File
+import us.projectplanner.android.ui.AskedKeyboard
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
@@ -77,10 +81,9 @@ class ClaimFormDialogTest {
             ui = ui.copy(fields = fields)
         }
         override fun pickerOpened() = Unit
-        override fun addEvidence(piece: PendingClaimEvidence) = Unit
+        override fun addEvidence(bring: suspend (refused: (String) -> Unit) -> PendingClaimEvidence?) = Unit
         var startsAgain = 0
         override fun startAgain() { startsAgain++ }
-        override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T = block()
         override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long) = true
         override fun evidenceRefused(message: String) = Unit
         val removed = mutableListOf<String>()
@@ -206,6 +209,23 @@ class ClaimFormDialogTest {
         // iOS `in: from...` (PayeClaimsViews.swift:1041): "To" only offers days from "From" (1 Dec) on, so it cannot page back to November.
         rule.onNodeWithTag("pay.claims.form.to.calendar.day.2026-12-02").assertIsEnabled()
         rule.onNodeWithTag("pay.claims.form.to.calendar.previous").assertIsNotEnabled()
+    }
+
+    /** The phone turned with the calendar open: it is still there, not gone as if the day had been given up. */
+    @Test fun theCalendarStaysOpenWhenThePhoneIsTurned() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { WithOrgCalendar(calendar) { DayField("To", "2026-12-01", "Tue 1 Dec", "day") {} } }
+        rule.onNodeWithTag("day").performClick()
+        rule.onNodeWithTag("day.ok").assertExists()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("day.ok").assertExists()
+    }
+
+    /** iOS `TextField`: the keyboard starts a sentence with a capital. */
+    @Test fun aBoxStartsWithACapital() {
+        val keyboard = AskedKeyboard()
+        rule.setContent { keyboard.Watch { FormField("Description", "", "box") {} } }
+        keyboard.assertStartsWithACapital(rule, "box")
     }
 
     private val money = form().copy(currency = "GBP", currencySymbol = "£", jobNumberMax = 60)
@@ -433,6 +453,26 @@ class ClaimFormDialogTest {
         assertEquals(1, fake.saves)
         fake.ui = fake.ui.copy(editing = keptReceipt)
         rule.onNodeWithTag("pay.claims.form.saveTop").assertTextEquals("Save")
+    }
+
+    /** Claims are online only (`offlineAvailability`): said at the top, before anything is typed. */
+    @Test fun withoutASignalTheFormSaysSoAtItsTop() {
+        val fake = FakeForm(form().copy(offlineMessage = "Connect to the internet to change this"))
+        show(fake)
+        rule.onNodeWithTag("pay.claims.form.offlineTop").assertUsable()
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsNotEnabled()
+        rule.runOnIdle { fake.ui = fake.ui.copy(offlineMessage = null) }
+        rule.onNodeWithTag("pay.claims.form.offlineTop").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsEnabled()
+    }
+
+    /** Failed before: the words at the top were a row that came and went, and every field below it was then a new one. */
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromAClaim() {
+        val fake = FakeForm(form())
+        show(fake)
+        // Not the name: the bar's own title carries the tag "pay.claims.form.title" too.
+        scrollTo("pay.claims.form.details")
+        rule.assertTypingOutlastsTheSignal("pay.claims.form.details") { online -> fake.ui = fake.ui.copy(offlineMessage = if (online) null else NEEDS_INTERNET) }
     }
 
     /** iOS's grey words in the empty fields ("Optional", "0.00"). */

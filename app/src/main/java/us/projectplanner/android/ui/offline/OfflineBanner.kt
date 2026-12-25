@@ -21,7 +21,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +44,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.Flow
 import us.projectplanner.android.R
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
@@ -159,6 +161,8 @@ fun OfflineFrame(
     onOpenNotSynced: () -> Unit = {},
     /** [OfflineSyncViewModel.lastUpdated], for the pages' [LastUpdatedLabel]. */
     lastUpdated: String? = null,
+    /** [OfflineSyncViewModel.onlineOnly], for the forms' [onlineOnlyReason]. */
+    onlineOnly: ((actionId: String) -> Flow<ActionGate>)? = null,
     content: @Composable () -> Unit,
 ) {
     var showingQueue by rememberSaveable { mutableStateOf(false) }
@@ -174,7 +178,7 @@ fun OfflineFrame(
             Modifier
                 .weight(1f)
                 .then(if (shows) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
-        ) { CompositionLocalProvider(LocalLastUpdated provides lastUpdated, content = content) }
+        ) { CompositionLocalProvider(LocalLastUpdated provides lastUpdated, LocalOnlineOnly provides onlineOnly, content = content) }
     }
     // The sheet and the refusal alert wait while the app lock is over the app, so they never sit above it.
     if (showingQueue && !LocalAppLockCovering.current) {

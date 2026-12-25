@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +30,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.filereport.LocalFileReports
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -127,6 +129,26 @@ class VariationsContentTest {
     @Test fun thePaperClipSaysWhatItCounts() {
         rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("variations.row.v1.files", useUnmergedTree = true).assertContentDescriptionEquals("1 evidence file")
+    }
+
+    /** Hours, materials, cost and files: on to a second line rather than squeezed away. */
+    @Test fun aCardsFiguresAreNotCutUnderEachCondition() {
+        val large = page.copy(variations = listOf(variation("v1", "VO-001", "open").copy(hours = 112.5, materialsCount = 12, evidenceCount = 10, cost = "£12,300.00")))
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(large), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
+            rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.row.v1"))
+            for (figure in listOf("112.5 hrs", "12 materials", "£12,300.00")) {
+                rule.onNode(hasText(figure) and hasAnyAncestor(hasTestTag("variations.row.v1")), useUnmergedTree = true).assertTextNotCut()
+            }
+            // The paper clip (13) and "10" inside 8 each side: narrower only when squeezed.
+            rule.onNodeWithTag("variations.row.v1.files", useUnmergedTree = true).assertWidthIsAtLeast(40.dp)
+        }
+    }
+
+    /** As the form's "1 material" (the iPhone's card says "1 materials"). */
+    @Test fun oneMaterialIsNotOneMaterials() {
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.row.v1"))
+        rule.onNode(hasText("1 material") and hasAnyAncestor(hasTestTag("variations.row.v1")), useUnmergedTree = true).assertExists()
     }
 
     @Test fun noVariations() {

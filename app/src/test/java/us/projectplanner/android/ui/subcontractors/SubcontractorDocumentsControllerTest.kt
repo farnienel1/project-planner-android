@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -224,6 +225,59 @@ class SubcontractorDocumentsControllerTest {
         assertEquals("Not uploaded — full.pdf: Full.", state.message)
         assertEquals(1, r.sink.updates.size)
         assertEquals(listOf("Empty.pdf", "Cover.pdf", "full.pdf"), r.discarded)
+    }
+
+    /** A large file from a cloud drive takes a while to copy: the section is busy with it from the pick until the sheet opens. */
+    @Test
+    fun pickedFilesStillBeingCopiedShowTheSectionBusy() = runTest {
+        val r = rig()
+        r.controller.copying("insurance")
+        assertEquals("insurance", r.controller.state.value.busyKind)
+        assertNull(r.controller.state.value.pending)
+        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf")))
+        assertNull(r.controller.state.value.busyKind)
+        assertEquals(1, r.controller.state.value.pending!!.files.size)
+        r.controller.cancelPending()
+        r.controller.copying("rams")
+        r.controller.picked("rams", "RAMS", listOf(file("Empty.pdf", ByteArray(0))))
+        assertNull("nor once every file was refused", r.controller.state.value.busyKind)
+    }
+
+    /** A cloud drive that stopped answering: every Upload of the firm stayed off until the app was started again. */
+    @Test
+    fun thePageClosingFreesUploadFromACopyThatNeverEnds() = runTest {
+        val r = rig()
+        val stuck = r.controller.copying("insurance")
+        assertTrue(r.controller.wanted(stuck))
+        r.controller.pageClosed()
+        assertNull("Upload is there again", r.controller.state.value.busyKind)
+        assertFalse("the rest is not copied", r.controller.wanted(stuck))
+
+        // Opened again and picked again; then the first files do come.
+        val next = r.controller.copying("rams")
+        r.controller.picked("insurance", "Insurance", listOf(file("Late.pdf")), listOf("Big.pdf: This file is too large."), stuck)
+        assertEquals(listOf("Late.pdf"), r.discarded)
+        assertNull("no sheet for them", r.controller.state.value.pending)
+        assertNull("nor a word", r.controller.state.value.message)
+        assertEquals("the new ones are still waited for", "rams", r.controller.state.value.busyKind)
+        r.controller.picked("rams", "RAMS", listOf(file("Next.pdf")), pick = next)
+        assertEquals(listOf("Next.pdf"), r.controller.state.value.pending!!.files.map { it.name })
+        assertNull(r.controller.state.value.busyKind)
+    }
+
+    /** The page closing never stops an upload: it stays busy until its files are up. */
+    @Test
+    fun thePageClosingLeavesAnUploadOnItsWay() = runTest {
+        val r = rig()
+        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf")))
+        r.controller.upload(null)
+        r.controller.pageClosed()
+        assertEquals("insurance", r.controller.state.value.busyKind)
+        assertTrue(r.discarded.isEmpty())
+        advanceUntilIdle()
+        assertEquals(1, r.store.puts.size)
+        assertNull(r.controller.state.value.busyKind)
+        assertNull(r.controller.state.value.pending)
     }
 
     @Test

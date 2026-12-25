@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.employmentEffectiveLabel
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.exclusiveRates
 import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.memberNameEditPlan
 import us.projectplanner.android.rulebook.memberNamePath
 import us.projectplanner.android.rulebook.memberNameWriteFields
@@ -50,6 +51,7 @@ import us.projectplanner.android.rulebook.payRateRequiredError
 import us.projectplanner.android.rulebook.personRateHistoryIds
 import us.projectplanner.android.rulebook.rateHistoryQueryPlan
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.roundPennies
 import us.projectplanner.android.rulebook.sharedDocumentPayWrite
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -73,9 +75,14 @@ data class EditPay(
     val terms: EmploymentTerms,
     /** `employmentEffectiveLabel`: "Effective immediately" or the day a change starts. */
     val employmentDate: String,
-    /** The stored basis and amount (`payEditorStartingValues`). */
+    /**
+     * The stored basis and amount (`payEditorStartingValues`). Of somebody whose own company is another one, with no pay record
+     * here, the rule answers with the rate on their account: [EditUserData] shows no pay for them until P811 is answered.
+     */
     val amount: PayAmount,
-    /** `canChangePersonPay` for this viewer and person, where they may edit the page. */
+    /** The amount the rate box opens with: the stored one in the rulebook's whole pence (`roundPennies`); null for none. */
+    val rateShown: Double?,
+    /** `canChangePersonPay` for this viewer and person, where they may edit the page, and no [elsewhereMessage]. */
     val canChange: Boolean,
     val privatePay: Boolean,
     /** `payEditorStartingValues(stored, …).record`: the record a save is compared against. */
@@ -91,6 +98,12 @@ data class EditPay(
      * has answered: `payRateChangeWrites` then refuses a rate change.
      */
     val history: List<JsonObject>? = null,
+    /**
+     * `homeCompanyEditRefusal` on the pay, for a viewer who may otherwise change it: while `privatePay` is off here, the pay
+     * of somebody whose own company is another one is changed there, and this says so beside the rate (1.179.0, P796). Null:
+     * nothing to say.
+     */
+    val elsewhereMessage: String? = null,
 )
 
 /** What Edit user changed of a person's pay. A null field was not touched. */
@@ -202,12 +215,18 @@ internal suspend fun editPay(
         "isOperativeMode" to JsonPrimitive(session.permissionLevel == OPERATIVE),
     ))
     val subject = JsonObject(mapOf("userId" to JsonPrimitive(id), "isOperative" to JsonPrimitive(level == OPERATIVE)))
-    val mayChange = engine.canChangePersonPay(writer, subject) ?: return null
+    val mayChange = mayEdit && (engine.canChangePersonPay(writer, subject) ?: return null)
+    // Whose pay it is to change (§11): the account's own company while the pay is on the account, this one once it is not.
+    val elsewhere = engine.homeCompanyEditRefusal(
+        session.organizationId, homeOrganizationOf(stored), RATE_KEYS + EMPLOYMENT_TYPE, person.text("firstName"), source.privatePay, isSelf = id == session.uid,
+    ) ?: return null
+    val rate = start.number("rate")
     return EditPay(
         terms = terms,
         employmentDate = engine.employmentEffectiveLabel(terms, today, zone) ?: return null,
-        amount = PayAmount(start.number("rate"), if (pay.text("payBasis") == HOURLY) HOURLY else DAY),
-        canChange = mayEdit && mayChange,
+        amount = PayAmount(rate, if (pay.text("payBasis") == HOURLY) HOURLY else DAY),
+        rateShown = rate?.let { engine.roundPennies(it) ?: return null },
+        canChange = mayChange && elsewhere.value == null,
         privatePay = source.privatePay,
         record = record,
         currencySymbol = engine.organizationCurrencySymbolOrBlank(organization),
@@ -219,6 +238,7 @@ internal suspend fun editPay(
             )
         },
         history = history.rows,
+        elsewhereMessage = elsewhere.value.takeIf { mayChange },
     )
 }
 

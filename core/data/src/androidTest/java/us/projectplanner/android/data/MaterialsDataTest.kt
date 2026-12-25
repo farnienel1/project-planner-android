@@ -174,6 +174,19 @@ class MaterialsDataTest {
         assertEquals(listOf("m-own" to true, "m-older" to true, "m-adas" to false), m.dayLines.map { it.row.text("id") to it.mayManage })
     }
 
+    /** P782, known issue #820: a line stored without a day stands on the day it was added, the organisation's (00:30 on the 9th in Paris). */
+    @Test fun aLineStoredWithoutADayIsOnTheDayItWasAdded() = runTest(timeout = 120.seconds) {
+        val session = session("ada").copy(timeZone = "Europe/Paris")
+        fun undated(id: String, vararg more: Pair<String, Any?>) = doc(id, "projectId" to "job1", "material" to "Cable", "quantity" to 2, "orderUnit" to "Drum", *more)
+        val held = Listener(stored + ("materials" to listOf(undated("m-added", "addedAt" to at("2026-12-08T23:30:00Z")), undated("m-none"))))
+        val org = OrganizationData(engine, held, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val data = JobMaterialsData(engine, org, held, session, "job1", scope, now)
+        val m = ready(data.state(0, 2))
+        assertEquals(setOf("2026-12-09"), m.daysWithLines)
+        assertEquals("one with no date at all is on no day", listOf("m-added"), m.dayLines.map { it.row.text("id") })
+        assertEquals("the list opens on it", MaterialDayPlace(0, 2), data.nearestDay(null))
+    }
+
     /** `materialsNearestDayWithLines`: a day with no line gives way to the nearest one that has, also in another week. */
     @Test fun theDayTheListOpensOn() = runTest(timeout = 120.seconds) {
         val session = session("ada")

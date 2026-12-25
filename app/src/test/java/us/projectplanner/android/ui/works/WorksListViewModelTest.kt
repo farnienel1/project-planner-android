@@ -45,6 +45,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.WorksCard
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackHaptic
@@ -283,6 +284,17 @@ class WorksListViewModelTest {
         val loaded = shown() as WorksUi.Ready
         assertFalse(loaded.offline)
         assertEquals(1, loaded.counts["all"])
+    }
+
+    /** A row's address is the list's `tidyUkPostcodesInText` answer (iOS `displaySiteAddress`), never the stored text. */
+    @Test fun aRowShowsItsAddressAsTheJobsPageDoes() = runTest(UnconfinedTestDispatcher()) {
+        val stored = JsonObject(job("j1") + ("siteAddress" to JsonPrimitive("1 High St, London SW1X9HR")))
+        val card = WorksCard("active", 37, "12 days left", "soon", "CAT B", "blue", "Bo Boss")
+        val h = harness(list = MutableStateFlow(list.copy(
+            visible = listOf(stored, job("j2")), mine = listOf(stored, job("j2")), cards = mapOf("j1" to card, "j2" to card),
+            addresses = mapOf("j1" to "1 High St, London SW1X 9HR"),
+        )))
+        assertEquals(listOf("1 High St, London SW1X 9HR", null), h.ready.rows?.map { it.address })
     }
 
     /** Jobs held from before stay on the page while a pull asks again; a list that failed once more says so again. */

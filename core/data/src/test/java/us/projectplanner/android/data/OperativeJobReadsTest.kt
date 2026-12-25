@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -179,7 +181,7 @@ class OperativeJobReadsTest {
     private inner class Rig(
         scope: TestScope, bookings: PlannedRows? = server(), tasks: PlannedRows? = server(), deadlines: PlannedRows? = server(),
         rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeJobReadsTest.rules, operatives: PlannedRows = server(),
-        unread: Set<String> = emptySet(), silent: () -> Boolean = { false },
+        unread: Set<String> = emptySet(), config: Flow<JsonObject?> = flowOf(null), silent: () -> Boolean = { false },
     ) {
         val retries = ReadRetries()
         val listener = Listener(retries, bookings, tasks, deadlines).also {
@@ -192,11 +194,13 @@ class OperativeJobReadsTest {
                 if (function == "operativeJobIds" && silent()) RuleAnswer.NoAnswer("turned off") else canned.call(function, args, memo)
         }
         val session = Session("sam", "sam@test.example", "org-1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
-        val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), scope.backgroundScope, nowMs = { now })
+        val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope.backgroundScope, nowMs = { now })
         val seen = mutableListOf<Live?>()
 
+        /** Reads the jobs until it is cancelled (the app was left). */
+        val reading: Job = scope.backgroundScope.launch { org.jobs.collect { seen += it } }
+
         init {
-            scope.backgroundScope.launch { org.jobs.collect { seen += it } }
             scope.runCurrent()
         }
 
@@ -346,6 +350,32 @@ class OperativeJobReadsTest {
 
     private fun WorksListState.jobIds() = (this as WorksListState.Ready).visible.map { it.text("id") }.toSet()
 
+    /** The app left for a minute: the list still stands when it is back, never the spinner, and is read again (known issue #1171). */
+    @Test fun theListStillStandsWhenTheAppIsBack() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules)
+        val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
+        val before = mutableListOf<WorksListState>()
+        val page = backgroundScope.launch { works.list.collect { before += it } }
+        runCurrent()
+        val two = setOf<String?>("job-booked", "job-task")
+        assertEquals(two, before.last().jobIds())
+
+        page.cancel()
+        rig.reading.cancel()
+        advanceTimeBy(60_000)
+        rig.listener.started.clear()
+        rig.listener.bookings.value = null
+        val back = mutableListOf<WorksListState>()
+        backgroundScope.launch { works.list.collect { back += it } }
+        runCurrent()
+        assertTrue("the bookings are read again", "bookings" in rig.listener.started)
+        assertEquals("and have not answered yet", two, back.last().jobIds())
+        rig.listener.bookings.value = booked
+        runCurrent()
+        assertEquals(two, back.last().jobIds())
+        assertTrue("never the spinner", back.none { it == WorksListState.Loading })
+    }
+
     /** A list kept while one more job is read is never one made for other ids than the person has now. */
     @Test fun aKeptListIsNotShownToAViewerWhoHasChanged() = runTest {
         var people = sam
@@ -392,17 +422,83 @@ class OperativeJobReadsTest {
         assertEquals(setOf<String?>("job-booked", "job-dated"), shown.last().jobIds())
     }
 
-    /** Site audits' own list of jobs neither shrinks nor grows back while the jobs are read again for one more. */
-    @Test fun theSiteAuditJobsStayWhileOneMoreIsRead() = runTest {
-        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules + mapOf<String, (JsonArray) -> JsonElement>(
-            "siteAuditAuthoredJobIds" to { JsonArray(emptyList()) },
-            "normalizeDocumentId" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.lowercase()) },
+    /** [pageRules] and what Site audits asks of them: nobody wrote an audit. */
+    private val auditRules = pageRules + mapOf<String, (JsonArray) -> JsonElement>(
+        "siteAuditAuthoredJobIds" to { JsonArray(emptyList()) },
+        "normalizeDocumentId" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.lowercase()) },
+    )
+
+    /** What Site audits' own list of jobs shows [rig]'s person, in order. */
+    private fun TestScope.siteAuditJobs(rig: Rig): List<SiteState<SiteAuditBrowse>> {
+        val shown = mutableListOf<SiteState<SiteAuditBrowse>>()
+        val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
+        val audits = SiteAuditJobsData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, works.list, nowMs = { now })
+        backgroundScope.launch { audits.browse.collect { shown += it } }
+        runCurrent()
+        return shown
+    }
+
+    /** Both of Site audits' lists show the address `tidyUkPostcodesInText` gives (iOS `displaySiteAddress`), never the stored text; a blank one has none. */
+    @Test fun theSiteAuditJobsShowTheirAddressTidied() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "canOpenSiteAudit" to { JsonPrimitive(true) },
+            "parseJobDocument" to { a ->
+                val address = if (a[0] == JsonPrimitive("job-task")) " " else "1 High St, London SW1X9HR"
+                JsonObject(mapOf("id" to a[0], "collection" to a[2].jsonObject.getValue("kind"), "siteAddress" to JsonPrimitive(address)))
+            },
+            "tidyUkPostcodesInText" to { a ->
+                assertEquals("a blank one is not asked about", JsonPrimitive("1 High St, London SW1X9HR"), a[0])
+                JsonPrimitive("1 High St, London SW1X 9HR")
+            },
         ))
         val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
         val audits = SiteAuditJobsData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, works.list, nowMs = { now })
-        val shown = mutableListOf<SiteState<SiteAuditBrowse>>()
-        backgroundScope.launch { audits.browse.collect { shown += it } }
+        val lists = mutableMapOf<String, List<SiteAuditJob>>()
+        backgroundScope.launch { audits.browse.collect { if (it is SiteState.Ready) lists["the hub"] = it.value.jobs } }
+        backgroundScope.launch { audits.create.collect { if (it is SiteState.Ready) lists["a new audit"] = it.value.jobs } }
         runCurrent()
+        val shown = mapOf("job-booked" to "1 High St, London SW1X 9HR", "job-task" to null)
+        assertEquals(mapOf("the hub" to shown, "a new audit" to shown), lists.mapValues { (_, jobs) -> jobs.associate { it.id to it.address } })
+    }
+
+    /** As [aKeptListIsNotShownToAViewerWhoHasChanged], for Site audits' own list of jobs; and it stays when only a security switch has changed. */
+    @Test fun theSiteAuditJobsAreNotShownToAViewerWhoHasChanged() = runTest {
+        var people = sam
+        val switches = MutableStateFlow<JsonObject?>(null)
+        val changing = mapOf<String, (JsonArray) -> JsonElement>("personIdSet" to { people }, "securitySwitchOn" to { JsonPrimitive(switches.value != null) })
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules + changing, config = switches)
+        val shown = siteAuditJobs(rig)
+        fun last() = (shown.last() as SiteState.Ready<SiteAuditBrowse>).value.jobs.map { it.id }.toSet()
+        val two = setOf("job-booked", "job-task")
+        assertEquals(two, last())
+        rig.listener.unread.value = setOf("job-dated")
+        rig.listener.deadlines.value = dated
+        runCurrent()
+        assertEquals("the list stays while one more is read", two, last())
+
+        // The same person, a security switch turned on: nothing starts again.
+        val soFar = shown.size
+        switches.value = json("""{"enforcedReads":true}""")
+        runCurrent()
+        assertTrue("the switch is in", (rig.org.viewer.first() as ViewerState.Ready).viewer.enforcedReads)
+        assertTrue("still on its way", rig.last().moreToCome)
+        assertEquals("the list stays", emptyList<SiteState<SiteAuditBrowse>>(), shown.drop(soFar).filterNot { it is SiteState.Ready<*> })
+        assertEquals(two, last())
+
+        people = ids("sam", "sam-before")
+        rig.listener.operatives.value = server(StoredDocument("sam-before", json("{}")))
+        runCurrent()
+        assertTrue("still on its way", rig.last().moreToCome)
+        assertEquals("not for the ids they have now", SiteState.Loading, shown.last())
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals(two + "job-dated", last())
+    }
+
+    /** Site audits' own list of jobs neither shrinks nor grows back while the jobs are read again for one more. */
+    @Test fun theSiteAuditJobsStayWhileOneMoreIsRead() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules)
+        val shown = siteAuditJobs(rig)
         fun lists() = shown.filterIsInstance<SiteState.Ready<SiteAuditBrowse>>().map { ready -> ready.value.jobs.map { it.id }.toSet() }.distinct()
         val two = setOf("job-booked", "job-task")
         assertEquals(listOf(two), lists())

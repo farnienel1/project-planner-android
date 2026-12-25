@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
@@ -99,9 +101,16 @@ class SubcontractorBookingSaver(
      * `SDKPendingWrites.lateRefusalNotification`, the app-wide "Change not saved" alert), as [BookingSaver] does.
      */
     private val lateRefusal: () -> Unit = {},
+    /** The account signed in now, as [BookingSaver]'s: a save stops before its next day when another is. Null: not checked. */
+    private val signedInUid: (() -> String?)? = null,
 ) : SubcontractorBookingSaving {
+    /** Held for the whole of a save, as [BookingSaver]'s: a page left while it saves, and the next save, never run together. */
+    private val oneSave = Mutex()
 
-    override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
+    override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport =
+        oneSave.withLock { saveNow(session, request) }
+
+    private suspend fun saveNow(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
         val startedAt = now()
         val noRules = SubcontractorSaveReport(BookingSaveOutcome.RulesUnavailable)
         val notSaved = SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(null))))
@@ -158,6 +167,11 @@ class SubcontractorBookingSaver(
         var timedOut = false
         val results = ArrayList<Pair<String, BookingRequestResult>>()
         for ((dayKey, document) in built) {
+            // The account that asked for it is no longer the one signed in: nothing more is written in its name.
+            if (signedInUid != null && signedInUid.invoke() != session.uid) {
+                results += dayKey to BookingRequestResult.NotSaved(null)
+                continue
+            }
             val seconds = engine.bookingWriteWaitSeconds(timings.bookingFirstWaitSeconds, (now() - startedAt) / 1000.0, timedOut)
             val result = if (seconds == null) BookingRequestResult.NotSaved(null, rulesUnavailable = true) else {
                 when (val written = writer.createDocument(

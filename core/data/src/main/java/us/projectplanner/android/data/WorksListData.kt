@@ -31,6 +31,8 @@ import us.projectplanner.android.rulebook.myWorksList
 import us.projectplanner.android.rulebook.myWorksPicksPath
 import us.projectplanner.android.rulebook.myWorksTabLabel
 import us.projectplanner.android.rulebook.parseMyWorksPicks
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.tidyUkPostcodesInTexts
 import us.projectplanner.android.rulebook.visibleJobs
 import us.projectplanner.android.rulebook.worksCards
 import us.projectplanner.android.rulebook.WorksListUnmatchedWords
@@ -88,6 +90,8 @@ sealed interface WorksListState {
          * Null: not unmatched.
          */
         val unmatched: WorksListUnmatchedWords? = null,
+        /** Each card's `siteAddress` as shown (`tidyUkPostcodesInText`, iOS `displaySiteAddress`), by job id; none for a blank one. */
+        val addresses: Map<String, String> = emptyMap(),
     ) : WorksListState
 }
 
@@ -208,6 +212,22 @@ class WorksListData(
      */
     private val answers = WorksListAnswerCache()
 
+    /** The last list's stored addresses with `tidyUkPostcodesInText`'s answer to each: an update asks for new ones only. */
+    private var tidied: Map<String, String> = emptyMap()
+
+    /** Each of [jobs]' address as shown, by job id; null without an answer. */
+    private suspend fun addressesOf(jobs: List<JsonObject>): Map<String, String>? {
+        val stored = jobs.mapNotNull { job ->
+            val address = job.text("siteAddress")?.trim()?.ifEmpty { null } ?: return@mapNotNull null
+            job.text("id").orEmpty() to address
+        }.toMap()
+        val wanted = stored.values.toSet()
+        val unasked = wanted.filter { it !in tidied }
+        val answered = engine.tidyUkPostcodesInTexts(unasked) ?: return null
+        tidied = (tidied + unasked.zip(answered)).filterKeys { it in wanted }
+        return stored.mapValues { tidied.getValue(it.value) }
+    }
+
     /**
      * The last list with every job on it, and the viewer it was built for: it stays while one more job is read. Never for
      * a viewer who has changed since: they may see fewer jobs now.
@@ -292,6 +312,7 @@ class WorksListData(
         val cards = engine.worksCards(carded, now, zone, roster, answers)
             ?.let { list -> carded.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(list).toMap() }
             ?: return WorksListState.RulesUnavailable
+        val addresses = addressesOf(carded) ?: return WorksListState.RulesUnavailable
         // No answer hides the "+" only; the list itself does not need it.
         val canCreate = engine.canCreateJob(who, kind) == true
         // RULEBOOK 1.137.0 (P330): an operative no `operatives` row matches, while jobs of this kind exist (every
@@ -326,6 +347,7 @@ class WorksListData(
             picker = picker,
             canCreate = canCreate,
             unmatched = unmatched,
+            addresses = addresses,
         ).also { whole = who to it }
     }
 }

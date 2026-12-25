@@ -12,7 +12,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tag
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
@@ -162,7 +163,7 @@ internal fun LazyListScope.ownEntryFields(ui: ClaimFormUi, priceWork: Boolean, w
     } }
     if (priceWork) {
         item { FormCard {
-            FormField(stringResource(R.string.pay_entry_agreed_manager), ui.fields.agreedManager, "pay.claims.form.agreedManager") { v -> form.edit { it.copy(agreedManager = v) } }
+            FormField(stringResource(R.string.pay_entry_agreed_manager), ui.fields.agreedManager, "pay.claims.form.agreedManager", capitals = KeyboardCapitalization.Words) { v -> form.edit { it.copy(agreedManager = v) } }
             Suggestions(ui.check.managers, Icons.Rounded.Person, "pay.claims.form.agreedManager.suggestion") { v -> form.edit { it.copy(agreedManager = v) } }
         } }
     }

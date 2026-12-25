@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.activity.ComponentActivity
@@ -79,6 +82,12 @@ class SiteAuditContentTest {
         rule.onNodeWithText("Bo Boss").assertIsDisplayed()
         rule.onNodeWithTag("siteAudits.row.a1").performClick()
         assertEquals(listOf("a1"), opened)
+    }
+
+    /** The iPhone's card says "1 items". */
+    @Test fun oneItemIsNotOneItems() {
+        rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(audits = listOf(audit.copy(items = audit.items.take(1))))), onBack = {}, onOpen = {}) }
+        rule.onNode(hasText("1 item") and hasAnyAncestor(hasTestTag("siteAudits.row.a1")), useUnmergedTree = true).assertExists()
     }
 
     @Test fun noAudits() {
@@ -293,7 +302,7 @@ class SiteAuditContentTest {
 
     @Test fun aPdfThatCouldNotBeWrittenSaysSo() {
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed)) }
-        rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed().assertTextEquals("The PDF could not be made. Try again.")
     }
 
     private val somePhotosMissing = "The PDF was made, but 4 of 6 photos could not be loaded and are shown as grey boxes. Check the connection and try again."
@@ -326,7 +335,7 @@ class SiteAuditContentTest {
     /** Words taller than the phone (the largest text on a small one) scroll, and the two buttons stay in reach. */
     @Test fun theMissingPhotosScrollWhenTheyDoNotFit() {
         rule.setContent { MissingPhotosQuestion(List(30) { somePhotosMissing }.joinToString(" "), {}, {}) }
-        val message = rule.onNodeWithTag("siteAuditMissingPhotos.message")
+        val message = rule.onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("siteAuditMissingPhotos.message")))
         val scrolled = message.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertTrue(scrolled.maxValue() > 0f)
         message.performTouchInput { swipeUp() }

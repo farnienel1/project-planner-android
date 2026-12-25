@@ -122,7 +122,6 @@ import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.io.File
-import java.util.UUID
 import javax.inject.Inject
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -307,8 +306,7 @@ class SubcontractorsViewModel @Inject constructor(
         chooseTrade(null)
         // An operative's sheet over the firm's, then the firm's; a save on its way carries on.
         repeat(2) { _controller.value?.cancel() }
-        docs.cancelPending()
-        docs.cancelEdit()
+        docs.pageClosed()
     }
 
     /** Try again after no rulebook answer: the documents and the gate are asked again. */
@@ -335,13 +333,15 @@ class SubcontractorsViewModel @Inject constructor(
     /**
      * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and removes its
      * location). Runs in the view model's scope, so a rotation or leaving the page does not leave half-copied files.
-     * A file over the cap is refused before it is copied (the picker's size).
+     * A file over the cap is refused before it is copied (the picker's size). Once the page has closed the rest is not copied.
      */
     fun adoptPicked(kind: String, label: String, uris: List<Uri>) {
+        val pick = docs.copying(kind)
         viewModelScope.launch {
             val files = mutableListOf<PendingFile>()
             val refusals = mutableListOf<String>()
             for (uri in uris) {
+                if (!docs.wanted(pick)) break
                 val facts = pickedFacts(context, uri)
                 val name = facts?.name.orEmpty()
                 val refusal = facts?.size?.let { size -> docs.refusalBeforeCopy(name, facts?.type, size) }
@@ -349,12 +349,14 @@ class SubcontractorsViewModel @Inject constructor(
                     refusals += docs.line(name, refusal)
                     continue
                 }
-                // A file that cannot be read gives a copy that is not there: `uploadAllowed` then refuses it with the
-                // rulebook's words ([SubcontractorDocumentsController.picked]).
-                val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name) ?: File(pickDir, "subdoc-${UUID.randomUUID()}")
+                val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name)
+                if (copy == null) {
+                    refusals += docs.line(name, context.getString(R.string.pay_claims_file_unreadable))
+                    continue
+                }
                 files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
             }
-            docs.picked(kind, label, files, refusals)
+            docs.picked(kind, label, files, refusals, pick)
         }
     }
 
@@ -441,12 +443,13 @@ fun SubcontractorsScreen(session: Session, shared: SessionDataViewModel, viewMod
     val ui by viewModel.list.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
-    if (controller?.let { firmEditorHost(it) } == true) return
     val mayManage = (ui as? PageState.Ready)?.value?.canManage == true
-    SubcontractorsContent(
-        ui, onBack, onFirm, query = query, onSearch = viewModel::search, onTrade = viewModel::chooseTrade,
-        onAdd = controller?.takeIf { mayManage }?.let { c -> c::openNew },
-    )
+    underFirmEditor(controller) {
+        SubcontractorsContent(
+            ui, onBack, onFirm, query = query, onSearch = viewModel::search, onTrade = viewModel::chooseTrade,
+            onAdd = controller?.takeIf { mayManage }?.let { c -> c::openNew },
+        )
+    }
 }
 
 /** The firms list for one state, with no live data (tests). */
@@ -573,22 +576,24 @@ fun FirmScreen(
     val pickFiles = rememberDocumentPicker(viewModel)
     val mayManage by viewModel.mayManage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
-    if (controller?.let { firmEditorHost(it) } == true) return
     val row = (ui as? PageState.Ready)?.value?.row
     val edit = controller.takeIf { mayManage && row != null }
-    FirmContent(
-        ui, onBack, onEdit = edit?.let { c -> { c.openFirm(row) } }, onAddOperative = edit?.let { c -> { c.openNewOperative(row) } },
-        onOperative = edit?.let { c -> { id -> firmInput(row!!).contacts.firstOrNull { it.text("id") == id }?.let { c.openOperative(row, it) } } },
-        documents = DocumentsSectionUi(
-            documents = documents,
-            state = docState,
-            onUpload = { kind, label -> pickFiles(kind, label) },
-            onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
-            onEditExpiry = viewModel.docs::editExpiry,
-            onRemove = viewModel.docs::remove,
-            onRetry = { refresher.refresh(viewModel::retryDocuments) },
-        ),
-    )
+    val covered = underFirmEditor(controller) {
+        FirmContent(
+            ui, onBack, onEdit = edit?.let { c -> { c.openFirm(row) } }, onAddOperative = edit?.let { c -> { c.openNewOperative(row) } },
+            onOperative = edit?.let { c -> { id -> firmInput(row!!).contacts.firstOrNull { it.text("id") == id }?.let { c.openOperative(row, it) } } },
+            documents = DocumentsSectionUi(
+                documents = documents,
+                state = docState,
+                onUpload = { kind, label -> pickFiles(kind, label) },
+                onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
+                onEditExpiry = viewModel.docs::editExpiry,
+                onRemove = viewModel.docs::remove,
+                onRetry = { refresher.refresh(viewModel::retryDocuments) },
+            ),
+        )
+    }
+    if (covered) return
     // The rulebook's expiry label, kept once known: the sheets stay open if the documents drop to "Couldn't load the
     // rules" (or reload) while files are picked or an expiry is being edited.
     val readyLabel = (documents as? FirmDocumentsState.Ready)?.documents?.expiryLabel

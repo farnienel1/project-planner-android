@@ -25,13 +25,16 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.ReadRetries
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.LastSynced
+import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OfflineSyncResultRecord
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.RefusedReplay
+import us.projectplanner.android.data.offline.watch
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
@@ -42,6 +45,7 @@ import us.projectplanner.android.rulebook.lateRefusalTitle
 import us.projectplanner.android.rulebook.offlineLastUpdatedLabel
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.offlineSyncResultTexts
+import us.projectplanner.android.ui.session.OneSignOut
 import javax.inject.Inject
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.offlineSyncBookingText
@@ -165,14 +169,15 @@ sealed interface NotSyncedUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class OfflineSyncViewModel @Inject constructor(
-    connectivity: Connectivity,
+    private val connectivity: Connectivity,
     private val control: OfflineSyncControl,
     private val auth: AuthRepository,
     private val engine: RulebookEngine,
     private val opener: NotSyncedOpener,
     lateRefusals: LateRefusals,
-    retries: ReadRetries,
+    private val retries: ReadRetries,
     lastSynced: LastSynced,
+    oneSignOut: OneSignOut,
 ) : ViewModel() {
     private val account = MutableStateFlow<NotSyncedAccount?>(null)
 
@@ -258,6 +263,11 @@ class OfflineSyncViewModel @Inject constructor(
         else combine(connectivity.isOnline, lastSynced.at(who.organizationId), texts) { online, at, _ -> engine.lastUpdatedText(online, at, who.timeZone) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val gate = OfflineGate(engine)
+
+    /** Whether [actionId] may be saved now, for a form that says so before anything is typed ([onlineOnlyReason]). */
+    fun onlineOnly(actionId: String): Flow<ActionGate> = gate.watch(actionId, connectivity.isOnline, retries.asked)
+
     fun openNotSynced() = opener.request()
 
     /** The page opened (iOS `onAppear`: `markSeen`, the banner goes). */
@@ -329,14 +339,8 @@ class OfflineSyncViewModel @Inject constructor(
         waiting = control.waitingCount.stateIn(viewModelScope, SharingStarted.Eagerly, 0),
         syncFirst = { control.syncBeforeSignOut(auth.user.first()?.uid) },
         waitUntilIdle = control::waitUntilIdle,
-        signOut = ::signOut,
+        out = oneSignOut,
     )
-
-    /** As `SessionViewModel.signOut`: the queue goes first, then Firebase signs out. */
-    private suspend fun signOut() {
-        control.clearOnSignOut()
-        auth.signOut()
-    }
 }
 
 /** What the sign-out button needs from the queue (iOS `PendingSyncCount`, `SignOutConfirmation`). */
@@ -360,14 +364,15 @@ interface SignOutQueue {
 /**
  * iOS `SignOutConfirmationModifier`'s two buttons with changes waiting, one at a time (iOS `guard !isSyncing`):
  * "Sync now" sends what is waiting ([syncFirst], how many are left), then signs out, or asks again when some are left
- * (offline or refused); "Sign out anyway" lets a send in progress finish ([waitUntilIdle]), then signs out.
+ * (offline or refused); "Sign out anyway" lets a send in progress finish ([waitUntilIdle]), then signs out. Both through the
+ * app's one sign-out ([out]), so the app lock knows of it too.
  */
 internal class SignOutFlow(
     private val scope: CoroutineScope,
     override val waiting: StateFlow<Int>,
     private val syncFirst: suspend () -> Int,
     private val waitUntilIdle: suspend () -> Unit,
-    private val signOut: suspend () -> Unit,
+    private val out: OneSignOut,
 ) : SignOutQueue {
     private val busy = MutableStateFlow(false)
     override val finishing: StateFlow<Boolean> = busy.asStateFlow()
@@ -377,12 +382,12 @@ internal class SignOutFlow(
 
     override fun syncNow() = finish {
         // Still waiting (offline or refused): ask again with the new count.
-        if (syncFirst() > 0) askAgainEvents.tryEmit(Unit) else signOut()
+        if (syncFirst() > 0) askAgainEvents.tryEmit(Unit) else out.finish()
     }
 
     override fun signOutAnyway() = finish {
         waitUntilIdle()
-        signOut()
+        out.finish()
     }
 
     private fun finish(block: suspend () -> Unit) {

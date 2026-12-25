@@ -5,6 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -39,6 +43,9 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.offline.assertStandsOver
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
@@ -124,6 +131,30 @@ class HealthSafetyUploadContentTest {
         }
     }
 
+    /** Uploading is online only (`offlineAvailability`): said at the top before a file is picked and again over Publish, which is off. */
+    @Test fun withoutASignalItSaysSoAtTheTopAndSendsNothing() {
+        form = form.copy(file = pdf, title = "Roof RAMS")
+        var online by mutableStateOf(false)
+        rule.setContent { WithSignal(online) { Page() } }
+        rule.onNodeWithTag("hsUpload.offlineTop").assertUsable()
+        reach("hsUpload.save").assertIsNotEnabled()
+        rule.onNodeWithTag("hsUpload.offline").assertUsable()
+        rule.assertStandsOver("hsUpload.offline", "hsUpload.save")
+        rule.runOnIdle { online = true }
+        reach("hsUpload.save").assertIsEnabled()
+        rule.onNodeWithTag("hsUpload.offline").assertDoesNotExist()
+        reach("hsUpload.name")
+        rule.onNodeWithTag("hsUpload.offlineTop").assertDoesNotExist()
+    }
+
+    /** Failed before: the words at the top were a row that came and went, and the title below it was then a new field. */
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromTheTitle() {
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { Page() } }
+        reach("hsUpload.name")
+        rule.assertTypingOutlastsTheSignal("hsUpload.name") { online = it }
+    }
+
     @Test fun aRamsIsPublishedWithItsTitleTradeAndFile() {
         rule.setContent { Page() }
         rule.onNodeWithText("PDF or photo, up to 10 MB").assertExists()
@@ -175,6 +206,7 @@ class HealthSafetyUploadContentTest {
         form = form.copy(title = "Roof RAMS", problem = HsPickProblem.Refused("This file is too large."))
         rule.setContent { Page(saving) }
         reach("hsUpload.problem").assertTextEquals("This file is too large.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         rule.runOnIdle { saving = true }
         reach("hsUpload.save").assertIsNotEnabled().assertTextEquals("Saving…")
         reach("hsUpload.pick").assertIsNotEnabled()

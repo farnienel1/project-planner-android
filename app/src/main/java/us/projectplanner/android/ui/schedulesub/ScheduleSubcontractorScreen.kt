@@ -31,7 +31,7 @@ import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -93,6 +93,7 @@ import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.schedulewizard.BookingCardRadius
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
@@ -139,10 +140,7 @@ fun ScheduleSubcontractorScreen(
     LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
-    val closed by viewModel.closed.collectAsStateWithLifecycle()
-    LaunchedEffect(closed) {
-        val days = closed ?: return@LaunchedEffect
-        viewModel.closeHandled()
+    WhenClosed(viewModel.closed, viewModel::closeHandled) { days ->
         if (days.isNotEmpty()) onBooked(days)
         onClose()
     }
@@ -220,7 +218,6 @@ internal fun ScheduleSubcontractorContent(ui: ScheduleSubcontractorUi, actions: 
                     r.firmName?.let { name -> item { AttendanceSection(name, r, actions) } }
                     item { CalendarSection(r, actions) }
                     if (r.days.isNotEmpty()) item { SelectedDatesSection(r, actions) }
-                    item { Spacer(Modifier.padding(bottom = 24.dp)) }
                 }
             }
         }

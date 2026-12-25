@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +93,12 @@ class WeeklyReportViewModel @Inject constructor(
     private val generation = MutableStateFlow<ReportGeneration?>(null)
     private val visits = PageVisit(viewModelScope)
 
+    /** Try again and a pull ([us.projectplanner.android.data.PlannedListener.retryAsks]), for a custom range with no answer. */
+    private var retryAsks: Flow<Unit>? = null
+
+    /** The custom range being worked out; a newer choice replaces it. */
+    private var picking: Job? = null
+
     /** The visit shown; the screen shows Loading until its own visit has started. */
     val visit: StateFlow<String?> = visits.visit
 
@@ -124,6 +132,7 @@ class WeeklyReportViewModel @Inject constructor(
             generation.value = null
         }
         if (!started) return
+        retryAsks = shared.listener.retryAsks
         val scope = visits.scope
         scope.launch {
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) { engine.canOpenWeeklyReport(session.userDocument) }
@@ -173,23 +182,26 @@ class WeeklyReportViewModel @Inject constructor(
             pickCustom(start, end)
             return
         }
+        picking?.cancel()
         generation.value?.clear()
         quick.value = range
+        gate.compareAndSet(Gate.Unanswered, Gate.Open)
     }
 
-    /** A custom range from the date pickers (organisation day keys); the text is the rulebook's. */
+    /**
+     * A custom range from the date pickers (organisation day keys); the text is the rulebook's. With no answer the page
+     * says "Couldn't load the rules — try again" and the range is asked for again, at once on Try again
+     * ([askCustomRange]); the page comes back with it.
+     */
     fun pickCustom(startDayKey: String, endDayKey: String) {
         val source = data.value ?: return
-        val (start, end) = customRange(startDayKey, endDayKey)
-        visits.scope.launch {
-            val text = source.text(start, end)
-            if (text == null) {
-                gate.value = Gate.Unanswered
-                return@launch
-            }
+        picking?.cancel()
+        picking = visits.scope.launch {
+            val range = askCustomRange(startDayKey, endDayKey, onMiss = { gate.compareAndSet(Gate.Open, Gate.Unanswered) }, asked = retryAsks) { start, end -> source.text(start, end) }
             generation.value?.clear()
-            custom.value = ReportRange(start, end, text)
+            custom.value = range
             quick.value = QuickRange.Custom
+            gate.compareAndSet(Gate.Unanswered, Gate.Open)
         }
     }
 
@@ -205,6 +217,18 @@ class WeeklyReportViewModel @Inject constructor(
          */
         internal fun customRange(startDayKey: String, endDayKey: String): Pair<String, String> =
             startDayKey to (if (endDayKey < startDayKey) startDayKey else endDayKey)
+
+        /** The custom range with its [text], asked for until the rulebook answers ([askUntilAnswered]); never a range without it. */
+        internal suspend fun askCustomRange(
+            startDayKey: String,
+            endDayKey: String,
+            onMiss: () -> Unit,
+            asked: Flow<Unit>?,
+            text: suspend (start: String, end: String) -> String?,
+        ): ReportRange {
+            val (start, end) = customRange(startDayKey, endDayKey)
+            return ReportRange(start, end, askUntilAnswered(onMiss, asked) { text(start, end) })
+        }
 
         /**
          * The days Custom range opens with: the ones [ui] shows, as iOS `applyQuickRange(.custom)`, which leaves the two dates

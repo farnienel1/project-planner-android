@@ -258,7 +258,7 @@ class FirestoreWriter(
     private val engine: RulebookEngine,
     private val sink: WriteSink,
     val pending: PendingWrites,
-    private val waitMillis: Long = DEFAULT_WAIT_MILLIS,
+    val waitMillis: Long = DEFAULT_WAIT_MILLIS,
     private val createGuard: CreateGuard = CreateGuard.App,
     private val serverAnswerMillis: Long = SERVER_ANSWER_LIMIT_MILLIS,
     /**

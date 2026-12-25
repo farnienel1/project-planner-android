@@ -24,7 +24,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -105,8 +105,10 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.namedAlertTitle
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.nav.OrganizationCreator
 import us.projectplanner.android.ui.nav.Page
@@ -152,7 +154,7 @@ internal fun clientUi(c: ClientRow) = ClientUi(
 
 internal fun jobUi(job: ClientJob) = ClientJobUi(
     kind = WorksKind.entries.firstOrNull { it.key == job.job.text("collection") } ?: WorksKind.Projects,
-    row = WorkRow.from(job.job, job.card).copy(address = job.address),
+    row = WorkRow.from(job.job, job.card, job.address),
 )
 
 /** Whether the person may open a page: still asking, no rulebook answer (asked again), refused, or open. */
@@ -315,7 +317,7 @@ fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: Cli
     val controller by viewModel.editor.collectAsState()
     ClosesWhenLocked(locked, onBack)
     val c = controller ?: return
-    if (!clientEditorHost(c)) ClientsContent(ui, onBack, onClient, onNew = c::openNew)
+    PageUnderSheet(covered = clientEditorHost(c)) { ClientsContent(ui, onBack, onClient, onNew = c::openNew) }
 }
 
 /** A word in the navy bar (iOS toolbar button: semibold, white). */
@@ -427,7 +429,7 @@ fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel
 internal fun ClientDetailPage(ui: PageState<ClientDetailUi>, c: ClientEditorController, deleteGate: PageGate, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
     val deleted by c.deleted.collectAsState()
     LaunchedEffect(deleted) { if (deleted) onBack() }
-    if (!clientEditorHost(c, deleteGate)) ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit)
+    PageUnderSheet(covered = clientEditorHost(c, deleteGate)) { ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit) }
 }
 
 /** A client's details for one state, with no live data (tests). */
@@ -491,12 +493,19 @@ fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: Cl
     val locked by viewModel.jobTypesLocked.collectAsStateWithLifecycle()
     val controller by viewModel.jobTypesEditing.collectAsState()
     ClosesWhenLocked(locked, onBack)
-    val c = controller ?: return
+    controller?.let { JobTypesPage(ui, it, onBack) }
+}
+
+/** Job types, or New Job Type over them, for one state (tests). Under the iPhone's sheet the list stays where it was scrolled to. */
+@Composable
+internal fun JobTypesPage(ui: PageState<List<String>>, c: JobTypesController, onBack: () -> Unit) {
     val editing by c.ui.collectAsState()
-    if (editing.adding != null) {
+    val adding = editing.adding != null
+    if (adding) {
         BackHandler(onBack = c::closeAdd)
         AddJobTypeContent(editing, onType = c::type, onCreate = c::add, onDone = c::closeAdd, onRetry = c::retryBlocked)
-    } else {
+    }
+    PageUnderSheet(covered = adding) {
         JobTypesContent(ui, onBack, editing, onAdd = c::openAdd, onRemove = c::remove, onRetry = c::retryBlocked)
     }
     editing.removeProblem?.let { JobTypeNotDeleted(it, onDismiss = c::dismissRemoveProblem) }
@@ -523,6 +532,9 @@ internal fun JobTypesContent(
         title = stringResource(R.string.job_types_title),
         tag = tag,
         onBack = onBack,
+        // iOS: `jobTypesNavyHeader` is over the list, not in it (JobTypesManagementView.swift:12).
+        barStays = true,
+        headerStays = keepsMoreThanTheBar(),
         actions = { if (list != null) BarAction(stringResource(R.string.job_types_add), "$tag.add", editing.canChange, onAdd) },
         header = {
             if (list != null) OverviewTitle(
@@ -586,7 +598,7 @@ private fun JobTypeMenu(name: String, enabled: Boolean, onDelete: () -> Unit) {
 internal fun AddJobTypeContent(ui: JobTypesEditUi, onType: (String) -> Unit = {}, onCreate: () -> Unit = {}, onDone: () -> Unit = {}, onRetry: () -> Unit = {}) {
     val tag = "addJobType"
     PPPage(
-        plainBar = true, title = stringResource(R.string.job_type_new_title), tag = tag, onBack = null, inlineTitle = true,
+        plainBar = true, title = stringResource(R.string.job_type_new_title), tag = tag, onBack = null, inlineTitle = true, barStays = true,
         actions = { BarAction(stringResource(R.string.job_type_done), "$tag.done", true, onDone) },
     ) {
         item {

@@ -198,26 +198,28 @@ class AccountData(
 
     // MARK: Settings hub
 
-    val hub: Flow<AccountLoad<SettingsHub>> = combine(organizationDocument, config, org.jobs) { doc, cfg, jobs -> Triple(doc, cfg, jobs) }
-        .mapLatest { (doc, cfg, jobs) -> buildHub(doc as Live.Rows, cfg, jobs) }
+    private data class HubInputs(val organization: Live, val config: JsonObject?, val jobs: Live?, val person: SignedInPerson)
+
+    val hub: Flow<AccountLoad<SettingsHub>> = combine(organizationDocument, config, org.jobs, signedInPerson(engine, listener, session), ::HubInputs)
+        .mapLatest { buildHub(it.organization as Live.Rows, it.config, it.jobs, it.person) }
         .startedAgain(org.asked) { it == AccountLoad.RulesUnavailable }
         .distinctUntilChanged()
 
-    private suspend fun buildHub(doc: Live.Rows, config: JsonObject?, jobs: Live?): AccountLoad<SettingsHub> {
+    private suspend fun buildHub(doc: Live.Rows, config: JsonObject?, jobs: Live?, person: SignedInPerson): AccountLoad<SettingsHub> {
         val unavailable = AccountLoad.RulesUnavailable
         val orgDoc = doc.items.firstOrNull()
         val stored = orgDoc?.let { engine.parseOrganizationName(it) } ?: session.organizationName
         val name = engine.displayOrganizationName(stored) ?: return unavailable
         // P43: the header's name, company line, badge and initials are one rulebook answer (iOS `SettingsView`).
         val header = engine.settingsHeaderText(
-            firstName = session.user.text("firstName"),
-            surname = session.user.text("surname"),
+            firstName = person.firstName,
+            surname = person.surname,
             email = session.email ?: session.user.text("email"),
             organizationName = stored,
             level = session.permissionLevel,
             isSuperAdmin = session.user.flag("isSuperAdmin") == true,
         ) ?: return unavailable
-        val photo = engine.safeExternalUrl(session.user.text("profilePhotoURL")) ?: return unavailable
+        val photo = engine.safeExternalUrl(person.photoUrl) ?: return unavailable
         val loaded = orgDoc != null
         val banner = if (isAdmin && loaded) engine.payePaydayBanner(orgDoc, loaded = true, viewerIsAdmin = true) ?: return unavailable else null
         val enabled = engine.dataCheckPanelEnabled(config, session.organizationId) ?: return unavailable

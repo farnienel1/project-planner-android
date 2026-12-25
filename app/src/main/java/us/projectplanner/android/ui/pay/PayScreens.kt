@@ -28,8 +28,8 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Box
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircleOutline
@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.FlowRow
@@ -224,6 +223,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             // The days too: after a change of schedule, two pay runs with the same first day share a sheet's id.
             val (start, end) = page.arg("start") to page.arg("end")
             val read by vm.sheet(doc, person, start, end).collectAsStateWithLifecycle()
+            vm.shows(page.visit, doc)
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
@@ -240,7 +240,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val correcting by vm.correcting.collectAsStateWithLifecycle()
             val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
             // The document is the person's own: a reviewer's page has no use for it.
-            val document = if (person == session.uid) rememberOwnDocument(session, doc) else OwnDocumentActions()
+            val document = if (person == session.uid) rememberOwnDocument(session, doc, shared.openPages) else OwnDocumentActions()
             OwnEntryFormRoute(vm, doc, read)
             SheetContent(
                 state,
@@ -930,12 +930,15 @@ internal fun SheetContent(
     document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
     someoneElses: Boolean = false,
 ) {
-    var ask by remember { mutableStateOf<EntryAsk?>(null) }
+    var ask by rememberSaveable(stateSaver = EntryAsk.Saver) { mutableStateOf(null) }
     var viewing by rememberFileViewerRequest()
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value
     val reviewing = review.copy(onOpenFile = { viewing = it })
-    ready?.let { ReviewAmountEdit(it, review) }
+    // The ⚙ box and the amount typed in it stay while the sheet, then its bookings, are read again (the app was left for a
+    // minute): until both are in, nothing on it may be decided ([ManagerSheet.wait]). Save waits, and the box says why.
+    val held = state.heldWords()
+    keptWhileLoading("pay.sheet.amount", held != null, ready)?.let { ReviewAmountEdit(it, review, held) }
     SignTimesheetSheet(state, sign)
     ManagerReviewSheets(state, review.ui, manager)
     OwnDocumentDialogs(ready?.ownDocument, document)
@@ -1758,7 +1761,7 @@ internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () ->
                 item { EmptyCard(page.emptyMessage, "pay.lines.empty") }
                 return@stateItems
             }
-            item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, PayFormat.hours(page.total)), "pay.lines.total", PPInk.Ink) }
+            item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, page.totalText), "pay.lines.total", PPInk.Ink) }
             items(page.lines.size) { i ->
                 val line = page.lines[i]
                 PPCard(tag = "pay.lines.row.${line.id}") {

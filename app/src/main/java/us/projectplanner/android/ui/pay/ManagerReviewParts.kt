@@ -10,15 +10,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -538,6 +536,17 @@ private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: (
 }
 
 /**
+ * Why nothing may be saved on this sheet just now, for what is open over it: the sheet is being read, then its bookings and pay
+ * ([ManagerSheet.wait]), or the rules gave no answer. Null: nothing stands in the way.
+ */
+@Composable
+internal fun PageState<SheetDetail>.heldWords(): String? = when (this) {
+    PageState.Loading -> stringResource(R.string.loading)
+    PageState.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is PageState.Ready -> value.manager?.wait?.message
+}
+
+/**
  * What opens over Review Timesheet: ⚙ on a late extra, and the Sign Off page. The Sign Off page keeps the drawing while the
  * signal is gone (it says why and waits); it goes when the sheet is signed off or may no longer be. When Android brings the app
  * back it waits until the sheet is read again. Both save over the sheet they opened with ([OpenedOn]), so nothing that changed
@@ -547,17 +556,22 @@ private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: (
 internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewUi, actions: ManagerReviewActions) {
     val sheet = (state as? PageState.Ready)?.value
     val managed = sheet?.manager
-    managed?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
+    val held = state.heldWords()
+    // The ⚙ box and the amount typed in it stay while the sheet and its bookings are read again, as [ReviewAmountEdit]'s.
+    val boxed = keptWhileLoading("pay.sheet.late", held != null, sheet)
+    val boxedFor = boxed?.manager
+    boxedFor?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
         val key = lateKey(late.entry)
-        OpenedOn(key, managed.request.shown, managed.request.readAtMs, late.entry, onChanged = { actions.onEditing(null) }) { shown, entry ->
+        OpenedOn(key, boxedFor.request.shown, boxedFor.request.readAtMs, late.entry, onChanged = { actions.onEditing(null) }) { shown, entry ->
             AmountEditSheet(
                 entry = entry,
-                currencySymbol = sheet.currencySymbol,
+                currencySymbol = boxed.currencySymbol,
                 message = ui.message?.takeIf { ui.entryKey == key },
                 saving = ui.busy == key,
+                held = held,
                 onCancel = { actions.onEditing(null) },
                 onSave = { text ->
-                    actions.onSave(managed.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text))
+                    actions.onSave(boxedFor.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text))
                 },
             )
         }
@@ -565,11 +579,6 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
     BookingRemovalDialog(actions)
     val last = remember { arrayOfNulls<ManagerSheet>(1) }
     val offered = (managed?.signOff as? ManagerSignOff.Open)?.let { it.enabled && !it.decisionsPending } == true
-    val held = when {
-        state == PageState.Loading -> stringResource(R.string.loading)
-        state == PageState.RulesUnavailable -> stringResource(R.string.engine_failed)
-        else -> managed?.wait?.message
-    }
     if (offered) last[0] = managed else if (held == null) last[0] = null
     val shown = last[0]
     // Nothing is read yet: whether the page may stay is not known.
@@ -597,7 +606,7 @@ internal fun BookingRemovalDialog(actions: ManagerReviewActions) {
             onDismissRequest = actions.onCloseRemoval,
             title = { Text(warning.title) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     (listOf(warning.summary, warning.message) + warning.notes).filter(String::isNotBlank).forEach { Text(it) }
                 }
             },

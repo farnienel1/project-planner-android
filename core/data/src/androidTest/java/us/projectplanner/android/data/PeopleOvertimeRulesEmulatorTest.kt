@@ -376,7 +376,7 @@ class PeopleOvertimeRulesEmulatorTest {
             val account = stored("users/${vic.uid}")
 
             val page = edit(vic.uid) { it.active }
-            assertEquals(who.key, listOf(true, false, false, false, false), listOf(page.canEdit, page.canChangePhoto, page.canChangeMobile, page.canDelete, page.deleteAllowed))
+            assertEquals(who.key, listOf(true, true, true, false, false), listOf(page.canEdit, page.canChangePhoto, page.canChangeMobile, page.canDelete, page.deleteAllowed))
             assertEquals(SensitiveFields.OtherCompanys, page.sensitive)
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = pick, name = NameEdit("Vicky", who.key), active = false)))
             assertEquals(JsonPrimitive(false), stored(membership)!!["accountActive"])
@@ -389,9 +389,8 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(off, name = NameEdit("Victor", who.key))))
             assertEquals(JsonPrimitive(false), row(row)["isActive"])
             assertTrue(editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))) is UserEditSave.Refused)
-            // Not offered (P796): the security rules refuse it as well, since their account is their own company's.
-            val refused = editor().save(session, UserEdit(off, mobile = "07700 900199"))
-            assertTrue("${who.key}: $refused", "PERMISSION_DENIED" in (refused as UserEditSave.Failed).message)
+            // 1.179.0 (P796): refused in the rulebook's words, before the security rules would (their account is their own company's).
+            assertEquals(who.key, UserEditSave.Refused("Change this in ${off.person.text("firstName")}'s own company."), editor().save(session, UserEdit(off, mobile = "07700 900199")))
             assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
         }
         // A manager with Operatives sees the page only, and the rules keep the membership from her.

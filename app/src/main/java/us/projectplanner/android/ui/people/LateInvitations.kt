@@ -1,11 +1,8 @@
 package us.projectplanner.android.ui.people
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,8 +42,8 @@ import javax.inject.Singleton
 
 /**
  * Invitations of "Give app access" that did not go, or whose set-up email did not, once Edit user had been left; a sign-up
- * email asked for again there, and either email of a row of Manage users, that did not go: the person who sent one is told
- * over the page they are on, once each. Kept for who sent it in which organisation, so nobody else who signs in on this
+ * email asked for again or a password reset email, there or on a row of Manage users, that did not go: the person who sent
+ * one is told over the page they are on, once each. Kept for who sent it in which organisation, so nobody else who signs in on this
  * phone, and no other organisation, is told. Display only: the words are the page's own.
  */
 @Singleton
@@ -155,9 +152,7 @@ internal fun LateInvitationAlert(failed: LateInvitations.Failed, online: Boolean
             val title = stringResource(if (failed.passwordReset) R.string.manage_users_reset_title else R.string.account_actions_late_title)
             Text(namedAlertTitle(title, failed.person), modifier = Modifier.testTag("lateInvitation.title"))
         },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) { Text(failed.message, modifier = Modifier.testTag("lateInvitation.message")) }
-        },
+        text = { Text(failed.message, modifier = Modifier.testTag("lateInvitation.message")) },
         confirmButton = { TextButton(onClick = onOk, modifier = Modifier.testTag("lateInvitation.ok")) { Text(stringResource(R.string.ok)) } },
         dismissButton = failed.unsent?.let {
             {

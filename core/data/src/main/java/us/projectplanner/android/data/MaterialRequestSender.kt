@@ -23,9 +23,10 @@ import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
 import us.projectplanner.android.rulebook.materialOrderRecipientCheck
 import us.projectplanner.android.rulebook.materialOrderSendRefusedMessage
 import us.projectplanner.android.rulebook.materialSendLineQuantityFields
-import us.projectplanner.android.rulebook.materialSendRecordCreateFields
+import us.projectplanner.android.rulebook.MaterialSendWrite
+import us.projectplanner.android.rulebook.materialSendRecordCreateDocument
 import us.projectplanner.android.rulebook.materialSendRetryStep
-import us.projectplanner.android.rulebook.materialSendStatusWriteFields
+import us.projectplanner.android.rulebook.materialSendStatusUpdate
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.organizationDayStartMs
@@ -129,13 +130,16 @@ interface MaterialEmailSending {
  *   copied by `ccCaller`).
  * - **Delivery**: sent only when `materialOrderIncludesDeliveryRequired(requestType)`.
  * - **The email**: one `sendEmail` call, template `material_request` ([MaterialEmailTransport]); the function renders it.
- *   The request id is the send record's id, unless an earlier press of the same email was not confirmed: then that
- *   press's id, so the function never emails it twice (iOS `MaterialRequestRetryIds`).
+ *   The request id is the send record's id. While an earlier press of the same email is not confirmed, or is still being
+ *   recorded, it is that press's id: the function never emails it twice (iOS `MaterialRequestRetryIds`), and one email
+ *   has one record, also when Quote or Order is pressed, the page left, opened again and the button pressed again
+ *   (iOS gives each press its own record). The same email is the same words for the same lines: two days' lists of a job
+ *   can read alike and are two emails (iOS compares the words only).
  * - **Trying again by itself**: `materialSendRetryStep` after a dropped connection or an unconfirmed send, with the same
  *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
- * - **After a send**: each line's `materialSendStatusWriteFields(status, requestType)` plus `lastSentAt` (this phone's
- *   time, as iOS) as a partial update with `writeMetadataFields(uid, 'android')`, then the send record from
- *   `materialSendRecordCreateFields` written whole on its new id with the write metadata. As iOS, a failed status or
+ * - **After a send**: each line's `materialSendStatusUpdate(status, requestType, now)` (this phone's time, as iOS) as a
+ *   partial update with `writeMetadataFields(uid, 'android')`, then the send record from
+ *   `materialSendRecordCreateDocument` written whole on its new id with the write metadata. As iOS, a failed status or
  *   record write does not undo or hide the send (it is logged).
  * - **An address the email service refused** (web `MaterialsSendListSheet.tsx`, owner decision 3 Nov; iOS only logs it):
  *   the sender is told which, and how many it went to, as the function answered. The record still names everybody it was
@@ -157,8 +161,13 @@ class MaterialRequestSender(
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
-    /** Request ids of emails not confirmed sent yet, by content signature (iOS `MaterialRequestRetryIds`). */
-    private val retryIds = HashMap<String, String>()
+    /** One email's request id, and the presses of it in the order they were made: the last one's answer says whether the id is still wanted. */
+    private class Kept(val requestId: String) {
+        val presses = mutableListOf<Any>()
+    }
+
+    /** Emails not confirmed and recorded yet, by their lines' ids and content signature (iOS `MaterialRequestRetryIds`). */
+    private val retryIds = HashMap<String, Kept>()
 
     override suspend fun maySend(session: Session): Boolean? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null
@@ -211,7 +220,7 @@ class MaterialRequestSender(
         val lines = input.lines.zip(quantities) { line, quantity -> JsonObject(line + quantity) }
         val sentBy = engine.personSignatureName(session.user) ?: return unavailable
 
-        val recordId = newId()
+        val freshId = newId()
         val draft = MaterialEmailRequest(
             organizationId = session.organizationId,
             requestType = input.requestType,
@@ -224,10 +233,13 @@ class MaterialRequestSender(
             sendAsPlainText = input.sendAsPlainText,
             deliveryRequiredAt = delivery,
             senderPhone = session.user.text("mobileNumber"),
-            requestId = recordId,
+            requestId = freshId,
         )
-        val signature = MaterialRequestEmailPayload.contentSignature(draft)
-        val request = draft.copy(requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { recordId } })
+        val signature = input.lines.map { it.text("id") }.toString() + MaterialRequestEmailPayload.contentSignature(draft)
+        val press = Any()
+        val kept = synchronized(retryIds) { retryIds.getOrPut(signature) { Kept(freshId) }.also { it.presses += press } }
+        val requestId = kept.requestId
+        val request = draft.copy(requestId = requestId)
 
         // Once the email request leaves, it and the records of it always finish, even if the person leaves the page
         // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message. Because
@@ -235,18 +247,27 @@ class MaterialRequestSender(
         // confirmed" (the request id is kept, so Send again never emails it twice), never a spinner for ever.
         return withContext(NonCancellable) { when (val answer = sendWithRetries(request)) {
             is MaterialEmailAnswer.Sent -> {
-                synchronized(retryIds) { retryIds.remove(signature) }
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
                 if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
-                recordStatuses(session, input)
-                recordSend(session, input, lines, sentBy, recordId, delivery)
+                try {
+                    recordStatuses(session, input)
+                    recordSend(session, input, lines, sentBy, requestId, delivery)
+                } finally {
+                    // Only now is the same email a new one, unless it was pressed again meanwhile: that press may end as
+                    // not confirmed, and its Send again is still this email.
+                    synchronized(retryIds) { if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature) }
+                }
                 MaterialSendResult.Sent(
                     recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
                     itemCount = input.lines.size,
                     refused = answer.failed,
                 )
             }
-            MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
+            MaterialEmailAnswer.StillSending -> {
+                // The press that is sending it says how it ended, not this one.
+                synchronized(retryIds) { kept.presses -= press }
+                MaterialSendResult.StillSending
+            }
             MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed(engine.textConstant("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"))
             MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
             MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
@@ -274,29 +295,29 @@ class MaterialRequestSender(
     }
 
     /**
-     * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields, `lastSentAt` as a
-     * Timestamp of this phone's time and the write metadata. The current status is the line reader's (iOS reads the
+     * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields for a send at this
+     * phone's time, and the write metadata. The current status is the line reader's (iOS reads the
      * server copy first; the list is a live listener).
      */
     private suspend fun recordStatuses(session: Session, input: MaterialSendInput) {
-        val sentAt = writer.timestamp(nowMs())
+        val sentAt = nowMs()
         for (line in input.lines) {
             val id = line.text("id") ?: continue
-            val fields = engine.materialSendStatusWriteFields(line.text("status"), input.requestType)
-            if (fields == null) {
+            val update = engine.materialSendStatusUpdate(line.text("status"), input.requestType, sentAt)
+            if (update == null) {
                 log("materials/send: email sent; no rulebook answer for a line's status")
                 continue
             }
-            val write = RulebookWrite(JsonObject(fields + (LAST_SENT_AT to JsonPrimitive(LAST_SENT_AT_TOKEN))))
+            val (fields, tokens) = stored(update)
             val result = writer.update(
-                path = "organizations/${session.organizationId}/materials/$id", write = write, uid = session.uid,
-                trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = mapOf(LAST_SENT_AT_TOKEN to sentAt),
+                path = "organizations/${session.organizationId}/materials/$id", write = RulebookWrite(fields), uid = session.uid,
+                trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
             )
             if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; a line's status was not written: ${result.forLog()}")
         }
     }
 
-    /** The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateFields`. */
+    /** The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateDocument`. */
     private suspend fun recordSend(session: Session, input: MaterialSendInput, lines: List<JsonObject>, sentBy: String, recordId: String, delivery: String?) {
         val materialsDate = engine.organizationDayStartMs(input.dayKey, session.timeZone)
         val deliveryMs = delivery?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
@@ -313,26 +334,33 @@ class MaterialRequestSender(
         )
         materialsDate?.let { record["materialsDate"] = JsonPrimitive(it) }
         deliveryMs?.let { record["deliveryRequiredAt"] = JsonPrimitive(it) }
-        val fields = engine.materialSendRecordCreateFields(JsonObject(record))
-        if (fields == null) {
+        val document = engine.materialSendRecordCreateDocument(JsonObject(record))
+        if (document == null) {
             log("materials/send: email sent; no rulebook answer for the send record")
             return
         }
-        // The builder hands instants back as epoch milliseconds; they are stored as Timestamps (iOS
-        // `ScriptFirestoreValue.timestamp`), through the writer's tokens.
-        val tokens = LinkedHashMap<String, Any?>()
-        val stored = JsonObject(fields.mapValues { (key, value) ->
-            val ms = (value as? JsonPrimitive)?.takeIf { key in INSTANT_FIELDS && !it.isString }?.content?.toDoubleOrNull()?.toLong()
-                ?: return@mapValues value
-            val token = "__material_send_record_${key}__"
-            tokens[token] = writer.timestamp(ms)
-            JsonPrimitive(token)
-        }.filterValues { it !is JsonNull })
+        val (fields, tokens) = stored(document)
         val result = writer.create(
-            path = "organizations/${session.organizationId}/materialSendRecords/$recordId", fields = stored, uid = session.uid,
+            path = "organizations/${session.organizationId}/materialSendRecords/$recordId", fields = JsonObject(fields.filterValues { it !is JsonNull }), uid = session.uid,
             trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
         )
         if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; the send record was not written: ${result.forLog()}")
+    }
+
+    /**
+     * [write]'s fields with the instants the rulebook names (epoch milliseconds) as Timestamps (iOS
+     * `ScriptFirestoreValue.timestamp`), through the writer's tokens.
+     */
+    private fun stored(write: MaterialSendWrite): Pair<JsonObject, Map<String, Any?>> {
+        val tokens = LinkedHashMap<String, Any?>()
+        val fields = write.set.mapValues { (key, value) ->
+            val ms = (value as? JsonPrimitive)?.takeIf { key in write.timestampFields && !it.isString }?.content?.toDoubleOrNull()?.toLong()
+                ?: return@mapValues value
+            val token = "__material_send_${key}__"
+            tokens[token] = writer.timestamp(ms)
+            JsonPrimitive(token)
+        }
+        return JsonObject(fields) to tokens
     }
 
     /** What went wrong, without Firestore's message (it can hold the document's path). */
@@ -363,9 +391,5 @@ class MaterialRequestSender(
          * backstop for the whole, as the send cannot be cancelled. Plumbing, not a rule.
          */
         const val SEND_LIMIT_MS = 3L * MaterialRequestEmailPayload.TIMEOUT_MS
-        private const val LAST_SENT_AT = "lastSentAt"
-        private const val LAST_SENT_AT_TOKEN = "__material_last_sent_at__"
-        /** The record's instants (iOS `materialSendRecordPayload` turns the same three into Timestamps). */
-        private val INSTANT_FIELDS = setOf("sentAt", "materialsDate", "deliveryRequiredAt")
     }
 }

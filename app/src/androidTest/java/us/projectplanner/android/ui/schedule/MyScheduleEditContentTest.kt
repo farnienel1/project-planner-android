@@ -54,7 +54,7 @@ class MyScheduleEditContentTest {
                 onSite = if (key == "2026-12-08") listOf(labour) else emptyList(),
             )
         },
-        offline = false,
+        offline = false, noBookings = "No bookings".takeIf { operative },
     )
 
     private val edited = mutableListOf<String>()

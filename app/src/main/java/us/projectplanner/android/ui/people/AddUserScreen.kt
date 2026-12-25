@@ -45,7 +45,7 @@ import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Work
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -130,7 +130,7 @@ private const val TAG = "addUser"
 @Composable
 internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, onClose: () -> Unit) {
     val ready = (ui as? PageState.Ready)?.value
-    var pickingLineManagers by remember { mutableStateOf(false) }
+    var pickingLineManagers by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) { WizardPage(ui, actions, onClose) { pickingLineManagers = true } }
         if (ready != null && ready.form.created == null) Footer(ready, actions)
@@ -742,7 +742,8 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
         Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().imePadding().padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (ui.review && !ui.online) {
+        // From the first step, so nobody fills in the form to be told at the last one (iOS: on the last only).
+        if (!ui.online) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("offlinePolicy.onlineOnlyMessage")) {
                 Icon(Icons.Rounded.WifiOff, null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))

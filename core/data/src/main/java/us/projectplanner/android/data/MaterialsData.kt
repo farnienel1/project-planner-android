@@ -25,13 +25,13 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.MaterialTexts
 import us.projectplanner.android.rulebook.PlannedQuery
-import us.projectplanner.android.rulebook.ResendLine
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WholesalerPlace
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.canManageMaterialLines
+import us.projectplanner.android.rulebook.canSendMaterialOrders
 import us.projectplanner.android.rulebook.canViewMaterialOrderHistory
 import us.projectplanner.android.rulebook.catalogueSearchRecords
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -51,7 +51,7 @@ import us.projectplanner.android.rulebook.parseMaterialCatalogue
 import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.parseWholesalers
-import us.projectplanner.android.rulebook.partitionMaterialsForResend
+import us.projectplanner.android.rulebook.materialDraftSend
 import us.projectplanner.android.rulebook.rankMaterialRecords
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.text
@@ -141,7 +141,7 @@ data class JobMaterials(
     /** Monday to Sunday of the week shown (`organizationWeekDayKeys`). */
     val weekDays: List<String>,
     val selectedDay: String,
-    /** Lines whose `dayKey` (the reader's organisation day) is in the week shown. */
+    /** Lines whose `dayKey` (the reader's organisation day; the day it was added for a line stored without one, P782) is in the week shown. */
     val weekCount: Int,
     /** The week's days that have lines (the day strip's amber dot). */
     val daysWithLines: Set<String>,
@@ -152,9 +152,9 @@ data class JobMaterials(
     /** The viewer's role `isOperativeMode` (`taskViewerRole`): the operative panel, else the admin/manager panel. */
     val operativeMode: Boolean,
     /**
-     * Outside operative mode, when a line of the job is not sent yet on any day (`partitionMaterialsForResend`'s `fresh`):
+     * For whoever may send (`canSendMaterialOrders`), while a line of the job is a draft on any day (`materialDraftSend`):
      * the day whose Send list "Draft ready to send" opens. It is the day on screen, with or without a line, as on web
-     * (`ProjectMaterialsSection` `dayMaterials`) and the iPhone (`materialsForSend`). Null: no banner.
+     * (`ProjectMaterialsSection`) and the iPhone (`materialsForSend`). Null: no banner.
      */
     val draftDay: String? = null,
     /** The banner's "Cut-off 16:00 today" (`resolveMaterialCutOffClock`, `formatMaterialCutOffClock`); null leaves the line out, as iOS. */
@@ -303,7 +303,9 @@ class JobMaterialsData(
         val mayManage = engine.canManageMaterialLines(session.uid, session.userDocument, session.email, day.map { it.row }) ?: return unavailable
         val statusLabels = engine.materialStatusLabels() ?: return unavailable
         val operativeMode = role.flag("isOperativeMode") == true
-        val draftDay = selected.takeIf { !operativeMode && (anyNotSent(lines.items) ?: return unavailable) }
+        val maySend = engine.canSendMaterialOrders(role) ?: return unavailable
+        val draft = engine.materialDraftSend(lines.items, selected) ?: return unavailable
+        val draftDay = draft.dayKey.takeIf { maySend && draft.show }
         return lines.ready(
             JobMaterials(
                 todayKey = today,
@@ -320,10 +322,6 @@ class JobMaterialsData(
             ),
         )
     }
-
-    /** Whether a line of the job has no quote or order sent yet. Null without an answer. */
-    private suspend fun anyNotSent(lines: List<JsonObject>): Boolean? =
-        engine.partitionMaterialsForResend(lines.map { ResendLine(it.text("id").orEmpty(), it.text("status")) }, "order")?.fresh?.isNotEmpty()
 }
 
 // MARK: - A job's quote & order history (iOS `MaterialsOrderHistorySheet`)

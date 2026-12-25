@@ -5,8 +5,11 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -170,6 +173,29 @@ class SignInContentTest {
         val calls = show(SignInUi(email = "sam@example.com", password = "secret12", ready = true))
         rule.onNodeWithTag("signIn.password").performImeAction()
         assertEquals(1, calls.signIns)
+    }
+
+    /** Known issue 1080: the keyboard goes with the Done key, so the spinner and the red box are not under it. */
+    @Test fun theDoneKeyTakesTheKeyboardAway() {
+        var hidden = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() = Unit
+            override fun hide() {
+                hidden++
+            }
+        }
+        rule.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                SignInContent(
+                    SignInUi(email = "sam@example.com", password = "secret12", ready = true),
+                    onEmail = {}, onPassword = {}, onSignIn = {}, onForgotPassword = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("signIn.password").performClick()
+        val before = rule.runOnIdle { hidden }
+        rule.onNodeWithTag("signIn.password").performImeAction()
+        rule.runOnIdle { assertEquals(before + 1, hidden) }
     }
 
     @Test fun theEyeIsANamedButtonThatShowsAndHidesThePassword() {

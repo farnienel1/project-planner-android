@@ -136,6 +136,8 @@ data class MaterialLineEditorUi(
     val serverWait: ServerWaitState? = null,
     /** The categories already used that fit what is typed (`materialCategoryChips`), under Category. */
     val categoryChips: List<String> = emptyList(),
+    /** An item was picked with no units to fit it to (still being read, or not answered): it is fitted once they are here. */
+    val pickedUnfitted: Boolean = false,
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == form.orderUnit }
     val saveEnabled: Boolean get() = form.canSave && !busy && serverWait == null && blocked == null && units != null
@@ -190,9 +192,9 @@ class MaterialLineEditorController(
     private val _alert = MutableStateFlow<MaterialLineAlert?>(null)
     val alert: StateFlow<MaterialLineAlert?> = _alert
 
-    private val _deleting = MutableStateFlow<String?>(null)
-    /** The line whose delete is on its way. */
-    val deleting: StateFlow<String?> = _deleting
+    private val _deleting = MutableStateFlow<Set<String>>(emptySet())
+    /** The lines whose delete is on its way. */
+    val deleting: StateFlow<Set<String>> = _deleting
 
     /** Counts sheets opened and closed, so a late answer is shown only on the sheet that saved (known issue #128). */
     private var sheet = 0
@@ -261,17 +263,22 @@ class MaterialLineEditorController(
         )
     }
 
-    private fun open(opened: MaterialLineOpened?, form: MaterialLineForm) {
+    private fun open(opened: MaterialLineOpened?, form: MaterialLineForm, pickedUnfitted: Boolean = false) {
         sheet++
-        _editor.value = MaterialLineEditorUi(opened, form, units = emptyList(), busy = true)
+        _editor.value = MaterialLineEditorUi(opened, form, units = emptyList(), busy = true, pickedUnfitted = pickedUnfitted)
+        val mine = sheet
         watching?.cancel()
         watching = scope.launch {
             val units = materialUnitOptions(engine)
+            // Another sheet was opened meanwhile: a late answer never puts this line's id under what is typed in that one.
+            if (sheet != mine) return@launch
             // The fields can be typed in while the units are read: what was typed is kept, never the form as opened.
             _editor.update { ui ->
-                val typed = ui?.form ?: return@update null
-                val shown = if (opened == null && units != null) fit(typed, units) else typed
-                MaterialLineEditorUi(opened, match(shown, opened), units = units)
+                ui ?: return@update null
+                // A stored line keeps its unit and measure as stored; an item picked meanwhile is fitted as [pick] fits it,
+                // also when it has the stored line's own unit and measure.
+                val shown = if (units != null && (opened == null || ui.pickedUnfitted)) fit(ui.form, units) else ui.form
+                MaterialLineEditorUi(opened, match(shown, opened), units = units, pickedUnfitted = ui.pickedUnfitted && units == null)
             }
             rank()
             suggestCategories()
@@ -290,7 +297,7 @@ class MaterialLineEditorController(
     /** Try again after the units did not load. */
     fun retryUnits() {
         val current = _editor.value ?: return
-        open(current.opened, current.form)
+        open(current.opened, current.form, current.pickedUnfitted)
     }
 
     /**
@@ -350,8 +357,9 @@ class MaterialLineEditorController(
             contentAmount = suggestion.contentAmount,
             contentMeasure = suggestion.contentMeasure,
         )
-        // While the units are still being read there is nothing to fit to: [open] fits a new line once they are.
-        ui.copy(form = ui.units?.takeIf { it.isNotEmpty() }?.let { fit(form, it) } ?: form)
+        // While the units are still being read there is nothing to fit to: [open] fits it once they are.
+        val units = ui.units?.takeIf { it.isNotEmpty() }
+        ui.copy(form = if (units != null) fit(form, units) else form, pickedUnfitted = units == null)
     }.also { suggestCategories() }
 
     /** "Use “…” as custom item" (iOS): nothing matched, the search text becomes the item name. */
@@ -478,13 +486,13 @@ class MaterialLineEditorController(
         }
     }
 
-    /** A line's Delete (iOS context menu, no question first). */
+    /** A line's Delete (iOS context menu, no question first). Another line's may still be on its way, as iOS `deleteMaterial`. */
     fun delete(id: String) {
-        if (_deleting.value != null) return
-        _deleting.value = id
+        if (id in _deleting.value) return
+        _deleting.update { it + id }
         scope.launch {
             val result = editing.delete(session, id)
-            _deleting.value = null
+            _deleting.update { it - id }
             Feedback.saved(FeedbackOutcomes.materialLine(result))
             when (result) {
                 MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync, is MaterialLineSave.WaitingForServer -> Unit

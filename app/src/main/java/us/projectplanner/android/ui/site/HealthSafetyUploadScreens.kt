@@ -28,7 +28,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,8 +52,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -63,6 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.HEALTH_SAFETY_UPLOAD_ACTION
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -79,6 +82,8 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
+import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.offline.onlineOnlyReason
 
 /*
  * Uploading a RAMS, an H&S document or the company's own toolbox talk (parity A54). iOS: `ProjectHealthSafetyView.swift`
@@ -179,9 +184,13 @@ internal fun HsUploadContent(form: HsUploadForm, page: PageState<HsUploadPage>, 
         HsUploadKind.Other -> R.string.hsu_other_title
         HsUploadKind.Talk -> R.string.hsu_talk_title
     }
+    val offline = onlineOnlyReason(HEALTH_SAFETY_UPLOAD_ACTION)
     Box(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         PPPage(title = stringResource(title), tag = "hsUpload", onBack = actions::close, inlineTitle = true, plainBar = true) {
             stateItems(page, "hsUpload") { ready ->
+                // Said before a file is picked, and again beside the button. The row is always there: one that comes and goes
+                // with the signal takes the keyboard from the title being typed.
+                item { offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "hsUpload.offlineTop") } } }
                 item {
                     val intro = when (form.kind) {
                         HsUploadKind.Rams -> R.string.hsu_rams_intro
@@ -194,14 +203,14 @@ internal fun HsUploadContent(form: HsUploadForm, page: PageState<HsUploadPage>, 
                 form.problem?.let { problem ->
                     item {
                         Text(
-                            problem.words(), style = MaterialTheme.typography.bodyMedium, color = PPInk.Red,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("hsUpload.problem"),
+                            problem.words(), style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("hsUpload.problem"),
                         )
                     }
                 }
                 item { Details(form, ready, enabled = !saving, actions) }
                 if (!form.complete) item { MissingHint(form) }
-                item { SaveButton(form, saving, actions) }
+                item { SaveButton(form, saving, held = offline, actions) }
             }
         }
     }
@@ -366,22 +375,26 @@ private fun MissingHint(form: HsUploadForm) {
     )
 }
 
+/** [held]: why it cannot be sent now, said over the button. */
 @Composable
-private fun SaveButton(form: HsUploadForm, saving: Boolean, actions: HsUploadActions) {
+private fun SaveButton(form: HsUploadForm, saving: Boolean, held: String?, actions: HsUploadActions) {
     val label = when (form.kind) {
         HsUploadKind.Rams -> R.string.hsu_rams_save
         HsUploadKind.Other -> R.string.hsu_other_save
         HsUploadKind.Talk -> R.string.hsu_talk_save
     }
-    Button(
-        onClick = actions::save,
-        enabled = form.complete && !saving,
-        colors = ButtonDefaults.buttonColors(containerColor = if (form.kind == HsUploadKind.Talk) HS.TealButton else HS.BlueButton, contentColor = Color.White),
-        modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsUpload.save"),
-    ) {
-        if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(if (saving) R.string.hsu_saving else label), fontWeight = FontWeight.SemiBold)
+    Column {
+        held?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "hsUpload.offline") } }
+        Button(
+            onClick = actions::save,
+            enabled = form.complete && !saving && held == null,
+            colors = ButtonDefaults.buttonColors(containerColor = if (form.kind == HsUploadKind.Talk) HS.TealButton else HS.BlueButton, contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsUpload.save"),
+        ) {
+            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (saving) R.string.hsu_saving else label), fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

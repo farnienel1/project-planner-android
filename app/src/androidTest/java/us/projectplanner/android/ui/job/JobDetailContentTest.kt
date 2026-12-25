@@ -225,6 +225,15 @@ class JobDetailContentTest {
         rule.onNodeWithTag("job.rulesUnavailable").assertIsDisplayed()
     }
 
+    /** The job was deleted, or taken from this person, while its Location page was open: not a rules failure to try again. */
+    @Test fun theLocationPageOfAMissingJobSaysWhatToDo() {
+        rule.showUnderEachCondition(content = { JobLocationContent(JobUi.NotFound, onBack = {}) }) {
+            rule.onNodeWithTag("jobLocation.notFound").assertIsDisplayed()
+            rule.onNodeWithText("Go back and try again.").assertIsDisplayed()
+            rule.onNodeWithTag("jobLocation.rulesUnavailable").assertDoesNotExist()
+        }
+    }
+
     @Test fun theLocationPage() {
         rule.setContent { JobLocationContent(ready(location = null, mapsUrl = null), onBack = {}) }
         rule.onNodeWithTag("jobLocation.address").assertTextEquals("Site Location not available")

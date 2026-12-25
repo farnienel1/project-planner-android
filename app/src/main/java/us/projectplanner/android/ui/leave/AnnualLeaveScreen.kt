@@ -24,12 +24,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
@@ -79,6 +81,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.OnNavyPlainBack
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.PPRefreshBox
@@ -171,6 +174,8 @@ fun AnnualLeaveScreen(
     viewModel: AnnualLeaveViewModel,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "leave.refresh"),
     decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "leave.decisions"),
+    /** Home (iOS `goBackToPreviousTab`); null draws no Back. */
+    onBack: (() -> Unit)? = null,
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
@@ -222,6 +227,7 @@ fun AnnualLeaveScreen(
             onKeep = viewModel.changes::keep,
         ),
         teamList = TeamListActions(onSearch = viewModel::searchTeam, onSort = viewModel::sortTeam, onTrade = viewModel::filterTeam),
+        onBack = onBack,
     )
     decisions?.let { LeaveDecisionDialogs(it) }
 }
@@ -254,12 +260,13 @@ internal fun AnnualLeaveContent(
     changes: LeaveChangesUi = LeaveChangesUi(),
     changeActions: LeaveChangeActions = LeaveChangeActions(),
     teamList: TeamListActions = TeamListActions(),
+    onBack: (() -> Unit)? = null,
 ) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
         PPRefreshBox(refresh, "leave", Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
-                item { Header(ui, onPage) }
+                item { Header(ui, onPage, onBack) }
                 when (ui) {
                     LeaveUi.Loading -> item {
                         Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -338,7 +345,7 @@ private fun DayTooltipSheet(tooltip: DayTooltip, onClose: () -> Unit) {
         DayTooltip.AlreadyBooked -> stringResource(R.string.leave_book_already_title) to stringResource(R.string.leave_book_already_text)
     }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("leave.tooltip")) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.tooltip.title"))
             Text(text, style = MaterialTheme.typography.bodyLarge, color = LeavePalette.Ink2, modifier = Modifier.testTag("leave.tooltip.text"))
             Text(
@@ -352,10 +359,12 @@ private fun DayTooltipSheet(tooltip: DayTooltip, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit) {
+private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit, onBack: (() -> Unit)?) {
     Column(
-        Modifier.fillMaxWidth().ppNavyHeader().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
+        Modifier.fillMaxWidth().ppNavyHeader().statusBarsPadding().padding(horizontal = 16.dp).padding(top = if (onBack == null) 8.dp else 6.dp, bottom = 20.dp),
     ) {
+        // iOS's toolbar (HolidayView.swift:310, `leave.back`): a plain white chevron over the title, 44 tall.
+        if (onBack != null) Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) { OnNavyPlainBack("leave.back", onBack) }
         // iOS `PPNavyPageTitle(title: "Annual leave")` (HolidayView.swift:245): `.largeTitle` rounded bold.
         Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.title"))
         val ready = ui as? LeaveUi.Ready ?: return@Column

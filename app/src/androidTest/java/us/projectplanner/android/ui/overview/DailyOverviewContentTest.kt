@@ -63,6 +63,23 @@ class DailyOverviewContentTest {
         DailyOverviewContent(ui, onClose = { closes++ }, onToday = { todays++ }, onBack = { backs++ }, onNext = { nexts++ })
     }
 
+    /**
+     * Not synced's "Open day" by somebody who may not see Daily Overview: the page closes, once, where it said it was loading for
+     * ever. While it is not known yet, and for whoever may see it, the page stays.
+     */
+    @Test fun whoeverMayNotSeeItHasThePageClosed() {
+        var canOpen by mutableStateOf<Boolean?>(null)
+        rule.setContent {
+            DailyOverviewGate(canOpen, onClose = { closes++ }) { DailyOverviewContent(OverviewUi.Loading, onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+        }
+        rule.onNodeWithTag("dailyOverview").assertExists()
+        rule.runOnIdle { canOpen = true }
+        rule.onNodeWithTag("dailyOverview").assertExists()
+        rule.runOnIdle { assertEquals(0, closes); canOpen = false }
+        rule.onNodeWithTag("dailyOverview").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, closes) }
+    }
+
     /** iOS starts the day's name at `.title2`, 22 (DailyOverviewView.swift:315–320), and makes it smaller only when it does not fit. */
     @Test fun theDaysNameStartsAtTheIphonesSize() {
         rule.setContent { ProjectPlannerTheme { DailyOverviewContent(OverviewUi.Ready(view().copy(dayLabel = "Tue 8")), onClose = {}, onToday = {}, onBack = {}, onNext = {}) } }
@@ -155,15 +172,13 @@ class DailyOverviewContentTest {
         DailyOverviewContent(OverviewUi.Ready(view()), onClose = {}, onToday = {}, onBack = {}, onNext = {})
     }
 
-    /** Known issue #9: when the bank holidays could not be loaded the day still shows, with a notice. */
-    @Test fun missingBankHolidaysSaySo() {
+    /** Q149, as the website and the iPhone: with bank holidays that could not be loaded the page works, and says nothing of it. */
+    @Test fun missingBankHolidaysLeaveThePageUsable() {
         show(OverviewUi.Ready(view().copy(holidaysMissing = true)))
-        rule.onNodeWithTag("dailyOverview.holidaysMissing").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun loadedBankHolidaysShowNoNotice() {
-        show(OverviewUi.Ready(view()))
-        rule.onNodeWithTag("dailyOverview.holidaysMissing").assertDoesNotExist()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("dailyOverview.chevronRight").performClick()
+        assertEquals(1, nexts)
+        rule.onNodeWithTag("dailyOverview.unbooked").performScrollTo().assertIsDisplayed()
     }
 
     // MARK: - Edit booking (wave 3 slice 3C1)
@@ -297,6 +312,19 @@ class DailyOverviewContentTest {
         show(OverviewUi.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
         rule.onNodeWithTag("dailyOverview.hours").assertDoesNotExist()
+    }
+
+    /** The iPhone's header always names the day it is on: here it was blank until the day was in, and with no rules. */
+    @Test fun theDayIsNamedWhileItLoadsAndWithNoRules() {
+        var ui by mutableStateOf<OverviewUi>(OverviewUi.Loading)
+        rule.setContent { DailyOverviewContent(ui, onClose = {}, onToday = {}, onBack = {}, onNext = {}, dayKey = "2026-12-08") }
+        for (state in listOf(OverviewUi.Loading, OverviewUi.RulesUnavailable)) {
+            rule.runOnIdle { ui = state }
+            rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("Tuesday, 8 December 2026")
+        }
+        // Once the day is in, the name is the rulebook's.
+        rule.runOnIdle { ui = OverviewUi.Ready(view().copy(dayLabel = "The rulebook's day")) }
+        rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("The rulebook's day")
     }
 
     private fun bookLabourView(canBookLabour: Boolean) = view(isToday = false).copy(

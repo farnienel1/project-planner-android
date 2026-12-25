@@ -1,8 +1,10 @@
 package us.projectplanner.android.ui.pay
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -56,25 +58,33 @@ class OvertimeCogControllerTest {
     /** The answers the ⚙ needs; [answers] on top, one of them null for "no answer". */
     private inner class Engine(private val answers: Map<String, JsonElement?>) : RulebookEngine {
         val asked = mutableListOf<RuleCall>()
+        /** Set: the answer to this function waits for the second. */
+        var held: Pair<String, CompletableDeferred<Unit>>? = null
+        val choice = obj("""{"mark":"none","edit":{"start":"07:15","end":"18:50","multiplier":2}}""")
         private val canned = mapOf<String, JsonElement?>(
             "overtimeRateControl" to obj("""{"organizationLabel":"Organisation (×1.5)","steps":[1,1.5,2]}"""),
             "overtimeCogStart" to obj("""{"start":"07:10","end":"18:50","multiplier":1.5}"""),
             "bookingWheelTimes" to obj("""{"start":"07:15","end":"18:45","startMoved":true,"endMoved":true,"midnightFinish":false}"""),
+            "formatOverviewHours" to JsonPrimitive("1.5"),
             "overtimeEditValidationError" to JsonNull,
             "formatPayePayrunDay" to JsonPrimitive("27 Nov"),
             "overtimeLineChoice" to JsonNull,
-            "overtimeChoiceAfter" to obj("""{"mark":"none","edit":{"start":"07:15","end":"18:50","multiplier":2}}"""),
+            "overtimeChoiceAfter" to choice,
         ) + answers
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map {
             asked += it
+            held?.let { (function, answer) -> if (function == it.function) answer.await() }
             canned[it.function]?.let { value -> RuleAnswer.Value(value) } ?: RuleAnswer.NoAnswer("test: ${it.function}")
         }
 
         /** The ⚙ choices asked for: (booking, request line, start). */
         fun saved() = asked.filter { it.function == "overtimeChoiceAfter" }.map { (it.args[1] as JsonObject).let { e -> Triple(e["booking"], e["requestLine"], e["start"]) } }
+
+        /** The choice the last ✓ ✕ ⚙ started from; `JsonNull`: nothing was marked. */
+        fun startedFrom() = asked.last { it.function == "overtimeChoiceAfter" }.args[0]
     }
 
     private object NoSink : WriteSink {
@@ -88,16 +98,32 @@ class OvertimeCogControllerTest {
         override fun errorCode(error: Throwable): String? = null
     }
 
-    private fun TestScope.page(engine: Engine): OvertimeController {
+    /** The answer to every write waits in [waiting] until the test gives it. */
+    private class HeldSink : WriteSink by NoSink {
+        val waiting = mutableListOf<(Throwable?) -> Unit>()
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) { waiting += onComplete }
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) { waiting += onComplete }
+    }
+
+    /** What sending and withdrawing ask on the way to the write. */
+    private val writes = mapOf<String, JsonElement?>(
+        "offlineAvailability" to JsonPrimitive("onlineOnly"), "syncWriteAllowed" to JsonPrimitive(true), "writeMetadataFields" to obj("""{"updatedFrom":"android"}"""),
+        "OVERTIME_NO_LINES_MESSAGE" to JsonPrimitive("Nothing to send"), "overtimeSubmitLines" to obj("""{"lines":[{"bookingId":"b1"}]}"""),
+        "overtimeRequestWriteFields" to obj("""{"status":"pending"}"""), "overtimeRequestsSuperseded" to JsonArray(emptyList()),
+        "overtimeRequestWithdrawWriteFields" to obj("""{"status":"withdrawn"}"""),
+    )
+
+    /** [job]: the page's own, which ends when the person signs out or changes company. */
+    private fun TestScope.page(engine: Engine, sink: WriteSink = NoSink, job: Job = Job(backgroundScope.coroutineContext[Job])): OvertimeController {
         val page = OvertimePage(
             personId = "u1", personName = "Pat Paye", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25", rangeTitle = "26 Nov – 25 Dec",
-            organization = obj("""{"countryCode":"GB"}"""), timeZone = "Europe/London",
+            organization = obj("""{"countryCode":"GB"}"""), timeZone = "Europe/London", requests = listOf(obj("""{"id":"r1"}""")),
         )
         val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("""{"id":"u1"}"""), JsonObject(emptyMap()))
         val online = MutableStateFlow(true)
         val dispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(testScheduler)
-        val scope = CoroutineScope(backgroundScope.coroutineContext + dispatcher)
-        val actions = OvertimeActions(engine, session, FirestoreWriter(engine, NoSink, PendingWrites()), OfflineGate(engine), online)
+        val scope = CoroutineScope(backgroundScope.coroutineContext + dispatcher + job)
+        val actions = OvertimeActions(engine, session, FirestoreWriter(engine, sink, PendingWrites()), OfflineGate(engine), online)
         val controller = OvertimeController(engine, OvertimeChoices(engine), actions, scope, flowOf(PayLoad.Ready(page, offline = false)), online)
         backgroundScope.launch(dispatcher) { controller.state.collect { } }
         runCurrent()
@@ -182,5 +208,125 @@ class OvertimeCogControllerTest {
         runCurrent()
         assertNull(page.state.value.cog)
         assertEquals(OvertimeMessage.Kind.RulesUnavailable, page.state.value.message)
+    }
+
+    /** The iPhone keeps the marks not sent, the open ⚙ and what was said in the view: they go with the page. */
+    @Test fun theNextVisitStartsWithoutTheMarksNotSentAndWhatWasSaid() = runTest {
+        val engine = Engine(emptyMap())
+        val page = page(engine)
+        repeat(2) { page.decide("b1", "tick"); runCurrent() }
+        assertEquals("the second tap starts from the first", engine.choice, engine.startedFrom())
+        page.openDeciderCog(booking, requestLine)
+        runCurrent()
+        assertEquals("b1", page.state.value.cog?.bookingId)
+
+        page.startAgain()
+        runCurrent()
+        assertNull(page.state.value.cog)
+        page.decide("b1", "tick")
+        runCurrent()
+        assertEquals("nothing is marked at the next visit", JsonNull, engine.startedFrom())
+
+        val silent = page(Engine(mapOf("overtimeCogStart" to null)))
+        silent.openCog(line)
+        runCurrent()
+        assertEquals(OvertimeMessage.Kind.RulesUnavailable, silent.state.value.message)
+        silent.startAgain()
+        runCurrent()
+        assertNull(silent.state.value.message)
+    }
+
+    private val direct = OvertimeLineItem(line.line, booking, OvertimeWork.DIRECT)
+
+    /** ✕ or ⚙ was tapped and the page closed before the rulebook had answered. */
+    @Test fun noSheetOrQuestionOpensByItselfAtTheNextVisit() = runTest {
+        val taps = listOf<Pair<String, (OvertimeController) -> Unit>>(
+            "overtimeCogStart" to { page -> page.openCog(line) },
+            "overtimeStrikeOutcome" to { page -> page.cross(line) },
+            "overtimeStrikeOutcome" to { page -> page.cross(direct) },
+        )
+        for ((asked, tap) in taps) for (closes in listOf(false, true)) {
+            val engine = Engine(mapOf("overtimeStrikeOutcome" to obj("""{"kind":"delete","warning":{"title":"Remove this booking?"}}""")))
+            val page = page(engine)
+            val answer = CompletableDeferred<Unit>()
+            engine.held = asked to answer
+            tap(page)
+            runCurrent()
+            if (closes) page.startAgain()
+            answer.complete(Unit)
+            runCurrent()
+            assertEquals("$asked, closed first: $closes", !closes, page.state.value.let { it.cog != null || it.confirm != null })
+            assertNull(page.state.value.message)
+        }
+    }
+
+    /** What was tapped just before the page closed: a mark goes with the page, a change that saves at once is still saved. */
+    @Test fun afterThePageClosedAMarkIsDroppedAndAChangeAtOnceIsSaved() = runTest {
+        val engine = Engine(mapOf(
+            "offlineAvailability" to JsonPrimitive("onlineOnly"), "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to JsonPrimitive("Gone"),
+            "OVERTIME_LINE_STATE_LABELS" to obj("""{"reopened":"Changed"}"""), "overtimeDirectWrites" to JsonNull,
+        ))
+        val page = page(engine)
+        fun closedBeforeTheAnswer(function: String, tap: () -> Unit) {
+            val answer = CompletableDeferred<Unit>()
+            engine.held = function to answer
+            tap()
+            runCurrent()
+            page.startAgain()
+            answer.complete(Unit)
+            runCurrent()
+        }
+        closedBeforeTheAnswer("overtimeChoiceAfter") { page.decide("b1", "tick") }
+        page.decide("b1", "tick")
+        runCurrent()
+        assertEquals("the first tap marked nothing", JsonNull, engine.startedFrom())
+
+        for ((item, saves) in listOf(line to 0, direct to 1)) {
+            page.openCog(item)
+            runCurrent()
+            val marked = engine.saved().size
+            closedBeforeTheAnswer("overtimeEditValidationError") { page.saveCog("07:15", "17:00", 2.0) }
+            assertEquals(item.mode, saves to marked, engine.asked.count { it.function == "overtimeDirectWrites" } to engine.saved().size)
+        }
+        assertEquals("and what came of it is told", OvertimeMessage.Kind.NotAllowed, page.state.value.message)
+    }
+
+    /** A save was still running when the page closed: once saved, the marks left there go too; not saved, they stay to try again. */
+    @Test fun marksNotSentGoOnceTheSaveOfAClosedPageHasComeThrough() = runTest {
+        for (failure in listOf(null, IllegalStateException("No"))) {
+            val engine = Engine(writes)
+            val sink = HeldSink()
+            val page = page(engine, sink)
+            page.decide("b1", "tick")
+            runCurrent()
+            page.withdraw("r1")
+            runCurrent()
+            page.share(obj("{}"))
+            page.startAgain()
+            runCurrent()
+            assertEquals("still saving, and no report opens by itself", true to null, page.state.value.let { it.busy to it.share })
+            sink.waiting.single()(failure)
+            runCurrent()
+            assertEquals(false, page.state.value.busy)
+            page.decide("b1", "tick")
+            runCurrent()
+            assertEquals("refused with: $failure", if (failure == null) JsonNull else engine.choice, engine.startedFrom())
+        }
+    }
+
+    /** Known issue 1262: the page's own work ends when the person signs out or changes company; the line manager is still told. */
+    @Test fun whoeverDecidesIsToldAlsoWhenThePagesWorkEndsBeforeTheAnswer() = runTest {
+        val engine = Engine(writes)
+        val sink = HeldSink()
+        val work = Job(backgroundScope.coroutineContext[Job])
+        val page = page(engine, sink, work)
+        page.send()
+        runCurrent()
+        fun told() = engine.asked.count { it.function == "overtimeRequestRecipients" }
+        assertEquals("one request is on its way, nobody told yet", 1 to 0, sink.waiting.size to told())
+        work.cancel()
+        sink.waiting.single()(null)
+        runCurrent()
+        assertEquals(1, told())
     }
 }

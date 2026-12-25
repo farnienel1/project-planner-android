@@ -51,8 +51,8 @@ enum class NotificationPermission { Allowed, NotAskedYet, TurnedOff }
  * [channelBlocked]: the push channel (`PushChannel`) is switched off in Android's Settings, so pushes don't show even
  * with the app allowed.
  *
- * Known gap: [asked] is saved when the prompt is launched, so a prompt dismissed without an answer (Android 13+ asks
- * again later) reads as "Turned off"; the card then offers the settings, which still lets the person allow them.
+ * Known gap: [asked] is saved when the prompt is launched, so a prompt put away without an answer reads as "Turned off"
+ * until the app asks again (`notificationPromptClosed`); the card then offers the settings, which also let the person allow them.
  */
 internal fun notificationPermission(
     enabled: Boolean,

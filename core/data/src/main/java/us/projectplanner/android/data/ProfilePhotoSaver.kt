@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
@@ -12,8 +13,10 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.fileDeletePermission
+import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.profilePhotoStoragePath
 import us.projectplanner.android.rulebook.profilePhotoWriteFields
+import us.projectplanner.android.rulebook.text
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -40,11 +43,23 @@ sealed interface ProfilePhotoOutcome {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : ProfilePhotoOutcome
 
-    /** The rulebook refused the photo (`uploadAllowed`, `photoPrepareRefusal`) with [message]. Nothing sent. */
+    /** The rulebook refused it (`uploadAllowed`, `photoPrepareRefusal`, `homeCompanyEditRefusal`) with [message]. Nothing sent. */
     data class Refused(val message: String) : ProfilePhotoOutcome
 
     /** Storage or Firestore refused it or it could not be sent; [message] is the platform's, if any. */
     data class Failed(val message: String?) : ProfilePhotoOutcome
+}
+
+/** Whose photo is changed: their id, the company their account names ([homeOrganizationOf]) and their first name as shown. */
+data class PhotoOwner(val id: String, val homeOrganizationId: JsonElement?, val firstName: String?) {
+    companion object {
+        /** The signed-in person, on My Profile. */
+        fun self(session: Session) = PhotoOwner(session.uid, homeOrganizationOf(session.userDocument), session.user.text("firstName"))
+
+        /** The person on Edit user. */
+        fun of(loaded: EditUserState.Ready) =
+            PhotoOwner(loaded.stored.text("id").orEmpty(), homeOrganizationOf(loaded.stored), loaded.person.text("firstName"))
+    }
 }
 
 /** What a page that changes a profile photo asks for ([ProfilePhotoSaver] in the app; canned answers in tests). */
@@ -55,8 +70,8 @@ interface ProfilePhotoSaving {
     /** A picked photo before it is decoded. Null: go on and prepare it. */
     suspend fun checkPicked(file: File): ProfilePhotoOutcome?
 
-    /** Uploads the prepared JPEG [jpeg] as [personId]'s profile photo and stores its link, as [session]'s person. */
-    suspend fun save(session: Session, jpeg: File, personId: String = session.uid): ProfilePhotoOutcome
+    /** Uploads the prepared JPEG [jpeg] as [owner]'s profile photo and stores its link, as [session]'s person. */
+    suspend fun save(session: Session, jpeg: File, owner: PhotoOwner = PhotoOwner.self(session)): ProfilePhotoOutcome
 }
 
 /**
@@ -75,7 +90,9 @@ internal suspend fun mayReplaceProfilePhoto(engine: RulebookEngine, session: Ses
  * parity A56); RULEBOOK §12 "Profile photo" P58, §24. The order is iOS's (`UserStore.updateUserProfilePhoto` →
  * `FirebaseBackend.uploadUserProfilePhoto`, `updateUserProfilePhotoURL`):
  *
- * 1. online only: `offlineAvailability` ([PROFILE_PHOTO_ACTION]) and `OFFLINE_ONLINE_ONLY_MESSAGE`;
+ * 1. online only: `offlineAvailability` ([PROFILE_PHOTO_ACTION]) and `OFFLINE_ONLINE_ONLY_MESSAGE`; then
+ *    `homeCompanyEditRefusal` on `profilePhotoURL`: the one photo of somebody whose own company is another one is changed
+ *    there, or by themselves (1.179.0, P796), so nothing of it is uploaded;
  * 2. the photo, already redrawn as JPEG on the phone, goes through the shared [StorageUploader] (`photoPrepareRefusal`,
  *    `uploadAllowed('profile_photo')` on its bytes, the detected type) to `profilePhotoStoragePath(orgId, personId)`, which
  *    replaces the old photo (a fixed name);
@@ -109,13 +126,18 @@ class ProfilePhotoSaver(
         UploadCheckResult.RulesUnavailable -> ProfilePhotoOutcome.RulesUnavailable
     }
 
-    /** Uploads the prepared JPEG [jpeg] as [personId]'s profile photo and stores its link (the steps above). */
-    override suspend fun save(session: Session, jpeg: File, personId: String): ProfilePhotoOutcome {
+    /** Uploads the prepared JPEG [jpeg] as [owner]'s profile photo and stores its link (the steps above). */
+    override suspend fun save(session: Session, jpeg: File, owner: PhotoOwner): ProfilePhotoOutcome {
+        val personId = owner.id
         when (val g = gate()) {
             ActionGate.Enabled -> Unit
             is ActionGate.Disabled -> return ProfilePhotoOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return ProfilePhotoOutcome.RulesUnavailable
         }
+        val refusal = engine.homeCompanyEditRefusal(
+            session.organizationId, owner.homeOrganizationId, listOf(PROFILE_PHOTO_URL), owner.firstName, privatePay = null, isSelf = personId == session.uid,
+        ) ?: return ProfilePhotoOutcome.RulesUnavailable
+        refusal.value?.let { return ProfilePhotoOutcome.Refused(it) }
         val path = engine.profilePhotoStoragePath(session.organizationId, personId) ?: return ProfilePhotoOutcome.RulesUnavailable
         // The object's own name (`PROFILE_PHOTO_OBJECT_NAME`, "profile.jpg") is the file name `uploadAllowed` checks.
         val source = UploadSource(jpeg, path.substringAfterLast('/'), JPEG, photo = true)
@@ -160,5 +182,8 @@ class ProfilePhotoSaver(
     private companion object {
         /** The type the phone's redraw writes (iOS `PreparedStorageUpload.contentType`); `uploadAllowed` checks the bytes. */
         const val JPEG = "image/jpeg"
+
+        /** The field of `users/{uid}` a photo change writes (`profilePhotoWriteFields`). */
+        const val PROFILE_PHOTO_URL = "profilePhotoURL"
     }
 }

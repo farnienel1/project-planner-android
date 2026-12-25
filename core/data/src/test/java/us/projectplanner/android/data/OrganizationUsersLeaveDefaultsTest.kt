@@ -4,9 +4,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -84,7 +86,7 @@ class OrganizationUsersLeaveDefaultsTest {
         "ann", "ann@test.example", "org-1", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()), leaveDefaults,
     )
 
-    /** Sam's (start month, end month, pending) in each roster the listener passed on. */
+    /** Sam's (start month, end month, pending) in a roster. The tests list each change of them: a roster also says when it is whole. */
     private fun months(live: Live): Triple<Int?, Int?, Boolean?>? = (live as? Live.Rows)?.items?.single()?.let { row ->
         Triple(
             (row["annualLeaveYearStartMonth"] as? JsonPrimitive)?.intOrNull,
@@ -100,13 +102,13 @@ class OrganizationUsersLeaveDefaultsTest {
         val april = defaults(4, 3)
         val org = OrganizationData(engine, listener, session(april), flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1_800_000_000_000 })
         val seen = mutableListOf<Triple<Int?, Int?, Boolean?>?>()
-        backgroundScope.launch { org.users.collect { seen += months(it) } }
+        backgroundScope.launch { org.users.map(::months).distinctUntilChanged().collect { seen += it } }
         listener.users.value = sam
         runCurrent()
         assertEquals(listOf(Triple(4, 3, false)), seen)
         assertEquals(listOf(JsonObject(mapOf("timeZone" to JsonPrimitive("Europe/London"), "annualLeaveDefaults" to april))), engine.options)
 
-        // The live organisation document answers the same map: no second read.
+        // The live organisation document answers the same map, and that nobody is visiting: no second read.
         listener.organization.value = orgDocument(april)
         runCurrent()
         assertEquals(1, engine.options.size)
@@ -119,7 +121,7 @@ class OrganizationUsersLeaveDefaultsTest {
         val listener = Listener()
         val org = OrganizationData(engine, listener, session(defaults(4, 3)), flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1_800_000_000_000 })
         val seen = mutableListOf<Triple<Int?, Int?, Boolean?>?>()
-        backgroundScope.launch { org.users.collect { seen += months(it) } }
+        backgroundScope.launch { org.users.map(::months).distinctUntilChanged().collect { seen += it } }
         listener.users.value = sam
         listener.organization.value = orgDocument(defaults(4, 3))
         runCurrent()
@@ -151,7 +153,7 @@ class OrganizationUsersLeaveDefaultsTest {
         val listener = Listener()
         val org = OrganizationData(engine, listener, session(null), flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1_800_000_000_000 })
         val seen = mutableListOf<Triple<Int?, Int?, Boolean?>?>()
-        backgroundScope.launch { org.users.collect { seen += months(it) } }
+        backgroundScope.launch { org.users.map(::months).distinctUntilChanged().collect { seen += it } }
         listener.users.value = sam
         runCurrent()
         listener.organization.value = orgDocument(defaults(4, 3))

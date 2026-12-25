@@ -10,19 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Business
@@ -40,7 +37,7 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -110,6 +107,7 @@ import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.schedulewizard.conflictRowUi
@@ -177,13 +175,8 @@ fun BookLabourScreen(
     LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys, focusedUserIds) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
-    val closed by viewModel.closed.collectAsStateWithLifecycle()
     viewModel.asking.collectAsStateWithLifecycle()
-    LaunchedEffect(closed) {
-        if (closed == null) return@LaunchedEffect
-        viewModel.closeHandled()
-        onClose()
-    }
+    WhenClosed(viewModel.closed, viewModel::closeHandled) { onClose() }
     val m = model.takeIf { shown == visit }
     if (m == null) {
         BookLabourContent(BookLabourUi.Loading, BookLabourActions(onBack = onClose), selfBooking)
@@ -269,7 +262,7 @@ internal fun SecondBookingDialog(ask: SecondBookingAskUi, onAdd: () -> Unit, onC
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(ask.title) },
-        text = { Text(ask.message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("managerScheduleContent.secondBookingMessage")) },
+        text = { Text(ask.message, modifier = Modifier.testTag("managerScheduleContent.secondBookingMessage")) },
         confirmButton = {
             TextButton(onClick = onAdd, modifier = Modifier.testTag("managerScheduleContent.addBooking")) { Text(ask.addLabel) }
         },
@@ -287,7 +280,7 @@ internal fun BreakWarningDialog(message: String, onSave: () -> Unit, onBack: () 
     AlertDialog(
         onDismissRequest = onBack,
         title = { Text(stringResource(R.string.book_labour_break_title)) },
-        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("bookLabourFlow.breakWarning.message")) },
+        text = { Text(message, modifier = Modifier.testTag("bookLabourFlow.breakWarning.message")) },
         confirmButton = {
             TextButton(onClick = onSave, modifier = Modifier.testTag("bookLabourFlow.breakWarning.save")) { Text(stringResource(R.string.book_labour_break_save)) }
         },
@@ -385,7 +378,6 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                             }
                         }
                     }
-                    item { Spacer(Modifier.padding(bottom = 24.dp)) }
                 }
             }
         }

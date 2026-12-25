@@ -60,6 +60,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.auth.SignedOutNotice
+import us.projectplanner.android.ui.session.OneSignOut
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -76,6 +77,7 @@ class ChangePasswordViewModel @Inject constructor(
     private val gate: OfflineGate,
     private val connectivity: Connectivity,
     private val signedOutNotice: SignedOutNotice,
+    private val oneSignOut: OneSignOut,
 ) : ViewModel() {
     private var session: Session? = null
     private var engine: RulebookEngine? = null
@@ -152,8 +154,12 @@ class ChangePasswordViewModel @Inject constructor(
 
     private suspend fun send(engine: RulebookEngine, start: PasswordForm, generation: Int) {
         val result = auth.changePassword(start.current, start.new)
-        // An expired session has signed the person out: the sign-in page says why (iOS `sessionExpiredMessage`).
-        if (result is PasswordChangeResult.SessionExpired) signedOutNotice.say(result.message)
+        // An expired session signs the person out, and the sign-in page says why (iOS `sessionExpiredMessage`). They did not
+        // choose it, so their site audit drafts stay (iOS `signOutRemovingPushToken(reason: .sessionExpired)`).
+        if (result is PasswordChangeResult.SessionExpired) {
+            signedOutNotice.say(result.message)
+            oneSignOut.finish(chosen = false)
+        }
         // The person left while this was sending: the form is already empty, and nothing more is shown.
         if (generation != discards) return
         // iOS `ChangePasswordView`: `Feedback.saved(true)` / `saved(false)`.

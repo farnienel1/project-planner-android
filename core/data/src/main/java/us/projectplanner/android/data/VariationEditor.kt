@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -221,6 +222,9 @@ class VariationEditor(
 
     override fun newId(): String = makeId()
 
+    /** The new variations whose "New variation added" has gone: a form saved again (its files did not arrive) tells nobody twice. */
+    private val told = ConcurrentHashMap.newKeySet<String>()
+
     override suspend fun gate(): ActionGate = gate.gate(ACTION, online.value)
 
     override suspend fun savedTrades(session: Session): List<String>? {
@@ -343,7 +347,7 @@ class VariationEditor(
         // Saved by the earlier press: what was typed since goes in as an edit.
         val since = stored?.let { edit(session, it, form) }
         if (since != null && since !is VariationSave.Saved && since != VariationSave.Unchanged) return since
-        notices.added(session, job, stored?.let { JsonObject(row + ("voNumber" to (it["voNumber"] ?: JsonNull))) } ?: row)
+        if (told.add(id)) notices.added(session, job, stored?.let { JsonObject(row + ("voNumber" to (it["voNumber"] ?: JsonNull))) } ?: row)
         return saved
     }
 

@@ -20,12 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -153,7 +152,7 @@ internal fun DuplicateMaterialDialog(message: String, onCancel: () -> Unit, onAd
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.material_duplicate_title)) },
-        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("material.duplicate.message")) },
+        text = { Text(message, modifier = Modifier.testTag("material.duplicate.message")) },
         confirmButton = { TextButton(onClick = onAddAnyway, modifier = Modifier.testTag("material.duplicate.addAnyway")) { Text(stringResource(R.string.material_duplicate_add_anyway)) } },
         dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("material.duplicate.cancel")) { Text(stringResource(R.string.catalogue_cancel)) } },
     )
@@ -230,6 +229,7 @@ internal fun CatalogueEditorContent(
         tag = "catalogueEditor",
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("catalogueEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
@@ -303,7 +303,6 @@ internal fun CatalogueEditorContent(
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

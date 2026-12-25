@@ -98,11 +98,16 @@ class DeadlineEditControllerTest {
     private class Uploads : AttachmentUploads {
         var checked: UploadCheckResult = UploadCheckResult.Allowed("application/pdf")
         var hold: CompletableDeferred<Unit>? = null
+        /** While it is set, a picked file is still being checked. */
+        var checking: CompletableDeferred<Unit>? = null
         val outcomes = ArrayDeque<AttachmentOutcome>()
         val sent = mutableListOf<Pair<AttachmentPlace, String>>()
         val back = mutableListOf<StoredUpload>()
         override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long) = checked.takeIf { sizeBytes > 10 }
-        override suspend fun check(kind: String, source: UploadSource) = checked
+        override suspend fun check(kind: String, source: UploadSource): UploadCheckResult {
+            checking?.await()
+            return checked
+        }
         override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
             sent += place to source.fileName
             hold?.await()
@@ -119,6 +124,73 @@ class DeadlineEditControllerTest {
     )
     private fun picked(name: String) = UploadSource(File.createTempFile("pick", ".pdf").apply { deleteOnExit() }, name, "application/pdf", photo = false)
     private fun up(name: String) = StoredUpload("path/$name", "https://files.test/$name")
+
+    /** A file still on its way from the phone: the deadline is not saved without it. Closed meanwhile, the next form does not wait for it. */
+    @Test fun nothingIsSavedWhileTheFileIsOnItsWay() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        val copied = CompletableDeferred<Unit>()
+        c.bringFile { copied.await(); c.pickFile(picked("plan.pdf")) }
+        runCurrent()
+        assertTrue(c.fileComing.value)
+        c.saveForm()
+        runCurrent()
+        assertFalse("Save would leave the file out", c.form.value!!.busy)
+        assertTrue(editing.drafts.isEmpty())
+        copied.complete(Unit)
+        runCurrent()
+        assertFalse(c.fileComing.value)
+        assertEquals("plan.pdf", c.form.value!!.fileName)
+
+        val late = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringFile { stillWanted -> late.await(); wanted = stillWanted() }
+        runCurrent()
+        c.closeForm()
+        assertFalse(c.fileComing.value)
+        c.openEdit("D-1")
+        runCurrent()
+        late.complete(Unit)
+        runCurrent()
+        assertEquals(false, wanted)
+        assertFalse(c.fileComing.value)
+        assertNull(c.form.value!!.fileName)
+    }
+
+    /** A file that is slow to come is let go by picking another: the one picked last is kept, whichever comes last. */
+    @Test fun theFilePickedLastIsTheDeadlines() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        val slow = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringFile { stillWanted -> slow.await(); wanted = stillWanted() }
+        runCurrent()
+        c.bringFile { c.pickFile(picked("second.pdf")) }
+        runCurrent()
+        assertFalse("Save does not wait for the first", c.fileComing.value)
+        assertEquals("second.pdf", c.form.value!!.fileName)
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(false, wanted)
+        assertEquals("second.pdf", c.form.value!!.fileName)
+
+        // The same for one that is here and still being checked.
+        val checking = CompletableDeferred<Unit>()
+        uploads.checking = checking
+        val third = picked("third.pdf")
+        c.pickFile(third)
+        runCurrent()
+        uploads.checking = null
+        c.pickFile(picked("fourth.pdf"))
+        runCurrent()
+        checking.complete(Unit)
+        runCurrent()
+        assertEquals("fourth.pdf", c.form.value!!.fileName)
+        assertFalse("its copy is gone", third.file.exists())
+        assertFalse(c.fileComing.value)
+    }
 
     /** The file goes up first and the deadline is saved with its link; a refused save tried again never sends it twice. */
     @Test fun aPickedFileGoesUpBeforeTheDeadlineIsSaved() = runTest {
@@ -492,6 +564,58 @@ class DeadlineEditControllerTest {
         assertEquals(1, uploads.sent.size)
         assertEquals(DeadlineFile("plan.pdf", "https://files.test/plan"), editing.drafts.last().file)
         assertTrue(uploads.back.isEmpty())
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /**
+     * P793: they attached a file meanwhile too, by the same name. Fails without the fix: theirs was replaced without a word.
+     * Ours goes up once however often Save is pressed.
+     */
+    @Test fun aFileBothAttachedIsSaidBeforeTheirsIsReplaced() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        val theirs = newerD1("fileName" to "plan.pdf", "fileURL" to "https://files.test/theirs")
+        editing.answers += listOf(DeadlineSave.Refused("Changed", theirs), DeadlineSave.Failed("unavailable"), DeadlineSave.Saved("D-1"))
+        c.saveForm()
+        runCurrent()
+        val said = "$keptWords You both changed: file. Yours is shown, and saving again replaces theirs. Check it, then save again."
+        assertEquals(DeadlineAlert.Words(said), c.alert.value)
+        assertEquals(listOf(said, "plan.pdf", null, false), c.form.value!!.let { listOf(it.said, it.fileName, it.overtaken, it.busy) })
+        repeat(2) {
+            c.dismissAlert()
+            c.saveForm()
+            runCurrent()
+        }
+        assertNull(c.form.value)
+        assertEquals("made on their copy", listOf(theirs, theirs), editing.opened.takeLast(2))
+        assertEquals("up once", listOf("plan.pdf"), uploads.sent.map { it.second })
+        assertEquals(List(3) { DeadlineFile("plan.pdf", "https://files.test/plan") }, editing.drafts.map { it.file })
+        assertTrue(uploads.back.isEmpty())
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** Our own save went in without an answer, then they changed the deadline: the file on it is ours, and no clash is said. */
+    @Test fun ourOwnFileStoredByALostSaveIsNoClash() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        editing.answers += listOf(DeadlineSave.Unconfirmed(), DeadlineSave.Unconfirmed(newerD1("fileName" to "plan.pdf", "fileURL" to "https://files.test/plan")))
+        c.saveForm()
+        runCurrent()
+        assertEquals(DeadlineAlert.NotConfirmed, c.alert.value)
+        c.dismissAlert()
+        c.saveForm()
+        runCurrent()
+        assertEquals("$keptWords Check it, then save again.", c.form.value!!.said)
+        assertEquals(1, uploads.sent.size)
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
     /** Deleted meanwhile: what was typed stays to be copied, the rulebook says it can't be saved, and it is never sent again. */
@@ -891,6 +1015,7 @@ class DeadlineEditControllerTest {
         assertNull(once.form.value)
         assertEquals(1, uploads.sent.size)
         assertEquals(DeadlineFile("Riser plan.pdf", "https://files.test/plan"), editing.drafts.last().file)
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
     @Test fun aNewDeadlineComesBackWithItsIdAndWithoutAFileGoneFromThePhone() = runTest {

@@ -1,11 +1,16 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -147,6 +152,53 @@ class OwnTimesheetDocumentsTest {
         assertNull(offer(sheet().copy(signing = null)))
         val loading: PayLoad<SheetDetail> = PayLoad.RulesUnavailable
         assertSame(loading, OwnDocumentOffers(engine(), session).with(flowOf(loading)).first())
+    }
+
+    /** Try again asks for it again, on the tap and not before; the sheet is not read again, and once answered nothing is. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun tryAgainAsksForTheirDocumentAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        var reads = 0
+        val engine = engine("isTimesheetFullySigned" to { _ -> if (answering) JsonPrimitive(true) else JsonNull })
+        fun asks() = engine.calls.count { it == "isTimesheetFullySigned" }
+        val page = flow<PayLoad<SheetDetail>> {
+            reads++
+            emit(PayLoad.Ready(sheet(), offline = false))
+        }
+        var last: OwnDocumentOffer? = null
+        backgroundScope.launch { OwnDocumentOffers(engine, session).with(page, retries.asked).collect { last = (it as PayLoad.Ready).value.ownDocument } }
+        assertEquals(OwnDocumentOffer.RulesUnavailable to 1, last to asks())
+        retries.askAndWait()
+        assertEquals("still no answer: it stays askable", OwnDocumentOffer.RulesUnavailable to 2, last to asks())
+        answering = true
+        retries.askAndWait()
+        assertEquals(cards(), (last as OwnDocumentOffer.Ready).request.input)
+        retries.askAndWait()
+        assertEquals("answered: not asked again, and the sheet is read once", 3 to 1, asks() to reads)
+    }
+
+    /** One tap brings the payment runs too, put together as `PayData` does: the other way round, the sheet with its document came without them. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun oneTryAgainBringsTheDocumentAndThePaymentRuns() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        val engine = engine(
+            "isTimesheetFullySigned" to { _ -> if (answering) JsonPrimitive(true) else JsonNull },
+            "capitalizeTimesheetWeekday" to { _ -> JsonPrimitive("Friday") },
+            "paymentRunScheduleRows" to { _ -> if (answering) list("""[{"label":"Run","text":"Monday to Sunday"}]""") else JsonNull },
+        )
+        val invoicing = json("""{"paymentRunMode":"recurring_timeframe","paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}""")
+        val page = flowOf<PayLoad<SheetDetail>>(PayLoad.Ready(sheet().copy(payRuns = SheetPayRuns(null, "Paid by noon")), offline = false))
+        var last: SheetDetail? = null
+        backgroundScope.launch {
+            OwnDocumentOffers(engine, session).with(engine.payRunsAgain(page, invoicing, retries.asked), retries.asked).collect { last = (it as PayLoad.Ready).value }
+        }
+        assertEquals(OwnDocumentOffer.RulesUnavailable to null, last!!.ownDocument to last!!.payRuns!!.runs)
+        answering = true
+        retries.askAndWait()
+        assertTrue("${last!!.ownDocument}", last!!.ownDocument is OwnDocumentOffer.Ready)
+        assertEquals(listOf(SheetPayRun(week = "Monday to Sunday", payoutWeekday = "Friday")), last!!.payRuns!!.runs)
     }
 
     // MARK: - Making it

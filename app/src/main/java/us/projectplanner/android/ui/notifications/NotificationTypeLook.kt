@@ -7,13 +7,13 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -32,6 +32,7 @@ import us.projectplanner.android.ui.theme.PPFamily
  */
 internal fun notificationLook(type: String): Pair<ImageVector, PPFamily> = when (type) {
     "booking_created", "booked_onto_job" -> Icons.Rounded.EventAvailable to PPFamily.Plan
+    "booking_cancelled" -> Icons.Rounded.EventBusy to PPFamily.Plan
     "operative_created", "manager_created", "client_created" -> Icons.Rounded.PersonAdd to PPFamily.People
     "operative_deleted", "job_manager_removed" -> Icons.Rounded.PersonRemove to PPFamily.People
     "annual_leave_adjusted" -> Icons.Rounded.WbSunny to PPFamily.People
@@ -44,8 +45,7 @@ internal fun notificationLook(type: String): Pair<ImageVector, PPFamily> = when 
     "deadline_assigned", "deadline_reminder", "deadline_due" -> Icons.Rounded.EventNote to PPFamily.Trade
     "qualification_expiry" -> Icons.Rounded.Verified to PPFamily.Trade
     "material_order_cut_off" -> Icons.Rounded.Inventory2 to PPFamily.Trade
-    "material_added", "material_order_placed" -> Icons.Rounded.LocalShipping to PPFamily.Sites
-    "material_order_created" -> Icons.Rounded.LocalShipping to PPFamily.Sites
+    "material_added", "material_order_placed", "material_order_created" -> Icons.Rounded.Inventory2 to PPFamily.Sites
     "toolbox_talk_issued", "hs_toolbox_reminder" -> Icons.AutoMirrored.Rounded.Assignment to PPFamily.Plan
     "idea_status", "idea_shipped", "idea_comment", "idea_merged" -> Icons.Rounded.Lightbulb to PPFamily.Sites
     "holiday_request_submitted" -> Icons.Rounded.WbSunny to PPFamily.Trade

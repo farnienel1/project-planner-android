@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.orgsettings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsOn
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
@@ -347,6 +350,7 @@ class OrgSettingsContentTest {
         }
         assertEquals(emptyList<Triple<String, Boolean, String>>(), times)
         rule.onNodeWithTag(start).performTextReplacement("8:15")
+        rule.onNodeWithTag(start).assertContentDescriptionEquals("From, 8:15")
         assertEquals(listOf(Triple("saturday", true, "08:15")), times)
     }
 
@@ -406,6 +410,20 @@ class OrgSettingsContentTest {
         rule.assertNoUnnamedToggles()
     }
 
+    /** iOS pushes the full list, so Warnings is still where it was scrolled to on the way back. */
+    @Test fun warningsComeBackWhereTheyWereAfterTheExclusionList() {
+        rule.setContent {
+            Box(Modifier.height(400.dp)) {
+                OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
+            }
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
+        rule.onNodeWithTag("orgSettings.warnings.page").assertDoesNotExist()
+        rule.onNodeWithTag("warningExcludedUsersPicker.back").performClick()
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").assertIsDisplayed()
+    }
+
     /** iOS `removedUserDetail` and `excludedUsersPreview`: somebody who has left keeps their name, and is not offered again. */
     @Test fun aRemovedPersonIsShownByName() {
         val left = AccountLoad.Ready(warningsPeople.value + ExcludablePerson("gone", "Dee Hart", "dee@example.test", setOf("gone"), current = false))
@@ -440,8 +458,8 @@ class OrgSettingsContentTest {
         val saturday = "orgSettings.warnings.saturday"
         rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("$saturday.coverStart"))
         val words = rule.onNodeWithTag("$saturday.coverHours", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val start = rule.onNodeWithTag("$saturday.coverStart").assertContentDescriptionEquals("From").getUnclippedBoundsInRoot()
-        val end = rule.onNodeWithTag("$saturday.coverEnd").assertContentDescriptionEquals("To").getUnclippedBoundsInRoot()
+        val start = rule.onNodeWithTag("$saturday.coverStart").assertContentDescriptionEquals("From, 07:30").getUnclippedBoundsInRoot()
+        val end = rule.onNodeWithTag("$saturday.coverEnd").assertContentDescriptionEquals("To, 13:00").getUnclippedBoundsInRoot()
         assertTrue("the times follow the words on the same line: $words, $start", start.left >= words.right && start.top < words.bottom && start.bottom > words.top)
         assertTrue("and each other: $start, $end", end.left > start.right && end.top == start.top)
         assertEquals(72f, (start.right - start.left).value, 1f)
@@ -1000,6 +1018,8 @@ class OrgSettingsContentTest {
         var state by mutableStateOf(edit)
         rule.setContent { OrgSettingsEditContent(OrgSection.CutOff, settings.copy(edit = leaveBase), state, OrgEditActions(cutOff = { drafts += it }), onBack = {}) }
         rule.onNodeWithText("Managers are reminded daily at 14:00").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.cutOff.saturday").assertTextEquals("Include Saturday", "Send the reminder on Saturdays")
+        rule.onNodeWithTag("orgSettings.cutOff.sunday").assertTextEquals("Include Sunday", "Send the reminder on Sundays")
         rule.onNodeWithTag("orgSettings.cutOff.time").performClick()
         rule.onNodeWithTag("orgSettings.cutOff.time.570").performClick()
         assertEquals(CutOffDraft(on = true, minutes = 570), drafts.single())

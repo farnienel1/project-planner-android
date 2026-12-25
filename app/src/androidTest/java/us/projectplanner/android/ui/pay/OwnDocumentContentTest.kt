@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import us.projectplanner.android.data.SignOffer
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -148,6 +150,32 @@ class OwnDocumentContentTest {
         none("pay.sheet.document.generate")
     }
 
+    /** Without the rules' answer for it there is a Try again under the words. Failed before: the words alone. */
+    @Test fun withoutTheRulesThereIsATryAgain() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                SheetContent(PageState.Ready(sheet(OwnDocumentOffer.RulesUnavailable)), onBack = {}, document = OwnDocumentActions(words))
+            }
+        }
+        to("pay.sheet.document.retry").performClick()
+        assertEquals(1, asks)
+    }
+
+    /** Nor the button's own words: it is said all the same, with its Try again. Failed before: nothing stood there. */
+    @Test fun withoutTheButtonsWordsEitherItIsStillSaid() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                SheetContent(PageState.Ready(sheet(OwnDocumentOffer.RulesUnavailable)), onBack = {}, document = OwnDocumentActions(words = null))
+            }
+        }
+        to("pay.sheet.document.why").assertTextEquals("Couldn't load the rules — try again")
+        to("pay.sheet.document.retry").performClick()
+        assertEquals(1, asks)
+        none("pay.sheet.document.generate")
+    }
+
     /**
      * What will not come by itself is never "Loading…" for ever under the grey button (#793): the words over the sheet's Retry stand
      * there. Fails without the fix: "Loading bookings…" with no signal.
@@ -168,9 +196,14 @@ class OwnDocumentContentTest {
         rule.waitForIdle()
         to("pay.sheet.document.why").assertTextEquals(noSignal)
         // The bookings are here and the pay behind them is not, with no signal.
-        shown = waiting(SheetLabour.Waiting("Loading pay settings and rate history…", failed = false)).copy(noSignal = SheetNoSignal.PAY)
-        rule.waitForIdle()
-        to("pay.sheet.document.why").assertTextEquals("Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.")
+        for ((missing, said) in listOf(
+            SheetNoSignal.PAY_DETAILS to "Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.",
+            SheetNoSignal.PAY_HISTORY to "Pay history could not be loaded, so pay cannot be worked out. Check your connection and tap Retry.",
+        )) {
+            shown = waiting(SheetLabour.Waiting("Loading pay settings and rate history…", failed = false)).copy(noSignal = missing)
+            rule.waitForIdle()
+            to("pay.sheet.document.why").assertTextEquals(said)
+        }
         // The pay history, or their own pay details, could not be read: the rulebook has only its loading words for it.
         for ((input, said) in listOf(
             PayInputFailed.HISTORY to "Pay history could not be loaded, so pay cannot be worked out. Check your connection and tap Retry.",

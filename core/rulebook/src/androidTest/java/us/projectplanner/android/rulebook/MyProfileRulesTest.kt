@@ -115,6 +115,8 @@ class MyProfileRulesTest {
         assertEquals("8", engine.formatOverviewHours(8.0))
         assertEquals("7.33", engine.formatOverviewHours(7.333333))
         assertEquals("0", engine.formatOverviewHours(0.0))
+        // Half a hundredth goes up; 1.005 is just under one, so it does not.
+        assertEquals(listOf("22.13", "22.14", "1"), listOf(22.125, 22.135, 1.005).map { engine.formatOverviewHours(it) })
     }
 
     /** `formatOverviewHoursEach`: the same texts in one trip, in the order asked (node: "16.5", "8", "7.33", "0", "1.88"). */

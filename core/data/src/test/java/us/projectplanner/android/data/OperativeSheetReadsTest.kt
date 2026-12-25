@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -39,6 +40,7 @@ import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
+import java.time.Instant
 
 /**
  * What the pay pages ask the database for, and what a refused read does to them, with the security rules' `enforcedReads`
@@ -134,6 +136,8 @@ class OperativeSheetReadsTest {
         "parseTimesheetStatusFields" to { json("{}") },
         "timesheetDecisionsApply" to { json("""{"onLines":true,"inTotals":true}""") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
+        // The amounts here are whole pence already.
+        "roundPennies" to { a -> a[0] },
         "timesheetTotals" to { json("""{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"}""") },
         "timesheetTotalsShown" to { json("""{"totals":{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"},"extrasLabel":"Extras (price work & expenses)","extras":0,"extrasWas":null,"note":null}""") },
         "isTimesheetOperativeSigned" to { JsonPrimitive(false) },
@@ -198,6 +202,7 @@ class OperativeSheetReadsTest {
         // The lines are stood in for by the bookings the rule was given.
         "payeOvertimeLines" to { a -> linesAskedWith = a[0].jsonObject; empty },
         "overtimeLinesTotal" to { JsonPrimitive(0) },
+        "formatOverviewHours" to { JsonPrimitive("0") },
         "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "overtimePendingRequests" to { a -> OvertimeCanned.waiting(a) },
         "hasActiveLineManager" to { JsonPrimitive(true) },
@@ -585,7 +590,7 @@ class OperativeSheetReadsTest {
 
     /** Known issue #793. Fails without the fix: with no signal nothing told the page that "Loading…" would never end. */
     @Test fun withNoSignalThePageKnowsWhatItWaitsForUntilTheSignalIsBack() = runTest(UnconfinedTestDispatcher()) {
-        for ((kept, waitsFor) in listOf("bookings" to SheetNoSignal.BOOKINGS, "operativeDayRateHistory" to SheetNoSignal.PAY)) {
+        for ((kept, waitsFor) in listOf("bookings" to SheetNoSignal.BOOKINGS, "operativeDayRateHistory" to SheetNoSignal.PAY_HISTORY)) {
             var workedOut = 0
             val counted = rules + ("timesheetPayrollLines" to { a: JsonArray -> workedOut++; rules.getValue("timesheetPayrollLines")(a) })
             val reads = Rules("sam", true).apply { fromPhone.value = setOf(kept) }
@@ -611,6 +616,36 @@ class OperativeSheetReadsTest {
         val stopped = pages("sam", reads, true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
             .first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
         assertEquals(listOf<Any?>(SheetNoSignal.BOOKINGS, true), listOf(stopped.value.noSignal, stopped.offline))
+    }
+
+    /** Private pay that never comes for want of a signal; the pay history missing too, that is said first, as on the iPhone. */
+    @Test fun withNoSignalForTheirPayDetailsThePageKnowsWhichIsMissing() = runTest(UnconfinedTestDispatcher()) {
+        val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "payProfileReadPlan" to { json("""{"kind":"all"}""") },
+            "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
+        )
+        for ((kept, waitsFor) in listOf(
+            setOf("payProfiles") to SheetNoSignal.PAY_DETAILS,
+            setOf("payProfiles", "operativeDayRateHistory") to SheetNoSignal.PAY_HISTORY,
+        )) {
+            val reads = Rules("sam", true).apply { fromPhone.value = kept }
+            val stopped = pages("sam", reads, true, withProfiles, privatePay = true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+                .first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
+            assertEquals("$kept", listOf<Any?>(waitsFor, true), listOf(stopped.value.noSignal, stopped.offline))
+        }
+    }
+
+    /**
+     * The app was left for a minute: who the sheet is read for still stands ([OrganizationData.viewer]), the sheet does not.
+     * What is signed or exported from it is read again first, so the page is loading until then, as before.
+     */
+    @Test fun aSheetThatComesBackIsReadAgainFirst() = runTest(UnconfinedTestDispatcher()) {
+        val sam = pages("sam", Rules("sam", true), true)
+        val sheet = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+        settled(sheet)
+        advanceTimeBy(60_000)
+        assertEquals(PayLoad.Loading, sheet.first())
+        settled(sheet)
     }
 
     /** Private pay the server refused is an answer: the page says that read failed, and never that there is no signal. */
@@ -812,6 +847,20 @@ class OperativeSheetReadsTest {
         assertEquals(listOf("changed"), sheet.expenses.filter { it.declinedWaiting != null }.map { it.id })
     }
 
+    /** The ⚙ box opens in whole pence, rounded by the rulebook (`roundPennies`; its own answers, node): 1.005 is 1.00, not 1.01. */
+    @Test fun theAmountBoxOpensInTheRulebooksPennies() = runTest(UnconfinedTestDispatcher()) {
+        val pennies = mapOf(22.125 to 22.13, 22.135 to 22.14, 1.005 to 1.0)
+        val rows = pennies.keys.map { """{"id":"e$it","title":"Tolls","dayKey":"2026-12-08","amount":$it,"managerDecision":"pending","managerRevisedAmount":null}""" }
+        val answers = reviewing + cannedMakeChangesRules + mapOf(
+            "parseTimesheetEntries" to { _: JsonArray -> json("""{"priceWorkEntries":[],"expenseEntries":[${rows.joinToString(",")}]}""") },
+            "timesheetEntryEffectiveAmount" to { a: JsonArray -> a[2] },
+            "formatMoney" to { a: JsonArray -> JsonPrimitive("£" + a[0].jsonPrimitive.content) },
+            "roundPennies" to { a: JsonArray -> JsonPrimitive(pennies.getValue(a[0].jsonPrimitive.content.toDouble())) },
+        )
+        val sheet = settled(pages("mia", Rules("mia", enforced = true), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        assertEquals(pennies.values.toList(), sheet.expenses.map { it.editAmount })
+    }
+
     /** An old copy of the lists may lack an id of the person's, or have their old pay. */
     @Test fun aReviewerWaitsForTheServersListsOfPeople() = runTest(UnconfinedTestDispatcher()) {
         for (list in listOf("users", "operatives", "organizations")) {
@@ -883,6 +932,14 @@ class OperativeSheetReadsTest {
         "timesheetLatestVersion" to { a -> a[0].jsonArray.last() },
         "timesheetStoredStartDayKey" to { JsonPrimitive("") },
         "resolveTimesheetPeriod" to { a -> a[0].jsonObject.let { o -> obj("startDayKey" to o.getValue("storedStartDayKey"), "endDayKey" to (o["storedEndDayKey"]?.takeIf { it != JsonNull } ?: o.getValue("storedStartDayKey"))) } },
+        // As the packed rule: the newest first, and of one pay run the one under the login they have now, else the last one read.
+        "ownTimesheetPerPeriod" to { a ->
+            listedFrom = a[0].jsonArray.map { it.jsonObject }
+            val sorted = listedFrom.sortedWith(compareByDescending<JsonObject> { it.getValue("weekStart").jsonPrimitive.long }.thenBy { it.text("userId").equals(a[1].jsonPrimitive.content, ignoreCase = true) })
+            JsonArray(sorted.associateBy { it.text("startDayKey") to it.text("endDayKey") }.values.toList())
+        },
+        "documentInstantMs" to { a -> (a[0] as? JsonObject)?.let { JsonPrimitive(it.getValue("seconds").jsonPrimitive.long * 1000) } ?: JsonNull },
+        "organizationDayStartMs" to { a -> JsonPrimitive(dayStart(a[0].jsonPrimitive.content)) },
         "parseTimesheetStatusFields" to { a -> a[0] },
         // As the packed rule: a booking change moves a signed sheet to whoever signs next, never an exported one.
         "timesheetListBucket" to { a ->
@@ -924,6 +981,10 @@ class OperativeSheetReadsTest {
     ) + listOf("SIGNED_TIMESHEET_CHANGED_STATUS", "SIGNED_TIMESHEET_CHANGED_LABEL", "SIGNED_TIMESHEET_CHANGED_MESSAGE", "TIMESHEET_REVISION_DUE_STATUS", "TIMESHEET_REVISION_DUE_NOTICE_TITLE", "TIMESHEET_REVISION_DUE_MESSAGE")
         .associateWith { name -> { _: JsonArray -> JsonPrimitive(name) } }
     private val changesAskedWith = mutableListOf<JsonObject>()
+
+    /** The sheets `ownTimesheetPerPeriod` was last given. */
+    private var listedFrom = emptyList<JsonObject>()
+    private fun dayStart(day: String) = Instant.parse("${day}T00:00:00Z").toEpochMilli()
     private val changeSaidOf = mutableListOf<JsonObject>()
     private fun sheet(person: String, start: String, end: String, state: String = "unsigned", more: String = """"note":"" """) =
         StoredDocument("timesheet_${person}_$start", json("""{"userId":"$person","weekStartKey":"$start","weekEndKey":"$end","state":"$state",$more}"""))
@@ -1291,14 +1352,80 @@ class OperativeSheetReadsTest {
         assertTrue(seen.last() is PayLoad.Ready)
     }
 
-    /** The run now is the card at the top, which opens its one sheet, an older login's too (iOS `aliasSheetIds`). Of two, neither is hidden. */
+    /** The run now is the card at the top, which opens its one sheet, an older login's too (iOS `aliasSheetIds`); of two, the one under the login they have now. */
     @Test fun thisPayRunsSheetUnderAnOlderLoginOpensFromTheTopCard() = runTest(UnconfinedTestDispatcher()) {
         val old = sheet("mia-old", "2026-12-07", "2026-12-13")
         val own = sheet("mia", "2026-12-07", "2026-12-13")
-        for ((sheets, top, below) in listOf(Triple(listOf(old), old.id, emptyList()), Triple(listOf(old, own), own.id, listOf(old.id)))) {
+        for ((sheets, top) in listOf(listOf(old) to old.id, listOf(old, own) to own.id)) {
             val mine = mine(pages("mia", Rules("mia", true, data = stored + ("settings" to sheets)), true, listed, level = "manager")).value
             assertEquals(top, mine.currentDocumentId)
-            assertEquals(below, mine.past.map { it.documentId })
+            assertEquals("the other one is not under the card", emptyList<String>(), mine.past.map { it.documentId })
+        }
+    }
+
+    /**
+     * Known issue #819 (`ownTimesheetPerPeriod`, RULEBOOK §8, 1.179.0): of two sheets of one pay run, one under each login, only
+     * the one under the login they have now is listed, and what happened to the other one's bookings is said nowhere. A run
+     * with a sheet under the old login only keeps it. Fails without the fix: both were listed.
+     */
+    @Test fun ofTwoSheetsForOnePayRunOnlyTheOneUnderTheirPresentLoginIsListed() = runTest(UnconfinedTestDispatcher()) {
+        val moved = """"moved":{"reopened":true,"changed":true,"waitingFor":"person"}"""
+        val old = sheet("mia-old", "2026-11-30", "2026-12-06", "signed", moved)
+        // An old build's own sheet: no `userId`, but the moment it was stored at.
+        val own = StoredDocument("timesheet_mia_2026-11-30", json("""{"weekStart":{"seconds":${dayStart("2026-11-30") / 1000},"nanoseconds":0},"weekStartKey":"2026-11-30","weekEndKey":"2026-12-06","state":"awaiting"}"""))
+        val alone = sheet("mia-old", "2026-11-23", "2026-11-29", "exported")
+        for (sheets in listOf(listOf(old, own, alone), listOf(alone, own, old))) {
+            val mia = pages("mia", Rules("mia", true, data = stored + ("settings" to sheets)), true, listed, level = "admin")
+            var shown: PayLoad<MyTimesheets>? = null
+            changesAskedWith.clear()
+            backgroundScope.launch { mia.pay.myTimesheets.collect { shown = it } }
+            advanceTimeBy(60_000)
+            val mine = (shown as PayLoad.Ready).value
+            assertNotEquals("the bookings are here, so a change would show", JsonNull, changesAskedWith.last()["bookingsLoadedFrom"])
+            assertEquals(listOf(own.id to "awaiting", alone.id to "exported"), mine.past.map { it.documentId to it.bucket })
+            assertEquals(listOf(own.id), mine.pending.map { it.documentId })
+            assertNull("the old login's sheet puts no triangle on the landing", mine.newestChange)
+            assertEquals(
+                setOf(
+                    listOf(old.id, "mia-old", "2026-11-30", "2026-12-06"), listOf(own.id, "mia", "2026-11-30", "2026-12-06"),
+                    listOf(alone.id, "mia-old", "2026-11-23", "2026-11-29"),
+                ),
+                listedFrom.map { row -> listOf("documentId", "userId", "startDayKey", "endDayKey").map { row.text(it) } }.toSet(),
+            )
+            assertEquals("the stored moment, else the start of the first day", listedFrom.map { dayStart(it.text("startDayKey")!!) }, listedFrom.map { it.getValue("weekStart").jsonPrimitive.long })
+        }
+    }
+
+    /**
+     * Known issue #819: the sheet under the older login was stored an hour before the other one (another phone's time zone), so
+     * the rulebook lists that one. What opens stays the one under the login they have now, as on web and the iPhone: from the
+     * card, from Pending, from a past pay run, and from a run that starts on the same day. Fails without the fix: the older
+     * login's opened, and the other one could not be reached.
+     */
+    @Test fun theSheetUnderTheirPresentLoginOpensAlsoWhereTheOlderOneIsListed() = runTest(UnconfinedTestDispatcher()) {
+        fun anHourEarlier(start: String) = """"weekStart":{"seconds":${dayStart(start) / 1000 - 3600},"nanoseconds":0}"""
+        val sheets = listOf("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06").flatMap { (start, end) ->
+            listOf(sheet("mia-old", start, end, "awaiting", anHourEarlier(start)), sheet("mia", start, end, "exported"))
+        }
+        val answers = listed + ("selectableTimesheetPaymentRunPeriods" to runs("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06", "2026-11-30" to "2026-12-05"))
+        for (order in listOf(sheets, sheets.reversed())) {
+            val mine = mine(pages("mia", Rules("mia", true, data = stored + ("settings" to order)), true, answers, level = "manager")).value
+            assertEquals("the card", "timesheet_mia_2026-12-07", mine.currentDocumentId)
+            assertEquals("the state is the listed one's", "2026-12-07–2026-12-13 timesheet_mia_2026-12-07 awaiting", mine.current?.line())
+            assertEquals(
+                "this run is the card's only",
+                listOf("2026-11-30–2026-12-06 timesheet_mia_2026-11-30 awaiting", "2026-11-30–2026-12-05 timesheet_mia_2026-11-30 exported"),
+                mine.past.map { it.line() },
+            )
+            assertEquals(listOf("timesheet_mia_2026-12-07", "timesheet_mia_2026-11-30"), mine.pending.map { it.documentId })
+        }
+    }
+
+    /** Never both sheets again, and never the phone's own choice. */
+    @Test fun withoutTheRulebooksChoiceOfSheetTheListSaysTheRulesCouldNotBeLoaded() = runTest(UnconfinedTestDispatcher()) {
+        for (missing in listOf("ownTimesheetPerPeriod", "documentInstantMs")) {
+            val sam = pages("sam", Rules("sam", true, data = stored + ("settings" to listOf(sheet("sam", "2026-11-30", "2026-12-06")))), true, listed - missing)
+            assertEquals(missing, PayLoad.RulesUnavailable, sam.pay.myTimesheets.first { it == PayLoad.RulesUnavailable || (it as? PayLoad.Ready)?.value?.ownPay == null && it is PayLoad.Ready })
         }
     }
 

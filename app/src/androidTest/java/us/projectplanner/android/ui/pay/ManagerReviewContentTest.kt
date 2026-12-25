@@ -689,6 +689,33 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.manager.signOff").assertDoesNotExist()
     }
 
+    /**
+     * As the box of a line that was signed for: a late extra's stays with what is typed while the sheet is read again, then its
+     * bookings (#1240). Until they are in, no late extra may be decided on the page behind it.
+     */
+    @Test fun aLateExtrasBoxStaysWhileTheSheetIsReadAgain() {
+        val late = sheet(managed.copy(canReview = false, lateExtras = listOf(tolls), signOff = ManagerSignOff.None), managerSigned = true)
+        val waiting = sheet(late.manager!!.copy(
+            wait = ManagerWait("Loading bookings…", false), lines = emptyList(), totals = null, notices = emptyList(), lateExtras = listOf(tolls.copy(reviewable = false)),
+        ), managerSigned = true)
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(late))
+        rule.setContent {
+            SheetContent(state, onBack = {}, manager = ManagerReviewActions(editing = "late:l1", onSave = { _, key, action -> saves += key to action }))
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("5")
+        state = PageState.Loading
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").assertIsNotEnabled()
+        state = PageState.Ready(waiting)
+        rule.onNodeWithTag("pay.review.amountEdit.held").assertTextEquals("Loading bookings…")
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").assertIsNotEnabled()
+        state = PageState.Ready(late)
+        rule.onNodeWithTag("pay.review.amountEdit.held").assertDoesNotExist()
+        rule.onNodeWithTag("pay.review.amountEdit.save").assertIsEnabled().performClick()
+        assertEquals(listOf<Pair<String, ManagerAction>>("late:l1" to ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, "l1", "5")), saves)
+    }
+
     @Test fun somethingStillToDecideIsAskedForInsteadOfTheSignature() {
         var opened = 0
         rule.setContent {

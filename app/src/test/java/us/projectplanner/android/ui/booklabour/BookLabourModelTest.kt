@@ -1,12 +1,17 @@
 package us.projectplanner.android.ui.booklabour
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -224,6 +229,8 @@ class BookLabourModelTest {
         var offered: List<String>? = listOf("FULL DAY", "AM", "PM", "CUSTOM")
         var mixed: Boolean? = false
         val inputs = mutableListOf<Triple<BookLabourPlace, ScheduleHoursChoice, Map<String, String>>>()
+        /** The snapshot each of [inputs] was read from. */
+        val inputSnapshots = mutableListOf<BookLabourSnapshot>()
         /** What the clock page asked `bookLabourOperativeDraft` for (person, hours set); [draftAnswers] false: no answer. */
         val draftAsks = mutableListOf<Pair<String, BookLabourDraftSet?>>()
         var draftAnswers = true
@@ -279,6 +286,7 @@ class BookLabourModelTest {
             saver: BookingSaving,
         ): BookingSaveInput {
             inputs += Triple(place, hours, decisions)
+            inputSnapshots += snapshot
             return BookingSaveInput(
                 // One request per person and day, as BookLabourData builds them (Book yourself in's several days).
                 requests = snapshot.dayKeys.flatMap { day -> people.map { p -> day to p } }.map { (day, p) ->
@@ -327,6 +335,12 @@ class BookLabourModelTest {
 
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
+        /** A slow connection: when set, a save waits for it. */
+        var hold: CompletableDeferred<Unit>? = null
+        /** How long a save goes on once it has written everything (virtual time). */
+        var endsAfter = 0L
+        private val oneSave = Mutex()
+        override suspend fun waitForEarlierSaves() = oneSave.withLock { }
         /** How long the rulebook takes to answer a plan (virtual time): a slow phone. */
         var planTakes = 0L
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? {
@@ -334,9 +348,10 @@ class BookLabourModelTest {
             return plan(input)
         }
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = oneSave.withLock {
+            hold?.await()
             saved += input
-            return report(input)
+            report(input).also { if (endsAfter > 0) delay(endsAfter) }
         }
     }
 
@@ -365,9 +380,9 @@ class BookLabourModelTest {
 
     private class Harness(val model: BookLabourModel, val closed: MutableList<Boolean>)
 
-    private fun CoroutineScope.harness(source: Source, saver: Saver): Harness {
+    private fun CoroutineScope.harness(source: Source, saver: Saver, refusedAfterLeaving: () -> Unit = {}): Harness {
         val closed = mutableListOf<Boolean>()
-        val model = BookLabourModel(Canned(), source, saver, session, MutableStateFlow(true), this) { closed += it }
+        val model = BookLabourModel(Canned(), source, saver, session, MutableStateFlow(true), this, refusedAfterLeaving = refusedAfterLeaving) { closed += it }
         model.start()
         return Harness(model, closed)
     }
@@ -835,6 +850,136 @@ class BookLabourModelTest {
         bookMaxToTheOffice(h)
         assertTrue(h.model.alert.value is BookLabourAlert.Outcome)
         assertEquals(emptyList<Boolean>(), h.closed)
+    }
+
+    /** On a slow connection: Back while saving, then Book labour again. The new visit ends the old one's scope (`PageVisit`). */
+    @Test
+    fun aSaveOnItsWayIsFinishedAndLeavesThePageOpenedSinceOpen() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash().apply { hold = CompletableDeferred() }
+        val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+        val h = visit.harness(Source(snapshot()), saver)
+        bookMaxToTheOffice(h)
+        visit.cancel()
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the booking is made", 1, saver.saved.size)
+        assertEquals("the page opened since stays open", emptyList<Boolean>(), h.closed)
+    }
+
+    /** The page opened again while the save before is still writing: its own save is planned on what that one wrote. */
+    @Test
+    fun aBookingMadeWhileTheSaveBeforeItIsStillWritingPlansOnWhatItWrote() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash().apply { hold = CompletableDeferred(); endsAfter = 5 }
+        saver.report = {
+            source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L))
+            BookingSaveReport(CONFIRMED)
+        }
+        val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+        bookMaxToTheOffice(visit.harness(source, saver))
+        assertEquals(listOf(0L), source.inputSnapshots.map { it.now })
+        visit.cancel()
+        bookMaxToTheOffice(backgroundScope.harness(source, saver))
+        assertEquals("the second has read nothing yet", 1, source.inputSnapshots.size)
+        saver.hold!!.complete(Unit)
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(listOf(0L, 1L), source.inputSnapshots.map { it.now })
+        assertEquals(2, saver.saved.size)
+    }
+
+    @Test
+    fun aSaveRefusedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        var refusals = 0
+        val refused = outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Max is on leave")
+        for (result in listOf(refused, CONFIRMED)) {
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(result) }).apply { hold = CompletableDeferred() }
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            val h = visit.harness(Source(snapshot()), saver) { refusals++ }
+            bookMaxToTheOffice(h)
+            visit.cancel()
+            saver.hold!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, saver.saved.size)
+            assertNull(h.model.alert.value)
+        }
+        assertEquals("the refusal, not the booking made", 1, refusals)
+    }
+
+    /** Ann, whose day already holds a booking, on the clock page of the job, and Save tapped. */
+    private suspend fun TestScope.bookAnnOnTheJob(h: Harness) {
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        h.model.clockSave()
+        advanceUntilIdle()
+    }
+
+    /** Back to the people list, and Max tapped. */
+    private suspend fun TestScope.goBackAndTapMax(h: Harness) {
+        while (h.model.ready().step != BookLabourStep.People) {
+            h.model.back()
+            advanceUntilIdle()
+        }
+        h.model.tapPerson(max.userId)
+        advanceUntilIdle()
+        assertEquals(BookLabourStep.Destination, h.model.ready().step)
+    }
+
+    /** Ann's day clashes; Max's does not. */
+    private fun annClashes() = Saver(
+        plan = { input -> if (input.requests.any { it.personName == ann.name }) plan(listOf(clash(input))) else plan() },
+        report = { BookingSaveReport(CONFIRMED) },
+    )
+
+    private fun namesSaved(saver: Saver) = saver.saved.map { input -> input.requests.map { it.personName } }
+
+    /**
+     * "Book" on "Check these days" waits while an earlier save is still writing, and the page can be used meanwhile: whoever is
+     * tapped then, the one booked is the one the list was for.
+     */
+    @Test
+    fun theOneOnTheCheckIsBookedWhoeverIsTappedWhileItWaits() = runTest(UnconfinedTestDispatcher()) {
+        val saver = annClashes()
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        bookAnnOnTheJob(h)
+        val id = BookLabourModel.requestId(ann.userId, DAY)
+        h.model.decide(id, BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        // Another page, left while it saves.
+        saver.hold = CompletableDeferred()
+        bookMaxToTheOffice(backgroundScope.harness(Source(snapshot()), saver))
+        h.model.bookChecked()
+        goBackAndTapMax(h)
+        assertTrue("both wait", saver.saved.isEmpty())
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(max.name), listOf(ann.name)), namesSaved(saver))
+        assertEquals("job-1", saver.saved.last().requests.single().locationId)
+        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.last().decisions)
+    }
+
+    /** The same when the list itself only opens once the earlier save has ended, with the page already on somebody else. */
+    @Test
+    fun aCheckOpenedAfterTheWaitIsStillForTheOneItLists() = runTest(UnconfinedTestDispatcher()) {
+        val saver = annClashes().apply { hold = CompletableDeferred() }
+        bookMaxToTheOffice(backgroundScope.harness(Source(snapshot()), saver))
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        bookAnnOnTheJob(h)
+        assertNull("it waits", h.model.check.value)
+        goBackAndTapMax(h)
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(ann.name), h.model.check.value!!.rows.map { it.personName })
+        h.model.decide(BookLabourModel.requestId(ann.userId, DAY), BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        h.model.bookChecked()
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(max.name), listOf(ann.name)), namesSaved(saver))
     }
 
     private suspend fun TestScope.bookMaxToTheOffice(h: Harness) {

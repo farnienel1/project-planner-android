@@ -25,7 +25,6 @@
     <string name="site_audits_stat_photos">Photos</string>
     <string name="site_audits_last_submitted">Last submitted %1$s by %2$s</string>
     <string name="site_audits_empty">No site audits</string>
-    <string name="site_audit_items_count">%1$d items</string>
     <string name="site_audit_detail_title">Audit detail</string>
     <!-- iOS PersonalSiteAuditDetailView's bar title (PersonalSiteAuditViews.swift:166). -->
     <string name="site_audit_personal_bar_title">Personal site audit</string>
@@ -151,9 +150,15 @@
     <string name="site_audits_all">All</string>
     <string name="site_audits_chip">%1$s · %2$d</string>
     <string name="site_audit_reference">Reference</string>
+    <!-- iOS SiteAuditDraftItemCard: a photo of Multi-add still on its way. -->
+    <string name="site_audit_loading_photo">Loading photo…</string>
+    <!-- Android only: on iOS the wait for one photo is in the system's own picker, and closing the page leaves the others out. -->
+    <string name="site_audit_stop_waiting">Stop waiting</string>
+    <string name="site_audit_opens_after_photos">Its last photos are still being added.</string>
+    <string name="site_audit_open_without_photos">Open without them</string>
     <plurals name="site_audit_loading_photos">
-        <item quantity="one">Loading %d photo — you can edit the others meanwhile.</item>
-        <item quantity="other">Loading %d photos — you can edit the others meanwhile.</item>
+        <item quantity="one">Loading %d photo — you can edit the others meanwhile. Photos stored in the cloud download first.</item>
+        <item quantity="other">Loading %d photos — you can edit the others meanwhile. Photos stored in the cloud download first.</item>
     </plurals>
     <plurals name="site_audit_item_total">
         <item quantity="one">%d item</item>

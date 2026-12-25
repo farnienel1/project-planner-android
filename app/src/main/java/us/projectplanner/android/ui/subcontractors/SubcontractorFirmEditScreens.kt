@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,7 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cancel
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -55,8 +54,10 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.materials.CategoryChips
 import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -64,9 +65,20 @@ import us.projectplanner.android.ui.theme.PPFamily
 // The sub contractor sheets (parity A46): iOS `SubcontractorFirmEditorView` and `SubcontractorOperativeEditorSheet`, words
 // as iOS. What may be saved and what is stored are the rulebook's, asked by `SubcontractorFirmEditor`.
 
+/**
+ * [page] under its sheets (iOS presents them over it): after Cancel or Save it comes back as it was left, scrolled to the
+ * same place. True while a sheet is open.
+ */
+@Composable
+internal fun underFirmEditor(c: SubcontractorFirmEditorController?, page: @Composable () -> Unit): Boolean {
+    val open = c?.let { firmEditorHost(it) } == true
+    PageUnderSheet(covered = open, page)
+    return open
+}
+
 /** The open sheet over the list or a firm's page (true), else nothing (false); "Not saved" either way. */
 @Composable
-internal fun firmEditorHost(c: SubcontractorFirmEditorController): Boolean {
+private fun firmEditorHost(c: SubcontractorFirmEditorController): Boolean {
     val firm by c.firm.collectAsStateWithLifecycle()
     val operative by c.operative.collectAsStateWithLifecycle()
     val save by c.save.collectAsStateWithLifecycle()
@@ -103,6 +115,7 @@ private fun EditorPage(
         tag = tag,
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
@@ -116,7 +129,6 @@ private fun EditorPage(
         if (save.rulesUnavailable) item { RulesRetry(tag, onRetry) }
         save.serverWait?.let { item { ServerWaitNote(it, tag, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         content()
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
@@ -280,7 +292,7 @@ private fun Field(
             keyboardOptions = KeyboardOptions(capitalization = capitals, autoCorrectEnabled = false, keyboardType = keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-            modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = label },
+            modifier = Modifier.fillMaxWidth().testTag(tag).spokenField(label, value),
         )
     }
 }

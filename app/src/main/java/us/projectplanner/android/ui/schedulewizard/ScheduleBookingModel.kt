@@ -12,6 +12,7 @@ import us.projectplanner.android.rulebook.StaffTradeType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,13 +21,16 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.BookingSaveExisting
+import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
@@ -71,6 +75,7 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.scheduleQuickSelectDays
 import us.projectplanner.android.rulebook.scheduleQuickSelectOptions
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
@@ -305,6 +310,8 @@ class ScheduleBookingModel(
     private val scope: CoroutineScope,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
+    /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
+    private val refusedAfterLeaving: () -> Unit = {},
     /** The screen closes; [bookedDays] are the days just booked (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -500,10 +507,12 @@ class ScheduleBookingModel(
             }
         }
         val job = snap.job
+        // As the job's own page shows it (iOS `displaySiteAddress`).
+        val address = job.text("siteAddress")?.ifBlank { null }?.let { engine.tidyUkPostcodesInText(it) ?: return unavailable }
         return ScheduleBookingUi.Ready(
             jobNumber = job.text("jobNumber").orEmpty(),
             siteName = job.text("siteName").orEmpty(),
-            address = job.text("siteAddress")?.ifBlank { null },
+            address = address,
             jobDetail = listOf((job["client"] as? JsonObject)?.text("name"), engine.jobTypeDisplay(job)?.text("label")).filterNot { it.isNullOrBlank() }.joinToString(" · "),
             smallWorks = snap.jobCollection == SMALL_WORKS,
             todayKey = snap.todayKey,
@@ -789,15 +798,20 @@ class ScheduleBookingModel(
         p?.copy(selected = if (key in p.selected) p.selected - key else p.selected + key)
     }
 
-    /** Back: Select people closes, nothing changes. */
-    fun closePicker() {
-        picking.value = null
-    }
+    /**
+     * Back: Select people closes and the ticked people stay, as on the iPhone, where a tick is the booking's own at once
+     * (`SelectOperativesView`'s `$selectedOperatives`). Whoever still has a clash to answer is asked about on the booking page,
+     * whose Confirm waits for it.
+     */
+    fun closePicker() = keepPicked()
 
     /** "Save" on Select people: the ticked people are the booking's. */
     fun savePicker() {
+        if (_picker.value?.canSave == true) keepPicked()
+    }
+
+    private fun keepPicked() {
         val p = picking.value ?: return
-        if (_picker.value?.canSave != true) return
         draft.update { d -> d.copy(people = p.selected, decisions = d.decisions.filterKeys { id -> id.substringBefore('|') in p.selected }) }
         picking.value = null
     }
@@ -832,8 +846,9 @@ class ScheduleBookingModel(
             val trade = p.trade.isEmpty() || person.trade?.contains(p.trade) == true
             matches && trade && when (p.filter) {
                 PeopleFilter.ALL -> true
-                // Free only when the rulebook said so: with no clash answer nobody is listed as available.
-                PeopleFilter.AVAILABLE -> (!planning || rowsAnswer != null) && theirs.isEmpty()
+                // Free only when the rulebook said so: with no clash answer nobody is listed as available. Whoever is ticked
+                // stays in the list, to be unticked, as on the iPhone (`SelectOperativesView.filteredPeople`).
+                PeopleFilter.AVAILABLE -> (!planning || rowsAnswer != null) && (theirs.isEmpty() || person.key in p.selected)
                 PeopleFilter.ON_JOB -> person.onJob
                 PeopleFilter.ANNUAL_LEAVE -> theirs.any { it.leave != null }
             }
@@ -852,18 +867,33 @@ class ScheduleBookingModel(
     fun confirm() {
         val ready = _ui.value as? ScheduleBookingUi.Ready ?: return
         if (ready.blocked != null) return
-        val snap = snapshot ?: return
         val d = draft.value
         if (d.saving) return
+        // The page is worked out a moment after each change: nobody and no day is booked that it does not show yet.
+        val here = d.people.filter { key -> snapshot?.people.orEmpty().any { it.key == key } }
+        if (ready.selectedDays != d.days || ready.people.map { it.key } != here) return
         draft.update { it.copy(saving = true) }
         scope.launch {
-            val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
-            val shared = shared(d)
-            val input = shared?.let { source.input(snap, session, ScheduleBookingSelection(d.days, picked, it, overridesOf(d, picked)), d.decisions, saver) }
-            val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
+            // Once started, every booking is written even if Back is pressed and the page opened again meanwhile, as Book labour.
+            val report = withContext(NonCancellable) {
+                // Another page's save may still be writing: its days are read after it, so none is booked twice.
+                saver.waitForEarlierSaves()
+                // Left meanwhile: this page's bookings are no longer kept up to date, so nothing is saved on them.
+                val input = if (this@launch.isActive) inputNow(d) else null
+                if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
+            }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            finished(report, d)
+            // This visit is over: the page opened since is left alone, and what was not saved is said over the app.
+            if (isActive) finished(report, d) else if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
         }
+    }
+
+    /** What [d] saves, on the bookings stored now. Null: no answer. */
+    private suspend fun inputNow(d: Draft): BookingSaveInput? {
+        val snap = snapshot ?: return null
+        val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
+        val shared = shared(d) ?: return null
+        return source.input(snap, session, ScheduleBookingSelection(d.days, picked, shared, overridesOf(d, picked)), d.decisions, saver)
     }
 
     private fun finished(report: BookingSaveReport, d: Draft) {

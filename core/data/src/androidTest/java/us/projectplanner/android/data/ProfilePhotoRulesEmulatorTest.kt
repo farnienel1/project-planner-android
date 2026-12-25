@@ -87,6 +87,8 @@ class ProfilePhotoRulesEmulatorTest {
         return File.createTempFile("photo", ".jpg", folder).apply { outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
     }
 
+    private val ollysPhoto get() = PhotoOwner(olly.uid, homeOrganizationOf(olly.document), "Olly")
+
     private suspend fun offered(who: WriterRulesRig.Person): Boolean? =
         mayReplaceProfilePhoto(engine, rig().session(who), olly.uid, engine.taskViewerRole(who.document)!!, System.currentTimeMillis())
 
@@ -95,13 +97,13 @@ class ProfilePhotoRulesEmulatorTest {
     @Test fun anAdminChangesAnOperativesPhoto() = runBlocking<Unit> {
         rig()
         assertEquals(true, offered(admin))
-        assertEquals(ProfilePhotoOutcome.Saved, saver(admin).save(rig().session(admin), jpeg(), olly.uid))
+        assertEquals(ProfilePhotoOutcome.Saved, saver(admin).save(rig().session(admin), jpeg(), ollysPhoto))
         val first = stored()
         assertTrue("the photo opens at its link", first.text("profilePhotoURL")!!.startsWith("http"))
         assertEquals(listOf(admin.uid, "android"), listOf(first.text("updatedBy"), first.text("updatedFrom")))
         assertEquals("the rest of their record is as it was", "Olly", first.text("firstName"))
         // A second one takes its place.
-        assertEquals(ProfilePhotoOutcome.Saved, saver(admin).save(rig().session(admin), jpeg(), olly.uid))
+        assertEquals(ProfilePhotoOutcome.Saved, saver(admin).save(rig().session(admin), jpeg(), ollysPhoto))
     }
 
     /** The iPhone shows this manager the camera and the server then refuses the photo; Android does not offer it (P779). */
@@ -109,7 +111,7 @@ class ProfilePhotoRulesEmulatorTest {
         rig()
         val before = stored().text("profilePhotoURL")
         assertEquals(false, offered(manager))
-        val outcome = saver(manager).save(rig().session(manager), jpeg(), olly.uid)
+        val outcome = saver(manager).save(rig().session(manager), jpeg(), ollysPhoto)
         assertTrue("$outcome", outcome is ProfilePhotoOutcome.Failed)
         assertEquals(before, stored().text("profilePhotoURL"))
         // The document's own rule says the same: `profilePhotoURL` is not on the list of what they may change.

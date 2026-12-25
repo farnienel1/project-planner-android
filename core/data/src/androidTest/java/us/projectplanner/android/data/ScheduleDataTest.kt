@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -677,7 +678,7 @@ class ScheduleDataTest {
     /**
      * Wave 8: after the 16:00 cut-off, a job booked tomorrow with no material lines warns (`materialCutOffWarningRows`
      * over the job's lines and send records, as iOS `WarningsComputation.materialCutOffRows`). When its lines can't be
-     * read the job gets no row, and the page still loads (iOS `loadedProjectIds`).
+     * read the job gets no row, the page still loads (iOS `loadedProjectIds`), and the check is named as not run.
      */
     @Test fun aJobBookedTomorrowWithNoMaterialsWarnsAfterTheCutOff() = runTest(timeout = 120.seconds) {
         val docs = stored + ("bookings" to stored.getValue("bookings") +
@@ -692,6 +693,7 @@ class ScheduleDataTest {
             row,
         )
         assertEquals(listOf("b1|b2", "materials-job-1-2026-12-09"), after.active.map { it.key })
+        assertFalse("got $after", WarningsData.CHECK_MATERIALS in after.skipped)
 
         val before = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
         assertTrue("got $before", before.active.none { it is NoticeRow })
@@ -700,6 +702,7 @@ class ScheduleDataTest {
             .clashes("oldest", flowOf(true)).settled()
         assertTrue("got $unread", unread is WarningsState.Ready)
         assertTrue("got $unread", (unread as WarningsState.Ready).active.none { it is NoticeRow })
+        assertEquals(1, unread.skipped.count { it == WarningsData.CHECK_MATERIALS })
     }
 
     /**

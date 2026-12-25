@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.WindowInsets
@@ -28,20 +30,28 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.clients.ClientEditorContent
+import us.projectplanner.android.ui.clients.ClientEditorUi
+import us.projectplanner.android.ui.clients.PageGate
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.qualifications.LibraryUi
@@ -57,18 +67,22 @@ import us.projectplanner.android.ui.tabs.MainTabs
 /**
  * The keyboard never covers what is being typed in, nor Save, as on the iPhone. The app draws edge to edge, so Android
  * leaves that room to the app; the shell ([PageHost], [MainTabs]) makes it for every page. The keyboard here is only the
- * space Android says it takes: [KEYBOARD], the phone's own navigation bar ([NAVIGATION]) included.
+ * space Android says it takes: [KEYBOARD], the phone's own navigation bar ([NAVIGATION]) included. Nor does that bar cover
+ * the end of a page, also not as three buttons ([THREE_BUTTONS]).
  */
 @RunWith(AndroidJUnit4::class)
 class KeyboardRoomTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun showWithTheKeyboardUp(phone: Modifier = Modifier.fillMaxSize(), content: @Composable (phoneHeight: Dp) -> Unit) = rule.setContent {
+    private fun showWithTheKeyboardUp(phone: Modifier = Modifier.fillMaxSize(), content: @Composable (phoneHeight: Dp) -> Unit) = show(phone = phone, content = content)
+
+    /** [content] on a phone whose own bar takes [navigation] and its keyboard [keyboard]; 0: it is down. */
+    private fun show(navigation: Dp = NAVIGATION, keyboard: Dp = KEYBOARD, phone: Modifier = Modifier.fillMaxSize(), content: @Composable (phoneHeight: Dp) -> Unit) = rule.setContent {
         val insets = with(LocalDensity.current) {
             WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION.roundToPx()))
-                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, KEYBOARD.roundToPx()))
-                .setVisible(WindowInsetsCompat.Type.ime(), true)
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigation.roundToPx()))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard.roundToPx()))
+                .setVisible(WindowInsetsCompat.Type.ime(), keyboard > 0.dp)
                 .build()
         }
         DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
@@ -77,8 +91,8 @@ class KeyboardRoomTest {
     }
 
     /** Opens [page] over the tabs, as a job, a form or My profile opens. */
-    private fun openPage(page: @Composable (phoneHeight: Dp) -> Unit) {
-        showWithTheKeyboardUp { height ->
+    private fun openPage(navigation: Dp = NAVIGATION, keyboard: Dp = KEYBOARD, page: @Composable (phoneHeight: Dp) -> Unit) {
+        show(navigation, keyboard) { height ->
             PageHost(
                 selectTab = {},
                 tabs = {
@@ -106,6 +120,62 @@ class KeyboardRoomTest {
         }
         rule.onNodeWithTag("form.page").performScrollToNode(hasTestTag("form.field"))
         assertTrue("the box ends at ${bottomOf("form.field")}, the keyboard starts at $keyboardTop", bottomOf("form.field") <= keyboardTop + 1.dp)
+    }
+
+    /** Each way [PPPage] draws a page, side by side, each longer than the phone. */
+    @Composable
+    private fun EveryPage() = Row(Modifier.fillMaxSize()) {
+        PAGES.forEach { tag ->
+            Box(Modifier.weight(1f)) {
+                PPPage(title = "Edit", tag = tag, onBack = null, inlineTitle = true, contentSheet = tag == "sheet", systemBar = tag == "system", barStays = tag == "stays") {
+                    item { Spacer(Modifier.height(2000.dp)) }
+                    item { Text("Last", Modifier.testTag("$tag.last")) }
+                }
+            }
+        }
+    }
+
+    /** What is left under each page's last row, down to the page's own end, once it is scrolled as far as it goes. */
+    private fun spaceUnderTheLastRow(): Map<String, Int> = PAGES.associateWith { tag ->
+        // The space itself: after the bar's row (empty for one that stays), the long row and the last one.
+        rule.onNodeWithTag("$tag.page").performScrollToIndex(3)
+        (bottomOf("$tag.page") - bottomOf("$tag.last")).value.roundToInt()
+    }
+
+    /** A page over the tabs runs on under Android's own bar. Fails without the fix: 16 of the last row stayed under three buttons. */
+    @Test fun theLastRowStandsClearOfTheThreeButtons() {
+        openPage(navigation = THREE_BUTTONS, keyboard = 0.dp) { EveryPage() }
+        assertEquals(PAGES.associateWith { 48 }, spaceUnderTheLastRow())
+    }
+
+    /** The larger of the two, never both: a phone with gestures has the space it had. */
+    @Test fun gesturesAddNothingToTheSpaceUnderTheLastRow() {
+        openPage(keyboard = 0.dp) { EveryPage() }
+        assertEquals(PAGES.associateWith { 32 }, spaceUnderTheLastRow())
+        // iOS's 44 for a bar that stays, with 6 above and 6 under it.
+        assertEquals(56f, rule.onNodeWithTag("stays.page").getUnclippedBoundsInRoot().top.value, 1f)
+    }
+
+    /** The page's own 32 under Delete and the 8 it has itself. Failed before: a form had 24 more, a foot of its own over the page's. */
+    @Test fun aFormHasOneFoot() {
+        show(keyboard = 0.dp, phone = Modifier.height(320.dp)) {
+            ClientEditorContent(ClientEditorUi("c1", JsonObject(emptyMap()), ClientInput("Acme Homes")), deleteGate = PageGate.Open)
+        }
+        rule.onNodeWithTag("clientEditor.page").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        rule.onNodeWithTag("clientEditor.delete").assertIsDisplayed()
+        assertEquals(40, (bottomOf("clientEditor.page") - bottomOf("clientEditor.delete")).value.roundToInt())
+    }
+
+    /** The tab bar stands on the three buttons, so the page above it makes no room for them. */
+    @Test fun aPageInsideATabMakesNoRoomForTheThreeButtons() {
+        show(navigation = THREE_BUTTONS, keyboard = 0.dp) { Tabs(insidePage = { EveryPage() }) }
+        assertEquals(PAGES.associateWith { 32 }, spaceUnderTheLastRow())
+    }
+
+    /** The keyboard comes over the three buttons, and the page already ends where it starts. */
+    @Test fun aPageAboveTheKeyboardMakesNoRoomForTheThreeButtons() {
+        openPage(navigation = THREE_BUTTONS) { EveryPage() }
+        assertEquals(PAGES.associateWith { 32 }, spaceUnderTheLastRow())
     }
 
     @Test fun saveStandsOnTheKeyboard() {
@@ -195,6 +265,8 @@ class KeyboardRoomTest {
 
     private companion object {
         val NAVIGATION = 24.dp
+        val THREE_BUTTONS = 48.dp
         val KEYBOARD = 280.dp
+        val PAGES = listOf("plain", "sheet", "system", "stays")
     }
 }

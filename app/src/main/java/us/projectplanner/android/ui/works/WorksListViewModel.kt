@@ -123,7 +123,8 @@ data class WorkRow(
             runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull()
         }
 
-        fun from(job: JsonObject, card: WorksCard): WorkRow {
+        /** [address]: the job's `siteAddress` as shown (`tidyUkPostcodesInText`, iOS `displaySiteAddress`); null hides the row. */
+        fun from(job: JsonObject, card: WorksCard, address: String?): WorkRow {
             val start = day(job.text("startDayKey"))
             val end = day(job.text("endDayKey"))
             return WorkRow(
@@ -134,7 +135,7 @@ data class WorkRow(
                 swatch = card.typeSwatch,
                 siteName = job.text("siteName").orEmpty(),
                 client = (job["client"] as? JsonObject)?.text("name")?.takeIf { it.isNotBlank() },
-                address = job.text("siteAddress")?.takeIf { it.isNotBlank() },
+                address = address,
                 manager = card.manager.takeIf { it.isNotEmpty() },
                 dates = if (start != null && end != null) "$start – $end" else start ?: end,
                 status = card.status,
@@ -443,7 +444,7 @@ class WorksListViewModel @Inject constructor(
                     val kept = engine.worksListSearch(all, text) ?: return WorksUi.RulesUnavailable
                     kept.map { job ->
                         val id = (job["id"] as? JsonPrimitive)?.content.orEmpty()
-                        WorkRow.from(job, state.cards[id] ?: return WorksUi.RulesUnavailable)
+                        WorkRow.from(job, state.cards[id] ?: return WorksUi.RulesUnavailable, state.addresses[id])
                     }
                 },
                 query = text,

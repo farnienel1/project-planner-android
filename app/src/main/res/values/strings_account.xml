@@ -250,7 +250,9 @@
     <string name="org_cut_off_footer_on">Managers are reminded daily at %1$s</string>
     <string name="org_cut_off_footer_off">Turn on the notification to choose a time</string>
     <string name="org_cut_off_saturday">Include Saturday</string>
+    <string name="org_cut_off_saturday_subtitle">Send the reminder on Saturdays</string>
     <string name="org_cut_off_sunday">Include Sunday</string>
+    <string name="org_cut_off_sunday_subtitle">Send the reminder on Sundays</string>
 
     <!-- Payment runs & timesheets (iOS OrganisationInvoicingSettingsView, read only) -->
     <string name="org_pay_at_a_glance">At a glance</string>

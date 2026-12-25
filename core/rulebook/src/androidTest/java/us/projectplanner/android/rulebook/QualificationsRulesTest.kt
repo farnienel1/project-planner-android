@@ -5,7 +5,12 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -266,5 +271,20 @@ class QualificationsRulesTest {
         assertEquals(row.set - setOf("payBasis", "dayRate", "hourlyRate"), made(privatePay = true).set.toMap())
         val nobody = engine.qualificationRowCreateDocument(objOf("""{"id":"u-cal","email":""}"""), "org-1", "GBP", false, 1_000)
         assertEquals(CreateDocumentAnswer.Refused(listOf("missing_email")), nobody)
+    }
+
+    /** 1.179.0 (P796): the row of somebody of another company has neither their pay nor their status there: every sample. */
+    @Test fun aNewRowTakesNothingOfAnotherCompanysAccount() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.text("function") == "qualificationRowCreateDocument" }
+        assertTrue(samples.isNotEmpty())
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.qualificationRowCreateDocument(
+                input.getValue("person").jsonObject, input.text("organizationId")!!, input.text("currencyCode")!!,
+                input["privatePay"] == JsonPrimitive(true), input.getValue("nowMs").jsonPrimitive.long,
+            ) as CreateDocumentAnswer.Ok
+            assertEquals("${sample["name"]}", sample.getValue("expected").jsonObject["set"], answer.document.set)
+        }
     }
 }

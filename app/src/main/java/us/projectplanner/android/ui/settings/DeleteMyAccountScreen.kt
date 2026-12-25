@@ -309,7 +309,8 @@ private fun DeleteMyAccountList(
                 }
             }
         }
-        if (form.loading) item { LoadingRow("deleteMyAccount.loading") }
+        // Offline the answer cannot come before the signal does: the online-only line stands alone, not beside a spinner without end.
+        if (form.loading && blocked == null) item { LoadingRow("deleteMyAccount") }
         if (form.rulesUnavailable) item {
             RulesUnavailableRow("deleteMyAccount", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = SettingsText.Subheadline)
         }

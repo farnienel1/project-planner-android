@@ -21,6 +21,7 @@ import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
 /**
@@ -35,7 +36,7 @@ class OvertimeViewModel @Inject constructor(
     private val cancelled: BookingCancelledNotifier,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private var opened: String? = null
     private var made: OvertimeController? = null
     /** The current controller's own scope: a new person or range cancels the old page's listeners and work. */
@@ -64,6 +65,10 @@ class OvertimeViewModel @Inject constructor(
                 opened = key
                 made = it
             }
+    }
+
+    override fun startAgain() {
+        made?.startAgain()
     }
 
     /** The PDF of a report of the open page; null when it could not be made ([OvertimeReportMaker.make]). */

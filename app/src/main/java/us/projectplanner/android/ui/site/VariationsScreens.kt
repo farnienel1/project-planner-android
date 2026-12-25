@@ -129,6 +129,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
 import us.projectplanner.android.ui.files.rememberFilledForm
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -304,22 +305,24 @@ fun VariationsListScreen(
     val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("all") }
     val editor by viewModel.editor.collectAsStateWithLifecycle()
-    if (variationEditorPage(editor, state)) return
-    VariationsListContent(
-        state.asPage(),
-        filter,
-        onFilter = { filter = it },
-        onBack = onBack,
-        onOpen = onOpen,
-        export = exportUi,
-        onExport = { viewModel.exportWorkbook(session, it) },
-        onTracker = onTracker,
-        onAdd = { editor?.openNew() },
-    )
-    // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
-    ShareOnceUnlocked(exportUi.share) { file ->
-        shareViewerFile(context, file, XlsxParts.MIME_TYPE)
-        controller?.shared()
+    // Under the iPhone's sheet the list stays where it was scrolled to.
+    PageUnderSheet(covered = variationEditorPage(editor, state)) {
+        VariationsListContent(
+            state.asPage(),
+            filter,
+            onFilter = { filter = it },
+            onBack = onBack,
+            onOpen = onOpen,
+            export = exportUi,
+            onExport = { viewModel.exportWorkbook(session, it) },
+            onTracker = onTracker,
+            onAdd = { editor?.openNew() },
+        )
+        // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
+        ShareOnceUnlocked(exportUi.share) { file ->
+            shareViewerFile(context, file, XlsxParts.MIME_TYPE)
+            controller?.shared()
+        }
     }
 }
 
@@ -343,7 +346,7 @@ internal fun variationEditorPage(controller: VariationEditorController?, state: 
     val open = form
     if (open != null) {
         BackHandler(onBack = c::cancel)
-        val picker = rememberAttachmentPicker(c::mayPickEvidence, c::pickEvidence, c::evidenceFailed, several = c::evidenceRoom, onCopying = c::copyingEvidence)
+        val picker = rememberAttachmentPicker(c::bringEvidence, c::mayPickEvidence, c::pickEvidence, c::evidenceFailed, several = c::evidenceRoom)
         VariationEditorContent(open, c, picker)
     }
     alert?.let { VariationAlertDialog(it, onDismiss = c::dismissAlert) }
@@ -549,6 +552,7 @@ private fun Modifier.quieter(opacity: Float): Modifier = if (opacity == 1f) this
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
     val opacity = when (variation.status) {
@@ -576,14 +580,16 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
             if (variation.description.isNotEmpty()) {
                 Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // On to a second line where they do not fit beside each other (large text, a small phone): the cost and the files are not cut.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 SiteChip(stringResource(R.string.variations_hrs_chip, SiteText.hours(variation.hours)))
-                SiteChip(stringResource(R.string.variations_materials_chip, variation.materialsCount))
+                SiteChip(pluralStringResource(R.plurals.variation_editor_materials, variation.materialsCount, variation.materialsCount))
                 variation.cost?.let { SiteChip(it) }
                 val files = pluralStringResource(R.plurals.variation_editor_evidence_files, variation.evidenceCount, variation.evidenceCount)
                 Row(
-                    Modifier.clip(CircleShape).background(PPInk.SlateTint).padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clearAndSetSemantics { contentDescription = files; testTag = "variations.row.${variation.id}.files" },
+                    Modifier.clip(CircleShape).background(PPInk.SlateTint)
+                        .clearAndSetSemantics { contentDescription = files; testTag = "variations.row.${variation.id}.files" }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))
@@ -602,30 +608,31 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()
-    if (variationEditorPage(editor, state)) return
-    val statusBusy = editor?.statusBusy?.collectAsStateWithLifecycle()?.value == true
-    val opening = editor?.opening?.collectAsStateWithLifecycle()?.value == variationId
-    // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).
-    var viewing by rememberFileViewerRequest()
-    val title = stringResource(R.string.viewer_evidence_title)
-    val noun = stringResource(R.string.viewer_noun_document)
-    // iOS `evidenceThumb`'s `.contextMenu { FileReportMenuButton(surface: "variation_evidence", …) }` (A24 / D1).
-    val reports = rememberFileReports()
-    var reporting by rememberFileReportTarget()
-    CompositionLocalProvider(LocalFileReports provides reports) {
-        VariationDetailContent(
-            state.asPage(), variationId, session.timeZone, onBack = onBack,
-            onOpenFile = { file -> file.url?.let { viewing = FileViewerRequest(it, title, noun) } },
-            onReportFile = { reporting = it },
-            onEdit = { editor?.openEdit(variationId) },
-            onStatus = { editor?.setStatus(variationId, it) },
-            statusBusy = statusBusy,
-            opening = opening,
-            viewerUserId = session.uid,
-        )
+    PageUnderSheet(covered = variationEditorPage(editor, state)) {
+        val statusBusy = editor?.statusBusy?.collectAsStateWithLifecycle()?.value == true
+        val opening = editor?.opening?.collectAsStateWithLifecycle()?.value == variationId
+        // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).
+        var viewing by rememberFileViewerRequest()
+        val title = stringResource(R.string.viewer_evidence_title)
+        val noun = stringResource(R.string.viewer_noun_document)
+        // iOS `evidenceThumb`'s `.contextMenu { FileReportMenuButton(surface: "variation_evidence", …) }` (A24 / D1).
+        val reports = rememberFileReports()
+        var reporting by rememberFileReportTarget()
+        CompositionLocalProvider(LocalFileReports provides reports) {
+            VariationDetailContent(
+                state.asPage(), variationId, session.timeZone, onBack = onBack,
+                onOpenFile = { file -> file.url?.let { viewing = FileViewerRequest(it, title, noun) } },
+                onReportFile = { reporting = it },
+                onEdit = { editor?.openEdit(variationId) },
+                onStatus = { editor?.setStatus(variationId, it) },
+                statusBusy = statusBusy,
+                opening = opening,
+                viewerUserId = session.uid,
+            )
+        }
+        viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+        reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     }
-    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
-    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 /** One variation for one state (tests drive this). A variation that is gone (or removed) says "Variation not found". */

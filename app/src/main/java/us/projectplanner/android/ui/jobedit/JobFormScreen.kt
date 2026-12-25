@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
@@ -59,11 +62,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,6 +112,7 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.ppDynamic
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -203,12 +209,29 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
     var settingPin by rememberSaveable { mutableStateOf(false) }
     // iOS `addressFieldsExpanded`: setting a pin folds a new job's address away behind a row that shows it again.
     var addressOpen by rememberSaveable { mutableStateOf(true) }
+    // Why a save was refused stands under the form's last box, as on the iPhone (`EditProjectView.swift` :170,
+    // `CreateProjectView.swift` :172), often out of sight of Save and Create: the page goes there, once for each refusal, the
+    // same reason twice too, and not again when the phone is turned.
+    val list = rememberLazyListState()
+    val refusals = ready?.refusals
+    var refusalsShown by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(refusals) {
+        // Fewer than were shown: Android closed the app meanwhile, and the form counts from 0 again.
+        if (refusals == null || refusals == refusalsShown) return@LaunchedEffect
+        refusalsShown = refusals
+        if (ready?.error == null) return@LaunchedEffect
+        val last = snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 } - 1
+        list.animateScrollToItem(last)
+    }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
             PPPage(
                 plainBar = true,
+                // Save is in it; a new job's Create button has its own bar at the foot.
+                barStays = !creating,
                 title = title,
                 tag = "jobForm",
+                listState = list,
                 onBack = null,
                 inlineTitle = true,
                 actions = {
@@ -354,7 +377,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.createBody(
         ) { v -> actions.onEdit { it.copy(description = v) } }
     }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
-    item { Spacer(Modifier.height(24.dp)) }
 }
 
 @Composable
@@ -810,7 +832,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
         RulesUnavailableRow("jobForm.error", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "jobForm.error")
     }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
-    item { Spacer(Modifier.height(28.dp)) }
 }
 
 @Composable
@@ -910,7 +931,7 @@ private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit, onSetPin: () 
 @Composable
 private fun SetAddressSheet(input: JobFormInput, actions: JobFormActions, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, containerColor = PPInk.Page) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp).testTag("jobForm.addressSheet")) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp).testTag("jobForm.addressSheet")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose, modifier = Modifier.testTag("jobForm.addressSheet.cancel")) { Text(stringResource(R.string.job_form_cancel), color = PPInk.BlueText) }
                 Text(stringResource(R.string.job_form_set_address), fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
@@ -1020,7 +1041,8 @@ private fun ManagersReadOnly(ui: JobFormUi.Ready) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ManagersPickSheet(ui: JobFormUi.Ready, onDone: (Set<String>) -> Unit, onCancel: () -> Unit) {
-    var ticked by remember { mutableStateOf(ui.input.managers.map { JobFormViewModel.key(it) }.toSet()) }
+    // Kept when the phone is turned, as the search beside it.
+    var ticked by rememberSaveable { mutableStateOf(ui.input.managers.map { JobFormViewModel.key(it) }.toSet()) }
     var search by rememberSaveable { mutableStateOf("") }
     val needle = search.trim()
     // The list's own search box, as iOS `.searchable` (display filter of the rows shown, not a rule).

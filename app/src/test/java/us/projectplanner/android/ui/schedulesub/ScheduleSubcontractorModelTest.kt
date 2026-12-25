@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.schedulesub
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -103,7 +106,7 @@ class ScheduleSubcontractorModelTest {
         ScheduleSubcontractorSnapshot(
             job = JsonObject(mapOf(
                 "id" to JsonPrimitive("job-1"), "jobNumber" to JsonPrimitive("C1"), "siteName" to JsonPrimitive("One"),
-                "siteAddress" to JsonPrimitive("1 High St"), "client" to obj("name" to "Bloggs"),
+                "siteAddress" to JsonPrimitive("1 High St, London sw1× 9hr"), "client" to obj("name" to "Bloggs"),
             )),
             jobCollection = "projects",
             todayKey = TODAY,
@@ -140,7 +143,7 @@ class ScheduleSubcontractorModelTest {
 
     private class Harness(val model: ScheduleSubcontractorModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source = Source(), saver: Saver = Saver(), online: Boolean = true, calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null): Harness {
+    private fun CoroutineScope.harness(source: Source = Source(), saver: SubcontractorBookingSaving = Saver(), online: Boolean = true, calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, refusedAfterLeaving: () -> Unit = {}): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleSubcontractorModel(
             engine = engine(),
@@ -151,6 +154,7 @@ class ScheduleSubcontractorModelTest {
             online = MutableStateFlow(online),
             scope = this,
             asked = asked,
+            refusedAfterLeaving = refusedAfterLeaving,
             onClose = { closed += it },
         )
         model.start()
@@ -169,7 +173,8 @@ class ScheduleSubcontractorModelTest {
         assertEquals("C1", ui.jobNumber)
         assertEquals("One", ui.siteName)
         assertEquals("Bloggs", ui.clientName)
-        assertEquals("1 High St", ui.address)
+        // `tidyUkPostcodesInText`, as the job's own page shows it (iOS `displaySiteAddress`).
+        assertEquals("1 High St, London SW1X 9HR", ui.address)
         assertEquals("December 2026", ui.month?.title)
         assertEquals(listOf("Acme Roofing", "Volt Ltd"), ui.firms.map { it.name })
         assertEquals(listOf("AR", "VL"), ui.firms.map { it.initials })
@@ -506,6 +511,70 @@ class ScheduleSubcontractorModelTest {
         assertEquals(listOf(listOf(MONDAY, TUESDAY)), h.closed)
     }
 
+    /** On a slow connection: Back while "Booking...", then "Book a sub" again. The new visit ends the old one's scope ([PageVisit]). */
+    @Test
+    fun aSaveOnItsWayKeepsEveryDayAndLeavesThePageOpenedSinceAlone() = runTest(UnconfinedTestDispatcher()) {
+        val server = CompletableDeferred<Unit>()
+        var kept = emptyList<String>()
+        val slow = object : SubcontractorBookingSaving {
+            override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
+                server.await()
+                kept = request.days.map { it.dayKey }
+                return SubcontractorSaveReport(CONFIRMED, kept)
+            }
+        }
+        val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+        val h = visit.harness(saver = slow)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        visit.cancel()
+        server.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("every day is booked", listOf(MONDAY, TUESDAY), kept)
+        assertTrue("the page opened since stays open", h.closed.isEmpty())
+    }
+
+    @Test
+    fun aSaveRefusedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        var refusals = 0
+        val refused = finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Missing or insufficient permissions.", clears = false)
+        for (outcome in listOf(refused, CONFIRMED)) {
+            val server = CompletableDeferred<Unit>()
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            val slow = SubcontractorBookingSaving { _, request ->
+                server.await()
+                SubcontractorSaveReport(outcome, if (outcome == refused) emptyList() else request.days.map { it.dayKey })
+            }
+            val h = visit.harness(saver = slow, refusedAfterLeaving = { refusals++ })
+            h.model.ready()
+            h.model.selectFirm("F1")
+            advanceUntilIdle()
+            h.model.confirm()
+            advanceUntilIdle()
+            visit.cancel()
+            server.complete(Unit)
+            advanceUntilIdle()
+            assertNull(h.model.alert.value)
+        }
+        assertEquals("the refusal, not the booking made", 1, refusals)
+    }
+
+    /** The firms can be read before the people are: Confirm would have said "This booking could not be saved." */
+    @Test
+    fun itLoadsUntilWhoIsBookingIsKnown() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        source.state.value = ScheduleSubcontractorState.Ready(snapshot().copy(viewer = null))
+        val h = backgroundScope.harness(source = source)
+        advanceUntilIdle()
+        assertEquals(ScheduleSubcontractorUi.Loading, h.model.ui.value)
+        source.state.value = ScheduleSubcontractorState.Ready(snapshot())
+        assertEquals("C1", h.model.ready().jobNumber)
+    }
+
     @Test
     fun aRefusedSaveKeepsTheScreenAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {
         // RULEBOOK §37 P187: a save that kept nothing neither closes the screen nor clears the picks (iOS closes).
@@ -627,6 +696,8 @@ class ScheduleSubcontractorModelTest {
          */
         val SUB_ANSWERS: Map<String, String> = mapOf(
             """offlineAvailability ["booking.create_subcontractor"]""" to """"onlineOnly"""",
+            // The answer JobEditRulesTest gets from the packed script.
+            """tidyUkPostcodesInText ["1 High St, London sw1× 9hr"]""" to """"1 High St, London SW1X 9HR"""",
             """#SUBCONTRACTOR_ALL_TRADES []""" to """"All"""",
             """#OFFLINE_ONLINE_ONLY_MESSAGE []""" to """"Connect to the internet to change this"""",
         )

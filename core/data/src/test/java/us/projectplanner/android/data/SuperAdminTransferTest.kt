@@ -59,7 +59,10 @@ class SuperAdminTransferTest {
         "parseUserDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
         "rosterPeople" to { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) },
         "canChangeSuperAdmin" to { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) },
-        "superAdminSuccessors" to { a -> JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] }) },
+        // As the rulebook (1.179.0): nobody whose own company is another one than the one given.
+        "superAdminSuccessors" to { a ->
+            JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] && it.jsonObject["organizationId"] == a[2].jsonObject["organizationId"] })
+        },
         "SUPER_ADMIN_SUCCESSOR_EMPTY" to { _ -> JsonPrimitive("NOBODY") },
         "superAdminTransferWrites" to { _ -> writes },
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
@@ -220,10 +223,13 @@ class SuperAdminTransferTest {
         val engine = CannedEngine(rules)
         assertEquals(
             SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY"),
-            superAdminOffer(engine, ada, ada, "a1", listOf(ada, bea))!!.change,
+            superAdminOffer(engine, ada, ada, "a1", listOf(ada, bea), "org1")!!.change,
         )
-        assertEquals(null, superAdminOffer(engine, ada, ada, "b1", listOf(ada, bea))!!.change)
-        assertEquals("no answer", null, superAdminOffer(CannedEngine(rules - "canChangeSuperAdmin"), ada, ada, "a1", listOf(ada, bea)))
+        assertEquals(null, superAdminOffer(engine, ada, ada, "b1", listOf(ada, bea), "org1")!!.change)
+        assertEquals("no answer", null, superAdminOffer(CannedEngine(rules - "canChangeSuperAdmin"), ada, ada, "a1", listOf(ada, bea), "org1"))
+        // An administrator here whose account is another company's is not among them (1.179.0, P796).
+        val visitor = JsonObject(bea + ("organizationId" to JsonPrimitive("org2")))
+        assertEquals(SuperAdminChange(emptyList(), "NOBODY"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)
     }
 
     private fun ready() = EditUserState.Ready(

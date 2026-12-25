@@ -640,6 +640,23 @@ class PeopleContentTest {
         }
     }
 
+    /** The words are the rulebook's, so they may be longer than today's: all of them can be read, and both buttons stay in reach. */
+    @Test fun aLongDeleteQuestionStaysUsableUnderEachCondition() {
+        val long = DeleteUserQuestion(
+            "Delete Oliver Operative from this company?",
+            List(3) { "Their bookings, timesheets and records stay in this company, and they can no longer sign in to it." }.joinToString(" "),
+            "Keep this person", "Delete this person",
+        )
+        rule.showUnderEachCondition(content = { DeleteQuestionDialog(long, enabled = true, onConfirm = {}, onCancel = {}, onRetry = {}, tag = "editUser") }) { condition ->
+            rule.onNodeWithTag("editUser.deleteConfirm").assertUsable()
+            rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
+            for (tag in listOf("editUser.deleteTitle", "editUser.deleteMessage")) {
+                rule.onNodeWithTag(tag).assertUsable().assertTextNotCut()
+            }
+            if (condition.dark) rule.onNodeWithTag("editUser.deleteTitle").performScrollTo().assertStandsOutInDark()
+        }
+    }
+
     /** The rulebook gave no words: that is said with Try again, and there is no Delete. */
     @Test fun withoutTheRulebooksQuestionThereIsTryAgainAndNoDelete() {
         val driver = DeleteDriver(null).apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", null)) }

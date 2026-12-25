@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +26,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -192,10 +194,12 @@ fun InlineConflictRows(ui: CheckDaysUi, onDecide: (String, String) -> Unit, modi
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConflictLegend(bookedLegend: String) {
     val dark = PPAppearance.isDark
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    // At the largest text on a small phone the second goes under the first, so neither word is split.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for ((color, title) in listOf(
             (if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight) to bookedLegend,
             (if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight) to stringResource(R.string.leave_gate_legend_leave),
@@ -530,6 +534,8 @@ fun BookingConfirmationContent(title: String, message: String, onDone: () -> Uni
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
+            // Done is the only way out of this sheet: it can be reached on a phone on its side at the largest text too.
+            .verticalScroll(rememberScrollState())
             .padding(top = 12.dp, bottom = 24.dp)
             .testTag("bookingConfirmation"),
         horizontalAlignment = Alignment.CenterHorizontally,

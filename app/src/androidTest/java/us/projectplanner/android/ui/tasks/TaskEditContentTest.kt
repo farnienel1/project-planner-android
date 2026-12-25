@@ -4,8 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,12 +22,14 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -34,12 +40,18 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.data.TaskDraftItem
 import us.projectplanner.android.rulebook.TaskCompleteStep
+import us.projectplanner.android.ui.AskedKeyboard
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.dates.pressBackInDialog
+import us.projectplanner.android.ui.offline.NEEDS_INTERNET
+import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.offline.assertStandsOver
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPColor
 
 /**
  * The task writes on screen (parity A42): New / Edit task, the complete step and the task page's buttons. Words are the
@@ -72,7 +84,7 @@ class TaskEditContentTest {
         items = listOf(TaskDraftItem("i1", "Isolate supply"), TaskDraftItem("i2", "Fit new board")),
     )
 
-    private fun form(editing: Boolean = false, errors: Map<String, String> = emptyMap(), busy: Boolean = false, confirmDiscard: Boolean = false) = TaskFormUi(
+    private fun form(editing: Boolean = false, errors: Map<String, String> = emptyMap(), busy: Boolean = false, confirmDiscard: Boolean = false, refusals: Int = if (errors.isEmpty()) 0 else 1) = TaskFormUi(
         editingId = if (editing) "T1" else null,
         draft = draft,
         opened = draft,
@@ -85,6 +97,7 @@ class TaskEditContentTest {
         copy = formCopy,
         dueText = "12 Dec",
         errors = errors,
+        refusals = refusals,
         busy = busy,
         confirmDiscard = confirmDiscard,
     )
@@ -121,6 +134,83 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.status.To Do").assertDoesNotExist()
         assertEquals(1, saves)
         assertEquals(listOf("false:op1"), toggled)
+    }
+
+    /** Tasks are online only (`offlineAvailability("tasks.save")`): said over the buttons, which stay in sight, before anything is typed, and nothing can be sent. */
+    @Test fun withoutASignalTheFormAndCompletingSaySoAtOnceAndSaveNothing() {
+        val online = mutableStateOf(false)
+        val completing = mutableStateOf(false)
+        rule.setContent {
+            WithSignal(online.value) {
+                if (completing.value) TaskCompleteContent(complete(2), {}, {}, {}, {}, {}) else TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {})
+            }
+        }
+        fun check(note: String, vararg buttons: String) {
+            rule.runOnIdle { online.value = false }
+            rule.onNodeWithTag(note).assertUsable()
+            rule.onNodeWithText(NEEDS_INTERNET).assertExists()
+            for (button in buttons) {
+                rule.onNodeWithTag(button).assertIsNotEnabled()
+                rule.assertStandsOver(note, button)
+            }
+            rule.runOnIdle { online.value = true }
+            rule.onNodeWithTag(note).assertDoesNotExist()
+            for (button in buttons) rule.onNodeWithTag(button).assertIsEnabled()
+        }
+        check("taskForm.offline", "taskForm.save")
+        rule.runOnIdle { completing.value = true }
+        check("taskComplete.offline", "taskComplete.saveProgress", "taskComplete.confirm")
+    }
+
+    /** Edit's Save is in the bar at the top, and so are the words. */
+    @Test fun withoutASignalEditSaysSoAtItsTop() {
+        rule.setContent { WithSignal(false) { TaskFormContent(form(editing = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.offline").assertUsable()
+        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        rule.assertStandsOver("taskForm.offline", "taskForm.name")
+    }
+
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromATask() {
+        var online by mutableStateOf(true)
+        var shown by mutableStateOf(form())
+        var notes by mutableStateOf<TaskCompleteUi?>(null)
+        rule.setContent {
+            WithSignal(online) {
+                val completing = notes
+                if (completing != null) TaskCompleteContent(completing, {}, {}, { notes = completing.copy(notes = it) }, {}, {})
+                else TaskFormContent(shown, {}, {}, { shown = shown.copy(draft = it) }, { _, _ -> }, {}, { _, _ -> }, {}, {})
+            }
+        }
+        for (editing in listOf(false, true)) {
+            rule.runOnIdle { shown = form(editing = editing); online = true }
+            rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
+            rule.assertTypingOutlastsTheSignal("taskForm.name") { online = it }
+        }
+        rule.runOnIdle { notes = complete(2); online = true }
+        rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.notes"))
+        rule.assertTypingOutlastsTheSignal("taskComplete.notes") { online = it }
+    }
+
+    /** At the largest text with the keyboard open the words over the buttons give their room to what is being typed, as the hint. */
+    @Test fun theWordsOverTheButtonsMakeRoomForTheKeyboardAtTheLargestText() {
+        val completing = mutableStateOf(false)
+        val keyboard = mutableStateOf(true)
+        rule.showUnderEachCondition(content = {
+            WithSignal(false) {
+                Box { Box(Modifier.height(300.dp)) {
+                    if (completing.value) TaskCompleteContent(complete(2), {}, {}, {}, {}, {}, keyboardOpen = keyboard.value)
+                    else TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, keyboardOpen = keyboard.value)
+                } }
+            }
+        }) { condition ->
+            for ((second, note) in listOf(false to "taskForm.offline", true to "taskComplete.offline")) {
+                rule.runOnIdle { completing.value = second }
+                if (condition.fontScale > 1f) rule.onNodeWithTag(note).assertDoesNotExist() else rule.onNodeWithTag(note).assertIsDisplayed()
+                rule.runOnIdle { keyboard.value = false }
+                rule.onNodeWithTag(note).assertExists()
+                rule.runOnIdle { keyboard.value = true }
+            }
+        }
     }
 
     /** iOS `TaskPeoplePickerSheet`: the search box and the Trade menu narrow the people; whoever is on the task stays. */
@@ -168,6 +258,81 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.error.title").assertTextEquals("Add a task name.")
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.error.dueDate"))
         rule.onNodeWithTag("taskForm.error.dueDate").assertTextEquals("Pick a due date.")
+    }
+
+    /** iOS `bottomCreateBar`: "Create task" is at the foot of New task wherever the page is, not only at its top. */
+    @Test fun createTaskStaysInSightDownThePage() {
+        var saves = 0
+        rule.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(form(), {}, { saves++ }, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.addItem"))
+        rule.onNodeWithTag("taskForm.save").assertIsDisplayed().assertTextEquals("Create task").performClick()
+        assertEquals(1, saves)
+    }
+
+    /** Refused, and what for is out of sight: nothing was to be seen of the tap. The page now goes to the first thing missing. */
+    @Test fun aRefusedSaveGoesToWhatIsMissing() {
+        val shown = mutableStateOf(form())
+        rule.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        // Down the page from its top.
+        shown.value = form(errors = mapOf("dueDate" to "Pick a due date.", "assignees" to "Assign at least one person."))
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed().assertTextEquals("Assign at least one person.")
+        // Up the page from its end.
+        shown.value = form(busy = true, refusals = 1)
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.addItem"))
+        shown.value = form(errors = mapOf("title" to "Add a task name."), refusals = 2)
+        rule.onNodeWithTag("taskForm.error.title").assertIsDisplayed()
+    }
+
+    /** Scrolled away and saved again with the same thing missing: the page goes there again, as the first time. */
+    @Test fun aSaveRefusedAgainForTheSameThingGoesThereAgain() {
+        val missing = mapOf("assignees" to "Assign at least one person.")
+        val shown = mutableStateOf(form(errors = missing))
+        rule.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
+        shown.value = form(errors = missing, refusals = 2)
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed()
+    }
+
+    /** Turned after a refusal, the page stays where the person has gone since; it does not jump to a refusal already shown. */
+    @Test fun turningThePhoneDoesNotGoBackToARefusal() {
+        val ui = form(errors = mapOf("assignees" to "Assign at least one person."))
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(ui, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("taskForm.name").assertIsDisplayed()
+    }
+
+    /** What was refused is under a box in sight: the page stays where it is. */
+    @Test fun aRefusalInSightLeavesThePageWhereItIs() {
+        val shown = mutableStateOf(form())
+        rule.setContent { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        shown.value = form(errors = mapOf("title" to "Add a task name."))
+        rule.onNodeWithTag("taskForm.error.title").assertIsDisplayed()
+        rule.onNodeWithTag("taskForm.cancel").assertIsDisplayed()
+    }
+
+    /** iOS `TextField`: the keyboard starts a sentence with a capital. */
+    @Test fun theBoxesStartWithACapital() {
+        val keyboard = AskedKeyboard()
+        rule.setContent { keyboard.Watch { TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        for (tag in listOf("taskForm.name", "taskForm.details", "taskForm.item.0")) {
+            rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
+            keyboard.assertStartsWithACapital(rule, tag)
+        }
+    }
+
+    /** Files on their way up or the task being deleted: Save cannot be pressed, and is grey as while it saves. */
+    @Test fun aSaveThatCannotBePressedIsGrey() {
+        val uploading = mutableStateOf(false)
+        rule.setContent { TaskFormContent(form(editing = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, uploading = uploading.value) }
+        fun colour() = mutableListOf<TextLayoutResult>().also { rule.textOf("taskForm.save").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single().layoutInput.style.color
+        assertEquals(Color.White, colour())
+        uploading.value = true
+        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        assertEquals(PPColor.OnNavySecondary, colour())
     }
 
     /** Save is off while it saves; Cancel is not, as on the iPhone. */
@@ -298,6 +463,8 @@ class TaskEditContentTest {
         rule.showUnderEachCondition(content = { TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }) { _ ->
             rule.onNodeWithTag("taskForm.hero").assertUsable()
             rule.assertTextsNotCut("taskForm.hero")
+            rule.onNodeWithTag("taskForm.save").assertUsable()
+            rule.assertTextsNotCut("taskForm.save")
         }
     }
 
@@ -328,11 +495,9 @@ class TaskEditContentTest {
         deleting.value = true
         rule.textOf("taskForm.delete").assertTextEquals("Deleting…")
         rule.onNodeWithTag("taskForm.delete").assertHasNoClickAction()
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.save"))
-        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        // In sight at the end of the page too, as the iPhone's bar.
+        rule.onNodeWithTag("taskForm.save").assertIsDisplayed().assertIsNotEnabled()
         deleting.value = false
-        // Back at the end of the page, where Delete stands, so that its absence is not only that it is out of sight.
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.delete"))
         rule.onNodeWithTag("taskForm.delete").assertIsDisplayed()
         shown.value = form(editing = true)
         rule.onNodeWithTag("taskForm.delete").assertDoesNotExist()

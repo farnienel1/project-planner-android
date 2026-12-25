@@ -166,7 +166,8 @@ fun SignInContent(
                         placeholder = stringResource(R.string.password_placeholder),
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { onSignIn() }),
+                        // The keyboard goes as it does from any Done key: on a small phone the spinner and the red box are under it.
+                        keyboardActions = KeyboardActions(onDone = { defaultKeyboardAction(ImeAction.Done); onSignIn() }),
                         focused = focused,
                         modifier = Modifier.weight(1f).focusRequester(passwordFocus).semantics { contentType = ContentType.Password }
                             .testTag("signIn.password"),

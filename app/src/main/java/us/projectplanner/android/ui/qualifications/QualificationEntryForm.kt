@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -201,7 +202,8 @@ internal fun LibraryEntryNotSaved(problem: LibraryEntryProblem?, onDismiss: () -
 internal fun LibraryEntryDialog(ui: LibraryEntryUi?, actions: LibraryEntryActions) {
     if (ui == null) return
     Dialog(onDismissRequest = actions::cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(PPInk.Page)) { LibraryEntryContent(ui, actions) }
+        // Its own window: the room for the keyboard is made here, not by the shell.
+        Box(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) { LibraryEntryContent(ui, actions) }
     }
 }
 
@@ -212,7 +214,7 @@ internal fun LibraryEntryContent(ui: LibraryEntryUi, actions: LibraryEntryAction
     val canSave = ui.canSave && !ui.busy
     PPPage(
         title = stringResource(if (entry == null) R.string.qualifications_add_title else R.string.qualifications_edit_title),
-        tag = tag, onBack = null, plainBar = true, inlineTitle = true,
+        tag = tag, onBack = null, plainBar = true, inlineTitle = true, barStays = true,
         actions = {
             TextButton(onClick = actions::cancel, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White) }
             TextButton(onClick = actions::save, enabled = canSave, modifier = Modifier.testTag("$tag.save")) {
@@ -229,7 +231,7 @@ internal fun LibraryEntryContent(ui: LibraryEntryUi, actions: LibraryEntryAction
             PPCard(tag = "$tag.card") {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     OutlinedTextField(
-                        value = ui.name, onValueChange = actions::type, enabled = !ui.busy,
+                        value = ui.name, onValueChange = actions::type, enabled = !ui.busy, singleLine = true,
                         label = { Text(stringResource(if (entry == null) R.string.qualifications_add_name else R.string.qualifications_edit_name)) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                         modifier = Modifier.fillMaxWidth().testTag("$tag.name"),

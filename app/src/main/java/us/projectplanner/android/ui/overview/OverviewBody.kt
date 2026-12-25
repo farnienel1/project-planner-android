@@ -67,14 +67,11 @@ internal fun OverviewBody(
     view: OverviewView,
     onEditRow: (String) -> Unit = {},
     onOpenJob: (String, String) -> Unit = { _, _ -> },
-    /** "Book labour" (iOS `canBookLabour`: `canScheduleOperatives`); null where the card has none (Date Overview). */
+    /** "Book labour" (iOS `canBookLabour`: `canScheduleOperatives`); null: no button. */
     onBookLabour: (() -> Unit)? = null,
 ) {
     val bookLabour = onBookLabour?.takeIf { view.canBookLabour }
     LastUpdatedLabel(Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"), stale = view.offline || view.fromCache, readOnlyOffline = true)
-    if (view.holidaysMissing) {
-        Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.holidaysMissing"))
-    }
     if (view.unbookedNames.isNotEmpty()) UnbookedCard(view, bookLabour)
     if (view.leaveCover.isNotEmpty()) HalfDayCard(view, bookLabour)
     AnnualLeaveSection(view)

@@ -113,7 +113,7 @@ class OvertimeLinesContentTest {
 
     private fun minePage(lines: List<OvertimeLineItem> = listOf(item), pending: List<OvertimeRequestCard> = emptyList(), reports: List<OvertimeSavedReport> = emptyList()) = OvertimePage(
         personId = "u1", personName = "Pat Paye", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25",
-        rangeTitle = "26 Nov – 25 Dec", lines = lines, total = 2.0, totalLabel = "Total overtime", emptyMessage = "No overtime in this range.",
+        rangeTitle = "26 Nov – 25 Dec", lines = lines, totalText = "2h", totalLabel = "Total overtime", emptyMessage = "No overtime in this range.",
         pending = pending, reports = reports, reportsTitle = "Saved reports for this range",
     )
 
@@ -345,6 +345,33 @@ class OvertimeLinesContentTest {
         rule.assertTextsNotCut("overtime.review.b1.text")
     }
 
+    /**
+     * A line the decider has changed, whose booking changed since it was sent: both are said whole, and ✕ ✓ ⚙ keep their size.
+     * Before, the words took the row's whole width and the buttons had none of it, so the line could not be decided and the
+     * request not returned.
+     */
+    @Test fun theDecidersMarksKeepTheirSizeWhateverIsSaidBesideThemOnEveryPhone() {
+        val stale = "Changed since they sent it — it goes back to them to send again."
+        val needsMark = OvertimeChoiceLook("idle", "idle", "filled", true, "2h", "1.5h", "Changed — tick or cross it", false)
+        val ui = review(canDecide = true)
+        val card = ui.view!!.cards.single()
+        val said = ui.copy(view = ui.view!!.copy(cards = listOf(card.copy(lines = listOf(card.lines.single().copy(look = needsMark, staleLabel = stale))))))
+        val calls = Recorder()
+        rule.showUnderEachCondition(content = { OvertimeWorkContent(said, calls, onBack = {}) }) {
+            scrollTo("overtime.review.b1")
+            rule.onNodeWithTag("overtime.lineOutcome").assertUsable().assertTextEquals(stale).assertTextNotCut()
+            rule.onNodeWithText(needsMark.label).assertUsable().assertTextNotCut()
+            // Squeezed, a button keeps its height and loses its width.
+            listOf("cross", "tick", "cog").forEach { mark ->
+                val button = rule.onNodeWithTag("overtime.review.b1.$mark").assertUsable()
+                val size = button.fetchSemanticsNode().size
+                assertEquals("overtime.review.b1.$mark in $it", size.height, size.width)
+                button.performClick()
+            }
+        }
+        assertEquals(PhoneCondition.entries.flatMap { listOf("decide:b1:cross", "decide:b1:tick", "deciderCog:b1") }, calls.calls)
+    }
+
     // MARK: - A request whose bookings were all deleted (P97, known issue #72 (8))
 
     private val unreadable = "Can't read this booking — it is left out of this Return."
@@ -419,7 +446,7 @@ class OvertimeLinesContentTest {
         assertEquals(listOf("dismissConfirm", "confirmDelete"), calls.calls)
     }
 
-    private val cogTarget = OvertimeCogTarget(booking, "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)), day = "8 Dec", job = "P-1 Acme House")
+    private val cogTarget = OvertimeCogTarget(booking, "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 1.75 to "1.75", 2.0 to "2")), day = "8 Dec", job = "P-1 Acme House")
 
     /** iOS `bookingCard`: the day and the job of the booking being changed. */
     @Test fun theCogSheetSaysWhichBookingItIs() {
@@ -454,7 +481,7 @@ class OvertimeLinesContentTest {
     /** An old booking at 07:40 keeps that time in the list; the rulebook's words for a time off the quarter hour turn Save off (1.167.0). */
     @Test fun theCogSaysTimesGoInQuarterHoursUnderEachPhoneCondition() {
         val message = "Start and finish times go in quarter hours (for example 07:30 or 07:45)."
-        val old = cogTarget.copy(start = OvertimeCogStart("07:40", "17:10", null, "Organisation rate", listOf(1.5, 2.0)))
+        val old = cogTarget.copy(start = OvertimeCogStart("07:40", "17:10", null, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 1.75 to "1.75", 2.0 to "2")))
         val calls = Recorder(json("beforeText" to "1h × 1.5 = 1.5h", "error" to message, "changed" to true))
         rule.showUnderEachCondition(content = { OvertimeWorkContent(mine().copy(cog = old), calls, onBack = {}) }) {
             rule.onNodeWithTag("overtime.cog.start").performScrollTo().assertTextEquals("Start", "07:40")
@@ -515,7 +542,7 @@ class OvertimeLinesContentTest {
         val quarters = 96
         assertEquals(quarters, clockChoices("19:00").size)
         assertEquals("23:45", clockChoices("19:00").last())
-        val midnight = cogTarget.copy(start = OvertimeCogStart("17:00", "24:00", null, "Organisation rate", listOf(1.5, 2.0), midnightFinish = true))
+        val midnight = cogTarget.copy(start = OvertimeCogStart("17:00", "24:00", null, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 1.75 to "1.75", 2.0 to "2"), midnightFinish = true))
         val calls = show(mine().copy(cog = midnight), Recorder(json("beforeText" to "2h at ×1.5", "changed" to true)))
         rule.onNodeWithTag("overtime.cog.finish").assertTextEquals("Finish", "24:00").performClick()
         rule.onNodeWithTag("overtime.cog.finish.option.$quarters").performScrollTo().assertTextEquals("24:00").assertIsSelected()
@@ -530,7 +557,7 @@ class OvertimeLinesContentTest {
 
     /** A stored rate that is not one of the steps is still offered, and shown as the current one (iOS `rateChoices`). */
     @Test fun aStoredRateThatIsNotAStepIsOfferedAndTicked() {
-        val stored = cogTarget.copy(start = OvertimeCogStart("17:00", "19:00", 1.75, "Organisation rate", listOf(1.5, 2.0)))
+        val stored = cogTarget.copy(start = OvertimeCogStart("17:00", "19:00", 1.75, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 1.75 to "1.75", 2.0 to "2")))
         show(mine().copy(cog = stored), Recorder(json("beforeText" to "2h at ×1.75", "changed" to false)))
         rule.onNodeWithTag("overtime.cog.rate").performScrollTo().assertTextEquals("Overtime rate", "Custom ×1.75").performClick()
         rule.onNodeWithTag("overtime.cog.rate.option.3").assertTextEquals("Custom ×1.75").assertIsSelected()

@@ -6,6 +6,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -163,6 +164,11 @@ class VariationTrackerContentTest {
         rule.onNodeWithTag("variationTracker.up.v3").assertDoesNotExist()
     }
 
+    @Test fun oneMaterialIsNotOneMaterials() {
+        rule.setContent(content(state = page(movable.copy(hours = 2.25, materials = 1))))
+        rule.onNodeWithText("2.25 hrs · 1 material · 1 evidence").assertExists()
+    }
+
     /** iOS's three lines before a row that can be dragged, and its `%g` hours. */
     @Test fun onlyARowThatCanMoveHasTheHandle() {
         rule.setContent(content(state = page(movable.copy(hours = 2.25))))
@@ -298,6 +304,12 @@ class VariationTrackerContentTest {
         rule.onNodeWithTag("variationNumberChange.save").performClick()
         rule.onNodeWithTag("variationNumberChange.cancel").performClick()
         assertEquals(listOf(false) to 1, saves to dismissed)
+    }
+
+    /** TalkBack says the number in the box after what the box is for. */
+    @Test fun theNumberIsSaidWithItsLabel() {
+        rule.setContent(number(NumberChangeUi(movable.rows[1], typed = "VO-002")))
+        rule.onNodeWithTag("variationNumberChange.field").assertContentDescriptionEquals("Change number, VO-002")
     }
 
     @Test fun whileTheNumberSavesTheSheetWaits() {

@@ -206,6 +206,26 @@ class TaskEditControllerTest {
         assertEquals(listOf("Electrician", "Plumber"), tradeChoices(people))
     }
 
+    /** Refused twice for the same thing: the second counts too, so the page goes there again. A new form starts at none. */
+    @Test fun aSaveRefusedForTheSameThingAgainCountsAgain() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertEquals(0, c.form.value!!.refusals)
+        repeat(2) {
+            editing.answers += TaskSave.Invalid(mapOf("title" to "Add a task name."))
+            c.saveForm()
+            advanceUntilIdle()
+        }
+        assertEquals(mapOf("title" to "Add a task name."), c.form.value!!.errors)
+        assertEquals(2, c.form.value!!.refusals)
+        c.discard()
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertEquals(0, c.form.value!!.refusals)
+    }
+
     @Test fun savingWithErrorsKeepsThePageAndShowsThem() = runTest {
         val editing = FakeEditing()
         val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
@@ -296,6 +316,7 @@ class TaskEditControllerTest {
         c.saveForm()
         runCurrent()
         assertEquals(mapOf("title" to "Add a task name."), c.form.value!!.errors)
+        assertEquals("a refusal before the files counts as well", 1, c.form.value!!.refusals)
         assertTrue("nothing goes up for a form that can't be saved", uploads.sent.isEmpty())
         editing.refusal = null
         uploads.answers["one.jpg"] = ArrayDeque(listOf(AttachmentOutcome.Failed()))
@@ -313,6 +334,34 @@ class TaskEditControllerTest {
         assertEquals("NEW" to listOf("https://files.test/one.jpg"), saved.id to saved.attachments!!.newImages)
         assertEquals(AttachmentPlace.Task("NEW", image = true), uploads.sent.last().first)
         assertTrue(uploads.back.isEmpty())
+    }
+
+    /** A file still on its way from the camera or the phone: neither the form nor the complete step is saved without it. */
+    @Test fun nothingIsSavedWhileAFileIsOnItsWay() = runTest {
+        for (step in listOf(false, true)) {
+            val editing = FakeEditing()
+            val c = withFiles(editing)
+            if (step) c.openComplete(task, isAssignee = true) else c.openNew(board(), "J1")
+            runCurrent()
+            val moved = CompletableDeferred<Unit>()
+            val photo = UploadSource(File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }, "one.jpg", null, photo = true)
+            c.files!!.bring { moved.await(); c.files!!.pick(photo) }
+            runCurrent()
+            assertTrue(c.files!!.ui.value!!.coming)
+            fun save() = if (step) c.saveProgress() else c.saveForm()
+            fun saving() = if (step) c.complete.value!!.busy else c.form.value!!.busy
+            save()
+            assertFalse("Save would leave the file out", saving())
+            moved.complete(Unit)
+            runCurrent()
+            assertFalse(c.files!!.busy)
+            assertEquals(listOf("one.jpg"), c.files!!.ui.value!!.files.map { it.name })
+            uploads.sent.clear()
+            editing.answers += TaskSave.Saved
+            save()
+            runCurrent()
+            assertEquals("and with it once it is here", listOf("one.jpg"), uploads.sent.map { it.second })
+        }
     }
 
     /** The save's answer never came: the task may name the file, so leaving the form does not take it out of Storage. */

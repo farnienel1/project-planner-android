@@ -44,6 +44,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
@@ -56,6 +57,7 @@ import java.io.File
  * `PersonalSiteAuditRulesTest` (emulator).
  */
 private const val LOCATION_REFUSED = "This photo's location could not be removed, so it was not added. Try another photo."
+private const val UNREADABLE = "That file could not be read."
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PersonalAuditFormControllerTest {
@@ -165,6 +167,9 @@ class PersonalAuditFormControllerTest {
         val file = File.createTempFile("audit", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
         return UploadSource(file, "camera.jpg", null, photo = true)
     }
+
+    /** A photo already in the form's own folder. */
+    private fun PersonalAuditFormController.addPhoto(source: UploadSource) = addPhoto { source }
 
     @Test
     fun theFormOpensOnTheOrganisationsTodayWithTheRulebooksWords() = runTest {
@@ -400,6 +405,135 @@ class PersonalAuditFormControllerTest {
         advanceUntilIdle()
         assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
         assertTrue(gone(picked.file))
+    }
+
+    /**
+     * The camera's photo is moved by the form, not by the page, which Android makes again when the phone is turned: it was
+     * lost then, and a quick Save left it out.
+     */
+    @Test
+    fun saveWaitsWhileTheCamerasPhotoIsMoved() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val moved = CompletableDeferred<File?>()
+        r.form.cameraPhoto(UNREADABLE) { moved.await() }
+        advanceUntilIdle()
+        assertEquals(1, r.form.ui.value!!.photosComing)
+        assertFalse("Save would leave the photo out", r.form.ui.value!!.canSave)
+        moved.complete(photoFile().file)
+        advanceUntilIdle()
+        assertEquals(1, r.form.ui.value!!.draft.photos.size)
+        assertNull(r.form.ui.value!!.photoError)
+        assertTrue(r.form.ui.value!!.canSave)
+
+        // The camera gave nothing: the form says so, and Save waits no longer.
+        r.form.cameraPhoto(UNREADABLE) { null }
+        advanceUntilIdle()
+        assertEquals(1, r.form.ui.value!!.draft.photos.size)
+        assertEquals(UNREADABLE, r.form.ui.value!!.photoError)
+        assertTrue(r.form.ui.value!!.canSave)
+    }
+
+    /** A photo picked from the library that is slow to come (a cloud drive): Save pressed meanwhile saved the audit without it. */
+    @Test
+    fun saveWaitsWhileALibraryPhotoIsCopied() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val copied = CompletableDeferred<File?>()
+        r.form.libraryPhoto(UNREADABLE, { PickedFacts("Hall.jpg", 4, "image/jpeg") }) { copied.await() }
+        advanceUntilIdle()
+        assertEquals(1, r.form.ui.value!!.photosComing)
+        assertFalse(r.form.ui.value!!.canSave)
+        r.form.save()
+        advanceUntilIdle()
+        assertTrue("no audit without its photo", r.sink.sets.isEmpty())
+        copied.complete(photoFile().file)
+        advanceUntilIdle()
+        assertEquals(listOf("Hall.jpg"), r.form.ui.value!!.draft.photos.map { it.source.fileName })
+        assertTrue(r.form.ui.value!!.canSave)
+    }
+
+    /** One that cannot be read or copied, and one over the cap (never copied), say so and hold Save up no longer. */
+    @Test
+    fun aLibraryPhotoThatCannotBeAddedSaysWhy() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.libraryPhoto(UNREADABLE, { null }) { error("not copied") }
+        advanceUntilIdle()
+        assertEquals(UNREADABLE, r.form.ui.value!!.photoError)
+        assertTrue(r.form.ui.value!!.canSave)
+        r.form.photoRefused("")
+        r.form.libraryPhoto(UNREADABLE, { PickedFacts("Hall.jpg", null, null) }) { null }
+        advanceUntilIdle()
+        assertEquals(UNREADABLE, r.form.ui.value!!.photoError)
+        allowed = false
+        r.form.libraryPhoto(UNREADABLE, { PickedFacts("Hall.jpg", 50_000_000, "image/jpeg") }) { error("not copied") }
+        advanceUntilIdle()
+        assertEquals("This file is too large.", r.form.ui.value!!.photoError)
+        assertTrue(r.form.ui.value!!.canSave)
+        assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
+    }
+
+    /** Too large, but the form it was picked for is closed: the next form is not told about it. */
+    @Test
+    fun aLibraryPhotoRefusedAfterTheFormClosedIsNotSaidOnTheNext() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        allowed = false
+        val facts = CompletableDeferred<PickedFacts?>()
+        r.form.libraryPhoto(UNREADABLE, { facts.await() }) { error("not copied") }
+        advanceUntilIdle()
+        r.form.close()
+        r.form.open()
+        advanceUntilIdle()
+        facts.complete(PickedFacts("Hall.jpg", 50_000_000, "image/jpeg"))
+        advanceUntilIdle()
+        assertNull(r.form.ui.value!!.photoError)
+        assertTrue(r.form.ui.value!!.canSave)
+    }
+
+    /** Closed while photos were on their way, and opened again: the new form does not wait for them, get them or hear of them. */
+    @Test
+    fun aPhotoStillOnItsWayWhenTheFormClosesIsNotTheNextForms() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val moved = CompletableDeferred<File?>()
+        val none = CompletableDeferred<File?>()
+        r.form.cameraPhoto(UNREADABLE) { moved.await() }
+        r.form.cameraPhoto(UNREADABLE) { none.await() }
+        advanceUntilIdle()
+        r.form.close()
+        r.form.open()
+        advanceUntilIdle()
+        assertTrue(r.form.ui.value!!.canSave)
+        val file = photoFile().file
+        moved.complete(file)
+        none.complete(null)
+        advanceUntilIdle()
+        val ui = r.form.ui.value!!
+        assertTrue(ui.draft.photos.isEmpty())
+        assertNull(ui.photoError)
+        assertEquals(0, ui.photosComing)
+        assertTrue(ui.canSave)
+        assertTrue(gone(file))
+    }
+
+    /** Android closed the app behind the camera: its photo can be here before the form is open again. */
+    @Test
+    fun aPhotoThatComesBeforeTheFormIsOpenIsAdded() = runTest {
+        val r = rig()
+        r.form.cameraPhoto(UNREADABLE) { photoFile().file }
+        advanceUntilIdle()
+        r.form.open()
+        advanceUntilIdle()
+        assertEquals(1, r.form.ui.value!!.draft.photos.size)
+        assertEquals(0, r.form.ui.value!!.photosComing)
+        assertTrue(r.form.ui.value!!.canSave)
     }
 
     /** Android closed the app behind the camera or the photo library: the page gives the form back what it held. */

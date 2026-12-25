@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +22,7 @@ import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -62,6 +61,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -117,6 +117,7 @@ internal fun WholesalerEditorContent(
         tag = "wholesalerEditor",
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, enabled = !ui.deleting, modifier = Modifier.testTag("wholesalerEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
@@ -178,7 +179,6 @@ internal fun WholesalerEditorContent(
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
@@ -319,7 +319,7 @@ internal fun WholesalerAlertDialog(alert: WholesalerAlert, onDismiss: () -> Unit
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
-                title = { Text(stringResource(title), modifier = Modifier.testTag("wholesaler.alert.title")) },
+                title = { Text(namedAlertTitle(stringResource(title), (alert as? WholesalerAlert.SaveFailed)?.firm), modifier = Modifier.testTag("wholesaler.alert.title")) },
                 text = { Text(message, modifier = Modifier.testTag("wholesaler.alert.message")) },
                 confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("wholesaler.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
             )

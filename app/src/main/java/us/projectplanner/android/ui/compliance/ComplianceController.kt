@@ -105,7 +105,11 @@ data class ComplianceForm(
     val file: PickedComplianceFile? = null,
     val problem: ComplianceProblem? = null,
     val saving: Boolean = false,
+    /** The file picked last is still being copied and checked: Save waits for it, so what is saved is what was picked. */
+    val reading: Boolean = false,
 ) {
+    val mayPressSave: Boolean get() = !saving && !reading
+
     fun details(): OrgComplianceDetails = OrgComplianceDetails(docType, title, issuer, reference, cover, expiresOn.takeIf { hasExpiry })
 }
 
@@ -158,6 +162,9 @@ class ComplianceController(
      */
     private var uploading: PickedComplianceFile? = null
 
+    /** The number of the file picked last; a new form counts on too. A file still being copied for an earlier number is dropped. */
+    private var picks = 0
+
     /** Asks the offline table again. */
     fun refreshGate() {
         scope.launch { shown(gates()) }
@@ -208,6 +215,7 @@ class ComplianceController(
 
     private fun open(form: ComplianceForm) {
         closeForm()
+        picks++
         _ui.update { it.copy(form = form, problem = null) }
         refreshGate()
         expiryText(form.expiresOn)
@@ -280,53 +288,59 @@ class ComplianceController(
     }
 
     /**
-     * Before copying a picked file whose size the picker gave: false (with the rulebook's refusal shown) when
-     * `uploadAllowed` already refuses it, e.g. over 10 MB.
+     * A file was picked and is about to be copied: the form says so until [pick] or [pickFailed], given the answer (the
+     * pick's number). Null: no form is open. A large file from a cloud drive takes a while, and until then nothing showed.
+     * It takes the place of one still being copied, so Save never waits for a file that does not come: pick another.
      */
-    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+    fun pickStarted(): Int? {
+        if (_ui.value.form == null) return null
+        _ui.update { ui -> ui.copy(form = ui.form?.copy(reading = true)) }
+        return ++picks
+    }
+
+    /**
+     * Before copying a picked file whose size the picker gave: why `uploadAllowed` already refuses it, e.g. over 10 MB.
+     * Null: copy it.
+     */
+    suspend fun refusalBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): ComplianceProblem? =
         when (val checked = editor.checkFileBeforeCopy(fileName, declaredType, sizeBytes)) {
-            null, is UploadCheckResult.Allowed -> true
-            is UploadCheckResult.Refused -> { setFormProblem(ComplianceProblem.Words(checked.message)); false }
-            UploadCheckResult.RulesUnavailable -> { setFormProblem(ComplianceProblem.RulesUnavailable); false }
+            null, is UploadCheckResult.Allowed -> null
+            is UploadCheckResult.Refused -> ComplianceProblem.Words(checked.message)
+            UploadCheckResult.RulesUnavailable -> ComplianceProblem.RulesUnavailable
         }
 
     /**
      * Checks the picked copy (`uploadAllowed` for `org_compliance_document`), removes its location and keeps it,
      * replacing an earlier pick. A copy whose location could not be removed is deleted and refused. Works while saving
      * too, as iOS (owner decision 14 Dec, Q-compliance): the earlier pick is then deleted only if the save is not
-     * uploading it ([uploading]); the save deletes it when it ends (known issue #138).
+     * uploading it ([uploading]); the save deletes it when it ends (known issue #138). [pickedFor]: [pickStarted]'s answer.
      */
-    fun pick(file: PickedComplianceFile) {
+    fun pick(file: PickedComplianceFile, pickedFor: Int = picks) {
         scope.launch {
-            when (val checked = editor.checkFile(file.source)) {
-                is UploadCheckResult.Allowed -> {
-                    if (stripLocation(file.source.file, checked.contentType) == LocationStrip.Failed) {
-                        delete(file)
-                        setFormProblem(ComplianceProblem.LocationNotRemoved)
-                        return@launch
-                    }
-                    val earlier = _ui.value.form?.file
-                    if (_ui.value.form == null) {
-                        delete(file)
-                        return@launch
-                    }
-                    _ui.update { it.copy(form = it.form?.copy(file = file, problem = null)) }
-                    earlier?.takeIf { it != file && it != uploading }?.let(::delete)
-                }
-                is UploadCheckResult.Refused -> {
-                    delete(file)
-                    setFormProblem(ComplianceProblem.Words(checked.message))
-                }
-                UploadCheckResult.RulesUnavailable -> {
-                    delete(file)
-                    setFormProblem(ComplianceProblem.RulesUnavailable)
-                }
+            val problem = when (val checked = editor.checkFile(file.source)) {
+                is UploadCheckResult.Allowed -> ComplianceProblem.LocationNotRemoved.takeIf { stripLocation(file.source.file, checked.contentType) == LocationStrip.Failed }
+                is UploadCheckResult.Refused -> ComplianceProblem.Words(checked.message)
+                UploadCheckResult.RulesUnavailable -> ComplianceProblem.RulesUnavailable
             }
+            if (problem != null) {
+                delete(file)
+                pickFailed(problem, pickedFor)
+                return@launch
+            }
+            val earlier = _ui.value.form?.file
+            if (_ui.value.form == null || pickedFor != picks) {
+                delete(file)
+                return@launch
+            }
+            _ui.update { ui -> ui.copy(form = ui.form?.copy(file = file, problem = null, reading = false)) }
+            earlier?.takeIf { it != file && it != uploading }?.let(::delete)
         }
     }
 
-    /** A pick that could not be read (the picker's file is gone): shown as the rulebook words an empty file. */
-    fun pickFailed(problem: ComplianceProblem) = setFormProblem(problem)
+    /** A pick refused, or one that could not be read (the picker's file is gone), said on the form still waiting for it ([pickedFor]). */
+    fun pickFailed(problem: ComplianceProblem, pickedFor: Int = picks) {
+        if (pickedFor == picks) _ui.update { ui -> ui.copy(form = ui.form?.copy(problem = problem, reading = false)) }
+    }
 
     /**
      * Save: the rulebook's form check, then the file, then the editor's write (iOS `OrgComplianceDocumentForm.submit`).
@@ -336,7 +350,7 @@ class ComplianceController(
      */
     fun save() {
         val form = _ui.value.form ?: return
-        if (form.saving) return
+        if (!form.mayPressSave) return
         _ui.update { it.copy(form = form.copy(saving = true, problem = null)) }
         uploading = form.file
         saving = scope.launch {

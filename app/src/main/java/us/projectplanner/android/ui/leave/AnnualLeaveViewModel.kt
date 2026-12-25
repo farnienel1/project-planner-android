@@ -801,10 +801,6 @@ class AnnualLeaveViewModel @Inject constructor(
 
         private val yearMonthFormat = DateTimeFormatter.ofPattern("MMM yyyy", Locale.UK)
 
-        /** iOS `formatAllowanceDays`: a whole number, else one decimal ("2.5"). Display only. */
-        internal fun days(value: Double): String =
-            if (kotlin.math.abs(value - Math.rint(value)) < 0.001) Math.rint(value).toLong().toString() else String.format(Locale.UK, "%.1f", value)
-
         private fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
 
         /**
@@ -820,6 +816,7 @@ class AnnualLeaveViewModel @Inject constructor(
 
         private fun hero(balance: LeaveBalance.Shown): BalanceUi.Shown? {
             val b = balance.balance
+            val words = balance.dayWords
             val hasAllowance = (b["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
             val headline = (if (hasAllowance) b.number("remaining") else b.number("usedThisYear")) ?: return null
             val taken = b.number("shownTaken") ?: return null
@@ -838,12 +835,12 @@ class AnnualLeaveViewModel @Inject constructor(
             return BalanceUi.Shown(BalanceHero(
                 yearLabel = "$start – $end",
                 hasAllowance = hasAllowance,
-                headline = days(headline),
+                headline = (if (hasAllowance) words["remaining"] else words["usedThisYear"]) ?: return null,
                 over = hasAllowance && headline < -0.001,
-                taken = days(taken),
-                pending = days(pending),
-                allowance = allowance?.let(::days),
-                carried = if (hasAllowance && carried > 0.001) days(carried) else null,
+                taken = words["shownTaken"] ?: return null,
+                pending = words["shownPending"] ?: return null,
+                allowance = if (allowance != null) words["allowance"] ?: return null else null,
+                carried = if (hasAllowance && carried > 0.001) words["carriedForward"] ?: return null else null,
                 adjusted = if (hasAllowance) balance.adjustmentLabel else null,
                 notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
                 ring = ringFraction(taken + pending, allowance),

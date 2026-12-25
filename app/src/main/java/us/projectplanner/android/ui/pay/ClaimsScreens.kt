@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.AttachFile
@@ -31,7 +34,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +53,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +69,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -123,6 +127,7 @@ import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.viewer.shareViewerFile
 
 // A69 price work and expenses (iOS `PayeClaimsRangeView`, `PayeClaimDetailSheet`, `AddPayeClaimSheet`,
@@ -174,6 +179,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     val key = "claims|$person|$kind|$start|$end"
     val state by vm.state(key) { it.claims(person, kind, start, end) }.collectAsStateWithLifecycle()
     val controller = remember(key) { vm.claims(key) }
+    vm.shows(page.visit, key)
     val ui by controller.ui.collectAsStateWithLifecycle()
     val (words, retryWords) = rememberClaimWords(vm, kind)
     val claims = (state as? PageState.Ready)?.value
@@ -198,7 +204,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     // Android closed the app with the form open (behind the camera, say): it opens again as it was.
     val filled = rememberFilledForm(key) { form?.filled() }
     LaunchedEffect(form, claims?.writable) { if (form != null && claims?.writable == true) filled.take()?.let(form::reopen) }
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     // The review plan is made again whenever the claims change (iOS makes it on every draw).
     LaunchedEffect(claims) { claims?.let(controller::claimsChanged) }
 
@@ -315,6 +321,7 @@ internal fun PayeClaimsContent(
 @Composable
 private fun greenButton() = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outcome: String?, actions: ClaimActions) {
     PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.claims.row.${row.id}", onClick = { actions.onOpen(row.id) }) {
@@ -325,7 +332,11 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
             }
             val subtitle = listOf(row.subtitle, row.evidenceText).filter(String::isNotBlank).joinToString(" · ")
             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Side by side as on the iPhone where there is room; else ✕ and ✓ go under the words, never squeezed out by them.
+            FlowRow(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 val (colour, tint) = when (row.reviewState) {
                     "approved" -> PPInk.Green to PPInk.GreenTint
                     "rejected" -> PPInk.Red to PPInk.RedTint
@@ -403,7 +414,7 @@ private fun ClaimDetailDialog(
     onDelete: () -> Unit,
     onClose: () -> Unit,
 ) {
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PPPage(
             systemBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure,
@@ -514,8 +525,7 @@ internal fun ClaimFormRoute(
     val current = ui ?: return
     LaunchedEffect(current.done) { if (current.done) onClose() }
     var pickingAudit by rememberSaveable { mutableStateOf(false) }
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
-    val scope = rememberCoroutineScope()
+    var viewing by rememberFileViewerRequest()
     val copyFailed = stringResource(R.string.pay_claims_audit_copy_failed)
     ClaimFormDialog(current, kind, words, form, vm::claimFolder, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it }, timesheet = timesheet)
     if (pickingAudit) {
@@ -524,12 +534,10 @@ internal fun ClaimFormRoute(
             form.pickerOpened()
             // The audit's frozen copy is made now (iOS makes it on Add) and checked like any other file.
             // Save waits while the copy is drawn and checked (#179 review).
-            scope.launch {
-                form.whileAddingEvidence {
-                    val file = vm.auditCopy().make(audit.audit)
-                    if (file == null) form.evidenceRefused(copyFailed)
-                    else form.addEvidence(PendingClaimEvidence(UploadSource(file, file.name, "application/pdf", photo = false), audit.title, "personalSiteAudit", audit.audit))
-                }
+            form.addEvidence { refused ->
+                val file = vm.auditCopy().make(audit.audit)
+                if (file == null) refused(copyFailed)
+                file?.let { PendingClaimEvidence(UploadSource(it, it.name, "application/pdf", photo = false), audit.title, "personalSiteAudit", audit.audit) }
             }
         }
     }
@@ -569,7 +577,8 @@ internal fun ClaimFormDialog(
 ) {
     val priceWork = kind == "priceWork"
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // What is copied outlives this page, so it never holds on to it.
+    val app = context.applicationContext
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     // The camera's file is kept across the activity being recreated while the camera is open.
@@ -586,41 +595,37 @@ internal fun ClaimFormDialog(
             return@rememberLauncherForActivityResult
         }
         // Save waits from here until the photo is in (#179 review: a photo taken just before Save was lost).
-        scope.launch {
-            form.whileAddingEvidence {
-                // Out of the viewer's swept folder into the claim picks' own (the form redraws it once checked).
-                val file = withContext(Dispatchers.IO) {
-                    if (shot.length() <= 0) null
-                    else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
-                }
-                // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
-                if (file == null) form.evidenceRefused(unreadable)
-                else form.addEvidence(PendingClaimEvidence(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo"))
+        form.addEvidence { refused ->
+            // Out of the viewer's swept folder into the claim picks' own (the form redraws it once checked).
+            val file = withContext(Dispatchers.IO) {
+                if (shot.length() <= 0) null
+                else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
             }
+            if (file == null) refused(unreadable)
+            // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
+            file?.let { PendingClaimEvidence(UploadSource(it, "${it.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo") }
         }
     }
     fun adopt(uri: Uri?, photo: Boolean) {
         uri ?: return
         // Save waits from here until the pick is in (#179 review), the copy included.
-        scope.launch {
-            form.whileAddingEvidence<Unit> {
-                val picked = pickedFacts(context, uri)
-                if (picked == null) {
-                    form.evidenceRefused(unreadable)
-                    return@whileAddingEvidence
-                }
-                // The picker's size first: a file over the cap is refused before it is copied.
-                if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@whileAddingEvidence
-                // The form redraws a photo once the rulebook has read its type.
-                // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
-                val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
-                if (copied == null) form.evidenceRefused(unreadable)
-                else form.addEvidence(
-                    PendingClaimEvidence(
-                        UploadSource(copied, picked.name, picked.type, photo),
-                        if (photo) photoName else picked.name,
-                        if (photo) "photo" else "file",
-                    ),
+        form.addEvidence { refused ->
+            val picked = pickedFacts(app, uri)
+            if (picked == null) {
+                refused(unreadable)
+                return@addEvidence null
+            }
+            // The picker's size first: a file over the cap is refused before it is copied.
+            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@addEvidence null
+            // The form redraws a photo once the rulebook has read its type.
+            // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
+            val copied = copyPicked(app, uri, claimFolder, "claim", picked.name)
+            if (copied == null) refused(unreadable)
+            copied?.let {
+                PendingClaimEvidence(
+                    UploadSource(it, picked.name, picked.type, photo),
+                    if (photo) photoName else picked.name,
+                    if (photo) "photo" else "file",
                 )
             }
         }
@@ -653,6 +658,9 @@ internal fun ClaimFormDialog(
                     item { RulesUnavailableRow("pay.claims.form", form::startAgain) }
                     return@PPPage
                 }
+                // Said before anything is typed, and again beside Save. The row is always there: one that comes and goes with the
+                // signal takes the keyboard from the field being typed in.
+                item { ui.offlineMessage?.let { ClaimNote(it, "pay.claims.form.offlineTop", PPInk.Ink2) } }
                 // The Add / Save in the bar is in sight before anything below is: a receipt that is gone is said here first.
                 if (bar && ui.picksGone > 0) item { PicksGone(ui.picksGone, "pay.claims.form.goneTop") }
                 if (timesheet != null) ownEntryFields(ui, priceWork, words, form) else claimFields(ui, ui.approvers, priceWork, words, form)
@@ -821,8 +829,9 @@ internal fun FormCard(title: String? = null, icon: ImageVector? = null, family: 
     }
 }
 
+/** A box of the form. iOS `TextField`: its keyboard starts a sentence with a capital, or each word ([capitals]). */
 @Composable
-internal fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, symbol: String = "", hint: String = "", onChange: (String) -> Unit) {
+internal fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, symbol: String = "", hint: String = "", capitals: KeyboardCapitalization = KeyboardCapitalization.Sentences, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -832,7 +841,7 @@ internal fun FormField(label: String, value: String, tag: String, singleLine: Bo
         // Always there, as iOS's currency sign beside the amount; the label already says the currency to TalkBack.
         leadingIcon = if (symbol.isEmpty()) null else ({ Text(symbol, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.clearAndSetSemantics {}) }),
         singleLine = singleLine,
-        keyboardOptions = if (number) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal) else androidx.compose.foundation.text.KeyboardOptions.Default,
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions(capitalization = capitals),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
     )
 }
@@ -840,7 +849,8 @@ internal fun FormField(label: String, value: String, tag: String, singleLine: Bo
 /** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as `WeeklyReportScreen`). */
 @Composable
 internal fun DayField(label: String, dayKey: String, shown: String, tag: String, firstKey: String? = null, onPicked: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    // Turned with the calendar open: it stays open, as every other calendar in the app.
+    var open by rememberSaveable { mutableStateOf(false) }
     // iOS `DatePicker(label, selection:)`: one control, the whole row, that TalkBack reads with its label and day
     // ("From, Tue 1 Dec, Button") and that opens the calendar. Before, the row was a tap target with no role.
     Row(
@@ -879,7 +889,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
         PPPage(systemBar = true, title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
             item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink2) }
             when (val s = state) {
-                SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink2) }
+                SiteState.Loading -> item { ClaimNote(stringResource(R.string.loading), "pay.claims.audits.loading", PPInk.Ink2) }
                 SiteState.RulesUnavailable -> item { RulesUnavailableRow("pay.claims.audits") }
                 is SiteState.Ready -> {
                     // Wave 7 slice 1 (Q36): "Create Personal Site Audit" here too; once saved it is in this list to pick.

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -39,6 +40,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -172,6 +174,13 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.tradeType"))
         rule.onNodeWithTag("addUser.tradeType").assertUsable()
         rule.onNodeWithTag("addUser.tradeNote").assertUsable()
+    }
+
+    /** Said on the first step already, so nobody fills in the whole form to be refused at the end. */
+    @Test fun withoutASignalTheFirstStepSaysSo() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1), online = false)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertUsable()
+        rule.onNodeWithTag("addUser.next").assertIsEnabled()
     }
 
     @Test fun reviewIsOnlineOnly() {
@@ -343,6 +352,19 @@ class AddUserContentTest {
                 rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.stepTitle"))
                 rule.textOf("addUser.stepTitle").assertStandsOutInDark()
             }
+        }
+    }
+
+    /** Why a rate was refused, under its box. */
+    @Test fun aRefusedRateIsReadUnderEachCondition() {
+        val why = "Enter a day rate for this person before you send the invitation."
+        rule.showUnderEachCondition(content = {
+            AddUserContent(PageState.Ready(ui(filled.copy(rateFieldError = why))), NoAddUserActions, onClose = {})
+        }) { condition ->
+            rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.payRateRequired"))
+            rule.onNodeWithTag("addUser.payRateRequired").assertUsable().assertTextEquals(why)
+            rule.textOf("addUser.payRateRequired").assertTextNotCut()
+            if (condition.dark) rule.textOf("addUser.payRateRequired").assertStandsOutInDark()
         }
     }
 

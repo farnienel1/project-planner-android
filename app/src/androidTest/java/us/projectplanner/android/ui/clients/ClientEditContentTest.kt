@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.clients
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,12 +33,16 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.data.ClientSave
+import us.projectplanner.android.data.JobTypeSave
+import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.works.WorkRow
+import us.projectplanner.android.ui.works.WorksKind
 
 /**
  * What the owner taps on Clients and Job types (parity A45): New Client, Edit, Delete, and a job type added and deleted.
@@ -150,6 +158,41 @@ class ClientEditContentTest {
         rule.runOnIdle { assertEquals(listOf("c1") to 1, deleting.deleted to closed) }
     }
 
+    /** iOS presents Edit Client over the page, which stays where it was scrolled to. */
+    @Test fun theClientsPageComesBackWhereItWasAfterTheForm() {
+        val c = controller(Deleting())
+        val jobs = List(40) {
+            ClientJobUi(WorksKind.Projects, WorkRow(
+                id = "p$it", jobNumber = "P$it", type = "CAT B", swatch = "blue", siteName = "Mill $it", client = "Acme Homes", address = "2 Mill Lane",
+                manager = null, dates = "1 Dec 2026 – 20 Dec 2026", status = "active", progress = 37, deadline = "12 days left", deadlineTone = "soon",
+            ))
+        }
+        rule.setContent { ClientDetailPage(PageState.Ready(ClientDetailUi(acme, jobs)), c, PageGate.Open, onBack = {}, onJob = {}) }
+        rule.onNodeWithTag("clientDetails.page").performScrollToNode(hasTestTag("clientDetails.job.p30"))
+        rule.runOnIdle { c.openEdit(row) }
+        rule.onNodeWithTag("clientDetails.page").assertDoesNotExist()
+        rule.onNodeWithTag("clientEditor.cancel").performClick()
+        rule.onNodeWithTag("clientDetails.job.p30").assertIsDisplayed()
+    }
+
+    /** iOS presents New Job Type over the list, which stays where it was scrolled to. */
+    @Test fun theJobTypesComeBackWhereTheyWereAfterTheForm() {
+        val names = List(40) { "Type $it" }
+        val nothingSaved = object : JobTypesEditing {
+            override val connection = MutableStateFlow(true)
+            override suspend fun blocked(): JobTypeSave? = null
+            override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave = error("not here")
+            override suspend fun remove(session: Session, name: String): JobTypeSave = error("not here")
+        }
+        val c = JobTypesController(nothingSaved, CoroutineScope(Dispatchers.Unconfined), session, shown = { names })
+        rule.setContent { JobTypesPage(PageState.Ready(names), c, onBack = {}) }
+        rule.onNodeWithTag("jobTypes.page").performScrollToNode(hasTestTag("jobTypes.more.Type 30"))
+        rule.onNodeWithTag("jobTypes.add").performClick()
+        rule.onNodeWithTag("jobTypes.page").assertDoesNotExist()
+        rule.onNodeWithTag("addJobType.done").performClick()
+        rule.onNodeWithTag("jobTypes.more.Type 30").assertIsDisplayed()
+    }
+
     @Test fun offlineTheFormSaysWhy() {
         rule.setContent { ClientEditorContent(editing.copy(blocked = offline), deleteGate = PageGate.Open) }
         rule.onNodeWithText(offline).assertIsDisplayed()
@@ -196,6 +239,28 @@ class ClientEditContentTest {
             rule.onNodeWithTag("jobTypes.delete.$name").performClick()
         }
         assertEquals(listOf("CAT A", "Heritage"), removed)
+    }
+
+    /** The iPhone's header and bar are over the list: down a long one "Add Job Type" is still there. */
+    @Test fun addStaysInSightDownTheJobTypes() {
+        var adds = 0
+        val many = PageState.Ready((1..30).map { "Type $it" })
+        rule.setContent { Box(Modifier.height(400.dp)) { JobTypesContent(many, {}, onAdd = { adds++ }) } }
+        rule.onNodeWithTag("jobTypes.page").performScrollToNode(hasTestTag("jobTypes.more.Type 30"))
+        rule.onNodeWithTag("jobTypes.more.Type 30").assertIsDisplayed()
+        rule.onNodeWithTag("jobTypes.count").assertIsDisplayed()
+        rule.onNodeWithTag("jobTypes.add").assertIsDisplayed().performClick()
+        assertEquals(1, adds)
+    }
+
+    /** iOS `AddJobTypeView`'s Done is in the bar, which stays. */
+    @Test fun doneStaysInSightDownTheNewJobType() {
+        var done = 0
+        rule.setContent { Box(Modifier.height(200.dp)) { AddJobTypeContent(JobTypesEditUi(adding = "Roofing"), onDone = { done++ }) } }
+        rule.onNodeWithTag("addJobType.page").performScrollToNode(hasTestTag("addJobType.create"))
+        rule.onNodeWithTag("addJobType.create").assertIsDisplayed()
+        rule.onNodeWithTag("addJobType.done").assertIsDisplayed().performClick()
+        assertEquals(1, done)
     }
 
     @Test fun offlineJobTypesSayWhyAndStayGrey() {

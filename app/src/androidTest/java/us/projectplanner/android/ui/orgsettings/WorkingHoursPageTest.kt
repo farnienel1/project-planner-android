@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -157,6 +158,14 @@ class WorkingHoursPageTest {
             ),
             fields,
         )
+    }
+
+    /** TalkBack says the rate after the box's label, as it stands while it is typed. */
+    @Test fun aRateIsSaidWithItsLabel() {
+        val content = page()
+        rule.setContent { content() }
+        reach("overtime").assertContentDescriptionEquals("Overtime multiplier, 1.5").performTextReplacement("1.75")
+        reach("overtime").assertContentDescriptionEquals("Overtime multiplier, 1.75")
     }
 
     @Test fun aWeekendLunchShowsTheWeekdayOneUntilItHasItsOwnAndIsPicked() {

@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -126,6 +130,24 @@ class WholesalerEditContentTest {
         rule.onNodeWithTag("wholesalerEditor.delete").assertDoesNotExist()
     }
 
+    /** The iPhone's bar stays: past every contact, at Delete, Save is still there. */
+    @Test fun saveStaysInSightDownTheSheet() {
+        var saves = 0
+        rule.setContent {
+            Box(Modifier.height(300.dp)) {
+                WholesalerEditorContent(
+                    WholesalerEditorUi("w2", bolt, checked = bolt), onCancel = {}, onSave = { saves++ }, onChange = {}, onContact = {}, onAddContact = {},
+                    onMakePrimary = {}, onRemoveContact = {}, onDelete = {}, onRetry = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.delete"))
+        rule.onNodeWithTag("wholesalerEditor.delete").assertIsDisplayed()
+        rule.onNodeWithTag("wholesalerEditor.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("wholesalerEditor.save").assertIsDisplayed().performClick()
+        assertEquals(1, saves)
+    }
+
     @Test fun anEditSheetsContactsPrimaryRemoveAndDelete() {
         val primaries = mutableListOf<String>()
         val removed = mutableListOf<String>()
@@ -196,6 +218,8 @@ class WholesalerEditContentTest {
         rule.setContent { WholesalerAlertDialog(alert, onDismiss = {}, onRetry = {}) }
         rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not save wholesaler")
         rule.onNodeWithTag("wholesaler.alert.message").assertTextEquals("Missing or insufficient permissions.")
+        alert = WholesalerAlert.SaveFailed("Missing or insufficient permissions.", "Bolt Supplies")
+        rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not save wholesaler: Bolt Supplies")
         alert = WholesalerAlert.DeleteFailed("Missing or insufficient permissions.")
         rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not delete wholesaler")
         alert = WholesalerAlert.Incomplete("Add at least one contact with name and email.")

@@ -5,6 +5,7 @@ import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -142,6 +144,8 @@ class OvertimeController(
     private val local = MutableStateFlow(OvertimeUi())
     /** One ✓ ✕ ⚙ step at a time: each reads the choices as the last step left them (quick taps never overwrite). */
     private val marks = Mutex()
+    /** Counts the visits of the page ([startAgain]). */
+    private var visits = 0
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -190,19 +194,47 @@ class OvertimeController(
         retries.update { it + 1 }
     }
 
+    /**
+     * The page has closed: the marks not sent, an open ⚙ or question and what was said go, as the iPhone's `@State` does. While
+     * something is being saved the marks stay until its answer has come, and the next visit shows that: saved, they go too; not
+     * saved, they are there to try again ([run]).
+     */
+    fun startAgain() {
+        visits++
+        if (local.value.busy) return local.update { it.copy(cog = null, confirm = null, share = null) }
+        clearMarks()
+        local.value = OvertimeUi()
+    }
+
+    private fun clearMarks() {
+        personChoices.value = JsonObject(emptyMap())
+        deciderChoices.value = JsonObject(emptyMap())
+    }
+
     private fun ready(): OvertimePage? = (page.value as? PayLoad.Ready)?.value
 
-    private fun run(block: suspend () -> Unit) {
+    /** One save at a time; [save] gives what came of it (null: there was nothing to save). The marks cannot be tapped meanwhile. */
+    private fun run(save: suspend () -> OvertimeWriteResult?) {
         if (local.value.busy) return
         local.update { it.copy(busy = true, message = null) }
+        val visit = visits
         scope.launch {
             try {
-                block()
+                val result = save()
+                if (result.saved && visit != visits) marks.withLock { clearMarks() }
             } finally {
                 local.update { it.copy(busy = false) }
             }
         }
     }
+
+    private val OvertimeWriteResult?.saved: Boolean get() = this is OvertimeWriteResult.Saved || this is OvertimeWriteResult.PendingSync
+
+    /**
+     * [write] is carried through with what follows it on the server, its notices and "Booking cancelled", also when the person
+     * signs out or changes company before the answer. Only the write: nothing that reads the page is kept going for it.
+     */
+    private suspend fun toItsEnd(write: suspend () -> OvertimeWriteResult): OvertimeWriteResult = withContext(NonCancellable) { write() }
 
     private fun say(message: OvertimeMessage?) = local.update { it.copy(message = message) }
 
@@ -211,15 +243,17 @@ class OvertimeController(
     /** ✓ (iOS `onTick` → `choose(line, .tick)`). */
     override fun tick(item: OvertimeLineItem) {
         if (item.mode == OvertimeWork.DIRECT) return direct(item, APPROVE)
-        scope.launch { marks.withLock { apply(choices.tick(item, personChoices.value)) } }
+        val visit = visits
+        scope.launch { marks.withLock { apply(choices.tick(item, personChoices.value), visit) } }
     }
 
     /** ✕ (iOS `onCross`): a whole-booking delete asks first. */
     override fun cross(item: OvertimeLineItem) {
         if (item.mode == OvertimeWork.DIRECT) return directCross(item)
+        val visit = visits
         scope.launch {
             val p = ready() ?: return@launch
-            marks.withLock { apply(choices.cross(p, item, personChoices.value), item.bookingId) }
+            marks.withLock { apply(choices.cross(p, item, personChoices.value), visit, item.bookingId) }
         }
     }
 
@@ -228,9 +262,10 @@ class OvertimeController(
         val confirm = local.value.confirm ?: return
         local.update { it.copy(confirm = null) }
         confirm.direct?.let { return direct(it, STRIKE) }
+        val visit = visits
         scope.launch {
             marks.withLock {
-                val choice = confirm.choice ?: return@withLock
+                val choice = confirm.choice?.takeIf { visit == visits } ?: return@withLock
                 personChoices.value = JsonObject(personChoices.value + (confirm.bookingId to choice))
             }
         }
@@ -239,7 +274,9 @@ class OvertimeController(
     /** "Go back" on the delete warning: nothing changes. */
     override fun dismissConfirm() = local.update { it.copy(confirm = null) }
 
-    private fun apply(step: OvertimeChoiceStep, bookingId: String? = null) {
+    /** The rulebook's answer to a tap on the visit [visit]: nothing is marked, asked or said once that page has closed. */
+    private fun apply(step: OvertimeChoiceStep, visit: Int, bookingId: String? = null) {
+        if (visit != visits) return
         when (step) {
             is OvertimeChoiceStep.Updated -> personChoices.value = step.choices
             is OvertimeChoiceStep.Confirm -> {
@@ -255,19 +292,22 @@ class OvertimeController(
     // MARK: - A line changed at once (iOS `direct`)
 
     private fun direct(item: OvertimeLineItem, decision: JsonObject) = run {
-        val p = ready() ?: return@run
-        val result = actions.direct(p, item, decision)
+        val p = ready() ?: return@run null
+        val result = toItsEnd { actions.direct(p, item, decision) }
         Feedback.saved(FeedbackOutcomes.overtimeSave(result))
         say(if (result == OvertimeWriteResult.NotAllowed) OvertimeMessage.Kind.NotAllowed else message(result, null))
+        result
     }
 
+    /** ✕ that saves at once: on a page that closed meanwhile it is still saved, or said why not; only its question goes with the page. */
     private fun directCross(item: OvertimeLineItem) {
+        val visit = visits
         scope.launch {
             val p = ready() ?: return@launch
             when (val stop = choices.directCross(p, item)) {
                 null -> direct(item, STRIKE)
-                is OvertimeChoiceStep.Confirm -> local.update { it.copy(confirm = OvertimeConfirm(stop.warning, item.bookingId, null, direct = item)) }
-                else -> apply(stop)
+                is OvertimeChoiceStep.Confirm -> local.update { if (visit == visits) it.copy(confirm = OvertimeConfirm(stop.warning, item.bookingId, null, direct = item)) else it }
+                else -> apply(stop, visits)
             }
         }
     }
@@ -284,13 +324,19 @@ class OvertimeController(
         openCog(booking, requestLine.text("bookingId").orEmpty(), null, requestLine)
     }
 
-    private fun openCog(booking: JsonObject?, bookingId: String, item: OvertimeLineItem?, requestLine: JsonObject?) = scope.launch {
-        val p = ready() ?: return@launch
-        val b = booking ?: return@launch
-        val start = choices.cogStart(p, b, requestLine) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
-        val day = engine.formatPayePayrunDay(b.text("dayKey").orEmpty()) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
-        val job = listOfNotNull(b.text("jobNumber"), b.text("jobName")).filter(String::isNotBlank).joinToString(" ")
-        local.update { it.copy(cog = OvertimeCogTarget(b, bookingId, item, start, day, job, requestLine)) }
+    private fun openCog(booking: JsonObject?, bookingId: String, item: OvertimeLineItem?, requestLine: JsonObject?) {
+        val visit = visits
+        scope.launch {
+            val p = ready() ?: return@launch
+            val b = booking ?: return@launch
+            val start = choices.cogStart(p, b, requestLine)
+            val day = if (start == null) null else engine.formatPayePayrunDay(b.text("dayKey").orEmpty())
+            // The page closed meanwhile: no sheet opens by itself at the next visit.
+            if (visit != visits) return@launch
+            if (start == null || day == null) return@launch say(OvertimeMessage.Kind.RulesUnavailable)
+            val job = listOfNotNull(b.text("jobNumber"), b.text("jobName")).filter(String::isNotBlank).joinToString(" ")
+            local.update { it.copy(cog = OvertimeCogTarget(b, bookingId, item, start, day, job, requestLine)) }
+        }
     }
 
     /** The sheet's before / after (`overtimeCogPreview`: `{ beforeText, afterText, changed, error }`). */
@@ -302,13 +348,17 @@ class OvertimeController(
     /**
      * Save on the sheet: the ⚙ choice (iOS `onSave` → `choose` / `overtimeChoiceAfter` on `deciderChoices`), or the change at
      * once ([OvertimeWork.DIRECT]). A time the rulebook refuses (quarter hours, 1.167.0) is said in its words first:
-     * `overtimeDirectWrites` answers it with no reason.
+     * `overtimeDirectWrites` answers it with no reason. On a page that closed meanwhile a change that saves at once is still
+     * saved, or said why not; a mark goes with the page.
      */
     override fun saveCog(start: String, end: String, multiplier: Double?) {
         val target = local.value.cog ?: return
         local.update { it.copy(cog = null) }
+        val visit = visits
         scope.launch {
-            val stop = choices.cogError(target.booking, target.requestLine, start, end, multiplier) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
+            val answer = choices.cogError(target.booking, target.requestLine, start, end, multiplier)
+            if (visit != visits && target.item?.mode != OvertimeWork.DIRECT) return@launch
+            val stop = answer ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
             stop.value?.let { return@launch say(OvertimeMessage.Text(it)) }
             if (target.item?.mode == OvertimeWork.DIRECT) {
                 return@launch direct(target.item, JsonObject(mapOf(
@@ -318,10 +368,9 @@ class OvertimeController(
             }
             marks.withLock {
                 if (target.item != null) {
-                    apply(choices.cog(target.item, personChoices.value, start, end, multiplier))
+                    apply(choices.cog(target.item, personChoices.value, start, end, multiplier), visit)
                 } else {
-                    val next = choices.decideCog(deciderChoices.value, target.bookingId, target.booking, target.requestLine, start, end, multiplier)
-                    if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
+                    decided(choices.decideCog(deciderChoices.value, target.bookingId, target.booking, target.requestLine, start, end, multiplier), visit)
                 }
             }
         }
@@ -333,57 +382,66 @@ class OvertimeController(
 
     /** ✓ / ✕ on a request line (iOS `decide(line.bookingId, event:)`); [kind] is "tick" or "cross". */
     override fun decide(bookingId: String, kind: String) {
-        scope.launch {
-            marks.withLock {
-                val next = choices.decide(deciderChoices.value, bookingId, kind)
-                if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
-            }
-        }
+        val visit = visits
+        scope.launch { marks.withLock { decided(choices.decide(deciderChoices.value, bookingId, kind), visit) } }
+    }
+
+    /** As [apply], for the decider's marks: [next], or no answer (null). */
+    private fun decided(next: JsonObject?, visit: Int) {
+        if (visit != visits) return
+        if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
     }
 
     // MARK: - Writes
 
     /** Send for approval (iOS `sendForApproval`). The choices are cleared once it is sent, as iOS. */
     override fun send() = run {
-        val p = ready() ?: return@run
+        val p = ready() ?: return@run null
         val fallback = state.value.view?.submit?.message
-        val result = actions.send(p, personChoices.value, fallback)
+        val sent = personChoices.value
+        val result = toItsEnd { actions.send(p, sent, fallback) }
         // Guide v1.1 §4 (owner decision 2): "Send for approval" plays `overtimeSent` (iOS `sendForApproval`).
         Feedback.play(FeedbackOutcomes.overtime(result, FeedbackEvent.OVERTIME_SENT))
-        if (result is OvertimeWriteResult.Saved || result is OvertimeWriteResult.PendingSync) marks.withLock { personChoices.value = JsonObject(emptyMap()) }
+        if (result.saved) marks.withLock { personChoices.value = JsonObject(emptyMap()) }
         say(message(result, OvertimeMessage.Kind.Sent))
+        result
     }
 
     /** Withdraw request (iOS `withdrawOvertimeRequest`; iOS shows no message once withdrawn). */
     override fun withdraw(requestId: String) = run {
-        val p = ready() ?: return@run
-        val result = actions.withdraw(p, requestId)
+        val p = ready() ?: return@run null
+        val result = toItsEnd { actions.withdraw(p, requestId) }
         Feedback.saved(FeedbackOutcomes.overtimeSave(result))
         say(message(result, null))
+        result
     }
 
     /** Return overtime (iOS `returnRequest`), with the card's finished decisions; the message is the rulebook's. */
     override fun returnRequest(requestId: String) = run {
-        val p = ready() ?: return@run
-        val card = state.value.view?.cards?.firstOrNull { it.card.id == requestId } ?: return@run
-        val result = actions.returnRequest(p, requestId, card.decisions)
+        val p = ready() ?: return@run null
+        val card = state.value.view?.cards?.firstOrNull { it.card.id == requestId } ?: return@run null
+        val result = toItsEnd { actions.returnRequest(p, requestId, card.decisions) }
         // Guide v1.1 §4 (owner decision 2): the Return plays `overtimeReturned` (iOS `returnRequest`).
         Feedback.play(FeedbackOutcomes.overtime(result, FeedbackEvent.OVERTIME_RETURNED))
-        if (result is OvertimeWriteResult.Saved || result is OvertimeWriteResult.PendingSync) {
+        if (result.saved) {
             val done = card.card.lines.map { it.bookingId }.toSet()
             marks.withLock { deciderChoices.value = JsonObject(deciderChoices.value.filterKeys { it !in done }) }
         }
         say(message(result, null))
+        result
     }
 
     /** Generate overtime report (iOS `generateReport`): saved, then its PDF goes to the share sheet. */
     override fun generate() = run {
-        val p = ready() ?: return@run
+        val p = ready() ?: return@run null
+        val visit = visits
         val made = actions.generateReport(p)
         // Guide §4 `timesheetSaved`: the overtime report is saved (iOS `generateReport`).
         Feedback.play(FeedbackOutcomes.overtime(made.result, FeedbackEvent.TIMESHEET_SAVED))
         say(message(made.result, OvertimeMessage.Kind.ReportSaved))
-        made.rows?.let(::share)
+        // The page was closed meanwhile: the report is saved and listed, but no share sheet opens by itself at the next visit.
+        if (visit == visits) made.rows?.let(::share)
+        made.result
     }
 
     /** A saved report's row: its PDF to the share sheet (iOS `share(report)`). */

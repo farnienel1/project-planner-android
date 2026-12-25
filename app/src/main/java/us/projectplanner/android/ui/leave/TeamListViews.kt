@@ -82,13 +82,10 @@ internal fun LazyListScope.teamPeople(list: TeamListUi, emptyMessage: String, ac
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TeamListControls(list: TeamListUi, actions: TeamListActions) {
-    // The words being typed live here: the list answers a moment later, and must not take a letter back.
-    var search by rememberSaveable { mutableStateOf(list.query.search) }
     Column(Modifier.fillMaxWidth()) {
-        SearchField(search, stringResource(R.string.leave_team_search), "leave.searchNameOrTrade") {
-            search = it
-            actions.onSearch(it)
-        }
+        // The field itself keeps the letters while the list answers. Never kept here as well: on the tab's next visit the
+        // list has started again, and an old word in the box would not be what it is searched for.
+        SearchField(list.query.search, stringResource(R.string.leave_team_search), "leave.searchNameOrTrade", onChange = actions.onSearch)
         FlowRow(
             Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),

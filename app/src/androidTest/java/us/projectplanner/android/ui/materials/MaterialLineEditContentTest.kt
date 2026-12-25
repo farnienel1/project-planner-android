@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -122,6 +126,25 @@ class MaterialLineEditContentTest {
         assertEquals(1, saves)
         rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.unitHint"))
         rule.onNodeWithTag("materialLine.unitHint").assertTextEquals("Cable on a drum. Add the metres on one drum (50 m).")
+    }
+
+    /** The iPhone's bar stays: at the notes, the last box, Save is still there. */
+    @Test fun saveStaysInSightDownTheSheet() {
+        var saves = 0
+        val form = MaterialLineForm(dayKey = "2026-12-21", query = "twin", name = "Twin & Earth 2.5mm", category = "Electrical")
+        rule.setContent {
+            Box(Modifier.height(300.dp)) {
+                MaterialLineEditorContent(
+                    newSheet(form), onCancel = {}, onSave = { saves++ }, onSearch = noop, onPick = {}, onUseCustom = {}, onClearMatch = {},
+                    onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.notes"))
+        rule.onNodeWithTag("materialLine.notes").assertIsDisplayed()
+        rule.onNodeWithTag("materialLine.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("materialLine.save").assertIsDisplayed().performClick()
+        assertEquals(1, saves)
     }
 
     @Test fun offlineSaveIsGreyedOutWithTheRulebooksWords() {

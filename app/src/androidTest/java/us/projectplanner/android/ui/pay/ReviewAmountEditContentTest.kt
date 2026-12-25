@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -29,6 +30,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.EntryReviewRequest
+import us.projectplanner.android.data.ManagerSheet
+import us.projectplanner.android.data.ManagerSheetRequest
+import us.projectplanner.android.data.ManagerSignOff
+import us.projectplanner.android.data.ManagerTotals
+import us.projectplanner.android.data.ManagerWait
+import us.projectplanner.android.data.OwnLabourInputs
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetReview
@@ -79,7 +86,7 @@ class ReviewAmountEditContentTest {
         rule.onNodeWithText("Edit price work").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.amountEdit.subtitle").assertTextContains("Extra wall")
         rule.onNodeWithTag("pay.review.amountEdit.symbol").assertTextContains("£")
-        // iOS `%.2f` of the revised amount, else the entry's own; "Original:" shows the same.
+        // The revised amount with two decimals, else the entry's own; "Original:" shows the same.
         rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("80.00")
         rule.onNodeWithText("Original: £80.00").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("65.5")
@@ -165,6 +172,64 @@ class ReviewAmountEditContentTest {
         rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("65.5")
         rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
         assertEquals(listOf(Triple(shown("100"), wall, "65.5")), saved)
+    }
+
+    /** [page] as a line manager's own: the pay run's labour is read with it, and [wait] says that its bookings are not in yet. */
+    private fun managed(entry: SheetEntry, amount: String, wait: String? = null): SheetDetail {
+        val none = JsonObject(emptyMap())
+        val inputs = OwnLabourInputs(
+            person = none, payProfile = null, aliasUserIds = null, roster = emptyList(), bookings = emptyList(), managerSiteBookings = emptyList(),
+            operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = none, bookingsLoaded = wait == null,
+            bookingsFailed = false, bookingsFromServer = wait == null, payProfileLoaded = true, rateHistoryLoaded = true,
+        )
+        val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
+        return sheet().copy(
+            priceWork = listOf(entry),
+            review = SheetReview(who, canDecide = wait == null, heldForBookingCheck = false),
+            manager = ManagerSheet(
+                wait = wait?.let { ManagerWait(it, failed = false) }, lines = emptyList(),
+                totals = if (wait != null) null else ManagerTotals(0, "0.00", "£0.00", "£0.00", "£0.00", "£80.00", "£12.50", "£92.50", 0),
+                notices = emptyList(), canReview = wait == null, lateExtras = emptyList(), lateExtrasNote = null,
+                signOff = ManagerSignOff.Open(again = false, enabled = wait == null, decisionsPending = false), signerName = "Pat Lee", currency = "GBP",
+                request = ManagerSheetRequest("timesheet_ollie_1", "ollie", listOf("ollie"), "2026-11-30", "2026-12-06", inputs, who, shown(amount)),
+            ),
+        )
+    }
+
+    /**
+     * The app was left for a minute with an amount typed: when it is back the sheet is read again, then its bookings, and until
+     * they are in nothing on the page may be decided. The box stays all that time, says why, and saves after it. Failed before:
+     * the box closed and opened again with the old amount (known issue #1240). If Ollie changed the amount meanwhile the save is
+     * still made on the sheet the box opened with, so the rule can say that it changed.
+     */
+    @Test fun theBoxAndWhatIsTypedStayWhileTheSheetIsReadAgain() {
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(managed(wall, "100")))
+        val saved = mutableListOf<Triple<JsonObject?, SheetEntry, String>>()
+        rule.setContent {
+            SheetContent(
+                state,
+                onBack = {},
+                review = SheetReviewActions(editing = "priceWork:p1", onEditAmount = { sheet, entry, text -> saved += Triple(sheet.shownToReviewer, entry, text) }),
+            )
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("65.5")
+        fun held(words: String) {
+            rule.onNodeWithTag("pay.review.amountEdit.held").assertTextEquals(words)
+            rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("65.5")
+            rule.onNodeWithTag("pay.review.amountEdit.save").assertIsNotEnabled()
+        }
+        for (after in listOf(managed(wall, "100"), managed(changedWall, "300"))) {
+            state = PageState.Loading
+            held("Loading…")
+            state = PageState.Ready(managed(wall, "100", wait = "Loading bookings…"))
+            held("Loading bookings…")
+            state = PageState.Ready(after)
+            rule.onNodeWithTag("pay.review.amountEdit.held").assertDoesNotExist()
+            rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("65.5")
+            rule.onNodeWithTag("pay.review.amountEdit.save").assertIsEnabled().performClick()
+            assertEquals(Triple(shown("100"), wall, "65.5"), saved.last())
+        }
+        assertEquals(2, saved.size)
     }
 
     /**
@@ -315,5 +380,19 @@ class ReviewAmountEditContentTest {
             if (condition.dark) rule.onNode(hasText("Edit price work"), useUnmergedTree = true).assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { "80.00" }, saved)
+    }
+
+    /** Why the amount was refused, and what Save waits for, in the box. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun aRefusedAmountIsReadUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            Surface(color = BottomSheetDefaults.ContainerColor) { AmountEditBody(wall, "£", onCancel = {}, onSave = {}, message = "Enter an amount of 0 or more.", held = "Loading bookings…") }
+        }) { condition ->
+            rule.onNodeWithTag("pay.review.amountEdit.message").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("pay.review.amountEdit.message").assertStandsOutInDark()
+            rule.onNodeWithTag("pay.review.amountEdit.held").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("pay.review.amountEdit.held").assertStandsOutInDark()
+            rule.onNodeWithTag("pay.review.amountEdit.save").assertUsable()
+        }
     }
 }

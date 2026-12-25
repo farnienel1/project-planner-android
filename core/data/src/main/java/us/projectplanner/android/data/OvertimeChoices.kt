@@ -11,6 +11,7 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.constantStrings
+import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.overtimeChoiceAfter
 import us.projectplanner.android.rulebook.overtimeChoiceDecision
@@ -119,6 +120,8 @@ data class OvertimeCogStart(
     val multiplier: Double?,
     val organizationLabel: String,
     val steps: List<Double>,
+    /** Each of [steps], and [multiplier], as `formatOverviewHours` writes it ("1.5"; iOS `ScheduleCoverageFormat.hours`). */
+    val rateTexts: Map<Double, String>,
     /** The booking finishes at 24:00 (`bookingWheelTimes` `midnightFinish`), so the Finish list has 24:00 at its end. */
     val midnightFinish: Boolean = false,
 )
@@ -295,12 +298,15 @@ class OvertimeChoices(private val engine: RulebookEngine) {
         val start = from.text("start") ?: return null
         val end = from.text("end") ?: return null
         val wheels = engine.bookingWheelTimes(start, end) ?: return null
+        val multiplier = (from["multiplier"] as? JsonPrimitive)?.doubleOrNull
+        val rates = (steps + listOfNotNull(multiplier)).distinct()
         return OvertimeCogStart(
             start = start,
             end = end,
-            multiplier = (from["multiplier"] as? JsonPrimitive)?.doubleOrNull,
+            multiplier = multiplier,
             organizationLabel = control.text("organizationLabel") ?: return null,
             steps = steps,
+            rateTexts = rates.zip(engine.formatOverviewHoursEach(rates) ?: return null).toMap(),
             midnightFinish = wheels.midnightFinish,
         )
     }

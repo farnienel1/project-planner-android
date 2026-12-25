@@ -324,7 +324,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
     }
 
-    /** No leave rows and every check ran: "Annual leave · 0" and the iPhone's "No active warnings" under it. */
+    /** No leave rows and every check ran: "Annual leave · 0", and the page says there are none of this kind. */
     @Test fun noLeaveRowsIsARealNone() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · 0")
@@ -352,6 +352,23 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.filter.qualifications").assertTextEquals("Qualifications · –")
         rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
+    /** One of tomorrow's jobs could not be read: the other jobs' rows stay listed, and are counted. Failed before: "Materials · –". */
+    @Test fun theOtherJobsMaterialsAreCountedWhenOneCouldNotBeRead() {
+        show(WarningsUi.Ready(listOf(clash, material), emptyList(), "oldest", null, false, skipped = listOf("material cut-off")))
+        rule.onNodeWithTag("warnings.skipped").assertExists()
+        rule.onNodeWithTag("warnings.filter.materials").performScrollTo().assertTextEquals("Materials · 1").performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.materials-j1-2026-12-15"))
+    }
+
+    /** Two checks under one chip, and one could not run or is still loading: the chip counts what the other found. */
+    @Test fun aChipOfTwoChecksCountsWhatTheOtherOneFound() {
+        show(WarningsUi.Ready(listOf(clash, qualification), emptyList(), "oldest", null, false, skipped = listOf("manager clashes"), waiting = listOf("unverified accounts")))
+        rule.onNodeWithTag("warnings.skipped").assertExists()
+        rule.onNodeWithTag("warnings.waiting").assertExists()
+        rule.onNodeWithTag("warnings.filter.clashes").performScrollTo().assertTextEquals("Clashes · 1")
+        rule.onNodeWithTag("warnings.filter.qualifications").performScrollTo().assertTextEquals("Qualifications · 1")
     }
 
     /** The same for the Clashes chip when either clash check had no answer (review of #382, Low). */
@@ -419,7 +436,7 @@ class WarningsContentTest {
     /** The unbooked check could not run (bank holidays or leave unreadable, or no answer): "–" and no "No active warnings". */
     @Test fun anUnbookedCheckThatCouldNotRunIsNeverNone() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("unbooked labour", "annual leave")))
-        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: unbooked labour, annual leave. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some warnings were not checked: unbooked labour, annual leave. Tap Refresh to try again.")
         rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · –")
         rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · –")
         rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
@@ -840,13 +857,13 @@ class WarningsContentTest {
 
     @Test fun checksThatCouldNotRunAreSaidAndTheOtherRowsStay() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("material cut-off")))
-        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: material cut-off. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some warnings were not checked: material cut-off. Tap Refresh to try again.")
         rule.onNodeWithTag("warnings.hero").assertIsDisplayed()
     }
 
     @Test fun anEmptyListWithChecksThatCouldNotRunNeverReadsAsAllClearAlone() {
         show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, skipped = listOf("operative clashes", "manager clashes")))
-        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: operative clashes, manager clashes. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some warnings were not checked: operative clashes, manager clashes. Tap Refresh to try again.")
         // No tick and "No active warnings" under it: that would be a guess.
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
     }
@@ -926,10 +943,12 @@ class WarningsContentTest {
         rule.onNode(hasText("Material order not placed") and hasText("C1 One"), useUnmergedTree = false).assertExists()
     }
 
-    @Test fun noMaterialRowsSaysNoActiveWarnings() {
+    /** "No active warnings" stood under "1 ACTIVE ISSUES": the words are about the chip only. */
+    @Test fun aFilterWithNothingUnderItSaysNoWarningsOfThisKind() {
         show(WarningsUi.Ready(listOf(qualification), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick()
-        rule.onNodeWithText("No active warnings").assertIsDisplayed()
+        rule.onNodeWithText("No warnings of this kind.").assertIsDisplayed()
+        rule.onNodeWithText("No active warnings").assertDoesNotExist()
     }
 
     /**
@@ -1016,6 +1035,38 @@ class WarningsContentTest {
         // Every family is listed since 1.148.0: no not-listed note under "No active warnings".
         rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old"))
+    }
+
+    /**
+     * Nothing active in this phone's copy, or with a list that could not be read (`offline`): no tick and no "No active
+     * warnings" (Home's chip says "–" then), but the approved clashes stay.
+     */
+    @Test fun nothingActiveInTheCacheAloneIsNotAllClear() {
+        show(WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, true, counts = WarningSeverityCounts(0, 0, 0, 0), words = words))
+        rule.onNodeWithTag("warnings.notKnown").assertIsDisplayed()
+        rule.onNodeWithText("Still loading. Warnings will appear when ready.").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.onNodeWithText("No active warnings").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old"))
+    }
+
+    /** Something is active, but only in this phone's copy: a kind with nothing in it says "–", never "0" or "No warnings of this kind." */
+    @Test fun aKindWithNothingInTheCacheAloneIsNotNone() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, true))
+        rule.onNodeWithTag("warnings.filter.clashes").assertTextEquals("Clashes · 1")
+        listOf("unbooked" to "Unbooked", "annualLeave" to "Annual leave", "materials" to "Materials", "qualifications" to "Qualifications").forEach { (chip, name) ->
+            rule.onNodeWithTag("warnings.filter.$chip").performScrollTo().assertTextEquals("$name · –").performClick().assertIsSelected()
+            rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        }
+    }
+
+    @Test fun nothingKnownYetStaysReadableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, true, words = words), onClose = {}, onSort = {}, actions = actions)
+        }) {
+            scrollTo("warnings.notKnown")
+            rule.onNodeWithTag("warnings.notKnown").assertTextNotCut()
+        }
     }
 
     /** iOS `emptyState` before the scan answers: the spinner, "Loading warnings…" and what it waits for. */

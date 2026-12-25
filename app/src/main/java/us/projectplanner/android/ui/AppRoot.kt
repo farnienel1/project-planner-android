@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -10,6 +11,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import us.projectplanner.android.ui.components.LocalAskingAgain
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
 import us.projectplanner.android.ui.leave.AnnualLeaveViewModel
 import us.projectplanner.android.ui.leave.LeaveDecisionsViewModel
@@ -58,6 +61,8 @@ import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
+import us.projectplanner.android.ui.gates.SigningOutCover
+import us.projectplanner.android.ui.gates.SigningOutScreen
 import us.projectplanner.android.ui.home.HomeScreen
 import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
@@ -93,6 +98,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.help.HelpScreen
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.people.LateInvitationAlertHost
 import us.projectplanner.android.ui.people.RosterScreen
@@ -133,15 +139,19 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
             // The main window itself is also covered then, so nothing shows through while the lock's window is replaced.
             CompositionLocalProvider(LocalAppLockCovering provides lock.covering) {
                 AppLockMainWindowCover(lock.covering) {
-                    SessionRoot(session, lockFor = lock.uid)
-                    ForcedUpdateOverlay()
-                    // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
-                    LateRefusalAlertHost()
+                    // On its side the phone's camera and Android's three buttons stand beside the pages, never over them.
+                    Box(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
+                        SessionRoot(session, lockFor = lock.uid)
+                        ForcedUpdateOverlay()
+                        // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
+                        LateRefusalAlertHost()
+                    }
                 }
             }
             // Over the app while someone is signed in, gates and the forced update included (iOS's lock window sits at
             // alert + 1, above the root view's whole ZStack).
-            AppLockOverlayHost(onSignOut = session::signOut, viewModel = appLock)
+            val signingOut by session.signingOut.collectAsStateWithLifecycle()
+            AppLockOverlayHost(onSignOut = session::signOut, signingOut = signingOut, viewModel = appLock)
         }
     }
 }
@@ -204,8 +214,10 @@ private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionVi
         }
         // Nothing of the company is drawn before the first unlock, the gates' own pages and questions included, nor while
         // somebody signs out: the lock lets go a moment before the session says so.
-        is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { OpeningScreen() }) {
+        is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { SigningOutScreen() }) {
             SignedInScreens(s, viewModel, sync)
+            val signingOut by viewModel.signingOut.collectAsStateWithLifecycle()
+            if (signingOut) SigningOutCover()
         }
     }
 }
@@ -299,11 +311,10 @@ private fun GateWithSwitch(
             val vm: SwitchOrganisationViewModel = hiltViewModel(key = "gate.switch")
             // On the deactivated gate the company is left off; elsewhere it is the open ("Active") one.
             val active = organizationId?.takeIf { excludedId == null }
-            LaunchedEffect(vm) { vm.open(user.uid, active, activeName, excludedId) }
-            SwitchOrganisationScreen(vm, onClose = { showing = false })
-        } else {
-            content({ showing = true }, { deleting = true })
+            SwitchOrganisationScreen(vm, user.uid, active, activeName, excludedId, onClose = { showing = false })
         }
+        // iOS opens both as sheets: the gate's page under them stays as it was left.
+        PageUnderSheet(covered = deleting || showing) { content({ showing = true }, { deleting = true }) }
     }
 }
 
@@ -333,9 +344,9 @@ private fun GateWithDelete(
         } else if (switching) {
             BackHandler { switching = false }
             val vm: SwitchOrganisationViewModel = hiltViewModel(key = "gate.switch")
-            LaunchedEffect(vm) { vm.open(user.uid, gate.session.organizationId, gate.session.organizationName, null) }
-            SwitchOrganisationScreen(vm, onClose = { switching = false })
-        } else {
+            SwitchOrganisationScreen(vm, user.uid, gate.session.organizationId, gate.session.organizationName, onClose = { switching = false })
+        }
+        PageUnderSheet(covered = deleting || switching) {
             CompositionLocalProvider(LocalViewModelStoreOwner provides outer) { content({ deleting = true }, { switching = true }) }
         }
     }
@@ -347,7 +358,8 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     if (resetting) {
         PasswordResetScreen(viewModel, initialEmail = ui.email, onClose = { resetting = false })
-    } else {
+    }
+    PageUnderSheet(covered = resetting) {
         SignInScreen(viewModel, onForgotPassword = { viewModel.startReset(); resetting = true })
     }
 }
@@ -399,6 +411,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                 onUndo = sync::undo,
                 onOpenNotSynced = sync::openNotSynced,
                 lastUpdated = lastUpdated,
+                onlineOnly = sync::onlineOnly,
             ) {
                 PageHost(
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
@@ -457,6 +470,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                                 MainTab.AnnualLeave -> AnnualLeaveScreen(
                                     session, hiltViewModel(), hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt),
                                     decisionsViewModel = hiltViewModel<LeaveDecisionsViewModel>(key = "leave.decisions").startsAgainOnTab(sessionData.openPages, rebuilt),
+                                    onBack = home,
                                 )
                                 MainTab.Wholesalers -> WholesalersScreen(
                                     session, hiltViewModel(), hiltViewModel<WholesalersViewModel>(key = "tab.wholesalers").startsAgainOnTab(sessionData.openPages, rebuilt), onBack = home,

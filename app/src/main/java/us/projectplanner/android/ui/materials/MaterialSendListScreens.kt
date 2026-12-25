@@ -44,7 +44,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -136,6 +136,7 @@ data class SendListLineUi(val id: String, val name: String, val quantity: String
 data class SendListUi(
     val jobNumber: String,
     val siteName: String,
+    /** The address as the page shows it ([MaterialSendList.siteAddressShown]); what is sent has the stored one. */
     val siteAddress: String,
     val lines: List<SendListLineUi>,
     val wholesalers: List<WholesalerUi>,
@@ -146,7 +147,7 @@ data class SendListUi(
 internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = SendListUi(
     jobNumber = list.jobNumber,
     siteName = list.siteName,
-    siteAddress = list.siteAddress,
+    siteAddress = list.siteAddressShown,
     lines = list.lines.map { row ->
         SendListLineUi(
             id = row.text("id").orEmpty(),

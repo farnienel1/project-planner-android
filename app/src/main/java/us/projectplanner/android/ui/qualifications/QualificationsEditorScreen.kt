@@ -30,9 +30,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,18 +53,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.QualificationDraftRow
@@ -80,6 +85,7 @@ import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -280,7 +286,22 @@ internal fun MyQualificationsContent(
     val unsaved = form?.hasChanges == true && !form.saving
     val back = { if (unsaved) leaving = true else onBack() }
     BackHandler(enabled = unsaved) { leaving = true }
+    // Why a save was refused, or that it still waits, is said at the top of the list, and Save can be pressed from anywhere down it:
+    // the page goes there, once for each, and not again when the phone is turned.
+    val list = rememberLazyListState()
+    val said = form?.let { now -> listOfNotNull(now.problem?.let { "${now.refusals} $it" }, "waiting".takeIf { now.waiting }) }
+    var told by rememberSaveable { mutableStateOf<List<String>>(ArrayList()) }
+    LaunchedEffect(said) {
+        if (said == null) return@LaunchedEffect
+        val news = said.any { it !in told }
+        told = ArrayList(said)
+        if (!news) return@LaunchedEffect
+        val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        // Row 0 is the header's place in the list, whether it stays over it or not ([PPPage]).
+        if (shown.visibleItemsInfo.none { it.index == 1 && it.offset in 0..shown.viewportSize.height / 2 }) list.animateScrollToItem(1)
+    }
     PPPage(
+        listState = list,
         // Somebody else's list is a page of Edit user, with the system's plain bar.
         plainBar = !mine,
         header = {
@@ -291,6 +312,9 @@ internal fun MyQualificationsContent(
         title = stringResource(if (mine) R.string.my_qualifications_title else R.string.qualifications_title),
         tag = tag,
         onBack = if (mine) back else null,
+        // The iPhone's Save is in its bar, and the title and the two tabs under it stay as well (QualificationsManagementView.swift:45).
+        barStays = true,
+        headerStays = if (mine) keepsMoreThanTheBar() else null,
         actions = {
             // iOS `line.3.horizontal.decrease.circle`: "Filter list".
             if (form != null) IconButton(onClick = { filtering = true }, modifier = Modifier.testTag("$tag.filter")) {
@@ -379,6 +403,8 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
         is ActionGate.Disabled -> item { QualificationsNote(gate.message, "$tag.offline") }
         ActionGate.RulesUnavailable -> item { QualificationsReason(stringResource(R.string.engine_failed), "$tag.gate") }
     }
+    // Save waits for a file whose row "Filter list" leaves out: the row's own sign cannot be seen, so it is said here.
+    if (form.preparing.any { id -> form.rows.none { it.id == id } }) item { QualificationsNote(stringResource(R.string.hsu_reading), "$tag.reading") }
     item { GroupTitle(stringResource(if (mine) R.string.my_qualifications_section else R.string.person_qualifications_section)) }
     if (form.rows.isEmpty()) item {
         EmptyCard(
@@ -441,7 +467,16 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = form.canEdit, role = Role.Button) { picking = true }.padding(vertical = 13.dp).testTag("$tag.expiry"),
             )
         }
-        TextButton(onClick = { actions.upload(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.upload")) { Text(stringResource(R.string.qualifications_edit_upload)) }
+        val preparing = row.id in form.preparing
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { actions.upload(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.upload")) { Text(stringResource(R.string.qualifications_edit_upload)) }
+            // A large file from a cloud drive takes a while to copy: until it is ready, this says it is coming. One that
+            // never comes is let go by picking another, or by "Remove Certificate" below.
+            if (preparing) {
+                val words = stringResource(R.string.hsu_reading)
+                CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = words }.testTag("$tag.preparing"), strokeWidth = 2.dp)
+            }
+        }
         form.hint?.let { Text(it, style = small, color = PPInk.Ink2) }
         val pending = row.pending
         if (pending != null) {
@@ -464,7 +499,7 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 FileReportMenu(menu, "$tag.view", actions::report)
             }
         }
-        if (pending != null || row.certificateUrl != null) {
+        if (pending != null || preparing || row.certificateUrl != null) {
             TextButton(onClick = { actions.removeCertificate(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.removeCertificate")) {
                 Text(stringResource(R.string.qualifications_edit_remove_certificate), color = if (form.canEdit) PPInk.RedText else PPInk.Ink2)
             }
@@ -502,7 +537,7 @@ internal fun QualificationPickerContent(
     // Its own window, which Android does not make smaller for the keyboard: the list ends above it (the search is at its top).
     Box(Modifier.imePadding(), propagateMinConstraints = true) {
         PPPage(
-            plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null,
+            plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null, barStays = true,
             actions = {
                 TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
                 if (ui.keeper.allowed) {

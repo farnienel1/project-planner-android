@@ -52,7 +52,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,7 +61,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -83,7 +85,6 @@ import us.projectplanner.android.data.PersonalAuditProgress
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredFileFetcher
-import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.ui.components.PPCard
@@ -194,7 +195,6 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
     LaunchedEffect(online) { form.refreshGate() }
     LaunchedEffect(ui?.savedId) { if (ui?.savedId != null) onClose() }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     // The camera's file is kept across the activity being recreated while the camera is open.
@@ -208,31 +208,19 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
             shot.delete()
             return@rememberLauncherForActivityResult
         }
-        scope.launch {
-            // Out of the viewer's swept folder into the form's own (the form removes its location once checked).
-            val file = withContext(Dispatchers.IO) {
+        // Out of the viewer's swept folder into the form's own (the form removes its location once checked).
+        form.cameraPhoto(unreadable) {
+            withContext(Dispatchers.IO) {
                 if (shot.length() <= 0) null
                 else File(viewModel.folder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
             }
-            // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
-            if (file == null) form.photoRefused(unreadable)
-            else form.addPhoto(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true))
         }
     }
     fun adopt(uri: Uri?) {
         uri ?: return
-        scope.launch {
-            val picked = pickedFacts(context, uri)
-            if (picked == null) {
-                form.photoRefused(unreadable)
-                return@launch
-            }
-            // The picker's size first: a photo over the cap is refused before it is copied (never shrunk: P92, Q92).
-            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
-            val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
-            if (copied == null) form.photoRefused(unreadable)
-            else form.addPhoto(UploadSource(copied, picked.name, picked.type, photo = true))
-        }
+        // The copy may outlast this page.
+        val app = context.applicationContext
+        form.libraryPhoto(unreadable, facts = { pickedFacts(app, uri) }) { name -> copyPicked(app, uri, viewModel::folder, "audit", name) }
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
 
@@ -285,6 +273,9 @@ internal fun PersonalSiteAuditCreateContent(
             return@PPPage
         }
         val enabled = ui.canEdit
+        // Said before anything is typed, and again beside Save. The row is always there: one that comes and goes with the
+        // signal takes the keyboard from the field being typed in.
+        item { ui.offlineMessage?.let { AuditLine(it, "personalAuditCreate.offlineTop", PPInk.Ink2) } }
         item {
             Text(
                 "${words.note} ${stringResource(R.string.personal_audit_not_linked)}",
@@ -346,6 +337,7 @@ internal fun PersonalSiteAuditCreateContent(
                 }
             }
         }
+        if (ui.photosComing > 0) item { AuditLine(stringResource(R.string.site_audit_preparing), "personalAuditCreate.photoComing", PPInk.Ink2) }
         ui.photoError?.let { item { AuditLine(it, "personalAuditCreate.photoError", PPInk.Red) } }
         if (ui.photosGone > 0) item { AuditLine(pluralStringResource(R.plurals.files_picked_gone, ui.photosGone, ui.photosGone), "personalAuditCreate.photosGone", PPInk.Red) }
         ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink2) } }
@@ -399,6 +391,8 @@ internal fun AuditField(
     singleLine: Boolean = true,
     /** iOS `siteAuditClearButton`: a cross that empties the field, while there is something in it. */
     clearable: Boolean = false,
+    /** iOS `fieldBlock(required: true)`: a red star after the label. */
+    required: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     val clear = stringResource(R.string.site_audit_clear, label.lowercase())
@@ -406,12 +400,16 @@ internal fun AuditField(
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
-            label = { Text(label) },
+            label = {
+                val star = PPInk.RedText
+                Text(buildAnnotatedString { append(label); if (required) withStyle(SpanStyle(color = star)) { append("*") } })
+            },
             placeholder = hint?.let { { Text(it) } },
             singleLine = singleLine,
             minLines = if (singleLine) 1 else 2,
             maxLines = if (singleLine) 1 else 5,
             enabled = enabled,
+            keyboardOptions = siteKeyboard(),
             trailingIcon = if (!clearable || !enabled || value.isEmpty()) null else {
                 { IconButton(onClick = { onChange("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = clear, tint = PPInk.Ink3) } }
             },

@@ -52,11 +52,12 @@ internal class TypedText(value: String) {
 }
 
 /**
- * How long nothing is typed and nothing answered before the field shows what the page holds. The page answers well within
- * it, so by then the two are the same, but for words that looked like a late answer, or that the page put back to exactly
- * what they were: the field never goes on showing something else than would be saved.
+ * How long nothing is typed and nothing more answered before the field shows what the page holds and nothing typed is waited for
+ * any more. As long as a page may take over the next letter (one question to the rulebook may take 10 seconds), and an answer to
+ * an earlier letter does not shorten it. By then the two are the same, unless the page put the words back to what they were or
+ * its own word looked like a late answer: the field never goes on showing something else than would be saved.
  */
-internal const val TYPED_TEXT_SETTLES_MS = 5_000L
+internal const val TYPED_TEXT_NO_ANSWER_MS = 15_000L
 
 /** The [TypedText] of the field that the page gives [value]. */
 @Composable
@@ -64,8 +65,9 @@ internal fun rememberTypedText(value: String): TypedText {
     val typed = remember { TypedText(value) }
     LaunchedEffect(value) { typed.answered(value) }
     LaunchedEffect(value, typed.text) {
-        if (typed.text == value) return@LaunchedEffect
-        delay(TYPED_TEXT_SETTLES_MS)
+        // Also when the two are the same: a slow page answers only the last of several letters, and one still waited for would
+        // hold back the page's own next word.
+        delay(TYPED_TEXT_NO_ANSWER_MS)
         typed.show(value)
     }
     return typed

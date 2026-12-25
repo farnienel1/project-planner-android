@@ -68,6 +68,23 @@ sealed interface JobFormError {
     data class Failed(val message: String?) : JobFormError
 }
 
+/** Why the last save was refused, until something is changed or saved again, and how many were: the same reason twice is two. */
+internal data class JobFormRefusals(val error: JobFormError? = null, val count: Int = 0) {
+    fun cleared() = copy(error = null)
+
+    fun after(outcome: JobSaveOutcome): JobFormRefusals = when (outcome) {
+        // Firestore holds a queued save and sends it when it can; the job's page shows it at once (as iOS closes).
+        JobSaveOutcome.Saved, JobSaveOutcome.NothingChanged, is JobSaveOutcome.PendingSync -> this // [JobFormSaving] closed the form
+        is JobSaveOutcome.Incomplete -> refused(JobFormError.Message(outcome.message))
+        is JobSaveOutcome.Offline -> refused(JobFormError.Message(outcome.message))
+        JobSaveOutcome.RulesUnavailable -> refused(JobFormError.RulesUnavailable)
+        is JobSaveOutcome.Refused -> refused(JobFormError.Message(outcome.message))
+        is JobSaveOutcome.Failed -> refused(JobFormError.Failed(outcome.message))
+    }
+
+    private fun refused(error: JobFormError) = JobFormRefusals(error, count + 1)
+}
+
 /** `jobFormRequiredProgress` of the form as it stands: still asked, no answer, or the answer. */
 sealed interface RequiredCheck {
     data object Asking : RequiredCheck
@@ -113,6 +130,8 @@ sealed interface JobFormUi {
         /** `OFFLINE_ONLINE_ONLY_MESSAGE` while offline (`OFFLINE_ACTIONS`: `works.create` / `works.edit` online only, P225); null online. */
         val offlineMessage: String?,
         val error: JobFormError?,
+        /** How many saves were refused ([JobFormRefusals.count]): the page goes to [error] at each. */
+        val refusals: Int = 0,
     ) : JobFormUi
 }
 
@@ -161,7 +180,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
     private var opened: JobFormContext? = null
     private var backup: JobFormInput? = null
     private val saving = JobFormSaving()
-    private val error = MutableStateFlow<JobFormError?>(null)
+    private val refusals = MutableStateFlow(JobFormRefusals())
     private val _clientEditor = MutableStateFlow<ClientEditorController?>(null)
 
     /** "Create client…": New Client over the form, once the form is open. */
@@ -206,13 +225,13 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val ui: StateFlow<JobFormUi> = combine(
-        listOf(state, input, duration, durationText, required, offline, saving.busy, error),
+        listOf(state, input, duration, durationText, required, offline, saving.busy, refusals),
     ) { it.toList() }
         .map { values ->
             @Suppress("UNCHECKED_CAST")
             present(
                 values[0] as JobFormState, values[1] as JobFormInput?, values[2] as Int?, values[3] as String,
-                values[4] as RequiredCheck, values[5] as String?, values[6] as Boolean, values[7] as JobFormError?, baseline,
+                values[4] as RequiredCheck, values[5] as String?, values[6] as Boolean, values[7] as JobFormRefusals, baseline,
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobFormUi.Loading)
@@ -267,7 +286,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
 
     fun edit(change: (JobFormInput) -> JobFormInput) {
         input.update { it?.let(change) }
-        error.value = null
+        refusals.update { it.cleared() }
     }
 
     /** iOS `UKPostcodeText.inputValue`: the rulebook's `postcodeInputValue` of what was typed. */
@@ -302,17 +321,9 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         val ready = state.value as? JobFormState.Ready ?: return
         val form = input.value ?: return
         viewModelScope.launch {
-            val outcome = saving.once { error.value = null; editor.save(session, ready.context, form) } ?: return@launch
+            val outcome = saving.once { refusals.update { it.cleared() }; editor.save(session, ready.context, form) } ?: return@launch
             Feedback.saved(FeedbackOutcomes.job(outcome))
-            when (outcome) {
-                // Firestore holds a queued save and sends it when it can; the job's page shows it at once (as iOS closes).
-                JobSaveOutcome.Saved, JobSaveOutcome.NothingChanged, is JobSaveOutcome.PendingSync -> Unit // [JobFormSaving] closed the form
-                is JobSaveOutcome.Incomplete -> error.value = JobFormError.Message(outcome.message)
-                is JobSaveOutcome.Offline -> error.value = JobFormError.Message(outcome.message)
-                JobSaveOutcome.RulesUnavailable -> error.value = JobFormError.RulesUnavailable
-                is JobSaveOutcome.Refused -> error.value = JobFormError.Message(outcome.message)
-                is JobSaveOutcome.Failed -> error.value = JobFormError.Failed(outcome.message)
-            }
+            refusals.update { it.after(outcome) }
         }
     }
 
@@ -399,7 +410,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
             required: RequiredCheck,
             offlineMessage: String?,
             busy: Boolean,
-            error: JobFormError?,
+            refusals: JobFormRefusals,
             baseline: JobFormInput?,
         ): JobFormUi = when (state) {
             JobFormState.Loading -> JobFormUi.Loading
@@ -438,7 +449,8 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
                     canSave = valid && !busy && offlineMessage == null,
                     busy = busy,
                     offlineMessage = offlineMessage,
-                    error = error,
+                    error = refusals.error,
+                    refusals = refusals.count,
                 )
             }
         }

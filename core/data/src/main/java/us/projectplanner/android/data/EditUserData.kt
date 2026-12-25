@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.lineManagerOptions
 import us.projectplanner.android.rulebook.lineManagerSelectedIds
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.organizationMemberActive
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
@@ -68,8 +69,8 @@ sealed interface SensitiveFields {
 
     /**
      * Somebody at home in another company: the one VAT and UTR document of their account is for that company's admins
-     * (`firestore.rules` `private/taxIds`), and no rulebook rule says what this company may see (proposal P796). The page
-     * has no such section.
+     * (`firestore.rules` `private/taxIds`), and what this company may see waits for the owner (P796, after the launch: web
+     * `docs/ios-handoff/v1.179.0.md`). The page has no such section.
      */
     data object OtherCompanys : SensitiveFields
 }
@@ -168,7 +169,8 @@ sealed interface EditUserState {
         val creatorUserId: String? = null,
         /**
          * iOS Edit user's "Delete user" button: the person is not the Super Admin (`editUserAccess(...).targetIsSuperAdmin`)
-         * and `userDeleteRefusal` is null (`canDeleteUser`; [UserDeleter.refusalMessage]).
+         * and `userDeleteRefusal` is null (`canDeleteUser`; [UserDeleter.refusalMessage]): never somebody whose own company is
+         * another one (1.179.0, P796).
          */
         val canDelete: Boolean = false,
         /**
@@ -197,8 +199,8 @@ sealed interface EditUserState {
         /** The camera on the person's photo: [canEdit] (iOS `canUploadProfilePhoto`), and [mayReplaceProfilePhoto]. */
         val canChangePhoto: Boolean = false,
         /**
-         * The mobile number is typed here (iOS `canEditIdentityDetails`): [canEdit], somebody with the app, and not
-         * somebody at home in another company, whose one account holds it (known issue #877, proposal P796).
+         * The mobile number is typed here (iOS `canEditIdentityDetails`): [canEdit], and somebody with the app. Of somebody
+         * whose own company is another one the save refuses it (`homeCompanyEditRefusal`, [UserEditor]), as the iPhone's does.
          */
         val canChangeMobile: Boolean = false,
         /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
@@ -292,14 +294,16 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
  * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
- * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo; the pay rows are [editPay]'s. Kotlin decides nothing of its own.
+ * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo, `ownCompanyIsAnother`; the pay rows are
+ * [editPay]'s. Kotlin decides nothing of its own.
  *
  * Somebody at home in another company opens too, as on web and iPhone (`editUserAccess`: an admin and the company's creator
  * edit them, others view): their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
- * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company:
- * the toggles, trade and leave settings are refused at save (`homeCompanyEditRefusal`), and where the rulebook has no
- * answer yet the page has nothing to press: pay, VAT and UTR, photo, mobile and Delete, and Change Super Admin on the viewer's
- * own page in a second company (known issue #877, proposal P796).
+ * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company
+ * (`homeCompanyEditRefusal`, 1.179.0, P796): the toggles, trade, leave settings and mobile are refused at save, the photo
+ * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Not on the page: their pay, until the owner
+ * says whose rate it may start from (P811), and, until after the launch, their VAT and UTR, and Change Super Admin on the
+ * viewer's own page in a second company.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -314,17 +318,22 @@ class EditUserData(
 ) {
     /** [payHistory]: read the person's pay-rate history too; off where only who may be edited or deleted is asked. */
     fun state(id: String, payHistory: Boolean = true): Flow<EditUserState> {
-        val stored: Flow<StoredPeople?> = org.storedRoster.map<StoredRoster, StoredPeople?> { roster ->
+        val stored: Flow<StoredPeople?> = org.storedRoster.mapLatest<StoredRoster, StoredPeople?> { roster ->
             val people = roster.rows.documents.map(::withId)
-            StoredPeople(people.firstOrNull { it.text("id") == id }, people, visiting = id in roster.visitingIds)
+            val person = people.firstOrNull { it.text("id") == id }
+            StoredPeople(
+                person, people, visiting = id in roster.visitingIds,
+                elsewhere = person?.let { engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(it)) },
+            )
         }
             .onStart { emit(null) }
             .distinctUntilChanged()
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
-        // Somebody else at home in another company; null until the roster is read. The security rules refuse this company
-        // their tax ids, so those are not asked for; their membership here is, by whoever may change it.
-        val away: Flow<Boolean?> = stored.map { people -> people?.let { it.visiting && id != session.uid } }.distinctUntilChanged()
+        // Somebody else whose own company is another one; null until the roster is read (or with no answer: [build] says so).
+        // The security rules refuse this company their tax ids, so those are not asked for; their membership here is, by
+        // whoever may change it.
+        val away: Flow<Boolean?> = stored.map { people -> people?.elsewhere?.let { it && id != session.uid } }.distinctUntilChanged()
         val sensitiveDoc: Flow<SensitiveRead> = away.flatMapLatest { theirs ->
             when (theirs) {
                 null -> flowOf(SensitiveRead.Unread)
@@ -365,8 +374,11 @@ class EditUserData(
      */
     private data class RowInputs(val rows: Live?, val privatePay: Boolean?, val history: RateHistory, val invitation: SentInvitation?)
 
-    /** [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [visiting]: at home in another company. */
-    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean)
+    /**
+     * [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [visiting]: on it
+     * by their membership of this company; [elsewhere]: `ownCompanyIsAnother` for them (null: nobody, or no answer).
+     */
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean, val elsewhere: Boolean?)
 
     /** The signed-in person as `editUserAccess` takes them. */
     private val viewerRow = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
@@ -409,6 +421,7 @@ class EditUserData(
         val people = inputs.stored ?: return EditUserState.Loading
         val storedRoster = people.roster
         val stored = people.person ?: return EditUserState.NotFound(summary.offline)
+        val elsewhere = people.elsewhere ?: return unavailable
 
         val level = engine.permissionLevelOf(stored) ?: return unavailable
         val isSelf = id == session.uid
@@ -427,7 +440,7 @@ class EditUserData(
 
         // Somebody else whose own company is another one: whether they are active here is their membership's answer. The
         // signed-in person's own row already has it (`organizationSessionUser`).
-        val away = people.visiting && !isSelf
+        val away = elsewhere && !isSelf
         val here = if (away) activeHere(engine, session, stored, creatorDoc, readsMembership(access), inputs.membership, summary.offline) else null
         if (here is ActiveHere.Waiting) return here.state
         val person = if (here is ActiveHere.Known) JsonObject(summary.person + ("isActive" to JsonPrimitive(here.active))) else summary.person
@@ -480,34 +493,34 @@ class EditUserData(
             val actorRole = engine.staffAccountRoleOf(session.userDocument) ?: return unavailable
             val targetRole = engine.staffAccountRoleOf(stored) ?: return unavailable
             val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
-            UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives, access.canEdit) ?: return unavailable
+            UserDeleter.refusalMessage(engine, session, person, homeOrganizationOf(stored), roster, creatorUserId, actorRole, targetRole, managesOperatives, access.canEdit) ?: return unavailable
         }
-        // `userDeleteWrites` deletes the person's whole account, their own company's too, and `userDeleteRefusal` does not
-        // ask whose it is: not offered for somebody at home in another company (P796).
-        val deleteAllowed = deleteRefusal.value == null && !people.visiting
+        // Somebody whose own company is another one is refused too: a delete would take their whole account (1.179.0, P796).
+        val deleteAllowed = deleteRefusal.value == null
         // As the iPhone's button (`canDeleteUser`, never on the Super Admin's page; known issue #462).
         val canDelete = !superAdmin && deleteAllowed
 
         // The trade (1.146.0, P303): the picker's list only where `sections.trade` lets the viewer change it.
         val tradeTypes = if (access.sections.trade) engine.staffTradeTypes() ?: return unavailable else emptyList()
-        // The pay on another company's account is not copied onto this company's row (P796): as while `privatePay` is on.
-        val linkedRow = linkedRowInputs(person, inputs.users, inputs.rowInputs.rows, inputs.rowInputs.privatePay?.let { it || people.visiting })
+        // Their account as it is stored: what of it goes onto this company's row is `linkedRosterRowProfileFields`'s.
+        val linkedRow = linkedRowInputs(summary.person, inputs.users, inputs.rowInputs.rows, inputs.rowInputs.privatePay)
 
-        // Shown where the viewer may see the pay; not while it is still loading, nor for somebody at home in another
-        // company: whose pay it is, and where a change is written, has no rule yet (P796).
+        // Shown where the viewer may see the pay; not while it is still loading, nor for somebody at home in another company:
+        // with no pay record here the page would start from their own company's rate, and the first rate typed would put that
+        // rate into this company's history too (P811, with the owner).
         val pay = summary.paySource?.takeUnless { people.visiting }?.let { source ->
             editPay(engine, session, stored, person, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
         }
 
-        // One photo is on the account for every company, and no rule says another company's admin may change it (P796).
-        val canChangePhoto = access.canEdit && !away && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
+        // As the iPhone's camera; of somebody whose own company is another one [ProfilePhotoSaver] then says whose it is to change.
+        val canChangePhoto = access.canEdit && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
 
         // Asked only on the viewer's own page, the one place the rule offers it. Not in a second company: their own record is
         // the other company's, so it can't be passed on from there ([SuperAdminTransfer], P796).
-        val superAdminChange = if (isSelf && !people.visiting) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster) ?: return unavailable).change else null
+        val superAdminChange = if (isSelf && !people.visiting) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster, session.organizationId) ?: return unavailable).change else null
 
         return EditUserState.Ready(
-            summary = if (people.visiting) summary.copy(person = person, pay = ProfilePay.Hidden, paySource = null) else summary,
+            summary = if (people.visiting) summary.copy(person = person, pay = ProfilePay.Hidden, paySource = null) else summary.copy(person = person),
             stored = stored,
             person = person,
             roster = roster,
@@ -551,9 +564,7 @@ class EditUserData(
             pay = pay,
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,
-            // One number is on the account for every company, and `firestore.rules` let only its own company's admins write
-            // there; no rule says another company may change it (P796).
-            canChangeMobile = access.canEdit && !away && person.flag("ghost") != true,
+            canChangeMobile = access.canEdit && person.flag("ghost") != true,
         )
     }
 

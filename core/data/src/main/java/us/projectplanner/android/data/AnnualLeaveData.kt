@@ -157,6 +157,13 @@ sealed interface LeaveBalance {
          * that build a balance by hand (no form).
          */
         val input: JsonObject? = null,
+        /**
+         * The days of [balance] in words, by the answer's own names ("remaining" to "19.5"): `leaveAllowanceDaysText` of
+         * each. iOS `formatAllowanceDays` writes the same, but for an allowance on a quarter day: 12.25 is "12.3" by the
+         * rulebook and "12.2" there (known issue #1141). A page without the words of a figure it shows says the rules did
+         * not load.
+         */
+        val dayWords: Map<String, String> = emptyMap(),
     ) : LeaveBalance
 
     /** Still waiting for the switches, the pay record, the adjustments or the bank holidays (at most a few seconds). */

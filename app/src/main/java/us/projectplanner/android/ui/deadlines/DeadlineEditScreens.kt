@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Assignment
@@ -40,7 +41,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SportsScore
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,10 +66,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -127,12 +130,12 @@ internal fun DeadlineBottomBar(modifier: Modifier = Modifier, content: @Composab
 }
 
 @Composable
-private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: (() -> Unit)?, onClick: () -> Unit) {
+private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: (() -> Unit)?, onClick: () -> Unit, waits: Boolean = false) {
     val stop = overtaken ?: hold
     stop?.let { ReasonOrRetry(it.words(), "$tag.hold", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center)) }
     // Somebody else saved it since: Reschedule opens again on what is stored now; the form asks again how to keep what was typed.
     if (overtaken != null && onRefresh != null) TextButton(onClick = onRefresh, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("$tag.refresh")) { Text(stringResource(R.string.home_refresh), fontWeight = FontWeight.SemiBold) }
-    Button(onClick = onClick, enabled = stop == null && !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+    Button(onClick = onClick, enabled = stop == null && !busy && !waits, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
         Text(if (busy) stringResource(R.string.deadline_form_saving) else text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
@@ -146,6 +149,8 @@ internal fun DeadlineFormContent(
     ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
     /** Null: a file, or a site audit, can't be attached here. */
     onFile: (() -> Unit)? = null, onAudit: (() -> Unit)? = null,
+    /** The file is on its way: Save waits for it. */
+    fileComing: Boolean = false,
 ) {
     val f = ui.fields
     var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
@@ -156,7 +161,7 @@ internal fun DeadlineFormContent(
         bar = {
             // Deleted by somebody else: the rulebook's words, and nothing to ask again.
             val overtaken = ui.overtaken?.let { if (ui.said == null) it else DeadlineSave.Refused(ui.said, deleted = true) }
-            SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, overtaken, ui.busy, "deadlineForm.save", onRefresh.takeIf { ui.said == null }, onSave)
+            SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, overtaken, ui.busy, "deadlineForm.save", onRefresh.takeIf { ui.said == null }, onSave, waits = fileComing)
         },
     ) {
         // What was typed was kept over somebody else's change: what to check before saving again, still there once the alert is closed.
@@ -209,18 +214,7 @@ internal fun DeadlineFormContent(
                     shown.forEachIndexed { index, person ->
                         if (index > 0) RowDivider(start = 58.dp)
                         val on = person.id in f.people
-                        Row(
-                            Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onChange(f.copy(people = if (on) f.people - person.id else f.people + person.id)) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.person.${person.id}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (on) IconTile(Icons.Rounded.CheckCircle, PPInk.Blue, PPInk.BlueTint, size = 32.dp) else IconTile(Icons.Rounded.RadioButtonUnchecked, PPInk.Ink3, PPInk.SlateTint, size = 32.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                if (person.line.isNotEmpty()) Text(person.line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                            }
-                        }
+                        PersonLine(person, on) { onChange(f.copy(people = if (on) f.people - person.id else f.people + person.id)) }
                     }
                 }
             }
@@ -230,7 +224,7 @@ internal fun DeadlineFormContent(
             item { GroupTitle(stringResource(R.string.deadline_form_attach)) }
             item {
                 PPCard {
-                    onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
+                    onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), if (fileComing) stringResource(R.string.site_audit_preparing) else ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
                     if (onFile != null && onAudit != null) RowDivider(start = 62.dp)
                     onAudit?.let { FieldLine(RowTile(Icons.AutoMirrored.Rounded.Assignment, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_site_audit), ui.siteAudit?.title ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", enabled = !ui.busy, onClick = it) }
                 }
@@ -250,6 +244,21 @@ internal fun DeadlineFormContent(
             picking = null
             onChange(if (day == PickingDay.Start) f.copy(startDayKey = it) else f.copy(dueDayKey = it))
         }
+    }
+}
+
+/** Somebody the deadline can be for, ticked when it is. */
+@Composable
+private fun PersonLine(person: DeadlinePerson, on: Boolean, onToggle: () -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onToggle() }
+        .padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.person.${person.id}"),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    if (on) IconTile(Icons.Rounded.CheckCircle, PPInk.Blue, PPInk.BlueTint, size = 32.dp) else IconTile(Icons.Rounded.RadioButtonUnchecked, PPInk.Ink3, PPInk.SlateTint, size = 32.dp)
+    Spacer(Modifier.width(12.dp))
+    Column {
+        Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        if (person.line.isNotEmpty()) Text(person.line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
     }
 }
 
@@ -330,13 +339,14 @@ private fun TradeLine(trade: String, trades: List<String>, onPick: (String) -> U
     }
 }
 
-/** iOS `TextField` straight on the card: no box of its own. [strong]: the title and the typed floors, semibold. [lines] or more: it grows to 5. */
+/** iOS `TextField` straight on the card: no box of its own, and a sentence starts with a capital. [strong]: the title and the typed floors, semibold. [lines] or more: it grows to 5. */
 @Composable
 private fun Field(value: String, hint: String, tag: String, lines: Int = 1, strong: Boolean = false, onChange: (String) -> Unit) {
     val style = if (strong) MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyMedium
     TextField(
         value = value, onValueChange = onChange, textStyle = style, placeholder = { Text(hint, style = style, color = PPInk.Ink2) },
         singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 5,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             focusedTextColor = PPInk.Ink, unfocusedTextColor = PPInk.Ink,

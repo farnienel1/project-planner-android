@@ -9,13 +9,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,6 +27,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.PROFILE_PHOTO_UPLOAD_KIND
+import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
@@ -50,6 +52,7 @@ import us.projectplanner.android.rulebook.uploadMaxBytes
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.clearDayOld
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.keepForPage
 import us.projectplanner.android.ui.files.rememberPhonePicker
@@ -87,8 +90,8 @@ data class ProfilePhotoUi(
     val cropping: File? = null,
 )
 
-/** Whose photo is changed ([personId]), and who changes it. */
-internal class PhotoTarget(val session: Session, val engine: RulebookEngine, val personId: String)
+/** Who changes the photo, and whose it is ([owner]; null: the page has not got them, and nothing is sent). */
+internal class PhotoTarget(val session: Session, val engine: RulebookEngine, val owner: suspend () -> PhotoOwner?)
 
 /**
  * One page's photo change. [sendScope] runs the upload: a page that goes away on Back gives one that outlives it, as the
@@ -106,6 +109,9 @@ internal class ProfilePhotoChange(
 ) {
     private val state = MutableStateFlow(ProfilePhotoUi())
     val ui: StateFlow<ProfilePhotoUi> = state.asStateFlow()
+
+    /** The library's photo on its way ([libraryPhoto]). */
+    private var coming: Job? = null
 
     /**
      * Change (or the camera on the photo) was tapped: the source dialog opens when the rulebook allows the change now
@@ -137,8 +143,26 @@ internal class ProfilePhotoChange(
         }
     }
 
-    /** A photo was picked or taken and copied to [file]: its square is chosen first (iOS `allowsEditing = true`). */
+    /**
+     * A photo was picked from the library: [copy] copies it to the app (null: it could not be read), then its square is chosen.
+     * Here and not on the page: Android makes the page again when the phone is turned, and a photo on its way was lost then.
+     * One picked or taken meanwhile takes its place ([copy], cancelled, leaves no file behind).
+     */
+    fun libraryPhoto(copy: suspend () -> File?) {
+        coming?.cancel()
+        coming = scope.launch {
+            val file = copy()
+            if (file != null) chooseSquare(file) else photoUnreadable()
+        }
+    }
+
+    /** A photo was taken: its square is chosen first (iOS `allowsEditing = true`). */
     fun crop(file: File) {
+        coming?.cancel()
+        chooseSquare(file)
+    }
+
+    private fun chooseSquare(file: File) {
         state.value.cropping?.delete()
         state.update { it.copy(cropping = file) }
     }
@@ -214,7 +238,7 @@ internal class ProfilePhotoChange(
                     prepared = out
                     val written = withContext(files) { runCatching { out.writeBytes(bytes) }.isSuccess }
                     if (!written) return@run PhotoAlert.CouldNotUpload(failed)
-                    alertFor(e, photos.save(whose.session, out, whose.personId))
+                    alertFor(e, photos.save(whose.session, out, whose.owner() ?: return@run PhotoAlert.RulesUnavailable))
                 }
                 Feedback.saved(alert == PhotoAlert.Updated)
             } finally {
@@ -227,6 +251,16 @@ internal class ProfilePhotoChange(
                 }
             }
         }
+    }
+
+    /**
+     * The page was left and may be opened again: a photo still on its way, or whose square was not chosen, does not open its
+     * square there. A photo being sent goes on, and its alert is said at the next visit.
+     */
+    fun leave() {
+        coming?.cancel()
+        closeChoice()
+        cancelCrop()
     }
 
     /** The page is gone: a photo whose square was still being chosen is let go. */
@@ -251,9 +285,9 @@ internal class ProfilePhotoSource(val takePhoto: (() -> Unit)?, val library: () 
 @Composable
 internal fun rememberProfilePhotoSource(change: ProfilePhotoChange): ProfilePhotoSource {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val noCamera = stringResource(R.string.profile_photo_no_camera)
     KeepFilledForm(now = change::filled, reopen = change::reopen)
+    LaunchedEffect(Unit) { clearDayOld { File(context.cacheDir, PHOTO_FOLDER) } }
     // The camera's file is kept across the activity being recreated while the camera is open.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
@@ -264,10 +298,9 @@ internal fun rememberProfilePhotoSource(change: ProfilePhotoChange): ProfilePhot
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri ?: return@rememberPhonePicker
-        scope.launch {
-            val copied = copyPicked(context, uri, { File(context.cacheDir, PHOTO_FOLDER).apply { mkdirs() } }, "profile", "")
-            if (copied != null) change.crop(copied) else change.photoUnreadable()
-        }
+        // The copy may outlast this page.
+        val app = context.applicationContext
+        change.libraryPhoto { copyPicked(app, uri, { File(app.cacheDir, PHOTO_FOLDER).apply { mkdirs() } }, "profile", "") }
     }
     // iOS offers "Take Photo" only when `UIImagePickerController.isSourceTypeAvailable(.camera)`.
     val hasCamera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)

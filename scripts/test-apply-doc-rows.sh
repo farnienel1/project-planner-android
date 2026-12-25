@@ -2,7 +2,7 @@
 # Self-test for scripts/apply-doc-rows.py. Builds a tiny checklist and known-issues file in a temporary folder and
 # proves the script replaces a row by its first cell or id, inserts a new row in number order, refuses bad row files
 # (no heading, missing target, a target outside docs/ or the rulebook mirror, duplicate key or id, ambiguous id,
-# header separator) without writing, and deletes applied
+# header separator, a row with more or fewer cells than its table) without writing, and deletes applied
 # files only with --apply.
 #
 #   bash scripts/test-apply-doc-rows.sh
@@ -105,6 +105,20 @@ expect_refused "no rows" $'## docs/CHECK.md\n\nnothing here'
 expect_refused "same row by id twice" $'## docs/KI.md\n\n| 5 | five, a | e | p |\n| ~~5~~ | five, b | e | p |'
 expect_refused "new row twice by id" $'## docs/KI.md\n\n| 3 | three, a | e | p |\n| ~~3~~ | three, b | e | p |'
 expect_refused "target outside docs" $'## ../CHECK.md\n\n| A1 | One | x |'
+# GitHub drops a cell too many and leaves a missing one empty, so both are refused, replaced or new, in each table.
+expect_refused "a cell too many" $'## docs/KI.md\n\n| 5 | five | more | e | p |'
+if grep -q "the row has 5 cells and its table 4" "$WORK/out"; then ok; else bad "a cell too many: not said"; fi
+expect_refused "a cell too few" $'## docs/KI.md\n\n| 5 | five | e |'
+expect_refused "a new row with a cell too many" $'## docs/KI.md\n\n| 3 | three | more | e | p |'
+expect_refused "a new last row with a cell too few" $'## docs/KI.md\n\n| 9 | nine | e |'
+expect_refused "a cell too many in the second table" $'## docs/CHECK.md\n\n| P40 (new) | forty | more | x |'
+# A bare | in code ends the cell on GitHub all the same.
+expect_refused "a bare | in code" $'## docs/KI.md\n\n| 5 | five `a || b` | e | p |'
+if grep -q "inside .code. ends the cell on GitHub" "$WORK/out"; then ok; else bad "a bare | in code: not said"; fi
+# An escaped | is text, in words and in code.
+setup
+printf '%s\n' '## docs/KI.md' '' '| 5 | five \| `a \|\| b` | e | p |' >"$WORK/t/docs/rows/b.md"
+if run --apply && grep -qF '| 5 | five \| `a \|\| b` | e | p |' "$WORK/t/docs/KI.md"; then ok; else bad "an escaped | was not read as text"; fi
 # Two spellings of one target are one file: both rows are applied, and the same row by id is still refused.
 setup
 printf '## docs/KI.md\n\n| 1 | one, a | e | p |\n' >"$WORK/t/docs/rows/a.md"

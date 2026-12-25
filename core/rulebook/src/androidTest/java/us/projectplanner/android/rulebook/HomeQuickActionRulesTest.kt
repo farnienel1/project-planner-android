@@ -91,6 +91,24 @@ class HomeQuickActionRulesTest {
         assertFalse(engine.homeQuickActionChoices(operative, options)!!.contains("staff-manage-users"))
     }
 
+    /**
+     * Daily Overview's page asks this tile's answer (known issue #1040, P815): the toggle in effect, never an operative,
+     * whatever else is stored; and the organisation's creator changes nothing, so the page does not wait for it.
+     */
+    @Test fun dailyOverviewIsForStaffWithItsToggleOn() = runTest {
+        val withIt = JsonObject(manager + ("dailyOverview" to JsonPrimitive(true)))
+        val without = JsonObject(manager + ("dailyOverview" to JsonPrimitive(false)))
+        val operativeMode = JsonObject(withIt + ("operativeMode" to JsonPrimitive(true)))
+        val operativeWithIt = JsonObject(operative + ("dailyOverview" to JsonPrimitive(true)))
+        val adminWithout = JsonObject(admin + ("dailyOverview" to JsonPrimitive(false)))
+        val expected = listOf(withIt to true, without to false, operativeMode to false, operativeWithIt to false, adminWithout to true)
+        for ((person, may) in expected) {
+            assertEquals("$person", may, engine.homeQuickActionEligible("staff-daily", person, options))
+            val creator = withOrganizationSuperAdmin(person, true)
+            assertEquals("creator $person", may, engine.homeQuickActionEligible("staff-daily", creator, options))
+        }
+    }
+
     @Test fun anOperativesStandardTilesAlwaysShowAndCannotBeRemoved() = runTest {
         val defaults = engine.homeQuickActionDefaults(operative, options)!!
         assertTrue(defaults.contains("op-projects"))

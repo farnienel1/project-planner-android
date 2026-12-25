@@ -12,6 +12,7 @@ import us.projectplanner.android.rulebook.TimesheetLineAmount
 import us.projectplanner.android.rulebook.TimesheetTotalsShown
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.liveDayRateOvertimeTexts
 import us.projectplanner.android.rulebook.multipliedHoursText
 import us.projectplanner.android.rulebook.overlappingBookingNote
@@ -337,10 +338,12 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         var asked = 0
         val overtimeText = overtimeRows.map { row -> if (row == null) null else overtimeTexts[asked++] }
 
+        // iOS `CanonicalBusinessEngine.payLineHoursText`: an overtime line's own sum, else its hours ("8h", "5.25h").
+        val paidHours = engine.formatOverviewHoursEach(shown.map { (line, _) -> line.number("paidHours") ?: 0.0 }) ?: return null
         val hours = shown.mapIndexed { i, (line, _) ->
             val parts = multiplied[i]
             if (line.flag("isOvertimeLine") == true && parts != null) engine.multipliedHoursText(parts) ?: return null
-            else hoursText(line.number("paidHours") ?: 0.0)
+            else "${paidHours[i]}h"
         }
 
         // What each line shows: its own amount, or what the line manager's decision pays with the old amount beside it.
@@ -501,12 +504,6 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         internal fun timesheetPerson(person: JsonObject): JsonObject {
             val ms = person["employmentTypeEffectiveAtMs"]
             return if (person["employmentTypeEffectiveAt"] == null && ms is JsonPrimitive) JsonObject(person + ("employmentTypeEffectiveAt" to ms)) else person
-        }
-
-        /** "8h", "5.25h": the line's hours without trailing zeros (iOS `CanonicalBusinessEngine.payLineHoursText`, display only). */
-        internal fun hoursText(value: Double): String {
-            val text = "%.2f".format(java.util.Locale.UK, value).trimEnd('0').trimEnd('.')
-            return "${text}h"
         }
 
         /**

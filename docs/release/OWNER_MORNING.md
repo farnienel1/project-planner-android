@@ -1,6 +1,8 @@
 # One morning: the launch steps only you can do
 
-Written 25 Dec 2026 for the app at batch 22. **Nothing here sends the app to Google.** About 1 hour 45 minutes [Guessing]; stop after any block.
+Written 25 Dec 2026 and checked again that day for the app at batch 24. **Nothing here sends the app to Google.** About 1 hour 45 minutes [Guessing]; stop after any block.
+
+**Only half an hour? Do [OWNER_FIRST_30_MINUTES.md](OWNER_FIRST_30_MINUTES.md) instead.** If you have done all of it, skip blocks A, D and F, steps 8 to 11 and 14 to 18 in B, and step 27 in C.
 
 - **One step is one click or one command.** If you see something else, stop, note the step number and tell me. Google renames its menus often: pick the nearest name [Likely].
 - **Keep to yourself:** the key file, its password, the reviewer's password and the debug token. Never put them in chat, email, GitHub or a document. I never need them. Fingerprints (SHA-1, SHA-256) are not secret.
@@ -74,6 +76,8 @@ First wait until I say the newest app is on `main` and green. Use the **test org
 
 ## E. Google's questions about the app (25 minutes). Closes 4.5, 4.8, 4.9 and 4.10
 
+Testers don't need blocks E, F and G [Certain]. The public launch does, and Google then checks the app first: "a few hours or up to seven days (or longer in exceptional cases)" [Certain: its help page, 25 Dec]. None of the three waits for any code, so for 1 January do them today or tomorrow. **Leave one press for later: step 53.** Google also checks a first test build, up to seven days, unless the app isn't fully set up yet [Certain]. With this form still a draft, the build should go straight to your testers [Likely]. The texts to paste are in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).
+
 First, on the website, invite one account for Google's reviewers to the **test organisation** as a manager. Sign in as it once, and accept anything it asks.
 
 | Step | Do this | You should see |
@@ -81,8 +85,8 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 35 | In Play Console: **Monitor and improve**, **Policy and programs**, **App content** | A list of forms. Save each one, and it shows as done |
 | 36 | **Privacy policy**: `https://projectplanner.us/privacy` | Done |
 | 37 | **Ads**: **No** | Done |
-| 38 | **Sign-in details** (or App access): restricted, then the reviewer's email and password. That password goes nowhere else | Done |
-| 39 | **Content rating**: a business app that people use inside their own company | A rating |
+| 38 | **Sign-in details** (or App access): restricted, then the reviewer's email and password, and the text from "Every other box Google asks for" in the listing page. That password goes nowhere else | Done |
+| 39 | **Content rating**: a tool for work. The answers are in "Content rating answers" in the listing page | A rating |
 | 40 | **Target audience**: **16–17** and **18 and over** only | Done |
 | 41 | **Advertising ID**: **No** | Done |
 | 42 | **News**: **No** | Done |
@@ -101,12 +105,12 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 50 | Deleting only some data: **No**. Then **Next** | The list of data types |
 | 51 | Tick the 15 types below, and nothing else. Then **Next** | 15 types, each with **Start** |
 | 52 | In each: **Collected**, not shared; not ephemeral; Required or Optional as below; **App functionality** (also **Account management** for the first three) | Each marked as done |
-| 53 | **Next**, read the preview, then **Submit** | Data safety is done |
+| 53 | **Next**, read the preview, then **Save as draft**. Press **Submit** only once testers have the first test build | A draft, then Data safety is done |
 
 - **Required (8):** Name, Email address, User IDs, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
 - **Optional (7):** Precise location, Phone number, Other info, Other financial info, Emails, Photos, Files and docs.
 
-## G. The store page (10 minutes). Closes 4.4. It can wait: testers don't need it
+## G. The store page (10 minutes). Closes 4.4
 
 | Step | Do this | You should see |
 |---|---|---|
@@ -114,19 +118,20 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 55 | In Play Console: **Grow users**, **Store presence**, **Store listings**. Paste the name and both descriptions | Each count under its limit |
 | 56 | Drag in `play/icon-512.png`, `play/feature-1024x500.png` and the six files in `play/screenshots/` (all in `docs/release/`) | The icon, the banner and six pictures, with no size error |
 | 57 | Click **Save** | No red message |
+| 58 | In **Store settings** (same menu): category **Business**, a company email, website `https://projectplanner.us`, then **Save**. Everybody can see that email | All three filled in |
 
 ## Then tell me, in one message
 
 1. "Done up to step …", and any step that looked different.
-2. **May a test build go to you and two or three people?** Yes or no (closes 4.11). I recommend yes, after D and the [phone walkthrough](PHONE_WALKTHROUGH.md) (about 55 minutes, another day; it closes 5.3, 5.8 and 5.9).
+2. **May a test build go to you and two or three people?** Yes or no (closes 4.11). I recommend yes, after steps 1 to 35 of the [phone walkthrough](PHONE_WALKTHROUGH.md) (about 40 minutes with getting ready; D is its steps 1, 4 and 5). They close 2.14 Q4, 6.3, 6.4 and 7.1 to 7.6. Lines 5.3, 5.8 and 5.9 need its steps 57 to 60 and 64 to 70, partly on an older and a cheap phone: another day.
 
 ## Not this morning
 
 | Checklist line | When |
 |---|---|
-| 3.7 | Nothing to deploy: you chose Crashlytics instead. Q144 stays open, and "later" is a fine answer |
+| 3.7 | Any day: one function to publish, unless you did it after 22 December. Until then a cancelled booking is in Notifications but sends no push. Three commands: steps B in [FIREBASE_CHECK_25DEC.md](../reports/FIREBASE_CHECK_25DEC.md). New Firestore rules come later, with their own steps. Q144 stays open, and "later" is a fine answer |
 | 4.3 (second half), 3.3, then 3.4, and 5.5 | With the first test build, after your yes (guide, O6). Never do 3.4 earlier: it can stop people signing in |
 | 3.9 | A week after testers start: two percentages (guide, O4 step 5) |
 | 3.6 | When you stop testing on the emulator (guide, O4 step 6) |
 | 3.10 | Only if a test build is broken (guide, O7 step 2) |
-| 5.6 | The public launch, step by step with you |
+| 5.6 | The public launch, after your yes: [PUBLIC_RELEASE_STEPS.md](PUBLIC_RELEASE_STEPS.md). Google's check comes first (see E) |

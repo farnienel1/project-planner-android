@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -75,6 +77,17 @@ class MaterialLineEditorControllerTest {
         }
     }
 
+    /** Answers the units late, and to a sheet already closed as well: one of [gates] for each sheet, in the order they open. */
+    private class LateUnits(private val rules: RulebookEngine, private val gates: ArrayDeque<CompletableDeferred<Unit>>) : RulebookEngine by rules {
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            if (calls.any { it.function == "MATERIAL_ORDER_UNITS" }) {
+                val gate = gates.removeFirst()
+                withContext(NonCancellable) { gate.await() }
+            }
+            return rules.batch(calls)
+        }
+    }
+
     private class FakeEditing(online: Boolean = true) : MaterialLineEditing {
         override val connection = MutableStateFlow(online)
         val answers = ArrayDeque<MaterialLineSave>()
@@ -107,7 +120,7 @@ class MaterialLineEditorControllerTest {
         }
         override suspend fun delete(session: Session, id: String): MaterialLineSave {
             deleted += id
-            return answers.removeFirst()
+            return hold?.await() ?: answers.removeFirst()
         }
     }
 
@@ -119,7 +132,7 @@ class MaterialLineEditorControllerTest {
     private fun engine(silent: Set<String> = emptySet(), until: CompletableDeferred<Unit>? = null) =
         Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent, until)
 
-    private fun TestScope.controller(editing: FakeEditing, rules: Canned = engine()) =
+    private fun TestScope.controller(editing: FakeEditing, rules: RulebookEngine = engine()) =
         MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1", onSaved = { savedDays += it }, jobKind = "smallWorks")
 
     private val savedDays = mutableListOf<String>()
@@ -320,6 +333,72 @@ class MaterialLineEditorControllerTest {
         assertEquals(listOf("Drum", "50", "m"), listOf(form.orderUnit, form.contentAmount, form.contentMeasure))
     }
 
+    /** On Edit too, an item picked while the units are read is fitted to its unit, as one picked later is; a line nobody touched stays as stored. */
+    @Test fun anItemPickedWhileAStoredLineOpensIsFittedToItsUnit() = runTest(UnconfinedTestDispatcher()) {
+        fun MaterialLineForm.one() = listOf(orderUnit, contentAmount, contentMeasure)
+        val stored = MaterialLineInput(name = "Cable", dayKey = "2026-12-21", orderUnit = "Metre", contentAmount = "50", contentMeasure = "m")
+        val read = CompletableDeferred<Unit>()
+        val untouched = controller(FakeEditing(), engine(until = read))
+        untouched.openEdit(MaterialLineOpened("line1", stored, null, null))
+        val picked = controller(FakeEditing(), engine(until = read))
+        picked.openEdit(MaterialLineOpened("line2", MaterialLineInput(name = "Glue", dayKey = "2026-12-21"), null, null))
+        picked.pick(drumItem.copy(orderUnit = "Metre"))
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("as stored", listOf("Metre", "50", "m"), untouched.editor.value!!.form.one())
+        assertEquals("a metre has nothing in one", listOf("Metre", "", null), picked.editor.value!!.form.one())
+    }
+
+    /** Picked over a line of the same unit and measure, it is an item picked all the same; also when the units come only after Try again. */
+    @Test fun anItemPickedWithTheStoredUnitAndMeasureIsFittedToo() = runTest(UnconfinedTestDispatcher()) {
+        val stored = MaterialLineInput(name = "Cable", dayKey = "2026-12-21", orderUnit = "Metre", contentAmount = "50", contentMeasure = "m")
+        val sameUnit = drumItem.copy(orderUnit = "Metre")
+        fun MaterialLineEditorController.one() = editor.value!!.form.run { listOf(name, orderUnit, contentAmount, contentMeasure) }
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        c.openEdit(MaterialLineOpened("line1", stored, null, null))
+        c.pick(sameUnit)
+        assertEquals("nothing to fit it to yet", listOf("Cable 2.5mm", "Metre", "50", "m"), c.one())
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("Cable 2.5mm", "Metre", "", null), c.one())
+
+        val silent = mutableSetOf("MATERIAL_ORDER_UNITS")
+        val again = controller(FakeEditing(), engine(silent))
+        again.openEdit(MaterialLineOpened("line1", stored, null, null))
+        advanceUntilIdle()
+        again.pick(sameUnit)
+        assertNull("couldn't load the rules", again.editor.value!!.units)
+        silent.clear()
+        again.retryUnits()
+        advanceUntilIdle()
+        assertEquals(listOf("Cable 2.5mm", "Metre", "", null), again.one())
+        assertFalse(again.editor.value!!.pickedUnfitted)
+    }
+
+    /** Cancel, then another line, while the first one's units are read: its late answer never puts its id under the second's words. */
+    @Test fun aLateAnswerForAClosedLineLeavesTheNextOneAlone() = runTest(UnconfinedTestDispatcher()) {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
+        val c = controller(editing, LateUnits(engine(), ArrayDeque(listOf(first, second))))
+        c.openEdit(MaterialLineOpened("line1", MaterialLineInput(name = "Glue", dayKey = "2026-12-21"), null, null))
+        c.cancel()
+        val next = MaterialLineOpened("line2", MaterialLineInput(name = "Tape", dayKey = "2026-12-21"), null, null)
+        c.openEdit(next)
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        first.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(next, c.editor.value!!.opened)
+        assertTrue("its own units are still being read", c.editor.value!!.busy)
+        second.complete(Unit)
+        advanceUntilIdle()
+        c.save()
+        advanceUntilIdle()
+        assertEquals(listOf<Any?>("line2"), editing.updated.map { it.first() })
+        assertEquals("Level 3", (editing.updated.single()[1] as MaterialLineInput).notes)
+    }
+
     @Test fun withoutTheUnitsTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing(), engine(setOf("MATERIAL_ORDER_UNITS")))
         c.openNew("2026-12-21")
@@ -431,7 +510,23 @@ class MaterialLineEditorControllerTest {
         assertEquals(listOf("line1"), editing.deleted)
         val alert = c.alert.value as MaterialLineAlert.DeleteFailed
         assertTrue(alert.message.isNotBlank())
-        assertNull(c.deleting.value)
+        assertTrue(c.deleting.value.isEmpty())
+    }
+
+    /** iOS `deleteMaterial` starts one for each line: a second line's Delete is not dropped while the first is on its way. */
+    @Test fun aSecondLineIsDeletedWhileTheFirstIsStillOnItsWay() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<MaterialLineSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val c = controller(editing)
+        c.delete("line1")
+        c.delete("line2")
+        c.delete("line1")
+        assertEquals("each line once", listOf("line1", "line2"), editing.deleted)
+        assertEquals(setOf("line1", "line2"), c.deleting.value)
+        slow.complete(MaterialLineSave.Saved)
+        advanceUntilIdle()
+        assertTrue(c.deleting.value.isEmpty())
+        assertNull(c.alert.value)
     }
 
     @Test fun aDeleteWithoutTheRulesOffersTryAgain() = runTest(UnconfinedTestDispatcher()) {

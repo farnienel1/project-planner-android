@@ -35,6 +35,7 @@ import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.ppNavyPlainBar
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
@@ -65,7 +66,7 @@ fun PinPickerDialog(pin: MapPoint?, start: MapPoint?, onCancel: () -> Unit, onUs
 internal fun PinPickerContent(pin: MapPoint?, start: MapPoint?, onCancel: () -> Unit, onUse: (MapPoint) -> Unit, saving: Boolean = false, message: String? = null) {
     var chosen by rememberSaveable(stateSaver = PointSaver) { mutableStateOf(pin) }
     val map = rememberOsmMapState { OsmMapState.MapArea(pin ?: start ?: London, JOB_SPAN) }
-    Column(Modifier.fillMaxSize().background(PPInk.Page).testTag("pinPicker")) {
+    Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides().testTag("pinPicker")) {
         Column(Modifier.fillMaxWidth().ppNavyPlainBar().statusBarsPadding().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onCancel, modifier = Modifier.testTag("pinPicker.cancel")) {

@@ -1,6 +1,12 @@
 package us.projectplanner.android.ui.jobedit
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -9,11 +15,14 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -67,7 +76,7 @@ class JobFormContentTest {
             durationDays = 14, durationText = "0 months, 14 days",
             pin = input.latitude?.let { lat -> input.longitude?.let { lng -> lat to lng } },
             canSave = offline == null && missing == 0,
-            busy = false, offlineMessage = offline, error = error,
+            busy = false, offlineMessage = offline, error = error, refusals = if (error == null) 0 else 1,
         )
     }
 
@@ -157,6 +166,36 @@ class JobFormContentTest {
         assertEquals(1, cancels)
     }
 
+    /** The iPhone's bar stays: at the end of the form Save is still there. */
+    @Test fun saveStaysInSightDownTheForm() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.save").assertIsDisplayed().performClick()
+        assertEquals(1, saves)
+    }
+
+    /** Why a save was refused stands under the last box, as on the iPhone: the page goes there from the top, on Create and on Edit, once for each refusal. */
+    @Test fun aRefusedSaveIsInSight() {
+        var ui by mutableStateOf(ready(creating = false))
+        rule.setContent { Box(Modifier.height(500.dp)) { JobFormContent(ui, creating = ui.creating, smallWorks = false, actions = actions) } }
+        for (creating in listOf(false, true)) {
+            rule.runOnIdle { ui = ready(creating) }
+            rule.onNodeWithTag("jobForm.page").performScrollToIndex(0)
+            rule.runOnIdle { ui = ready(creating, error = JobFormError.Message("Somebody else changed this job.")) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("jobForm.error").assertIsDisplayed()
+            // Gone back up to look: nothing pulls the page down again.
+            rule.onNodeWithTag("jobForm.page").performScrollToIndex(0)
+            rule.runOnIdle { ui = ui.copy(durationDays = 15) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("jobForm.error").assertDoesNotExist()
+            // Saved again and refused for the same reason: the page goes there again.
+            rule.runOnIdle { ui = ui.copy(refusals = 2) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("jobForm.error").assertIsDisplayed()
+        }
+    }
+
     @Test fun offlineEditCannotSaveAndSaysWhy() {
         show(ready(creating = false, offline = "Connect to the internet to change this"))
         rule.onNodeWithTag("jobForm.save").assertIsNotEnabled()
@@ -174,6 +213,19 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
         rule.onNodeWithTag("jobForm.managers.add").performClick()
         rule.onNodeWithTag("jobForm.pickSheet.row.u-al").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.done").performClick()
+        assertEquals(listOf(setOf("u-mo", "u-al")), picks)
+    }
+
+    /** Turning the phone draws the page anew: the open list and its ticks stay. */
+    @Test fun theManagersTickedStayWhenThePhoneIsTurned() {
+        val ui = ready(creating = false)
+        val tester = StateRestorationTester(rule)
+        tester.setContent { JobFormContent(ui, creating = false, smallWorks = false, actions = actions) }
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.managers.add").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.row.u-al").performClick()
+        tester.emulateSavedInstanceStateRestore()
         rule.onNodeWithTag("jobForm.pickSheet.done").performClick()
         assertEquals(listOf(setOf("u-mo", "u-al")), picks)
     }

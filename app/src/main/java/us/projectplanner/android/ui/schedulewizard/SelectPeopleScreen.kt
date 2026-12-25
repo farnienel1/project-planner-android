@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,7 +71,7 @@ import us.projectplanner.android.ui.theme.PPSystem
 /*
  * Select people (iOS SelectOperativesView.swift), pushed from Schedule booking's "Add people": the search, the filter,
  * the people with a tick each, the "remove them" blocks, and each person's rows for the chosen days (✓ ✕ Replace).
- * Save keeps the ticked people; Back keeps the booking as it was.
+ * Save keeps the ticked people, and so does Back, as on the iPhone.
  */
 
 @Composable
@@ -89,13 +90,24 @@ internal fun SelectPeopleContent(
     onDecide: (String, String) -> Unit,
     onTrade: (String) -> Unit = {},
 ) {
+    // Whose days are open. Somebody ticked with a clash or leave opens at once, because Save waits for an answer to each day,
+    // and folds again when unticked (iOS `toggleSelection`). Whoever is ticked already opens with the page, once its bookings
+    // are here: until then nobody has a day to answer.
     var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    val known = !picker.loading && !picker.planUnavailable
+    LaunchedEffect(known) {
+        if (!known || opened) return@LaunchedEffect
+        opened = true
+        expanded = ArrayList(picker.rows.filter { it.selected && it.rows.isNotEmpty() }.map { it.person.key })
+    }
     PPPage(
         title = stringResource(R.string.select_people_title),
         tag = "selectOperatives",
         onBack = onBack,
         // iOS SelectOperativesView has only `.ppNavyNavigationBar()` (flat navy, no grid or glow).
         plainBar = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onSave, enabled = picker.canSave, modifier = Modifier.testTag("selectOperatives.save")) {
                 Text(stringResource(R.string.select_people_save), fontWeight = FontWeight.SemiBold, color = if (picker.canSave) Color.White else Color.White.copy(alpha = 0.5f))
@@ -158,7 +170,10 @@ internal fun SelectPeopleContent(
                 }
             }
             else -> for (row in picker.rows) item(key = row.person.key) {
-                PersonRow(row, check, open = row.person.key in expanded, onToggle = onToggle, onDecide = onDecide, onExpand = {
+                PersonRow(row, check, open = row.person.key in expanded, onToggle = { key ->
+                    expanded = ArrayList(if (!row.selected && row.rows.isNotEmpty()) expanded - key + key else expanded - key)
+                    onToggle(key)
+                }, onDecide = onDecide, onExpand = {
                     val key = row.person.key
                     expanded = ArrayList(if (key in expanded) expanded - key else expanded + key)
                 })

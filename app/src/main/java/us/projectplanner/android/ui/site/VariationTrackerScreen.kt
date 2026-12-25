@@ -31,7 +31,7 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -111,6 +111,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -252,7 +253,10 @@ internal fun VariationTrackerContent(
                     modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(
-                    stringResource(R.string.variation_tracker_totals, numberInput(tracker.hours), tracker.materials, tracker.evidence),
+                    stringResource(
+                        R.string.variation_tracker_totals, numberInput(tracker.hours),
+                        pluralStringResource(R.plurals.variation_editor_materials, tracker.materials, tracker.materials), tracker.evidence,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = PPColor.OnNavySecondary,
                     modifier = Modifier.padding(top = 8.dp).testTag("variationTracker.totals"),
@@ -549,7 +553,7 @@ internal fun VariationNumberBody(ui: NumberChangeUi, labels: VariationTrackerLab
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onSave(false) }),
-            modifier = Modifier.fillMaxWidth().testTag("variationNumberChange.field").semantics { contentDescription = title },
+            modifier = Modifier.fillMaxWidth().testTag("variationNumberChange.field").spokenField(title, ui.typed),
         )
         ui.error?.let {
             Text(messageText(it), style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("variationNumberChange.error"))

@@ -32,7 +32,8 @@ class SheetFailureTest {
             sheetFailure(sheet(labour, signed).copy(noSignal = what))
         assertEquals("the iPhone's words: you may be offline", SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS))
         assertEquals(SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS, signed = true))
-        assertEquals("the bookings are here, the pay is not: never its loading words", SheetFailure.Pay(PayInputFailed.PROFILE), offline(SheetNoSignal.PAY))
+        assertEquals("the bookings are here, the pay is not: never its loading words", SheetFailure.Pay(PayInputFailed.PROFILE), offline(SheetNoSignal.PAY_DETAILS))
+        assertEquals("only the pay history is not here: its own words", SheetFailure.Pay(PayInputFailed.HISTORY), offline(SheetNoSignal.PAY_HISTORY))
         val shown = SheetLabour.Ready(
             emptyList(), SheetLabourTotals("£255.00", null, "£255.00", extrasLabel = "Extras", priceWork = "£0.00", expenses = "£0.00"), emptyList(), mustSignAgain = false,
         )

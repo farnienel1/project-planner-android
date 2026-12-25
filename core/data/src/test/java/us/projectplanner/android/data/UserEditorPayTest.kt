@@ -155,7 +155,7 @@ class UserEditorPayTest {
     private fun pay(
         canChange: Boolean = true, privatePay: Boolean = false, amount: Double? = 200.0, basis: String = "day", history: List<JsonObject>? = emptyList(),
     ) = EditPay(
-        terms = EmploymentTerms("self_employed"), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), canChange = canChange,
+        terms = EmploymentTerms("self_employed"), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), rateShown = amount, canChange = canChange,
         privatePay = privatePay, record = stored, currencySymbol = "£", saveNote = "", history = history,
     )
 
@@ -219,6 +219,28 @@ class UserEditorPayTest {
     @Test fun withPrivatePayTheRateNeverTouchesTheSharedDocument() = runTest {
         assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(pay(privatePay = true)), pay = EditPayChange(rate = Answered(220.0)))))
         assertEquals(setOf(profilePath, historyPath, copyPath), sink.batches.single().map { it.path }.toSet())
+    }
+
+    /**
+     * 1.179.0 (P796): the pay of somebody whose own company is another one. While `privatePay` is on here it is this company's:
+     * its own records are written, their account is not, not even with who changed it and when. While it is off it is on
+     * their account, so the whole save is refused, the name with it.
+     */
+    @Test fun thePayOfAnotherCompanysPersonIsThisCompanysOnlyWithPrivatePay() = runTest {
+        val visitor = JsonObject(stored + ("organizationId" to JsonPrimitive("org2")))
+        val change = EditPayChange(employmentType = "paye", rate = Answered(220.0))
+        val off = UserEdit(loaded(pay(privatePay = false), stored = visitor), pay = change, name = NameEdit("Ray", "Lee"))
+        assertEquals(UserEditSave.Refused("Change this in Ray's own company."), save(off))
+        assertTrue(sink.batches.isEmpty() && sink.written.isEmpty())
+
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(pay(privatePay = true), stored = visitor), pay = change)))
+        assertEquals(setOf(profilePath, historyPath, copyPath), sink.batches.single().map { it.path }.toSet())
+        assertEquals(220.0, set(profilePath).number("dayRate"), 0.0)
+        assertEquals("paye", set(profilePath)["employmentType"])
+        // The rule is asked with the pay itself, before `sharedDocumentPayWrite` takes it off the account's write.
+        val asked = engine.calls.last { it.function == "homeCompanyEditRefusal" }.args[0].jsonObject
+        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(false)), listOf(asked["privatePay"], asked["isSelf"]))
+        assertTrue(JsonPrimitive("dayRate") in (asked.getValue("changedFields") as JsonArray))
     }
 
     @Test fun aClearedRateComesOffBothDocuments() = runTest {

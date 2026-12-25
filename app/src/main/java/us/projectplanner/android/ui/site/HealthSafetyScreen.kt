@@ -106,6 +106,7 @@ import us.projectplanner.android.data.ToolboxSignRequest
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.keptWhileReadAgain
 import us.projectplanner.android.rulebook.fileNameSafeText
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -272,17 +273,12 @@ class HealthSafetyViewModel @Inject constructor(
     /** The signatures this phone has sent and the server has not confirmed ([ToolboxSigner.unconfirmed]). */
     val unconfirmed = signer.unconfirmed
 
-    init {
-        // iOS `queueOfflineSignature`: a signature kept to sync that the server refused later is told on the page.
-        viewModelScope.launch { signer.lateFailures.collect { _signOutcome.value = it } }
-    }
-
     fun dismissSignOutcome() {
         _signOutcome.value = null
     }
 
     val state: StateFlow<SiteState<HealthSafetyPage>> = data
-        .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
+        .flatMapLatest { it?.page?.keptWhileReadAgain() ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
     private val _search = MutableStateFlow<HealthSafetySearch?>(null)
@@ -303,6 +299,8 @@ class HealthSafetyViewModel @Inject constructor(
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
+        // iOS `queueOfflineSignature`: a signature kept to sync that the server refused later is told on the page.
+        viewModelScope.launch { signer.lateFailures(session.uid, jobId).collect { _signOutcome.value = it } }
         val organization = shared.organization(session)
         data.value = HealthSafetyData(shared.engine, organization, shared.listener, session, jobId, kind, viewModelScope)
         _search.value = HealthSafetySearch(shared.engine, state.mapNotNull { (it as? SiteState.Ready)?.value }, viewModelScope)

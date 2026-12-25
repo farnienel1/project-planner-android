@@ -5,7 +5,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -36,6 +40,27 @@ class PayTimesheetWrappersTest {
 
     private fun input(viewer: JsonObject, vararg more: Pair<String, JsonElement>, extra: String = "") =
         JsonObject(mapOf("viewer" to viewer, "members" to members(extra)) + more)
+
+    /** Every `ruleCalls` entry of the contract (RULEBOOK §8, 1.179.0): one sheet for each pay run, each as it was given. */
+    @Test fun ofTwoSheetsForOnePayRunTheOneUnderThePresentLoginIsTheOneToList() = runTest {
+        val entries = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == "ownTimesheetPerPeriod" }
+        assertTrue("entries: ${entries.size}", entries.size >= 3)
+        for (entry in entries) {
+            val (sheets, login) = entry.getValue("args").jsonArray
+            assertEquals(
+                entry.getValue("name").jsonPrimitive.content, entry.getValue("expected").jsonArray.map { it.jsonObject },
+                engine.ownTimesheetPerPeriod(sheets.jsonArray.map { it.jsonObject }, login.jsonPrimitive.content),
+            )
+        }
+    }
+
+    /** What [ownTimesheetPerPeriod] is given as `weekStart`: a stored time to the millisecond, or none. */
+    @Test fun aStoredWeekStartIsReadToTheMillisecond() = runTest {
+        val stored = objOf("""{"seconds":1796083200,"nanoseconds":0}""")
+        assertEquals(listOf(1796083200000L, null, null, 1796083200000L), engine.documentInstantsMs(listOf(stored, null, objOf("{}"), JsonPrimitive("2026-12-01T00:00:00Z")))?.map { it.value })
+        assertEquals(emptyList<Answered<Long>>(), engine.documentInstantsMs(emptyList()))
+    }
 
     @Test fun eachUsersRoleIsTheRulebooks() = runTest {
         assertEquals(

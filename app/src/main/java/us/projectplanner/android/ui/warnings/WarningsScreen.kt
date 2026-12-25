@@ -284,8 +284,9 @@ internal fun WarningsContent(
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
                     // then the approved clashes.
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
+                    // Nor from this phone's copy alone, or with a list that could not be read (Home's chip says "–" then).
                     if (refreshing) item { WarningsLoading(scanning = true) }
-                    else if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { WarningsEmpty(r.words) }
+                    else if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { if (r.offline) WarningsNotKnown() else WarningsEmpty(r.words) }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }
@@ -310,9 +311,11 @@ internal fun WarningsContent(
                         else -> true
                     }
                 }
-                if (rows.isEmpty() && SKIPPED_BY_FILTER[filter]?.any { r.notRun(it) } != true) {
-                    // A check that could not run is named in the note above; "No active warnings" under it would be a guess.
-                    item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
+                if (rows.isEmpty() && !r.offline && SKIPPED_BY_FILTER[filter]?.any { r.notRun(it) } != true) {
+                    // A check that could not run is named in the note above; "none" under it would be a guess, and so it would
+                    // from this phone's copy alone or with a list that could not be read. The words are about this chip only:
+                    // "No active warnings" stood under "3 ACTIVE ISSUES". The iPhone shows nothing here.
+                    item { EmptyCard(stringResource(R.string.warnings_empty_filter), "warnings.empty") }
                 }
                 // A day's unbooked people share one card (`unbookedWarningDays`), drawn where the first of them sorts.
                 val drawn = HashSet<String>()
@@ -360,7 +363,10 @@ private fun WarningsFailureDetail(detail: String) {
 internal fun failureDetailWords(detail: String): String =
     detail.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ").lowercase()
 
-/** "Some checks could not run: material cut-off. Their warnings are not listed." Over the list, never a guess. */
+/**
+ * "Some warnings were not checked: material cut-off. Tap Refresh to try again." Over the list, never a guess. It does not say
+ * that none are listed: a kind's other checks can still have rows under it (its chip then says "Materials · 1").
+ */
 @Composable
 private fun WarningsSkippedNote(skipped: List<String>) {
     Text(
@@ -531,6 +537,16 @@ private fun WarningsEmpty(words: WarningsWords?) {
             Text(text, fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("warnings.empty.detail"))
         }
     }
+}
+
+/**
+ * Nothing active in what this phone has, but not every list has come from the server: never the tick and "No active
+ * warnings". The iPhone keeps "Loading warnings…" until a scan of loaded data has run (`hasCompletedLiveDetection`); the
+ * sentence is the one its Refresh says then (`warnings_still_loading`). P465 asks the rulebook for these words.
+ */
+@Composable
+private fun WarningsNotKnown() {
+    EmptyCard(stringResource(R.string.warnings_still_loading), "warnings.notKnown")
 }
 
 /**
@@ -762,12 +778,12 @@ private const val FILTER_MATERIALS = "materials"
 private const val FILTER_UNBOOKED = "unbooked"
 private const val FILTER_ANNUAL_LEAVE = "annualLeave"
 
-/** A check that could not run or is still loading: its chip has no count yet. */
+/** A check that could not run, in whole or for one job, or is still loading. */
 private fun WarningsUi.Ready.notRun(check: String) = check in skipped || check in waiting
 
 /**
- * Each chip's checks: when one of them could not run or is still loading, the chip has no count and no "No active
- * warnings" (review of #382: every chip but All).
+ * Each chip's checks: when one of them could not run or is still loading, the chip with nothing listed has no count and no
+ * "No active warnings" (review of #382: every chip but All).
  */
 private val SKIPPED_BY_FILTER = mapOf(
     FILTER_CLASHES to listOf(WarningsData.CHECK_OPERATIVE_CLASHES, WarningsData.CHECK_MANAGER_CLASHES),
@@ -777,9 +793,12 @@ private val SKIPPED_BY_FILTER = mapOf(
     FILTER_QUALIFICATIONS to listOf(WarningsData.CHECK_QUALIFICATIONS, WarningsData.CHECK_UNVERIFIED),
 )
 
-/** The chip's count, or "–" ([unknown]) while one of its checks has not run. */
+/**
+ * How many rows the chip lists, as Home counts them (known issue #465). Never "0" while one of its checks has not run, nor
+ * from this phone's copy alone or with a list that could not be read: "–" ([unknown]) then.
+ */
 private fun WarningsUi.Ready.chipCount(filter: String, count: Int, unknown: String): String =
-    if (SKIPPED_BY_FILTER[filter].orEmpty().any { notRun(it) }) unknown else count.toString()
+    if (count == 0 && (offline || SKIPPED_BY_FILTER[filter].orEmpty().any { notRun(it) })) unknown else count.toString()
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)

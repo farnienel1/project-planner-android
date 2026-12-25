@@ -54,9 +54,12 @@ import us.projectplanner.android.rulebook.exportedTimesheetHistorySubjects
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
+import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.arePayeAccounts
+import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.overlayPayProfiles
 import us.projectplanner.android.rulebook.overtimeReportsNewestFirst
 import us.projectplanner.android.rulebook.overtimeRequestTitle
@@ -77,6 +80,7 @@ import us.projectplanner.android.rulebook.overtimeLinesTotal
 import us.projectplanner.android.rulebook.overtimePendingRequests
 import us.projectplanner.android.rulebook.overtimePersonIds
 import us.projectplanner.android.rulebook.overtimeUserSubjects
+import us.projectplanner.android.rulebook.ownTimesheetPerPeriod
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.personPayProfile
 import us.projectplanner.android.rulebook.parseInvoicing
@@ -124,6 +128,7 @@ import us.projectplanner.android.rulebook.payePayrunPeriod
 import us.projectplanner.android.rulebook.personIdSets
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.roundPennies
 import us.projectplanner.android.rulebook.resolveTimesheetPeriod
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.seesEveryUserTimesheet
@@ -168,8 +173,8 @@ data class PayRun(val startDayKey: String, val endDayKey: String, val label: Str
  */
 data class OwnPayWait(val failed: Boolean, val loadingText: String, val offline: Boolean = false)
 
-/** What a timesheet still waits for once there is no signal: the pay run's bookings (and their jobs), or the pay behind them. */
-enum class SheetNoSignal { BOOKINGS, PAY }
+/** What a timesheet still waits for once there is no signal: the pay run's bookings (and their jobs), the pay history, or the person's pay details. */
+enum class SheetNoSignal { BOOKINGS, PAY_HISTORY, PAY_DETAILS }
 
 /** Whose pay type a page needed and could not read: the page says so instead of deciding (web `PayStatusNotice`). */
 enum class PayFailed { OWN, THEIRS }
@@ -269,13 +274,13 @@ private const val SITE_BOOKINGS = "managerSiteBookings"
 /** My Timesheets (iOS `MyTimesheetsHubView`): the current run's sheet id, and the person's pay runs. */
 data class MyTimesheets(
     val run: PayRun,
-    /** The current period's sheet: the latest stored version of `timesheetDocumentId(uid, run start)`, else the only one under an older login, else that id. */
+    /** What this pay run's card opens: the sheet under the login they use now (its latest version), else the only one under an older login, else `timesheetDocumentId(uid, run start)`. */
     val currentDocumentId: String,
     /** The sheets that wait for the line manager (`awaiting`) or, after a booking changed, for the person ([SheetRow.change]); this run's too. */
     val pending: List<SheetRow>,
     /** Every pay run before this one, newest first, with a sheet or without; a [pending] one is here too, as on iOS. */
     val past: List<SheetRow>,
-    /** The stored sheet [currentDocumentId] names; null while nothing is stored. */
+    /** This pay run's stored sheet, the one listed for it, opening [currentDocumentId]; null while nothing is stored. */
     val current: SheetRow? = null,
     /** The newest [SheetRow.change] of the last six pay runs, which the landing's button says (iOS `ownSheetTriangleMessage`); null: none. */
     val newestChange: OwnSheetChange? = null,
@@ -305,8 +310,9 @@ data class SheetEntry(
     val evidenceCount: String = "",
     val decidedAmount: String? = null,
     /**
-     * The amount the reviewer's ⚙ box opens with (iOS / web: the revised amount, else the entry's own); null when pay is
-     * hidden. [editAmountText] is it formatted (`formatMoney`), the box's "Original:" line.
+     * The amount the reviewer's ⚙ box opens with (iOS / web: the revised amount, else the entry's own), in the rulebook's
+     * whole pence (`roundPennies`); null when pay is hidden. [editAmountText] is it formatted (`formatMoney`), the box's
+     * "Original:" line.
      */
     val editAmount: Double? = null,
     val editAmountText: String? = null,
@@ -546,7 +552,8 @@ data class OvertimeLines(
     val visible: Boolean,
     /** `payeRangeText`. */
     val rangeTitle: String,
-    val lines: List<OvertimeLineRow>, val total: Double, val totalLabel: String, val emptyMessage: String)
+    /** [totalText]: `overtimeLinesTotal` as `formatOverviewHours` writes it, "2.25h". */
+    val lines: List<OvertimeLineRow>, val totalText: String, val totalLabel: String, val emptyMessage: String)
 
 data class ClaimRow(
     val id: String,
@@ -1035,6 +1042,9 @@ class PayData(
         }
     }
 
+    /** Whose [sheet] is: the id it is stored under, or with none the one its document id names. */
+    private suspend fun storedUnder(sheet: Sheet) = sheet.userId.trim().ifEmpty { engine.timesheetDocumentSubjectId(sheet.documentId).orEmpty() }
+
     private fun sheetJson(sheet: Sheet, change: JsonObject?) = JsonObject(buildMap {
         put("userId", JsonPrimitive(sheet.userId))
         put("startDayKey", JsonPrimitive(sheet.start))
@@ -1105,9 +1115,8 @@ class PayData(
         rows: PlannedRows, former: List<JsonObject>?, bookings: TeamBookings, b: Base, input: JsonObject, owner: Map<String, String>, seesEvery: Boolean, offline: Boolean,
     ): PayLoad<UserTimesheets> {
         val unavailable = PayLoad.RulesUnavailable
-        // Whose each sheet is: the id it is stored under, or with none the one its document id names, in any letter case.
-        // The company-wide reads bring sheets of people who are not on this viewer's list: those are left out here.
-        suspend fun storedUnder(sheet: Sheet) = sheet.userId.trim().ifEmpty { engine.timesheetDocumentSubjectId(sheet.documentId).orEmpty() }
+        // Whose each sheet is, in any letter case. The company-wide reads bring sheets of people who are not on this
+        // viewer's list: those are left out here.
         val sheets = (sheets(rows.documents, b) ?: return unavailable).mapNotNull { sheet ->
             val under = storedUnder(sheet)
             if (under.lowercase() in owner) sheet.copy(userId = under) else null
@@ -1287,9 +1296,10 @@ class PayData(
 
     /**
      * My Timesheets: the person's stored sheets under every id they go by (`userId ==` each `personIdSet` id, as iOS
-     * `listPersonTimesheetStates`, a refused other id left out: [underEveryId]), the latest version of each run, bucketed by
-     * `timesheetListBucket`, and every earlier pay run with no sheet yet ([buildMine]). An admin's list also has their sheets
-     * an old build stored without `userId` ([sheetsByDocumentId]), as web and iOS. The list waits for the person's own pay
+     * `listPersonTimesheetStates`, a refused other id left out: [underEveryId]), the latest version of each run and one sheet
+     * for each run ([onePerRun]), bucketed by `timesheetListBucket`, and every earlier pay run with no sheet yet
+     * ([buildMine]). An admin's list also has their sheets an old build stored without `userId` ([sheetsByDocumentId]), as
+     * web and iOS. The list waits for the person's own pay
      * ([payOf]), as [landing] does, and not for their bookings: those are read once, over the signed sheets of the last
      * six pay runs ([OwnSheets.span]), and a row whose bookings changed then says so ([OwnSheetChanges]). Bookings nobody
      * could read leave every row as it is stored. Shared: the landing's triangle and the list are one read and one answer.
@@ -1423,26 +1433,55 @@ class PayData(
     }
 
     /**
-     * The person's stored sheets, the latest version of each run, as rows in their stored state. [signed]: the ones somebody
-     * signed. [scanFrom]: the first day of the last six pay runs, whose bookings are checked for changes, and [span] the days
-     * from the first signed one among them to the end of this pay run, so signing that one asks for nothing new; null when
-     * there is none.
+     * The one of the person's [sheets] to list for each pay run (`ownTimesheetPerPeriod`, known issue #819). Somebody whose
+     * login was replaced can have two, one under each login; the other one stays stored as it is. One with no stored
+     * `weekStart` counts as stored where its first day starts.
+     */
+    private suspend fun onePerRun(sheets: List<Sheet>): List<Sheet>? {
+        if (sheets.isEmpty()) return sheets
+        val stored = engine.documentInstantsMs(sheets.map { it.data["weekStart"] }) ?: return null
+        val rows = sheets.mapIndexed { i, sheet ->
+            JsonObject(mapOf(
+                "documentId" to JsonPrimitive(sheet.documentId), "userId" to JsonPrimitive(storedUnder(sheet)),
+                "weekStart" to JsonPrimitive(stored[i].value ?: engine.organizationDayStartMs(sheet.start, zone) ?: return null),
+                "startDayKey" to JsonPrimitive(sheet.start), "endDayKey" to JsonPrimitive(sheet.end),
+            ))
+        }
+        val byId = sheets.associateBy { it.documentId }
+        return engine.ownTimesheetPerPeriod(rows, session.uid)?.map { byId[it.text("documentId")] ?: return null }
+    }
+
+    /**
+     * The person's stored sheets, one for each run, as rows in their stored state; [documents] are all of them. [signed]: the
+     * ones somebody signed. [all]: also the sheets [onePerRun] leaves out. [opens]: for a run (its first and last day), the sheet
+     * under the login they use now, which is the one that opens, whichever is listed. [scanFrom]: the first day of the last six
+     * pay runs, whose bookings are checked for changes, and [span] the days from the first signed one among them to the end of
+     * this pay run, so signing that one asks for nothing new; null when there is none.
      */
     private data class OwnSheets(
-        val documents: List<StoredDocument>, val sheets: List<Sheet>, val rows: List<SheetRow>, val signed: List<Sheet>, val scanFrom: String?, val span: Pair<String, String>?,
-    )
+        val documents: List<StoredDocument>, val all: List<Sheet>, val opens: Map<Pair<String, String>, String>,
+        val sheets: List<Sheet>, val rows: List<SheetRow>, val signed: List<Sheet>, val scanFrom: String?, val span: Pair<String, String>?,
+    ) {
+        fun opening(row: SheetRow) = opens[row.startDayKey to row.endDayKey]?.let { row.copy(documentId = it) } ?: row
+    }
+
+    /** A stored [sheet] as a row in its stored state. */
+    private suspend fun storedRow(sheet: Sheet, selfSigned: Boolean): SheetRow? {
+        val bucket = engine.parseTimesheetStatusFields(sheet.data)?.let { engine.timesheetListBucket(it, !selfSigned) } ?: return null
+        return ownRow(sheet.documentId, sheet.start, sheet.end, bucket, engine.timesheetRevisionLabel(sheet.revision) ?: return null)
+    }
 
     private suspend fun ownSheets(documents: List<StoredDocument>, b: Base, selfSigned: Boolean): OwnSheets? {
-        val sheets = sheets(documents, b) ?: return null
-        val rows = sheets.map {
-            val bucket = engine.parseTimesheetStatusFields(it.data)?.let { fields -> engine.timesheetListBucket(fields, !selfSigned) } ?: return null
-            ownRow(it.documentId, it.start, it.end, bucket, engine.timesheetRevisionLabel(it.revision) ?: return null)
-        }
+        val all = sheets(documents, b) ?: return null
+        val sheets = onePerRun(all) ?: return null
+        // The last one of a run counts: the listed one, when that is theirs.
+        val opens = all.filter { storedUnder(it).equals(session.uid, ignoreCase = true) }.sortedBy { it in sheets }.associate { (it.start to it.end) to it.documentId }
+        val rows = sheets.map { storedRow(it, selfSigned) ?: return null }
         // iOS `SignedTimesheetChanges.isSigned`: a signature or the signed copy.
         val signed = sheets.filterIndexed { i, sheet -> rows[i].bucket != "unsigned" || sheet.data["weeklyReportOverride"] is JsonObject }
         val scanFrom = if (signed.isEmpty()) null else teamFacts.scanFrom(b) ?: return null
         val recent = signed.filter { scanFrom != null && it.start >= scanFrom }
-        return OwnSheets(documents, sheets, rows, signed, scanFrom, if (recent.isEmpty()) null else recent.minOf { it.start } to maxOf(b.run.endDayKey, recent.maxOf { it.end }))
+        return OwnSheets(documents, all, opens, sheets, rows, signed, scanFrom, if (recent.isEmpty()) null else recent.minOf { it.start } to maxOf(b.run.endDayKey, recent.maxOf { it.end }))
     }
 
     private fun ownRow(documentId: String, start: String, end: String, bucket: String, revisionLabel: String) =
@@ -1497,15 +1536,20 @@ class PayData(
         val untouched = others.map { (start, end) ->
             // A sheet is filed under the day its run starts: after a change of schedule, a run with the same first day
             // as a stored one opens that sheet (iOS `TimesheetDraftStore.load(userId:weekStart:)`).
-            val same = held.sheets.indexOfFirst { it.baseDocumentId == ids[start] }.takeIf { it >= 0 }?.let(stored::get)
+            // Looked for among all of them: the list may have another of that run in its place.
+            val same = held.all.firstOrNull { it.baseDocumentId == ids[start] }
+                ?.let { sheet -> stored.firstOrNull { it.documentId == sheet.documentId } ?: storedRow(sheet, selfSigned) ?: return unavailable }
             ownRow(same?.documentId ?: ids.getValue(start), start, end, same?.bucket ?: empty, same?.revisionLabel ?: original).copy(change = same?.change)
         }
-        // This pay run's sheet as web and iOS open it: its latest version (a revision once the original was exported), the
-        // one kept under an older login when that is the only one, or the original's id while nothing is stored.
+        // This pay run's sheet as web and iOS open it: the one under the login they use now (its latest version, a revision once the
+        // original was exported), the one kept under an older login when that is the only one, or the original's id while nothing
+        // is stored. The rulebook says which one is listed, and so whose state is shown; never which one opens (#819).
         val thisRun = stored.filter { (it.startDayKey to it.endDayKey) == now }
-        val opened = held.sheets.firstOrNull { it.baseDocumentId == current }?.documentId ?: thisRun.singleOrNull()?.documentId ?: current
-        // Display order only: newest first, as iOS. The run now is the card above; a second sheet of it stays listed (known issue #819).
-        val past = (stored + untouched).filterNot { it in thisRun && it.documentId == opened }
+        val opened = held.all.firstOrNull { it.baseDocumentId == current }?.documentId ?: held.opens[now] ?: thisRun.singleOrNull()?.documentId ?: current
+        val top = stored.firstOrNull { it.documentId == opened } ?: thisRun.singleOrNull()
+            ?: held.all.firstOrNull { it.documentId == opened }?.let { storedRow(it, selfSigned) ?: return unavailable }
+        // Display order only: newest first, as iOS. The run now is the card above.
+        val past = (stored.filterNot { it in thisRun } + untouched)
             .sortedWith(compareByDescending<SheetRow> { it.startDayKey }.thenByDescending { it.endDayKey })
         val pending = stored.filter { it.change != null || it.bucket == "awaiting" }.sortedByDescending { it.startDayKey }
         // iOS looks at the last six pay runs only, newest first, for the landing's button, which says that change's own words.
@@ -1514,16 +1558,22 @@ class PayData(
             val own = if (row.bucket == "exported") null else (OwnSheetChanges(engine, session).message(b, sheet, selfSigned, live(sheet), profile) ?: return unavailable).value
             if (own == null) row.change else row.change?.copy(message = own)
         }
-        return PayLoad.Ready(MyTimesheets(b.run, opened, pending, past, current = stored.firstOrNull { it.documentId == opened }, newestChange = newest), b.offline || offline)
+        return PayLoad.Ready(
+            MyTimesheets(b.run, opened, pending.map(held::opening), past.map(held::opening), current = top?.copy(documentId = opened), newestChange = newest),
+            b.offline || offline,
+        )
     }
 
     /**
      * One timesheet, read only: `settings/{documentId}` (an id from the rulebook: `timesheetDocumentId` or a listed
      * version), its signatures, its price work and expenses (`parseTimesheetEntries`), and the signed snapshot's totals.
      * Money only where `canViewPersonPay(viewer, person, roster, { context: 'timesheetReview' })` allows.
+     *
+     * Loading each time the page starts reading, also when it comes back after a while away and the people it reads for still
+     * stand ([OrganizationData.viewer]): what is signed or exported is read again first, as [KeptPage] says.
      */
     fun sheet(documentId: String, personId: String, startDayKey: String?, endDayKey: String?): Flow<PayLoad<SheetDetail>> =
-        sheetPage(documentId, personId, startDayKey, endDayKey, noneStored = AtomicBoolean())
+        sheetPage(documentId, personId, startDayKey, endDayKey, noneStored = AtomicBoolean()).onStart { emit(PayLoad.Loading) }.distinctUntilChanged()
 
     /**
      * [noneStored]: the server's last word on this sheet was that there is none. Kept for the whole page, not read from
@@ -1574,7 +1624,8 @@ class PayData(
             }
         if (reviewing) ReviewSheetLeaveReads(engine, org.leave, org.readsEveryLeave, zone, bankHolidays, offlineWaitMs, asked).with(page, b.organization, b.operatives)
         else if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs, asked)
-            .with(engine.payRunsAgain(OwnDocumentOffers(engine, session).with(page), b.invoicing, asked), myIds, b.organization, b.users, b.operatives)
+            // The document outside the payment runs: asked for again it keeps their answer, so one tap brings both.
+            .with(OwnDocumentOffers(engine, session).with(engine.payRunsAgain(page, b.invoicing, asked), asked), myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 
     /**
@@ -1806,6 +1857,8 @@ class PayData(
                 // One changed since it was declined pays nothing on any sheet (RULEBOOK §8, T10), so it always shows so.
                 engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = decisions.onLines || waiting)?.single() ?: return null
             } else null
+            // One changed since it was declined opens on its own new amount, never the £0 of the old decision.
+            val opensAt = if (!payVisible) null else if (waiting) amount else revised ?: amount
             SheetEntry(
                 id = row.text("id").orEmpty(),
                 title = row.text("title").orEmpty(),
@@ -1819,9 +1872,8 @@ class PayData(
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
                 decidedAmount = money(decided),
-                // One changed since it was declined opens on its own new amount, never the £0 of the old decision.
-                editAmount = if (!payVisible) null else if (waiting) amount else revised ?: amount,
-                editAmountText = if (!payVisible) null else money(if (waiting) amount else revised ?: amount),
+                editAmount = opensAt?.let { engine.roundPennies(it) ?: return null },
+                editAmountText = money(opensAt),
                 shownAmount = money(shown?.amount),
                 shownAmountWas = money(shown?.was),
                 declinedWaiting = if (waiting) engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL") ?: return null else null,
@@ -1990,7 +2042,9 @@ class PayData(
                 noSignal = when {
                     read == null || !read.offline -> null
                     !read.inputs.bookingsLoaded -> SheetNoSignal.BOOKINGS
-                    !read.inputs.payProfileLoaded || !read.inputs.rateHistoryLoaded -> SheetNoSignal.PAY
+                    // The history first, as on the iPhone (`PayInputsLoad.blockMessage`) and in `payFailed`.
+                    !read.inputs.rateHistoryLoaded -> SheetNoSignal.PAY_HISTORY
+                    !read.inputs.payProfileLoaded -> SheetNoSignal.PAY_DETAILS
                     else -> null
                 },
             ),
@@ -2171,7 +2225,7 @@ class PayData(
         return base.then { b ->
             val person = personOf(b, personId)
             val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
-            val hidden = OvertimeLines(name(person, personId), false, title, emptyList(), 0.0, "", "")
+            val hidden = OvertimeLines(name(person, personId), false, title, emptyList(), "", "", "")
             overtimeOf(b, personId, hidden, hidden) { overtimeLines(b, person, personId, title, start, end, kept) }
         }.distinctUntilChanged()
     }
@@ -2226,7 +2280,7 @@ class PayData(
             "names" to names,
             "jobs" to JsonArray(overtimeJobRows(jobs)),
         ))) ?: return unavailable
-        val total = engine.overtimeLinesTotal(lines) ?: return unavailable
+        val total = engine.formatOverviewHours(engine.overtimeLinesTotal(lines) ?: return unavailable) ?: return unavailable
         return PayLoad.Ready(
             OvertimeLines(
                 personName = name(person, personId),
@@ -2243,7 +2297,7 @@ class PayData(
                         figures = (line["figures"] as? JsonObject)?.text("text").orEmpty(),
                     )
                 },
-                total = total,
+                totalText = "${total}h",
                 totalLabel = totalLabel,
                 emptyMessage = empty,
             ),

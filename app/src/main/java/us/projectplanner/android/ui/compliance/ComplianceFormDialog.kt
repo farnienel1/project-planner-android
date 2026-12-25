@@ -75,8 +75,14 @@ internal fun ComplianceFormDialog(
             if (form.mode.needsFile) {
                 item {
                     PPCard(tag = "orgCompliance.form.fileCard") {
-                        TextButton(onClick = onChooseFile, modifier = Modifier.padding(horizontal = 6.dp).testTag("orgCompliance.form.chooseFile")) {
-                            Text(stringResource(if (form.file == null) R.string.compliance_choose_file else R.string.compliance_change_file), fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = onChooseFile, modifier = Modifier.padding(horizontal = 6.dp).testTag("orgCompliance.form.chooseFile")) {
+                                Text(stringResource(if (form.file == null) R.string.compliance_choose_file else R.string.compliance_change_file), fontWeight = FontWeight.SemiBold)
+                            }
+                            if (form.reading) {
+                                val reading = stringResource(R.string.hsu_reading)
+                                CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = reading }.testTag("orgCompliance.form.reading"), strokeWidth = 2.dp)
+                            }
                         }
                         // A file the picker gave no name shows no name line (the stored name comes from `orgComplianceFileName`).
                         form.file?.takeIf { it.name.isNotBlank() }?.let {
@@ -135,7 +141,7 @@ internal fun ComplianceFormDialog(
                             CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = saving }.testTag("orgCompliance.form.saving"), strokeWidth = 2.dp)
                         }
                     } else {
-                        Button(onClick = onSave, enabled = saveOffline == null, modifier = Modifier.weight(1f).testTag("orgCompliance.form.save")) {
+                        Button(onClick = onSave, enabled = saveOffline == null && form.mayPressSave, modifier = Modifier.weight(1f).testTag("orgCompliance.form.save")) {
                             Text(labels["save"].orEmpty())
                         }
                     }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
@@ -28,7 +31,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -90,6 +93,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -105,6 +110,9 @@ import java.util.Locale
 @Composable
 fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: String, start: String, end: String, onBack: () -> Unit) {
     val vm: OvertimeViewModel = hiltViewModel(key = "overtime|$person|$start|$end")
+    vm.startsAgainAfter(shared.openPages) {
+        it.route == Routes.OVERTIME_LINES && (it.arg("person") ?: session.uid) == person && it.arg("start").orEmpty() == start && it.arg("end").orEmpty() == end
+    }
     val controller = remember(session.uid, session.organizationId, person, start, end) { vm.open(session, shared, person, start, end) }
     val ui by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -177,7 +185,7 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
     if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
     items(view.lines.size) { i -> LineCard(view.lines[i], ui, c) }
     if (page.lines.isNotEmpty()) {
-        item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, PayFormat.hours(page.total)), "overtime.lines.total", PPInk.Ink) }
+        item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, page.totalText), "overtime.lines.total", PPInk.Ink) }
     }
     if (!page.mine) {
         items(view.cards.size) { i -> RequestCard(view.cards[i], page, ui, c, labels) }
@@ -356,6 +364,7 @@ private fun Mark(icon: ImageVector, look: String, colour: Color, label: String, 
 
 // MARK: - A request to return
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions, labels: OvertimeLabels) {
     PPCard(tag = "overtime.request.${card.card.id}") {
@@ -376,7 +385,11 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                             FigureStack(look.oldFigure, true, look.newFigure, "overtime.review.$id.figure")
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Side by side as on the iPhone where there is room; else ✕ ✓ ⚙ go under the words, never squeezed out by them.
+                    FlowRow(
+                        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         line.look?.takeIf { it.label.isNotEmpty() }?.let { look ->
                             val (colour, tint) = when {
                                 look.cross == FILLED -> PPInk.Red to PPInk.RedTint
@@ -385,21 +398,28 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                             }
                             StatusPill(look.label, colour, tint)
                         }
-                        line.staleLabel?.let { StatusPill(it, PPInk.Amber, PPInk.AmberTint, Modifier.testTag("overtime.lineOutcome")) }
-                        Spacer(Modifier.weight(1f))
+                        // A whole sentence: on corners of 12, a pill's round ends would cut into its lines.
+                        line.staleLabel?.let {
+                            Text(
+                                it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText,
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(PPInk.AmberTint).padding(horizontal = 11.dp, vertical = 5.dp).testTag("overtime.lineOutcome"),
+                            )
+                        }
                         val look = line.look
                         val booking = line.item.booking
                         if (page.canDecide && booking != null && line.item.theirs && look != null) {
-                            DecisionButtons(
-                                look = look,
-                                enabled = ui.enabled(OvertimeOfflineAction.DECIDE),
-                                cross = stringResource(R.string.ot_cross_decider),
-                                tick = stringResource(R.string.ot_tick_decider),
-                                tag = "overtime.review.$id",
-                                onCross = { c.decide(id, "cross") },
-                                onTick = { c.decide(id, "tick") },
-                                onCog = { c.openDeciderCog(booking, line.item.line) },
-                            )
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                                DecisionButtons(
+                                    look = look,
+                                    enabled = ui.enabled(OvertimeOfflineAction.DECIDE),
+                                    cross = stringResource(R.string.ot_cross_decider),
+                                    tick = stringResource(R.string.ot_tick_decider),
+                                    tag = "overtime.review.$id",
+                                    onCross = { c.decide(id, "cross") },
+                                    onTick = { c.decide(id, "tick") },
+                                    onCog = { c.openDeciderCog(booking, line.item.line) },
+                                )
+                            }
                         }
                     }
                 }
@@ -458,7 +478,7 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
                     Icons.Rounded.Stop, PPFamily.Plan,
                 ) { end = it }
                 RowDivider()
-                val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
+                val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, target.start.rateTexts[it].orEmpty()) }
                 Picker(
                     stringResource(R.string.ot_cog_rate),
                     multiplier,
@@ -531,9 +551,6 @@ internal fun clockChoices(including: String, offersMidnight: Boolean = false): L
     val offered = if (offersMidnight) QUARTER_HOURS + MIDNIGHT else QUARTER_HOURS
     return if (including in offered) offered else listOf(including) + offered
 }
-
-/** A rate step as iOS `ScheduleCoverageFormat.hours` writes it: up to two decimals, no trailing zeros. */
-private fun rateText(rate: Double): String = String.format(Locale.UK, "%.2f", rate).trimEnd('0').trimEnd('.')
 
 /**
  * iOS `Picker(title, selection:)` in a form: one control, the whole row, that TalkBack reads with its title and value

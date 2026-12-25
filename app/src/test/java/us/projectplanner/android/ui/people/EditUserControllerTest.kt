@@ -509,6 +509,35 @@ class EditUserControllerTest {
         assertNull(run.ui.rowNotice)
     }
 
+    /** 1.179.0 (P796): a copy left behind by a save that turned them off says so again; one after any other save does not. */
+    @Test
+    fun aRowLeftBehindByActiveIsCopiedWithTheStatusAgain() = runTest {
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions."))
+        val run = start(editing = editing)
+        run.controller.setActive(false)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        run.state.value = ready().copy(active = false)
+        runCurrent()
+        // Still left behind after a second try, and after Android closed the app behind the camera.
+        run.controller.save()
+        runCurrent()
+        val kept = run.controller.filled()!!
+        val again = start(run.state.value, editing)
+        again.controller.reopen(kept)
+        runCurrent()
+        again.controller.save()
+        runCurrent()
+        assertEquals(listOf(false to false, true to true, true to true), editing.saves.map { it.retryRow to it.retryActive })
+
+        val toggled = start(editing = editing)
+        toggled.controller.setToggle("siteAudit", true)
+        runCurrent()
+        repeat(2) { toggled.controller.save(); runCurrent() }
+        assertEquals(true to false, editing.saves.last().let { it.retryRow to it.retryActive })
+    }
+
     @Test
     fun aFailedSaveThatLeftTheRowSaysBoth() = runTest {
         val run = start(editing = FakeEditing(UserEditSave.Failed("Server said no.", partly = true, rowNotUpdated = true)))

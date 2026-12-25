@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseWholesalers
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 
 /**
  * What the materials Send list needs for its WhatsApp message (iOS `MaterialsSendListSheet` opened from
@@ -34,11 +35,15 @@ data class MaterialSendList(
      */
     val jobNumber: String,
     val siteName: String,
+    /** As stored: the email, the send record and the WhatsApp message have it so (iOS `project.siteAddress`). */
     val siteAddress: String,
+    /** The address on the page: every UK postcode in it as "SW1X 9HR" (`tidyUkPostcodesInText`, iOS `displaySiteAddress`). */
+    val siteAddressShown: String,
     /**
-     * The selected day's lines (`parseMaterialLineDocument`, `dayKey` = the day) in the order the query and reader gave
-     * them, unsorted as iOS passes `materialsForSend`. The order decides the message's line order and its item cut, so
-     * Kotlin does not choose one (web sorts by date, newest first: known issue #65 (10), P79 (d)).
+     * The selected day's lines (`parseMaterialLineDocument`, `dayKey` = the day; the day it was added for a line stored
+     * without one, P782) in the order the query and reader gave them, unsorted as iOS passes `materialsForSend`. The order
+     * decides the message's line order and its item cut, so Kotlin does not choose one (web sorts by date, newest first:
+     * known issue #65 (10), P79 (d)).
      */
     val lines: List<JsonObject>,
     /**
@@ -148,13 +153,16 @@ class MaterialSendListData(
             val details = engine.parseCompanyDetails(organization) ?: return unavailable
             val statusLabels = engine.materialStatusLabels() ?: return unavailable
             val job = jobs.jobsKindFirst(kind).firstOrNull { it.text("id") == jobId }
+            val siteAddress = job?.text("siteAddress").orEmpty()
+            val siteAddressShown = if (siteAddress.isBlank()) "" else engine.tidyUkPostcodesInText(siteAddress) ?: return unavailable
             val day = lines.items.filter { it.text("dayKey") == dayKey }
             val cutOff = engine.resolveMaterialCutOffClock(organization["settings"] as? JsonObject)?.let { engine.formatMaterialCutOffClock(it) }
             return ReadState.Ready(
                 MaterialSendList(
                     jobNumber = job?.text("jobNumber").orEmpty(),
                     siteName = job?.text("siteName").orEmpty(),
-                    siteAddress = job?.text("siteAddress").orEmpty(),
+                    siteAddress = siteAddress,
+                    siteAddressShown = siteAddressShown,
                     lines = day,
                     wholesalers = wholesalers.items,
                     countryCode = details.text("countryCode")?.ifBlank { null },

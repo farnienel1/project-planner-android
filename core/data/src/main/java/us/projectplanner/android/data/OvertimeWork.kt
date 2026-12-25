@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canDecideOvertimeRequest
 import us.projectplanner.android.rulebook.canEditOwnBookingOvertime
+import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.hasActiveLineManager
 import us.projectplanner.android.rulebook.overtimeBookingsAreTheirs
 import us.projectplanner.android.rulebook.overtimeEditableUntil
@@ -112,7 +113,8 @@ data class OvertimePage(
     val bookings: List<JsonObject> = emptyList(),
     val personIds: List<String> = emptyList(),
     val organization: JsonObject = JsonObject(emptyMap()),
-    val total: Double = 0.0,
+    /** `overtimeLinesTotal` as `formatOverviewHours` writes it, "2.25h" (iOS `OvertimeScreenSupport.hours`). */
+    val totalText: String = "",
     val totalLabel: String = "",
     val emptyMessage: String = "",
     /** Every request of the person (`parseOvertimeRequestDocument`). */
@@ -228,7 +230,7 @@ class OvertimeWork(
             "names" to names,
             "jobs" to JsonArray(overtimeJobRows(jobs)),
         ))) ?: return unavailable
-        val total = engine.overtimeLinesTotal(lines) ?: return unavailable
+        val total = engine.formatOverviewHours(engine.overtimeLinesTotal(lines) ?: return unavailable) ?: return unavailable
         val hasLineManager = engine.hasActiveLineManager(person, b.users) ?: return unavailable
         val bookingById = bookings.associateBy { it.text("id")?.lowercase() }
 
@@ -289,7 +291,7 @@ class OvertimeWork(
                 bookings = bookings,
                 personIds = ids,
                 organization = b.organization,
-                total = total,
+                totalText = "${total}h",
                 totalLabel = totalLabel,
                 emptyMessage = empty,
                 requests = requests,

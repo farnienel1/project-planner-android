@@ -23,6 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
@@ -76,8 +77,8 @@ class ProfilePhotoChangeTest {
         val files = mutableListOf<File>()
         override suspend fun gate(): ActionGate = gate
         override suspend fun checkPicked(file: File): ProfilePhotoOutcome? = picked
-        override suspend fun save(session: Session, jpeg: File, personId: String): ProfilePhotoOutcome {
-            sent += personId to jpeg.readText()
+        override suspend fun save(session: Session, jpeg: File, owner: PhotoOwner): ProfilePhotoOutcome {
+            sent += owner.id to jpeg.readText()
             files += jpeg
             hold?.await()
             return outcome
@@ -105,9 +106,25 @@ class ProfilePhotoChangeTest {
         page: CoroutineScope = backgroundScope,
         fit: ProfilePhotoFit.Result = ProfilePhotoFit.Result.Fits("redrawn".toByteArray()),
         open: Boolean = true,
+        owner: PhotoOwner? = PhotoOwner("o1", null, "Olly"),
         asked: MutableList<PhotoRedraw> = mutableListOf(),
     ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, numbers, _ -> asked += numbers; fit }) {
-        if (open) PhotoTarget(session, engine, "o1") else null
+        if (open) PhotoTarget(session, engine) { owner } else null
+    }
+
+    /** 1.179.0 (P796): the rulebook's sentence is said where a failed upload is, as on the iPhone. A page with nobody on it sends nothing. */
+    @Test fun aPhotoTheRulebookRefusesIsSaidInItsWords() = runTest {
+        photos.outcome = ProfilePhotoOutcome.Refused("Change this in Sam's own company.")
+        val change = change()
+        change.send(photo())
+        runCurrent()
+        assertEquals(PhotoAlert.CouldNotUpload("Change this in Sam's own company."), change.ui.value.alert)
+        photos.sent.clear()
+        val nobody = change(owner = null)
+        nobody.send(photo())
+        runCurrent()
+        assertEquals(PhotoAlert.RulesUnavailable, nobody.ui.value.alert)
+        assertTrue(photos.sent.isEmpty())
     }
 
     @Test fun thePhotoChosenGoesToThePersonOnThePage() = runTest {
@@ -227,6 +244,66 @@ class ProfilePhotoChangeTest {
         assertEquals(emptyList<Any>(), photos.sent)
     }
 
+    /** The copy is this class's and not the page's: whatever becomes of the page meanwhile, its square opens. */
+    @Test fun aLibraryPhotoGoesToItsSquareOnceItIsCopied() = runTest {
+        val change = change()
+        val copied = CompletableDeferred<File?>()
+        change.libraryPhoto { copied.await() }
+        runCurrent()
+        assertEquals("on its way", ProfilePhotoUi(), change.ui.value)
+        val picked = photo()
+        copied.complete(picked)
+        runCurrent()
+        assertEquals(ProfilePhotoUi(cropping = picked), change.ui.value)
+        change.cancelCrop()
+        change.libraryPhoto { null }
+        runCurrent()
+        assertEquals(PhotoAlert.CouldNotUpload("Failed to process image"), change.ui.value.alert)
+    }
+
+    /** One taken or picked while another is copied is the one meant: the late one never takes its place. */
+    @Test fun aLatePhotoDoesNotTakeThePlaceOfTheNextOne() = runTest {
+        val change = change()
+        val late = CompletableDeferred<File?>()
+        change.libraryPhoto { late.await() }
+        runCurrent()
+        val taken = photo()
+        change.crop(taken)
+        late.complete(photo())
+        runCurrent()
+        assertEquals("the camera's stays", taken, change.ui.value.cropping)
+        val slow = CompletableDeferred<File?>()
+        change.libraryPhoto { slow.await() }
+        runCurrent()
+        val second = photo()
+        change.libraryPhoto { second }
+        slow.complete(photo())
+        runCurrent()
+        assertEquals("the last picked", second, change.ui.value.cropping)
+        assertFalse("the one it replaces is let go", taken.exists())
+    }
+
+    /** Picked, and the page left before it was copied, or before its square was chosen: neither opens at the next visit. */
+    @Test fun aPhotoOfAPageThatWasLeftDoesNotOpenAtTheNextVisit() = runTest {
+        val change = change()
+        val late = CompletableDeferred<File?>()
+        change.libraryPhoto { late.await() }
+        runCurrent()
+        change.leave()
+        late.complete(photo())
+        runCurrent()
+        assertEquals(ProfilePhotoUi(), change.ui.value)
+        val taken = photo()
+        change.crop(taken)
+        change.leave()
+        assertEquals(ProfilePhotoUi(), change.ui.value)
+        assertFalse(taken.exists())
+        // One picked at the next visit opens as ever.
+        val next = photo()
+        change.libraryPhoto { next }
+        runCurrent()
+        assertEquals(next, change.ui.value.cropping)
+    }
 
     /** Known issue #810: Android closed the app over the square. */
     @Test fun thePhotoWhoseSquareWasBeingChosenComesBack() = runTest {

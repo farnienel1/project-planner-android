@@ -11,7 +11,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -19,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,6 +96,42 @@ class AttachmentIntake(
     }
 }
 
+/**
+ * The files on their way to a form: moved from the camera or copied from the phone, then checked. All of it runs in the form's own
+ * [scope] and not in the page's: Android makes the page again when the phone is turned, and a photo on its way was lost
+ * then. [changed] says how many there are: Save waits for them, or it would go without them.
+ */
+class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) -> Unit) {
+    private var form = 0
+    private var count = 0
+
+    /** [work] can ask whether its file is still wanted: once the form has closed, the file is deleted and nothing is said of it. */
+    fun bring(work: suspend (wanted: () -> Boolean) -> Unit) {
+        val mine = form
+        changed(++count)
+        scope.launch {
+            try {
+                work { form == mine }
+            } finally {
+                if (form == mine) changed(--count)
+            }
+        }
+    }
+
+    /** As [bring], in the place of what is on its way: for a form that takes one file, where the one picked last is the one meant. */
+    fun bringInstead(work: suspend (wanted: () -> Boolean) -> Unit) {
+        formClosed()
+        bring(work)
+    }
+
+    /** The form closed: the next one waits for none of these. */
+    fun formClosed() {
+        form++
+        count = 0
+        changed(0)
+    }
+}
+
 /** Opens the camera, the photo library or the phone's files. */
 class AttachmentPicker(val camera: () -> Unit, val library: () -> Unit, val files: () -> Unit)
 
@@ -108,62 +144,56 @@ private fun pickedFolder(context: Context) = File(context.cacheDir, "attachments
  */
 @Composable
 fun rememberAttachmentPicker(
+    /** The form's [ComingFiles.bring]: the file is moved or copied there, where turning the phone does not lose it and Save waits for it. */
+    bring: (suspend (wanted: () -> Boolean) -> Unit) -> Unit,
     before: suspend (String, String?, Long) -> Boolean,
     onPicked: (UploadSource) -> Unit,
     onFailed: (String) -> Unit,
     /** Not null: several can be picked at once. Told how many were, it answers how many are taken. */
     several: ((Int) -> Int)? = null,
-    /** Files are being copied (true) and are done (false), once each per pick. */
-    onCopying: (Boolean) -> Unit = {},
 ): AttachmentPicker {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // What is copied outlives this page, so it never holds on to it.
+    val app = context.applicationContext
+    val brings by rememberUpdatedState(bring)
     val asks by rememberUpdatedState(before)
     val gives by rememberUpdatedState(onPicked)
     val fails by rememberUpdatedState(onFailed)
     val room by rememberUpdatedState(several)
-    val copying by rememberUpdatedState(onCopying)
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     val cameraName = stringResource(R.string.attach_camera_name)
     // Kept across the activity being made again while the camera is open.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-            pickedFolder(context).listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
-        }
-    }
+    LaunchedEffect(Unit) { clearDayOld { pickedFolder(context) } }
 
+    /** [source] for the form it was picked for; closed since, the copy goes. */
+    suspend fun give(source: UploadSource, wanted: () -> Boolean) {
+        if (wanted()) gives(source) else withContext(Dispatchers.IO) { source.file.delete() }
+    }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val shot = cameraPath?.let(::File)
         cameraPath = null
-        if (shot != null) scope.launch {
+        if (shot != null) brings { wanted ->
             // Out of the viewer's folder, which is emptied by the hour, into this form's own.
             val file = withContext(Dispatchers.IO) {
                 if (!taken || shot.length() <= 0) null.also { shot.delete() }
-                else File(pickedFolder(context), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
+                else File(pickedFolder(app), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
             }
-            if (file != null) gives(UploadSource(file, cameraName, null, photo = true)) else if (taken) fails(unreadable)
+            if (file != null) give(UploadSource(file, cameraName, null, photo = true), wanted) else if (taken && wanted()) fails(unreadable)
         }
     }
-    suspend fun take(uri: Uri) {
-        val picked = pickedFacts(context, uri) ?: return fails(unreadable)
-        if (picked.size != null && !asks(picked.name, picked.type, picked.size)) return
-        val copy = copyPicked(context, uri, { pickedFolder(context) }, "attachment", picked.name) ?: return fails(unreadable)
-        gives(UploadSource(copy, picked.name.ifEmpty { copy.name }, picked.type, photo = picked.type?.startsWith("image/") == true))
+    suspend fun take(uri: Uri, wanted: () -> Boolean) {
+        fun failed() { if (wanted()) fails(unreadable) }
+        val picked = pickedFacts(app, uri) ?: return failed()
+        if (!wanted() || (picked.size != null && !asks(picked.name, picked.type, picked.size))) return
+        val copy = copyPicked(app, uri, { pickedFolder(app) }, "attachment", picked.name) ?: return failed()
+        give(UploadSource(copy, picked.name.ifEmpty { copy.name }, picked.type, photo = picked.type?.startsWith("image/") == true), wanted)
     }
     fun adopt(uris: List<Uri>) {
         val taken = uris.take(room?.takeIf { uris.isNotEmpty() }?.invoke(uris.size) ?: 1)
         if (taken.isEmpty()) return
-        copying(true)
-        scope.launch {
-            try {
-                taken.forEach { take(it) }
-            } finally {
-                copying(false)
-            }
-        }
+        brings { wanted -> for (uri in taken) if (wanted()) take(uri, wanted) }
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(listOfNotNull(it)) }
     val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { adopt(listOfNotNull(it)) }

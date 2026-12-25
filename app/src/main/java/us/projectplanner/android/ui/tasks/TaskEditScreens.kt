@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
@@ -41,7 +43,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.UnfoldMore
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -56,10 +58,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +78,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,8 +86,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.EqualOrStacked
@@ -93,6 +100,8 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.offline.onlineOnlyReason
 import us.projectplanner.android.ui.theme.PPColor
 
 // The task writes on screen (parity A42): iOS `AddProjectTaskView`, `EditProjectTaskView`, `TaskCompletionPopupView` and
@@ -101,8 +110,12 @@ import us.projectplanner.android.ui.theme.PPColor
 /** The form's word for [key] in `TASK_COPY.form`. */
 private fun TaskFormUi.word(key: String): String = copy[key].orEmpty()
 
+/** The form's sections, each a title and a card in the page's list, as [TaskFormContent] draws them (`TASK_FORM_ORDER`). */
+private val TASK_FORM_SECTIONS = listOf("title", "details", "location", "assignees", "dueDate", "priority", "checklist")
+
 /**
- * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel and Create task / Save changes in the bar, then
+ * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel in the bar, Create task fixed at the foot (iOS
+ * `bottomCreateBar`) or, on Edit, Save changes in the bar too, which stays, then
  * the fields in `TASK_FORM_ORDER` (title, details, the job, assignees, due date, priority, checklist, [attachments], and
  * Edit's status). Each `taskFormErrors` message shows in red under its field. Cancel is never off, as on the iPhone; nothing is saved twice ([uploading]).
  */
@@ -128,33 +141,65 @@ internal fun TaskFormContent(
     onDelete: () -> Unit = {},
     /** The task is being deleted: neither Save nor Delete can be tapped. */
     deleting: Boolean = false,
+    /** The phone's keyboard is open (tests pass their own). */
+    keyboardOpen: Boolean = WindowInsets.isImeVisible,
 ) {
     val draft = ui.draft
     var picking by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var trade by rememberSaveable { mutableStateOf<String?>(null) }
     val trades = remember(ui.managers, ui.operatives) { tradeChoices(ui.managers + ui.operatives) }
-    PPPage(
+    val list = rememberLazyListState()
+    val creating = ui.editingId == null
+    val clear = with(LocalDensity.current) { 48.dp.roundToPx() }
+    // When the first thing the save was refused for is out of sight, up or down the page, the page goes there: once for each
+    // refused save, also for the same words again, and not again when the phone is turned or the page is come back to.
+    var refusalShown by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(ui.refusals) {
+        val news = ui.refusals > refusalShown
+        // Also down again to a new form's none.
+        refusalShown = ui.refusals
+        if (!news) return@LaunchedEffect
+        val section = TASK_FORM_SECTIONS.indexOfFirst { it in ui.errors }
+        if (section < 0) return@LaunchedEffect
+        // What comes after the section's words: past the bar's place in the list and New task's heading, and a title and a card for each section.
+        val next = (if (creating) 2 else 1) + 2 * (section + 1)
+        val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        if (shown.visibleItemsInfo.none { it.index == next && it.offset >= clear }) list.animateScrollToItem(next, -shown.viewportSize.height / 2)
+    }
+    // Tasks need the internet (RULEBOOK §2): said before anything is typed, over New task's button, which stays in sight, and at
+    // the top of Edit, whose Save is there.
+    val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
+    val saveOff = ui.busy || uploading || deleting || offline != null
+    val saveWord = if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (creating) "create" else "save")
+    PageWithBar(bar = { room ->
+        if (creating) FixedBar("taskForm.bar") {
+            offline?.takeUnless { tight(keyboardOpen, room) }?.let { OfflineNote(it, "taskForm.offline") }
+            EqualOrStacked(0.dp, Modifier.fillMaxWidth()) { BarButton(saveWord, Icons.Rounded.Add, main = true, enabled = !saveOff, tag = "taskForm.save", onClick = onSave) }
+        }
+    }) { PPPage(
         plainBar = true,
-        title = ui.word(if (ui.editingId == null) "titleNew" else "titleEdit"),
+        title = ui.word(if (creating) "titleNew" else "titleEdit"),
         tag = "taskForm",
         onBack = null,
         inlineTitle = true,
+        barStays = !creating,
+        listState = list,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("taskForm.cancel")) {
                 Text(ui.word("cancel"), color = Color.White)
             }
-            TextButton(onClick = onSave, enabled = !ui.busy && !uploading && !deleting, modifier = Modifier.testTag("taskForm.save")) {
-                Text(
-                    if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (ui.editingId == null) "create" else "save"),
-                    color = if (!ui.busy) Color.White else PPColor.OnNavySecondary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            if (!creating) TextButton(onClick = onSave, enabled = !saveOff, modifier = Modifier.testTag("taskForm.save")) {
+                Text(saveWord, color = if (saveOff) PPColor.OnNavySecondary else Color.White, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
-        if (ui.editingId == null) item { NewTaskHero() }
-        item { SectionTitle(ui.word("titleLabel")) }
+        if (creating) item { NewTaskHero() }
+        // In the title's own row: the page scrolls to what is missing by counting rows.
+        item { Column {
+            offline?.takeUnless { creating }?.let { Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) { OfflineNote(it, "taskForm.offline") } }
+            SectionTitle(ui.word("titleLabel"))
+        } }
         item { Column {
             PPCard {
                 FormField(draft.title, ui.word("titlePlaceholder"), ui.limits["titleMax"], "taskForm.name", singleLine = true) { onChange(draft.copy(title = it)) }
@@ -267,8 +312,7 @@ internal fun TaskFormContent(
                 }
             }
         }
-        item { Spacer(Modifier.height(32.dp)) }
-    }
+    } }
     if (picking) {
         OrganizationDayPickerDialog(
             initialKey = draft.dueDayKey,
@@ -318,7 +362,8 @@ internal fun TaskCompleteContent(
     keyboardOpen: Boolean = WindowInsets.isImeVisible,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, keyboardOpen && room < 360.dp, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
+    val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
+    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, offline, tight(keyboardOpen, room), onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
             item { ChecklistHeader(stringResource(R.string.task_edit_checklist_count, ui.step.done, ui.step.total), "taskComplete.checklist.header", PPInk.Ink2, required = true) }
@@ -366,17 +411,15 @@ internal fun TaskCompleteContent(
                 FormField(ui.notes, word("notesPlaceholder"), ui.notesMax, "taskComplete.notes", singleLine = false, onChange = onNotes)
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     } }
 }
 
-/** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. */
+/** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. [held]: why neither can be sent now, said over them. */
 @Composable
-private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, short: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
-    val free = !ui.busy && !uploading
-    // [short]: the keyboard is open on a small phone. At the largest text the hint then gives its room to what is being typed.
-    val tight = short && LocalDensity.current.fontScale > 1.3f
+private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, held: String?, tight: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
+    val free = !ui.busy && !uploading && held == null
     FixedBar("taskComplete.bar") {
+        held?.takeUnless { tight }?.let { OfflineNote(it, "taskComplete.offline") }
         EqualOrStacked(10.dp, Modifier.fillMaxWidth()) {
             BarButton(ui.copy["saveProgress"].orEmpty(), null, main = false, enabled = free && ui.step.saveProgressEnabled, tag = "taskComplete.saveProgress", onClick = onSaveProgress)
             BarButton(ui.copy["confirm"].orEmpty(), Icons.Rounded.CheckCircle, main = true, enabled = free && ui.step.completeEnabled, tag = "taskComplete.confirm", onClick = onComplete)
@@ -405,6 +448,10 @@ private fun FixedBar(tag: String, content: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
+
+/** The keyboard is open on a small phone at the largest text: a [FixedBar]'s small words then give their room to what is being typed. */
+@Composable
+private fun tight(keyboardOpen: Boolean, room: Dp): Boolean = keyboardOpen && room < 360.dp && LocalDensity.current.fontScale > 1.3f
 
 /** One of a [FixedBar]'s buttons (iOS 15 semibold, corners of 14): the [main] one white on blue, grey while it is off; the other blue on the card colour with a border. */
 @Composable
@@ -667,6 +714,8 @@ private fun FormField(value: String, placeholder: String, max: Int?, tag: String
         placeholder = { Text(placeholder) },
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 3,
+        // iOS `TextField`: a sentence starts with a capital.
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
@@ -709,7 +758,7 @@ internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
         onPickDue = c::pickDue,
         onDiscard = c::discard,
         onKeepEditing = c::keepEditing,
-        uploading = files?.uploading == true,
+        uploading = files?.busy == true,
         attachments = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
         onToggleItem = c::toggleFormTick,
         onDelete = { ui.editingId?.let { c.askDelete(it, ui.opened.title) } },
@@ -781,7 +830,7 @@ internal fun TaskCompleteHost(c: TaskEditController, ui: TaskCompleteUi, hero: P
     val files = c.files?.ui?.collectAsStateWithLifecycle()?.value
     TaskCompleteContent(
         ui, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask,
-        uploading = files?.uploading == true,
+        uploading = files?.busy == true,
         hero = hero,
         proof = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
     )

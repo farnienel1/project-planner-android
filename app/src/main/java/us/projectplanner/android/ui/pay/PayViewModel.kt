@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.BookingHours
@@ -66,6 +67,7 @@ import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
@@ -77,6 +79,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
 import us.projectplanner.android.ui.pay.claims.OwnEntryFormWork
 import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
+import us.projectplanner.android.ui.pay.claims.startAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
@@ -135,6 +138,13 @@ class PayViewModel @Inject constructor(
     val removal: StateFlow<BookingRemovalUi> = removalState.asStateFlow()
 
     private val hoursState = MutableStateFlow<LineHoursSheet?>(null)
+
+    /** Counts the visits of a sheet ([startAgain]): a question or a sheet asked for on one that has closed never opens over the next. */
+    private var visits = 0
+
+    /** The sheets and claims lists the open pages show ([shows]). */
+    private val shown = ShownPages()
+    private var openPages: OpenPages? = null
 
     /** ⚙ on a labour line of the sheet under review: its open Edit Hours sheet. */
     val hoursSheet: StateFlow<LineHoursSheet?> = hoursState.asStateFlow()
@@ -235,6 +245,8 @@ class PayViewModel @Inject constructor(
         versionState.value = null
         closeEntryForm()
         entriesState.value = OwnEntriesUi()
+        shown.clear()
+        openPages = shared.openPages
         this.engine = shared.engine
         this.session = session
         listener = shared.listener
@@ -251,6 +263,9 @@ class PayViewModel @Inject constructor(
      * `cache/viewer` never removes a pick while its form is open. The form deletes its picks when it closes.
      */
     fun claimFolder(): File = File(context.cacheDir, "claims").apply { mkdirs() }
+
+    /** The page of [visit] shows the sheet or claims list [id]: once that page closes, what was said and left unsent there goes ([startAgain]). */
+    fun shows(visit: String, id: String) = shown.add(visit, id)
 
     /** The claim list's controller for [key] (a page and its arguments), kept while the pay pages are open. */
     fun claims(key: String): ClaimsController = claimControllers.getOrPut(key) {
@@ -442,9 +457,11 @@ class PayViewModel @Inject constructor(
         val session = session ?: return
         if (reviewSaves.busy(request.documentId)) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(line))
+        val visit = visits
         viewModelScope.launch {
             val asked = bookingEditor.ask(session, request, line)
             reviewState.value = SheetReviewUi(documentId = request.documentId)
+            if (visit != visits) return@launch
             removalState.value = BookingRemovalUi(
                 documentId = request.documentId, request = request,
                 removal = (asked as? BookingRemovalAsked.Ask)?.removal,
@@ -527,9 +544,11 @@ class PayViewModel @Inject constructor(
         if (reviewSaves.busy(request.documentId) || hoursState.value != null) return
         val key = lineKey(line)
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = key)
+        val visit = visits
         viewModelScope.launch {
             val asked = bookingEditor.hours(session, request, line)
             reviewState.value = SheetReviewUi(documentId = request.documentId)
+            if (visit != visits) return@launch
             when (asked) {
                 is BookingHoursAsked.No -> removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(asked.outcome))
                 is BookingHoursAsked.Open -> hoursState.value = LineHoursSheet(request.documentId, hoursSheet(engine, session, request, asked.hours))
@@ -645,12 +664,20 @@ class PayViewModel @Inject constructor(
 
     /**
      * Every timesheet and claims page has closed: the forms and the question left open on them go, as the iPhone's sheets do.
-     * One being saved stays until its answer has come.
+     * One being saved stays until its answer has come, and that answer until its own sheet or list has been open again: another
+     * page that opens and closes meanwhile takes nothing of it along.
      */
     override fun startAgain() {
-        claimForms.values.forEach { (_, form) -> if (form.ui.value?.saving == null) form.close() }
+        visits++
+        val closed = shown.closed(open = openPages?.visits().orEmpty())
+        claimForms.forEach { (key, held) -> if (key in closed && held.second.ui.value?.saving == null) held.second.close() }
         if (entryFormState.value?.form?.ui?.value?.saving == null) closeEntryForm()
-        dropWaitingEntry()
+        entryForms.pageClosed(closed)
+        // What a save said was read on the page, as on the iPhone; not where it asks whether the save was made ([SheetSignUi.opened]).
+        signState.value.documentId?.takeIf { it in closed }?.let(::signOpened)
+        reviewState.value.documentId?.takeIf { it in closed }?.let(::reviewOpened)
+        correctionState.update { if (it.busy || it.documentId !in closed) it else SheetCorrectionUi() }
+        claimControllers.startAgain(closed)
         if (hoursState.value?.sheet?.ui?.value?.review?.saving != true) hoursState.value = null
         // The question, not what an answer said: that is still to be read.
         if (reviewState.value.busy == null && removalState.value.notice == null) closeRemoval()
@@ -695,6 +722,23 @@ class PayViewModel @Inject constructor(
             val source = data ?: error("PayViewModel.open first")
             make(source).startedAgain(source.asked) { it == PayLoad.RulesUnavailable }.map { it.page() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
         } as StateFlow<PageState<T>>
+}
+
+/**
+ * The sheets and claims lists each open page shows, by the visit of the page ([us.projectplanner.android.ui.nav.Page.visit]): a page
+ * can take another one's place in one step, and what the new one shows has not closed then.
+ */
+internal class ShownPages {
+    private val byVisit = HashMap<String, MutableSet<String>>()
+
+    fun add(visit: String, id: String) {
+        byVisit.getOrPut(visit) { HashSet() }.add(id)
+    }
+
+    /** What the pages showed that have closed since this was last asked, now that the visits [open] are the open ones. */
+    fun closed(open: Set<String>): Set<String> = (byVisit.keys - open).flatMapTo(HashSet()) { byVisit.remove(it).orEmpty() }
+
+    fun clear() = byVisit.clear()
 }
 
 /** A rulebook load as the shared page state. */

@@ -132,7 +132,7 @@ class ProfilePhotoSaverTest {
 
     /** Edit user (parity A56): the photo and its link go to the person it is of; "changed by" stays the one who did it. */
     @Test fun anAdminChangesSomebodyElsesPhoto() = runTest {
-        assertEquals(ProfilePhotoOutcome.Saved, saver().save(session, jpeg(), "o1"))
+        assertEquals(ProfilePhotoOutcome.Saved, saver().save(session, jpeg(), PhotoOwner("o1", JsonPrimitive("org1"), "Olly")))
         val theirs = "organizations/org1/userProfiles/o1/profile.jpg"
         assertEquals(listOf(theirs to "image/jpeg"), store.puts)
         assertEquals(listOf(theirs), linksAsked)
@@ -140,6 +140,25 @@ class ProfilePhotoSaverTest {
         assertEquals("users/o1", doc)
         assertEquals(url, fields["profilePhotoURL"])
         assertEquals("u1", fields["updatedBy"])
+    }
+
+    /** 1.179.0 (P796): the one photo of somebody of another company is changed there; asked before anything is uploaded. */
+    @Test fun thePhotoOfAnotherCompanysPersonIsRefusedBeforeItsUpload() = runTest {
+        val sam = PhotoOwner("o1", JsonPrimitive("org2"), "Sam")
+        assertEquals(ProfilePhotoOutcome.Refused("Change this in Sam's own company."), saver().save(session, jpeg(), sam))
+        assertEquals(ProfilePhotoOutcome.RulesUnavailable, saver(CannedEngine(answers() - "homeCompanyEditRefusal")).save(session, jpeg(), sam))
+        assertTrue(store.puts.isEmpty() && sink.written.isEmpty())
+    }
+
+    /** Their own photo, in any company: the session's copy names their own beside the open one. */
+    @Test fun theirOwnPhotoIsChangedInAnyCompany() = runTest {
+        val second = session.copy(
+            user = JsonObject(mapOf("firstName" to JsonPrimitive("Ann"))),
+            userDocument = JsonObject(mapOf("organizationId" to JsonPrimitive("org1"), "homeOrganizationId" to JsonPrimitive("org2"))),
+        )
+        assertEquals(PhotoOwner("u1", JsonPrimitive("org2"), "Ann"), PhotoOwner.self(second))
+        assertEquals(ProfilePhotoOutcome.Saved, saver().save(second, jpeg()))
+        assertEquals("users/u1", sink.written.single().first)
     }
 
     /** Who may: §24's answer for that person's own photo path, asked as the viewer. No answer is never a yes. */

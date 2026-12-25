@@ -1,9 +1,13 @@
 package us.projectplanner.android.ui.subcontractors
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,15 +22,30 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SubcontractorFirmEditing
 import us.projectplanner.android.data.SubcontractorFirmInput
+import us.projectplanner.android.data.SubcontractorFirmSave
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SubcontractorContactForm
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
@@ -74,6 +93,39 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("subcontractors.row.f2").assertExists()
         ui = ui.copy(shown = emptyList())
         rule.onNodeWithText("Add your first sub contractor to start booking them to projects and small works.").assertExists()
+    }
+
+    /** A signal, and a rulebook that says nothing: how the sheet fills is `SubcontractorFirmEditorControllerTest`'s. */
+    private object Silent : RulebookEngine {
+        override val state = MutableStateFlow<EngineState>(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.NoAnswer("no stand-in for $function")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+    }
+
+    private object NoSaves : SubcontractorFirmEditing {
+        override val connection = MutableStateFlow(true)
+        override suspend fun blocked(): SubcontractorFirmSave? = null
+        override suspend fun firmReady(input: SubcontractorFirmInput): Boolean? = true
+        override suspend fun contactReady(form: SubcontractorContactForm): Boolean? = true
+        override fun newContactId() = "new"
+        override suspend fun contactsWith(contacts: List<JsonObject>, form: SubcontractorContactForm): List<JsonObject>? = null
+        override suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave = SubcontractorFirmSave.RulesUnavailable
+    }
+
+    /** iOS presents New sub contractor over the list, which stays where it was scrolled to. */
+    @Test fun theListComesBackWhereItWasAfterASheet() {
+        val session = Session("u1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val editors = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val editor = SubcontractorFirmEditorController(Silent, NoSaves, editors, session)
+        val ui = PageState.Ready(SubcontractorsUi(List(40) { FirmUi("n$it", "Firm $it", "Electrical", null, null, emptyList()) }, canManage = true))
+        rule.setContent { underFirmEditor(editor) { SubcontractorsContent(ui, {}, {}) } }
+        rule.onNodeWithTag("subcontractors.page").performScrollToNode(hasTestTag("subcontractors.row.n30"))
+        rule.runOnIdle { editor.openNew() }
+        rule.onNodeWithTag("subcontractors.page").assertDoesNotExist()
+        rule.onNodeWithTag("firmEditor.cancel").performClick()
+        rule.onNodeWithTag("subcontractors.row.n30").assertIsDisplayed()
+        editors.cancel()
     }
 
     /** iOS `subcontractorCard` (SubcontractorsView.swift:233, :266, :271): one line each, ending in "…", never cut through a letter. */
@@ -154,6 +206,29 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("firmEditor.offline").assertTextEquals("Connect to the internet to change this")
     }
 
+    /** The iPhone's bar stays on both sheets: at the end of the form Save is still there. */
+    @Test fun saveStaysInSightDownBothSheets() {
+        val saved = mutableListOf<String>()
+        var firmSheet by mutableStateOf(true)
+        rule.setContent {
+            Box(Modifier.height(300.dp)) {
+                if (firmSheet) FirmEditorContent(editor, FirmSaveState(), {}, { saved += "firm" }, {}, {}, {}, {})
+                else OperativeEditorContent(operative.copy(ready = true), FirmSaveState(), {}, { saved += "operative" }, {}, {}, {})
+            }
+        }
+        rule.onNodeWithTag("firmEditor.page").performScrollToNode(hasTestTag("firmEditor.addOperative"))
+        rule.onNodeWithTag("firmEditor.addOperative").assertIsDisplayed()
+        rule.onNodeWithTag("firmEditor.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("firmEditor.save").assertIsDisplayed().performClick()
+        firmSheet = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trades"))
+        rule.onNodeWithTag("operativeEditor.trades").assertIsDisplayed()
+        rule.onNodeWithTag("operativeEditor.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("operativeEditor.save").assertIsDisplayed().performClick()
+        assertEquals(listOf("firm", "operative"), saved)
+    }
+
     /** iOS's Cancel is never greyed out: a slow save does not hold the person in either sheet. */
     @Test fun cancelWorksWhileSaving() {
         var cancels = 0
@@ -170,6 +245,13 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("operativeEditor.save").assertIsNotEnabled()
         rule.onNodeWithTag("operativeEditor.cancel").assertIsEnabled().performClick()
         assertEquals(2, cancels)
+    }
+
+    /** TalkBack says what stands in a field after its label; an empty one is its label alone, not its hint. */
+    @Test fun aFieldIsSaidWithItsLabel() {
+        rule.setContent { FirmEditorContent(editor, FirmSaveState(), {}, {}, {}, {}, {}, {}) }
+        rule.onNodeWithTag("firmEditor.name").performScrollTo().assertContentDescriptionEquals("Sub Contractor Name *, Bolt Ltd")
+        rule.onNodeWithTag("firmEditor.website").performScrollTo().assertContentDescriptionEquals("Website · optional")
     }
 
     @Test fun theOperativeSheet() {

@@ -104,6 +104,8 @@ data class TaskFormUi(
     val dueText: String? = null,
     /** `taskFormErrors` after a Save, by field key. */
     val errors: Map<String, String> = emptyMap(),
+    /** How many times a Save of this form was refused for [errors]: the page goes to what is missing once for each. */
+    val refusals: Int = 0,
     val busy: Boolean = false,
     val confirmDiscard: Boolean = false,
     /** Edit only: the task as this page opened it. The save writes only what differs from it (`taskEditFields`). */
@@ -554,7 +556,7 @@ class TaskEditController(
     /** "Create task" / "Save changes". */
     fun saveForm() {
         val pressed = _form.value ?: return
-        if (pressed.busy || files?.uploading == true) return
+        if (pressed.busy || files?.busy == true) return
         _form.value = pressed.copy(busy = true, errors = emptyMap())
         val run = SaveRun()
         current = run
@@ -596,11 +598,14 @@ class TaskEditController(
                     closeForm(saved = true)
                     toast(result, if (ui.editingId == null) "created" else "saved")
                 }
-                is TaskSave.Invalid -> _form.update { it?.copy(errors = result.errors) }
+                is TaskSave.Invalid -> refuse(result.errors)
                 else -> show(result, ::saveForm)
             }
         }
     }
+
+    /** Save was refused for [errors] (`taskFormErrors`): each stands under its field. The same ones again count again. */
+    private fun refuse(errors: Map<String, String>) = _form.update { ui -> ui?.let { it.copy(errors = errors, refusals = it.refusals + 1) } }
 
     /**
      * [ui]'s draft with its files up and on it (web `TaskForm`: checked first, then sent, then saved once). Null: it can't
@@ -610,7 +615,7 @@ class TaskEditController(
         val files = files?.takeIf { it.changed } ?: return ui.draft
         when (val refused = editing.formRefusal(session, ui.draft, creating = ui.editingId == null)) {
             null -> Unit
-            is TaskSave.Invalid -> { _form.update { it?.copy(errors = refused.errors) }; return null }
+            is TaskSave.Invalid -> { refuse(refused.errors); return null }
             else -> { show(refused, ::saveForm); return null }
         }
         if (!files.sendAll()) return null
@@ -724,7 +729,7 @@ class TaskEditController(
     private fun finish(completing: Boolean) {
         val pressed = _complete.value ?: return
         val opened = pressed.task ?: return
-        if (pressed.busy || files?.uploading == true) return
+        if (pressed.busy || files?.busy == true) return
         _complete.value = pressed.copy(busy = true)
         val run = SaveRun()
         current = run

@@ -32,7 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,7 +41,6 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,10 +162,11 @@ internal fun PersonLeaveContent(
     var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
     // The slot picked in the book or change panel (iOS `bookSlot` / `changeSlot`), set when a day is opened.
     var slot by rememberSaveable { mutableStateOf(HolidayTimeSlot.FULL_DAY) }
-    var confirm by remember { mutableStateOf<BookConfirm?>(null) }
-    var blocked by remember { mutableStateOf<PersonDayBlocked?>(null) }
+    // The open question, or why a day cannot be booked, stays when the phone is turned.
+    var confirm by rememberSaveable(stateSaver = BookConfirm.Saver) { mutableStateOf(null) }
+    var blocked by rememberSaveable(stateSaver = PersonDayBlocked.Saver) { mutableStateOf(null) }
     // The record "Remove this annual leave day" asks about (iOS `bookingPendingRemoval`).
-    var removing by remember { mutableStateOf<String?>(null) }
+    var removing by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(done) { if (done != null) selectedDay = null }
     LaunchedEffect(bookDone) { if (bookDone is BookDone.Saved || bookDone is BookDone.Removed) selectedDay = null }
     val recordsTitle = stringResource(R.string.person_leave_records_title)
@@ -276,8 +276,9 @@ internal fun PersonLeaveContent(
     done?.let { DecisionToast(it, onDoneShown, Modifier.align(Alignment.BottomCenter)) }
     }
     adjustDone?.let { AdjustDoneAlert(it, onAdjustDoneShown) }
-    confirm?.let { asked ->
-        BookConfirmDialog(asked, shown?.name.orEmpty(), onCancel = { confirm = null }) {
+    // Kept while Android had closed the app too: it waits for the page, which has the person's name and what the answer is saved with.
+    if (shown != null) confirm?.let { asked ->
+        BookConfirmDialog(asked, shown.name, onCancel = { confirm = null }) {
             confirm = null
             when (asked) {
                 is BookConfirm.Book -> book.onBook(asked.dayKey, asked.slot)

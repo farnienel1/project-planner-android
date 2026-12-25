@@ -30,7 +30,6 @@ import us.projectplanner.android.data.AnnualLeaveState
 import us.projectplanner.android.data.DeferredLeaveNotice
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveAdjustBasis
-import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRequestBasis
 import us.projectplanner.android.data.LeaveRequestNotices
@@ -139,7 +138,7 @@ class LeaveTryAgainTest {
         todayKey = "2026-12-24", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = emptyList(),
         monthKey = "2026-12", dayKinds = emptyMap(), teamVisible = true, teamPeople = emptyList(), waiting = emptyList(), teamEmptyMessage = "", teamMonthKey = "2026-12",
         teamDays = emptyMap(), teamDayColours = emptyMap(), teamDayTitles = emptyMap(), teamSoon = TeamLeaveSoon(emptyList(), emptyList(), 0, 0, ""), yearLabel = "",
-        waitingWords = emptyMap(), alsoOff = emptyMap(), users = emptyList(), balance = LeaveBalance.Shown(balance, none, null), bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded,
+        waitingWords = emptyMap(), alsoOff = emptyMap(), users = emptyList(), balance = shownBalance(balance), bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded,
         fromCache = false, failedSources = 0, lists = LeavePhoneLists(noLeave, noLeave), dayColours = emptyMap(), request = request, team = team,
     )
 
@@ -216,14 +215,15 @@ class LeaveTryAgainTest {
     private fun person(balance: JsonObject): PersonLeaveState = PersonLeaveState.Ready(
         person = JsonObject(mapOf("id" to JsonPrimitive("ollie"), "displayName" to JsonPrimitive("Ollie Op"))), canOpenReport = false, todayKey = "2026-12-24", monthKey = "2026-12",
         dayKinds = emptyMap(), records = emptyList(), bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0,
-        balance = LeaveBalance.Shown(balance, none, null), adjust = LeaveAdjustBasis("o1", "lee", "ollie", "2026-01-01", none, "Lee Manager", "", none), dayColours = emptyMap(),
+        balance = shownBalance(balance), adjust = LeaveAdjustBasis("o1", "lee", "ollie", "2026-01-01", none, "Lee Manager", "", none), dayColours = emptyMap(),
         lists = LeavePageList("", "", emptyList()).let { LeavePersonPageLists(booked = it, pending = it, upcomingBooked = it) }, recordWords = emptyMap(),
     )
 
     private inner class PersonReads(var balance: JsonObject) : PersonLeaveReads {
         var states = 0
+        var month = 0
         override val asked: Flow<Unit> = retries.asked
-        override fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> = flow { states++; emit(person(balance)); awaitCancellation() }
+        override fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> = flow { states++; month = monthOffset; emit(person(balance)); awaitCancellation() }
     }
 
     private fun TestScope.personLeave(reads: PersonLeaveReads): PersonLeaveViewModel {
@@ -267,5 +267,22 @@ class LeaveTryAgainTest {
         assertTrue("its preview", engine.times("annualLeaveAdjustmentLabel") > labels)
         assertEquals("the page itself is not read again", states, reads.states)
         assertTrue("the form stays open", model.shown().adjust!!.open)
+    }
+
+    /** Known issue #1161: the page's model outlives it, so the next visit has to start on this month with no form half filled, as the iPhone's. */
+    @Test fun aPersonsPageStartsAgainAfterItsVisit() = runTest(UnconfinedTestDispatcher()) {
+        val reads = PersonReads(figures)
+        val model = personLeave(reads)
+        model.moveMonth(2)
+        model.openAdjust()
+        model.adjustAdds(false)
+        model.adjustReason("Worked the bank holiday")
+        assertEquals(2, reads.month)
+        assertTrue(model.shown().adjust!!.open)
+        model.startAgain()
+        assertEquals("this month", 0, reads.month)
+        val form = model.shown().adjust!!
+        assertEquals("closed, and adding days", listOf(false, true), listOf(form.open, form.adds))
+        assertEquals("", model.reason)
     }
 }

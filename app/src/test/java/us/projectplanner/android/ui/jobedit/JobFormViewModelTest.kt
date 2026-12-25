@@ -1,10 +1,8 @@
 package us.projectplanner.android.ui.jobedit
 
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +44,7 @@ import us.projectplanner.android.rulebook.JobManagerCandidate
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.endAll
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.nav.SessionModels
 
@@ -78,7 +77,7 @@ class JobFormViewModelTest {
 
     private fun present(required: RequiredCheck, job: JsonObject? = null, input: JobFormInput = full, baseline: JobFormInput? = null, offline: String? = null) =
         JobFormViewModel.present(
-            JobFormState.Ready(context(job)), input, 14, "0 months, 14 days", required, offline, busy = false, error = null, baseline = baseline,
+            JobFormState.Ready(context(job)), input, 14, "0 months, 14 days", required, offline, busy = false, refusals = JobFormRefusals(), baseline = baseline,
         ) as JobFormUi.Ready
 
     @Test fun theCountAndMessageAreTheRulebooks() {
@@ -180,6 +179,17 @@ class JobFormViewModelTest {
         assertTrue(saving.closed.value)
     }
 
+    /** The page goes to the reason at each refusal, so the same reason twice has to be told apart. */
+    @Test fun theSameRefusalTwiceIsTwoRefusals() {
+        val changed = JobSaveOutcome.Refused("Somebody else changed this job.")
+        val once = JobFormRefusals().after(changed)
+        assertEquals(JobFormRefusals(JobFormError.Message("Somebody else changed this job."), 1), once)
+        assertEquals("saving again takes the reason away", JobFormRefusals(null, 1), once.cleared())
+        assertEquals(once.copy(count = 2), once.cleared().after(changed))
+        assertEquals(JobFormRefusals(JobFormError.Failed(null), 2), once.cleared().after(JobSaveOutcome.Failed(null)))
+        assertEquals("a save is no refusal", once.cleared(), once.cleared().after(JobSaveOutcome.Saved))
+    }
+
     @Test fun aSaveThatBreaksOffCanBePressedAgain() = runTest {
         val saving = JobFormSaving()
         assertTrue(runCatching { saving.once { error("broken off") } }.isFailure)
@@ -223,7 +233,7 @@ class JobFormViewModelTest {
             states.value = JobFormState.Loading
             assertEquals(shown, model.ui.value)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }
@@ -247,7 +257,7 @@ class JobFormViewModelTest {
             runCurrent()
             assertFalse("${model.ui.value}", model.ui.value == JobFormUi.RulesUnavailable)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }
@@ -279,7 +289,7 @@ class JobFormViewModelTest {
             assertEquals("Please assign at least one manager", shown.requiredMessage)
             assertEquals("High Street", shown.input.siteName)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }

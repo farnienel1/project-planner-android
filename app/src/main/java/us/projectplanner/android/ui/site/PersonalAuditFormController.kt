@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -34,6 +35,7 @@ import us.projectplanner.android.rulebook.siteAuditFieldLabels
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
@@ -71,6 +73,8 @@ data class PersonalAuditFormUi(
     val counters: Map<String, SiteAuditFieldCounter> = emptyMap(),
     /** Each photo's "Taken" day (`dayKeyInOrganizationZone` then `taskDateText`), by photo id. */
     val taken: Map<String, String> = emptyMap(),
+    /** Photos taken or picked that are on their way: Save waits for them, or it would leave them out. */
+    val photosComing: Int = 0,
     /** A photo that could not be added (the rulebook's words, or Android's for a location that could not be removed). */
     val photoError: String? = null,
     /** Picked before Android closed the app and gone from the phone since: said above Save until each has been added again with this line showing ([PersonalAuditFormController.pickerOpened]). */
@@ -84,7 +88,7 @@ data class PersonalAuditFormUi(
     /** Saved on this phone, waiting for the server (known issue #128): the form is locked and says so. */
     val serverWait: ServerWaitState? = null,
 ) {
-    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && serverWait == null
+    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && serverWait == null && photosComing == 0
     val canEdit: Boolean get() = progress == null && savedId == null && serverWait == null
 
     companion object {
@@ -250,60 +254,107 @@ class PersonalAuditFormController(
     }
 
     /**
-     * Before copying a picked photo whose size the picker gave: false (with the rulebook's refusal shown) when
-     * `uploadAllowed` already refuses it, e.g. over 10 MB.
+     * Before copying a picked photo whose size the picker gave: false (with the rulebook's refusal said to [refused]) when
+     * `uploadAllowed` already refuses it, e.g. over 10 MB. [asked]: the form it was picked for; a later one hears nothing.
      */
-    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+    private suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long, asked: Int, refused: (String) -> Unit): Boolean =
         when (val checked = editor.checkPhotoBeforeCopy(fileName, declaredType, sizeBytes)) {
             null, is UploadCheckResult.Allowed -> true
             is UploadCheckResult.Refused -> {
-                _ui.update { it?.copy(photoError = checked.message) }
+                refused(checked.message)
                 false
             }
             UploadCheckResult.RulesUnavailable -> {
-                _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { dismissNotice() }) }
+                if (asked == generation) _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { dismissNotice() }) }
                 false
             }
         }
 
     /**
-     * Checks one picked photo, removes its location and adds it (taken now). A photo the rulebook refuses, or whose
-     * location could not be removed, is deleted and its refusal shown.
+     * A photo picked from the library: [facts] is what the picker says of it, null when it cannot be read; one over the cap is
+     * refused before [copy] copies it by its name (never shrunk: P92, Q92). [unreadable] says it could not be read or copied.
+     * Here and not on the page, for the reasons of [cameraPhoto].
      */
-    fun addPhoto(source: UploadSource) = add(source, forGone)
-
-    private fun add(source: UploadSource, forGone: Boolean) {
+    internal fun libraryPhoto(unreadable: String, facts: suspend () -> PickedFacts?, copy: suspend (name: String) -> File?) {
         val asked = generation
-        unplaced += source.file
+        addPhoto { refused ->
+            val picked = facts()
+            if (picked == null) {
+                refused(unreadable)
+                return@addPhoto null
+            }
+            if (picked.size != null && !mayCopy(picked.name, picked.type, picked.size, asked, refused)) return@addPhoto null
+            val copied = copy(picked.name)
+            if (copied == null) refused(unreadable)
+            copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
+        }
+    }
+
+    /**
+     * The camera's photo: [move] takes it out of the viewer's swept folder, null when there is none ([unreadable] says so).
+     * Here and not on the page, so Save waits for it too, and a page made again meanwhile (the phone turned) does not lose it.
+     */
+    fun cameraPhoto(unreadable: String, move: suspend () -> File?) = addPhoto { refused ->
+        val file = move()
+        if (file == null) refused(unreadable)
+        // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
+        file?.let { UploadSource(it, "${it.nameWithoutExtension}.jpg", null, photo = true) }
+    }
+
+    /**
+     * Copies or moves one photo to the form's own folder ([pick]; null: it could not, and has said why with the function it is
+     * given), checks it, removes its location and adds it (taken now). A photo the rulebook refuses, or whose location could
+     * not be removed, is deleted and its refusal shown.
+     */
+    fun addPhoto(pick: suspend (refused: (String) -> Unit) -> UploadSource?) = add(null, pick)
+
+    /** [standsForGone]: known already for a photo tried again; null reads [forGone] once the form is open. */
+    private fun add(standsForGone: Boolean?, pick: suspend (refused: (String) -> Unit) -> UploadSource?) {
+        val asked = generation
         scope.launch {
-            val checked = editor.checkPhoto(source)
-            val stripped = (checked as? UploadCheckResult.Allowed)?.let { stripLocation(source.file, it.contentType) }
-            // The form closed (or closed and opened again) meanwhile: this copy belongs to no form now.
-            if (asked != generation || _ui.value == null) {
+            // After Android closed the app behind the camera, the photo is here before the form is open again.
+            _ui.first { it != null }
+            if (asked != generation) return@launch
+            val stands = standsForGone ?: forGone
+            _ui.update { it?.copy(photosComing = it.photosComing + 1) }
+            try {
+                pick { message -> if (asked == generation) photoRefused(message) }?.let { place(it, asked, stands) }
+            } finally {
+                // A form opened since counts its own.
+                if (asked == generation) _ui.update { it?.copy(photosComing = it.photosComing - 1) }
+            }
+        }
+    }
+
+    private suspend fun place(source: UploadSource, asked: Int, forGone: Boolean) {
+        if (asked == generation) unplaced += source.file
+        val checked = editor.checkPhoto(source)
+        val stripped = (checked as? UploadCheckResult.Allowed)?.let { stripLocation(source.file, it.contentType) }
+        // The form closed (or closed and opened again) meanwhile: this copy belongs to no form now.
+        if (asked != generation || _ui.value == null) {
+            unplaced -= source.file
+            deleteFile(source.file)
+            return
+        }
+        when (checked) {
+            is UploadCheckResult.Allowed -> {
+                unplaced -= source.file
+                if (stripped == LocationStrip.Failed) {
+                    deleteFile(source.file)
+                    _ui.update { it?.copy(photoError = locationRefused) }
+                } else {
+                    val photo = PersonalAuditPhoto(id = newId(), source = source, takenAtMs = nowMs())
+                    _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = if (forGone) (it.photosGone - 1).coerceAtLeast(0) else it.photosGone) }
+                    refresh()
+                }
+            }
+            is UploadCheckResult.Refused -> {
                 unplaced -= source.file
                 deleteFile(source.file)
-                return@launch
+                _ui.update { it?.copy(photoError = checked.message) }
             }
-            when (checked) {
-                is UploadCheckResult.Allowed -> {
-                    unplaced -= source.file
-                    if (stripped == LocationStrip.Failed) {
-                        deleteFile(source.file)
-                        _ui.update { it?.copy(photoError = locationRefused) }
-                    } else {
-                        val photo = PersonalAuditPhoto(id = newId(), source = source, takenAtMs = nowMs())
-                        _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = if (forGone) (it.photosGone - 1).coerceAtLeast(0) else it.photosGone) }
-                        refresh()
-                    }
-                }
-                is UploadCheckResult.Refused -> {
-                    unplaced -= source.file
-                    deleteFile(source.file)
-                    _ui.update { it?.copy(photoError = checked.message) }
-                }
-                // Kept (in [unplaced]) for Try again; deleted if the form closes first.
-                UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { add(source, forGone) }) }
-            }
+            // Kept (in [unplaced]) for Try again; deleted if the form closes first.
+            UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { add(forGone) { source } }) }
         }
     }
 

@@ -265,13 +265,9 @@ class WarningsViewModel @Inject constructor(
                 gate.value = Gate.Locked
                 return@launch
             }
-            // This person's saved sort, else the rulebook's default (iOS `WarningsSortPreference.direction`).
-            val start = sortPreference.direction(session.uid)
-            if (start == null) {
-                gate.value = Gate.Unanswered
-                return@launch
-            }
-            direction.value = start
+            // This person's saved sort, else the rulebook's default (iOS `WarningsSortPreference.direction`). No answer:
+            // asked again, at once on Try again (it stopped here, and Try again did nothing until the page was left).
+            direction.value = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) { sortPreference.direction(session.uid) }
             need = { days -> shared.need("warnings", days) }
             val scan = {
                 WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)) { organization, years -> shared.bankHolidays.watch(organization, years) }

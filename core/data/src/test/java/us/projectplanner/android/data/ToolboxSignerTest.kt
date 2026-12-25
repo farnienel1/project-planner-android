@@ -94,6 +94,35 @@ class ToolboxSignerTest {
         assertEquals(1, sink.written.size)
     }
 
+    /** iOS `queueOfflineSignature` waits for nobody: without a signal no answer can come, so nothing is waited for. */
+    @Test fun offlineItIsKeptAtOnce() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        val signer = signer()
+        signer.sign(session, request)
+        assertEquals(0L, testScheduler.currentTime)
+        assertEquals(setOf(PendingSignature("I1", "S1")), signer.unconfirmed.value)
+    }
+
+    /** Signed at 10 without a signal and refused at 16 with the page long closed: told when that job's is opened next, once, and to nobody else. */
+    @Test fun aRefusalWithNoPageOpenIsToldOnTheNextOne() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        val signer = signer()
+        signer.sign(session, request)
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        fun told(uid: String, jobId: String = request.jobId) = mutableListOf<ToolboxSignOutcome.LateFailed>().also { list ->
+            val page = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures(uid, jobId).collect { list += it } }
+            testScheduler.runCurrent()
+            page.cancel()
+        }
+        assertTrue("somebody else", told("u2").isEmpty())
+        assertTrue("another job's page", told("u1", "another").isEmpty())
+        assertEquals(listOf(ToolboxSignOutcome.LateFailed("refused: permission-denied")), told("u1"))
+        assertTrue(told("u1").isEmpty())
+    }
+
     /** Each save adds a row to `signatures`: a second tap on Submit before the first answered adds no second one. */
     @Test fun aSecondTapWhileItIsSavedWritesOneSignature() = runTest {
         sink.answerAtOnce = null
@@ -177,7 +206,7 @@ class ToolboxSignerTest {
         sink.answerAtOnce = null
         val signer = signer()
         val told = mutableListOf<ToolboxSignOutcome.LateFailed>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures.collect { told += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures("u1", request.jobId).collect { told += it } }
         val save = async { signer.sign(session, request) }
         advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
         testScheduler.runCurrent()
@@ -193,7 +222,7 @@ class ToolboxSignerTest {
         sink.answerAtOnce = null
         val signer = signer()
         val told = mutableListOf<ToolboxSignOutcome.LateFailed>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures.collect { told += it } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures("u1", request.jobId).collect { told += it } }
         val save = async { signer.sign(session, request) }
         advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
         testScheduler.runCurrent()

@@ -105,9 +105,12 @@ sealed interface Live {
          */
         val twinSmallWorks: List<JsonObject> = emptyList(),
         /**
-         * For [OrganizationData.jobs] only: a list that names an operative's jobs has said nothing yet, not even from this
-         * phone's copy, or names other jobs than the ones read here, or the document of a job it names has said nothing yet.
-         * More jobs may come, so a page must not say from these [items] that there is no such job. [fromCache] is true with it.
+         * For [OrganizationData.jobs] and [OrganizationData.users]; false on every other list. Jobs: a list that names an
+         * operative's jobs has said nothing yet, not even from this phone's copy, or names other jobs than the ones read here, or
+         * the document of a job it names has said nothing yet. More jobs may come, so a page must not say from these [items] that
+         * there is no such job. [fromCache] is true with it. Users: somebody the users list does not give (a visiting member) has
+         * not been asked for yet, or it is not known yet whether there is anybody ([OrganizationData.wholeRoster] waits for them);
+         * [fromCache] does not say so.
          */
         val moreToCome: Boolean = false,
         /** [PlannedRows.everySourceSpoke], for the lists made by `read` (an operative's jobs are one source each); true on any other. */
@@ -332,8 +335,11 @@ class OrganizationData(
         emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.takeIf { it.isNotEmpty() || rows.serverAnswered } })
     }.distinctUntilChanged()
 
-    /** The people the users list does not give, as this company has them (null: no answer); [whole] once each has been asked for. */
-    private data class Unlisted(val people: List<PersonHere>?, val whole: Boolean)
+    /** Whom the users list does not give ([who]; null: no answer), worked out from [ask]. */
+    private data class UnlistedAnswer(val ask: UnlistedAsk, val who: UnlistedPeople?)
+
+    /** [who], as this company has them ([people]; null: no answer); [whole] once each has been asked for. */
+    private data class Unlisted(val who: UnlistedPeople?, val people: List<PersonHere>?, val whole: Boolean)
 
     /** The roster as read; [rows] null: the rulebook had no answer. [visitingIds], [whole]: as [StoredRoster] and [wholeRoster] say. */
     private data class RosterRead(val rows: PlannedRows?, val visitingIds: Set<String>, val whole: Boolean)
@@ -354,20 +360,25 @@ class OrganizationData(
     private fun listenTo(unlisted: UnlistedPeople, lineManagers: Flow<List<StoredDocument>?>): Flow<Unlisted> =
         combine(unlisted.roles.keys.map { id -> listener.listenDocument("users/$id") }) { it.toList() }
             .combine(lineManagers) { answers, records ->
-                val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted) ?: return@combine Unlisted(null, whole = true) }
+                val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted) ?: return@combine Unlisted(unlisted, null, whole = true) }
                 val laid = engine.withOrganizationLineManagers(people.map { it.document }, org, records.orEmpty())
-                    ?: return@combine Unlisted(null, whole = true)
+                    ?: return@combine Unlisted(unlisted, null, whole = true)
                 Unlisted(
+                    unlisted,
                     people.zip(laid) { person, document -> person.copy(document = document) },
                     whole = records != null && answers.all { it.documents.isNotEmpty() || it.serverAnswered },
                 )
             }
 
+    /** Null until its first value, so what is combined with it does not wait for it. */
+    private fun <T> Flow<T>.orNullFirst(): Flow<T?> = onStart<T?> { emit(null) }
+
     /**
      * Everyone on the company's roster as stored: the users documents that name it, and, each read by its id, the people
      * who are on it though theirs does not (somebody in two companies who opened the other one last; RULEBOOK §1 "Anchored
      * people", known issue #594), at their level and with their line manager here. The pages never wait for them, and one the
-     * server refuses or whose document is gone is left out, as on web.
+     * server refuses or whose document is gone is left out, as on web. Whole only for the people listed and the company's
+     * document as they now are: somebody who has just opened another company is off the users list and not yet asked for.
      */
     private val roster: Flow<RosterRead> = channelFlow {
         val listed = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
@@ -375,26 +386,30 @@ class OrganizationData(
             .shareIn(this, SharingStarted.Lazily, 1)
         val lineManagers = memberLineManagers.stateIn(this, SharingStarted.Eagerly, null)
         val organization = listener.listenOrganization(org).map { it.documents.firstOrNull()?.data }.filterNotNull().distinctUntilChanged()
-        val others = combine(listed, organization, ::Pair)
-            .mapLatestAgain(listener.retryAsks, { it == null }) { (rows, document) -> engine.unlistedPeople(org, rows.documents, document, session.uid) }
+            .shareIn(this, SharingStarted.Lazily, 1)
+        val answers = combine(listed, organization) { rows, document -> unlistedAsk(rows.documents, document) }
+            .mapLatestAgain(listener.retryAsks, { it.who == null }) { ask -> UnlistedAnswer(ask, engine.unlistedPeople(org, ask, session.uid)) }
+            .distinctUntilChanged()
+            .shareIn(this, SharingStarted.Lazily, 1)
+        val others = answers.map { it.who }
             .distinctUntilChanged()
             .flatMapLatest { unlisted ->
                 when {
-                    unlisted == null -> flowOf(Unlisted(null, whole = true))
-                    unlisted.roles.isEmpty() -> flowOf(Unlisted(emptyList(), whole = true))
+                    unlisted == null -> flowOf(Unlisted(null, null, whole = true))
+                    unlisted.roles.isEmpty() -> flowOf(Unlisted(unlisted, emptyList(), whole = true))
                     else -> listenTo(unlisted, lineManagers)
                 }
             }
-            .onStart { emit(Unlisted(emptyList(), whole = false)) }
+            .onStart { emit(Unlisted(null, emptyList(), whole = false)) }
             .distinctUntilChanged()
-        combine(listed, others) { rows, unlisted ->
+        combine(listed, organization.orNullFirst(), answers.orNullFirst(), others) { rows, document, answer, unlisted ->
             val people = unlisted.people ?: return@combine RosterRead(null, emptySet(), whole = true)
             val ids = rows.documents.mapTo(HashSet()) { it.id.lowercase() }
             val added = people.filterNot { it.document.id.lowercase() in ids }
             RosterRead(
                 if (added.isEmpty()) rows else rows.copy(documents = rows.documents + added.map { it.document }),
                 added.filter { it.visiting }.mapTo(LinkedHashSet()) { it.document.id },
-                unlisted.whole,
+                unlisted.whole && answer != null && document != null && answer.who == unlisted.who && answer.ask == unlistedAsk(rows.documents, document),
             )
         }.distinctUntilChanged().collect { send(it) }
     }.shareIn(scope, sharing, 1)
@@ -407,22 +422,26 @@ class OrganizationData(
         .map { StoredRoster(it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0), it.visitingIds) }
         .distinctUntilChanged()
 
-    /** One reading of the roster: the documents, the leave defaults and the company's own names. */
-    private data class RosterInput(val rows: PlannedRows?, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
+    /** One reading of the roster: the documents, whether they are [whole], the leave defaults and the company's own names. */
+    private data class RosterInput(val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
 
-    private fun people(documents: Flow<PlannedRows?>): Flow<Live> =
-        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
+    private fun people(documents: Flow<RosterRead>): Flow<Live> =
+        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names) }
             .readAgain(listener.retryAsks) { snapshots ->
+                // The same documents are not read again only because the last of the visiting members has been asked for.
+                var last: Pair<RosterInput, List<JsonObject>>? = null
                 snapshots.readLiveOf(
                     rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
                     refuseUnread = true,
                     rowCount = { it.size },
                     parse = { input ->
-                        val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
-                        if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                        last?.takeIf { (read, _) -> read.copy(whole = input.whole) == input }?.second ?: run {
+                            val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
+                            if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                        }?.also { last = input to it }
                     },
-                ) { rows, items ->
-                    Live.Rows(items, rows.fromCache, rows.failedSources)
+                ) { input, items ->
+                    Live.Rows(items, input.rows?.fromCache ?: true, input.rows?.failedSources ?: 0, moreToCome = !input.whole)
                 }
             }
             .distinctUntilChanged()
@@ -433,16 +452,17 @@ class OrganizationData(
      * `applyMemberNames`), so every page, list and notice shows that name. When the defaults change the roster is read
      * again, as iOS reads its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People
      * documents that arrived but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount`
-     * is every roster document (no placeholder rule for people).
+     * is every roster document (no placeholder rule for people). Pages show it as it is; [Live.Rows.moreToCome] while somebody
+     * visiting is still to be read, for what must not be decided without them.
      */
-    val users: Flow<Live> = people(roster.map { it.rows }).shareIn(scope, sharing, 1)
+    val users: Flow<Live> = people(roster).shareIn(scope, sharing, 1)
 
     /**
      * [users], but nothing until each person the users list does not give has been asked for (read, refused or gone) and the
      * line managers of this company's visiting members have been read: for one answer, as who a notice goes to, where the
      * first list could still lack somebody.
      */
-    val wholeRoster: Flow<Live> = people(roster.filter { it.whole }.map { it.rows })
+    val wholeRoster: Flow<Live> = people(roster.filter { it.whole })
 
     /**
      * The names kept of deleted people (`deletedPeople`, RULEBOOK §11 "Former people on old bookings"), for the pages that
@@ -467,14 +487,15 @@ class OrganizationData(
 
     /**
      * Loading while the people lists load; RulesUnavailable when a list or a viewer rule had no answer. No plan is ever
-     * made on a guess, and the screens can tell "still loading" from "Couldn't load the rules".
+     * made on a guess, and the screens can tell "still loading" from "Couldn't load the rules". Worked out again each time
+     * the reads start again; until then who it was last stands ([answerStands]), and with it every list planned from it.
      */
     val viewer: Flow<ViewerState> = combine(users, operatives, platformConfig, askRounds) { users, operatives, config, _ ->
         if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@combine ViewerState.RulesUnavailable
         users as Live.Rows
         operatives as Live.Rows
         buildViewer(users.items, operatives.items, config)?.let(ViewerState::Ready) ?: ViewerState.RulesUnavailable
-    }.onStart { emit(ViewerState.Loading) }.distinctUntilChanged().shareIn(scope, sharing, 1)
+    }.onStart { emit(ViewerState.Loading) }.answerStands(ViewerState.Loading) { it is ViewerState.Ready }.shareIn(scope, sharing, 1)
 
     private suspend fun buildViewer(roster: List<JsonObject>, operatives: List<JsonObject>, config: JsonObject?): ReadViewer? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null
@@ -577,6 +598,9 @@ class OrganizationData(
      * any day screen still gets its bookings, as on iOS, where the stores start from today. An empty list is skipped:
      * the download never starts unbounded by accident (the whole history is a separate, explicit request,
      * [needWholeBookingHistory]).
+     *
+     * Each time the reads start again the rulebook is asked again, with nothing downloaded yet, and its answer is what is
+     * read. Until it answers the last start stands ([answerStands]), as the bookings downloaded from it do.
      */
     val downloadStart: Flow<DownloadStart> = flow {
         var loadedFrom: String? = null
@@ -612,7 +636,7 @@ class OrganizationData(
             downloadStartUnansweredState.value = false
             emit(DownloadStart.From(ms))
         }
-    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+    }.answerStands(DownloadStart.Loading) { it is DownloadStart.From }.shareIn(scope, sharing, 1)
 
     // MARK: Bookings (iOS BookingStore, ManagerScheduleStore, SubcontractorBookingStore)
 
@@ -900,7 +924,7 @@ internal fun <T> Flow<T>.readLiveOf(
     refuseUnread: Boolean,
     rowCount: suspend (List<StoredDocument>) -> Int,
     parse: suspend (T) -> List<JsonObject>?,
-    rows: (PlannedRows, List<JsonObject>) -> Live.Rows,
+    rows: (T, List<JsonObject>) -> Live.Rows,
 ): Flow<Live> = flow {
     var held = 0
     collect { value ->
@@ -916,6 +940,6 @@ internal fun <T> Flow<T>.readLiveOf(
             LiveSnapshotMerge.refusesUnreadSnapshot(rowCount(snapshot.documents), parsedCount = 0, existingCount = held)
         ) return@collect
         held = items.size
-        emit(rows(snapshot, items))
+        emit(rows(value, items))
     }
 }

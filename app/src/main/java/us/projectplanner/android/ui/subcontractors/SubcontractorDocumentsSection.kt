@@ -13,15 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -229,7 +227,7 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
     val scope = rememberCoroutineScope()
     var shown by remember(day) { mutableStateOf<String?>(null) }
     var unavailable by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(day) { shown = day?.let { viewModel.dayText(it) } }
     // One switch named by its label (as iOS `Toggle(label, isOn:)`): TalkBack reads "Expiry date (optional), Switch, off",
     // and the whole row is the tap target.
@@ -302,7 +300,7 @@ internal fun UploadDocumentsDialog(
         title = { Text(pluralStringResource(R.plurals.subdocs_upload_title, count, count)) },
         text = {
             // iOS's sheet scrolls: with many files, or in large text, the expiry switch is still reached.
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pending.label.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                 pending.files.forEach { file ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -334,7 +332,7 @@ internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: 
         modifier = Modifier.testTag("subdocs.editExpiry"),
         title = { Text(stringResource(R.string.subdocs_edit_expiry)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(edit.document.name, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 ExpiryField(expiryLabel, day, !edit.saving, viewModel, "subdocs.editExpiry.expiry") { day = it }
                 edit.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("subdocs.editExpiry.error")) }

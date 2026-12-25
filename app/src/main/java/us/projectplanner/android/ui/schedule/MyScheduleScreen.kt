@@ -41,7 +41,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,7 +53,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -231,7 +230,8 @@ internal fun MyScheduleContent(
     /** The manager view's leave row opens Annual leave (iOS posts `openHoliday`). */
     onOpenLeave: () -> Unit = {},
 ) {
-    var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
+    // The marker's box, kept when the phone is turned.
+    var marker by rememberSaveable(stateSaver = ClashMarkerUi.Saver) { mutableStateOf(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
     var choosingDay by rememberSaveable { mutableStateOf(false) }
     // The row trash deletes at once, as iOS (`MyScheduleView.swift:333–343`, :1926–1931, :1965–1970; owner decision
@@ -687,7 +687,9 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
             }
         }
         if (!day.hasBookings && day.leaveSlot == null) {
-            item(key = "none-${day.dayKey}") { EmptyCard(stringResource(R.string.schedule_no_bookings), "schedule.none.${day.dayKey}", radius = 20.dp) }
+            item(key = "none-${day.dayKey}") {
+                if (ui.noBookings != null) EmptyCard(ui.noBookings, "schedule.none.${day.dayKey}", radius = 20.dp) else RulesUnavailableRow("schedule.none.${day.dayKey}")
+            }
         }
         // iOS shows the hours only on a day with bookings (:3189).
         if (day.hasBookings) day.hours?.let { hours -> item(key = "hours-${day.dayKey}") { ScheduleHoursCard(day, hours) } }
@@ -739,10 +741,10 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 if (b.pendingSync && pendingLabel != null) PendingSyncMark(pendingLabel, b.pendingChange, tag = "schedule.booking.${b.id}.pendingSync")
             }
             b.marker?.let { m ->
-                val label = stringResource(R.string.schedule_clash_marker)
+                // TalkBack reads the marker's own title, "Booking clash" or "Clash approved" (iOS `.accessibilityLabel(marker.title)`).
                 Box(
                     Modifier.size(MarkerSide).clip(CircleShape).clickable(role = Role.Button) { onMarker(m) }
-                        .semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.marker"),
+                        .semantics { contentDescription = m.title }.testTag("schedule.booking.${b.id}.marker"),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) }
             }

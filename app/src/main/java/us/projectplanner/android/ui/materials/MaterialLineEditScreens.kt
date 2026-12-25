@@ -30,7 +30,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -111,6 +111,7 @@ internal fun MaterialLineEditorContent(
         tag = "materialLine",
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("materialLine.cancel")) {
                 Text(stringResource(R.string.material_line_cancel), color = Color.White)
@@ -185,7 +186,6 @@ internal fun MaterialLineEditorContent(
             )
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "materialLine", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
-        item { Spacer(Modifier.height(24.dp)) }
     }
     if (picking) {
         OrganizationDayPickerDialog(

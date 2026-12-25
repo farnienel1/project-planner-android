@@ -307,6 +307,18 @@ class VariationEditorTest {
         assertEquals(listOf(job to ref("added")), told)
     }
 
+    /** Saved, its files did not arrive and it could not be read again: Save on the same form is the same variation, told once (known issue #1261). */
+    @Test fun aFormSavedAgainAfterItsFilesFailedTellsNobodyTwice() = runTest {
+        val engine = Canned()
+        val sink = FakeSink().apply { docs["$base/settings/variations_j1"] = ref("log").jsonObject }
+        val editor = editor(engine, sink)
+        assertEquals(VariationSave.Saved("NEW-1"), editor.addTo())
+        sink.docs.putAll(savedAlready().docs)
+        assertEquals(VariationSave.Saved("NEW-1"), editor.addTo(others = shownToo))
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals(listOf(job to ref("added")), told)
+    }
+
     @Test fun whatWasTypedAfterALostReplyGoesInAsAnEdit() = runTest {
         val engine = Canned()
         val sink = savedAlready()
