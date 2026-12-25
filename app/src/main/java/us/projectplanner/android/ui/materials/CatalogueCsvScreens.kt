@@ -394,6 +394,8 @@ private fun UploadZone(
  */
 @Composable
 private fun ProgressOverlay(progress: CatalogueUploadProgress, onLeave: () -> Unit) {
+    // It opens once the picked file is read, which may be after the app has locked behind the file picker.
+    if (LocalAppLockCovering.current) return
     Dialog(onDismissRequest = onLeave, properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)) {
         Column(
             Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).padding(20.dp).testTag("catalogueCsv.progress"),

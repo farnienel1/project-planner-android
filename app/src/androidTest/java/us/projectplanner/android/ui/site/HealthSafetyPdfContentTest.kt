@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -28,10 +29,12 @@ import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import java.io.File
 import java.io.IOException
 
 /**
@@ -127,6 +130,24 @@ class HealthSafetyPdfContentTest {
         rule.onNodeWithText("The PDF could not be made. Try again.").assertExists()
         rule.onNodeWithTag("healthSafety.pdfOutcome.ok").performClick()
         rule.runOnIdle { assertNull(pdfs.state.value) }
+    }
+
+    /** Made while the app lock covers the app, the viewer waits; open, it stays under the lock (sharing from it covers the app too). */
+    @Test fun theViewerWaitsForTheUnlockAndThenStaysOpenUnderTheLock() {
+        var covering by mutableStateOf(true)
+        val file = File(rule.activity.cacheDir, "viewer/talk.pdf")
+        val pdfs = ToolboxTalkPdfs(CoroutineScope(Dispatchers.Unconfined), { it }) { _, _ -> TalkPdfFile(file, 1) }
+        rule.setContent { CompositionLocalProvider(LocalAppLockCovering provides covering) { ToolboxTalkPdfOutcome(pdfs) } }
+        rule.runOnIdle { pdfs.make(ToolboxTalkDocument.of(talk)!!, previewTitle = "Ladders") }
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
+        rule.runOnIdle { covering = false }
+        rule.onNodeWithTag("fileViewer").assertIsDisplayed()
+        rule.runOnIdle { covering = true }
+        rule.onNodeWithTag("fileViewer").assertIsDisplayed()
+        rule.runOnIdle { pdfs.done() }
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
+        rule.runOnIdle { pdfs.make(ToolboxTalkDocument.of(talk)!!, previewTitle = "Ladders") }
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
     }
 
     @Test fun theSignaturesPageStaysUsableUnderEachCondition() = rule.showUnderEachCondition(content = { CustomSignedTalkContent(uploaded, {}, {}, {}) }) { _ ->

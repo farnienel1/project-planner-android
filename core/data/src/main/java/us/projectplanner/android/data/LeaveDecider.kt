@@ -262,13 +262,12 @@ class LeaveDecider(
     /**
      * Writes [rows] as made in this organisation by this decider. A failure is left there, as iOS: the decision is saved, its
      * notice is not retried. Nothing is written once the decider has signed out, or somebody else is signed in: it would go out
-     * under that account. Asked last, when the rows are ready.
+     * under that account. Asked last, before each row: a slow one may still be on its way as they sign out.
      */
     private suspend fun send(session: Session, rows: suspend () -> List<JsonObject>) {
         try {
             val made = mapOf("organizationId" to JsonPrimitive(session.organizationId), "actorUserId" to JsonPrimitive(session.uid))
-            val addressed = rows().map { JsonObject(it + made) }
-            if (addressed.isNotEmpty() && signedInUid() == session.uid) notices.companyActivity(addressed, session.uid)
+            for (row in rows()) if (signedInUid() == session.uid) notices.companyActivity(listOf(JsonObject(row + made)), session.uid)
         } catch (_: TimeoutCancellationException) {
             // A write that ran out of time is a notice that failed, not this decision being stopped: the next one is still sent.
         } catch (e: kotlinx.coroutines.CancellationException) {
