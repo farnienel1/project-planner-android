@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
@@ -27,6 +30,8 @@ import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.offline.NEEDS_INTERNET
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import java.io.File
@@ -180,6 +185,19 @@ class PersonalSiteAuditCreateContentTest {
         rule.onNodeWithTag("personalAuditCreate.offline").assertIsDisplayed()
         scrollTo("personalAuditCreate.save")
         rule.onNodeWithTag("personalAuditCreate.save").assertIsNotEnabled()
+    }
+
+    /** Failed before: the words at the top were a row that came and went, and every field below it was then a new one. */
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromAnAudit() {
+        var ui by mutableStateOf(ready)
+        rule.setContent {
+            PersonalSiteAuditCreateContent(
+                ui, onClose = {}, onEdit = { change -> ui = ui.copy(draft = change(ui.draft)) }, onEditPhoto = { _, _ -> }, onRemovePhoto = {},
+                onTakePhoto = {}, onChoosePhoto = {}, onSave = {},
+            )
+        }
+        scrollTo("personalAuditCreate.jobNumber")
+        rule.assertTypingOutlastsTheSignal("personalAuditCreate.jobNumber") { online -> ui = ui.copy(offlineMessage = if (online) null else NEEDS_INTERNET) }
     }
 
     @Test fun theRulebooksRefusalIsShownAsItIs() {

@@ -75,6 +75,7 @@ import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -146,8 +147,18 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
             PPPage(title = title, tag = "toolboxIssue", onBack = actions::close, inlineTitle = true, plainBar = true) {
-                stateItems(page, "toolboxIssue") { p ->
-                    offline?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offline") } } }
+                stateItems((page as? PageState.Ready)?.copy(offline = false) ?: page, "toolboxIssue") { p ->
+                    // What comes and goes with the signal, in a row that is always there: one more row above the search takes the
+                    // keyboard from it. Where the button scrolls with the page, why it is off is said here too, before anything
+                    // is picked.
+                    item {
+                        Column {
+                            if ((page as? PageState.Ready)?.offline == true) {
+                                LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("toolboxIssue.lastUpdated"))
+                            }
+                            if (!pinned) offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offlineTop") } }
+                        }
+                    }
                     if (form.adding != null) {
                         item { CapsTitle(stringResource(R.string.tbi_selected_talk)) }
                         item { TalkCard(form.adding.title, null, "toolboxIssue.talk") }
@@ -168,13 +179,13 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
                         item { CapsTitle(stringResource(R.string.tbi_chosen)) }
                         item { ChosenCard(p.chosen, actions::togglePerson) }
                     }
-                    if (!pinned) item { SendFooter(form, p, sending, held = offline != null, actions::send) }
+                    if (!pinned) item { SendFooter(form, p, sending, held = offline, actions::send) }
                 }
             }
         }
         if (pinned && ready != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
-            SendFooter(form, ready, sending, held = offline != null, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
+            SendFooter(form, ready, sending, held = offline, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
         }
     }
 }
@@ -423,11 +434,11 @@ private fun ChosenCard(people: List<ToolboxChosenPerson>, onRemove: (String) -> 
  * chosen and (when scheduling) the day and time are a real moment; what may be sent is still the rulebook's to say.
  */
 @Composable
-private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, held: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
+private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, held: String?, onSend: () -> Unit, modifier: Modifier = Modifier) {
     val adding = form.adding != null
     val somebody = page.chosen.isNotEmpty() || (form.includeIssuer && !adding)
     val ready = somebody && (adding || (form.talk != null && (!form.scheduled || page.schedule.time.publishAtMs != null)))
-    val enabled = ready && !sending && !held
+    val enabled = ready && !sending && held == null
     val label = when {
         sending -> stringResource(R.string.tbi_sending)
         adding -> page.copy.addRecipients
@@ -439,6 +450,7 @@ private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: 
         if (page.chosen.isNotEmpty() || !somebody) {
             Text(page.selectedText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.testTag("toolboxIssue.selected"))
         }
+        held?.let { OfflineNote(it, "toolboxIssue.offline") }
         Text(
             label,
             style = MaterialTheme.typography.titleMedium,

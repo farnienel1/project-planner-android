@@ -188,7 +188,9 @@ internal fun HsUploadContent(form: HsUploadForm, page: PageState<HsUploadPage>, 
     Box(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         PPPage(title = stringResource(title), tag = "hsUpload", onBack = actions::close, inlineTitle = true, plainBar = true) {
             stateItems(page, "hsUpload") { ready ->
-                offline?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "hsUpload.offline") } } }
+                // Said before a file is picked, and again beside the button. The row is always there: one that comes and goes
+                // with the signal takes the keyboard from the title being typed.
+                item { offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "hsUpload.offlineTop") } } }
                 item {
                     val intro = when (form.kind) {
                         HsUploadKind.Rams -> R.string.hsu_rams_intro
@@ -208,7 +210,7 @@ internal fun HsUploadContent(form: HsUploadForm, page: PageState<HsUploadPage>, 
                 }
                 item { Details(form, ready, enabled = !saving, actions) }
                 if (!form.complete) item { MissingHint(form) }
-                item { SaveButton(form, saving, held = offline != null, actions) }
+                item { SaveButton(form, saving, held = offline, actions) }
             }
         }
     }
@@ -373,22 +375,26 @@ private fun MissingHint(form: HsUploadForm) {
     )
 }
 
+/** [held]: why it cannot be sent now, said over the button. */
 @Composable
-private fun SaveButton(form: HsUploadForm, saving: Boolean, held: Boolean, actions: HsUploadActions) {
+private fun SaveButton(form: HsUploadForm, saving: Boolean, held: String?, actions: HsUploadActions) {
     val label = when (form.kind) {
         HsUploadKind.Rams -> R.string.hsu_rams_save
         HsUploadKind.Other -> R.string.hsu_other_save
         HsUploadKind.Talk -> R.string.hsu_talk_save
     }
-    Button(
-        onClick = actions::save,
-        enabled = form.complete && !saving && !held,
-        colors = ButtonDefaults.buttonColors(containerColor = if (form.kind == HsUploadKind.Talk) HS.TealButton else HS.BlueButton, contentColor = Color.White),
-        modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsUpload.save"),
-    ) {
-        if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(if (saving) R.string.hsu_saving else label), fontWeight = FontWeight.SemiBold)
+    Column {
+        held?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "hsUpload.offline") } }
+        Button(
+            onClick = actions::save,
+            enabled = form.complete && !saving && held == null,
+            colors = ButtonDefaults.buttonColors(containerColor = if (form.kind == HsUploadKind.Talk) HS.TealButton else HS.BlueButton, contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsUpload.save"),
+        ) {
+            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (saving) R.string.hsu_saving else label), fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

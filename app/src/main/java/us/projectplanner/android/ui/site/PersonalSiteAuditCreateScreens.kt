@@ -273,8 +273,9 @@ internal fun PersonalSiteAuditCreateContent(
             return@PPPage
         }
         val enabled = ui.canEdit
-        // Said before anything is typed, and again beside Save.
-        ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offlineTop", PPInk.Ink2) } }
+        // Said before anything is typed, and again beside Save. The row is always there: one that comes and goes with the
+        // signal takes the keyboard from the field being typed in.
+        item { ui.offlineMessage?.let { AuditLine(it, "personalAuditCreate.offlineTop", PPInk.Ink2) } }
         item {
             Text(
                 "${words.note} ${stringResource(R.string.personal_audit_not_linked)}",
