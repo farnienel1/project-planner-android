@@ -67,11 +67,11 @@ internal interface LibraryEntryActions {
     fun delete() = Unit
 }
 
-/** The entry called [name] was not saved or deleted, told once its form had closed. [title]: the rulebook's, else [LibraryEntryWords.notDone]. */
+/** The entry called [name] was not saved or deleted, told once its form had closed. [title]: the rulebook's, else [LibraryEntryWords.rules] with no name after it. */
 internal data class LibraryEntryProblem(val name: String, val message: String, val title: String)
 
-/** The words the form says when a save or delete did not go through. [notDone] heads one told late, only without the rulebook's title. */
-internal class LibraryEntryWords(val rules: String, val tryAgain: String, val notDone: String)
+/** The words the form says when a save or delete did not go through. */
+internal class LibraryEntryWords(val rules: String, val tryAgain: String)
 
 /** The form's state. What may be saved and what is written are the rulebook's ([nameCheck], [saveEntry]). */
 internal class LibraryEntryController(
@@ -175,7 +175,10 @@ internal class LibraryEntryController(
         }
         Feedback.saved(message == null)
         if (opened == mine) form.update { if (message == null) null else it?.copy(saving = false, deleting = false, message = message) }
-        else if (message != null) late.value = LibraryEntryProblem(name.trim(), message, refusalTitle() ?: words.notDone)
+        else if (message != null) {
+            val title = refusalTitle()
+            late.value = if (title == null) LibraryEntryProblem("", message, words.rules) else LibraryEntryProblem(name.trim(), message, title)
+        }
     }
 }
 

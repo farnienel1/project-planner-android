@@ -561,6 +561,13 @@ class QualificationsContentTest {
         assertEquals(1, closed)
     }
 
+    /** Without the rulebook's title the alert is headed by the rules line alone, with nothing after it. */
+    @Test fun anEntryNotSavedLateWithoutATitleSaysTheRulesLineAlone() {
+        rule.setContent { LibraryEntryNotSaved(LibraryEntryProblem("", "In use", "Couldn't load the rules — try again")) {} }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationEntry.notSaved").assertTextEquals("In use")
+    }
+
     /** iOS `QualificationLibraryBrowser`: the search, the chips, the hint, then the rows. */
     @Test fun thePickersHintIsUnderTheChips() {
         rule.setContent { QualificationPickerContent(QualificationPickerUi(library(), emptySet(), ""), {}, {}, {}, {}) }

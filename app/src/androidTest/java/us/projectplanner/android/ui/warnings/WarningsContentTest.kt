@@ -651,6 +651,29 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.clash.b1|b2.openDailyOverview").assertDoesNotExist()
     }
 
+    /** So does every other card that would have had such a button, with a Dismiss or not; a card without one says nothing. */
+    @Test fun theOtherCardsWithoutTheirButtonsWordsSayTheRulesDidNotLoad() {
+        val noDismiss = expiredCard.copy(note = null, dismiss = null)
+        show(WarningsUi.Ready(
+            listOf(leaveClash, material, qualification), emptyList(), "oldest", null, false,
+            cards = cards(leaveCard, materialCard, noDismiss).copy(labels = null), links = links,
+        ))
+        for (key in listOf(leaveClash.key, qualification.key)) {
+            scrollTo("warnings.card.$key.links.noRules")
+            rule.onNodeWithTag("warnings.card.$key.links.noRules", useUnmergedTree = true).assertTextEquals("Couldn't load the rules — try again")
+            for (button in listOf("openDailyOverview", "annualLeave", "openOperative")) rule.onNodeWithTag("warnings.card.$key.$button").assertDoesNotExist()
+        }
+        scrollTo("warnings.card.${material.key}.dismiss")
+        rule.onNodeWithTag("warnings.card.${material.key}.links.noRules").assertDoesNotExist()
+    }
+
+    /** Said once when the card's Dismiss has no answer either. */
+    @Test fun aCardWithNoAnswerForAnyButtonSaysItOnce() {
+        show(WarningsUi.Ready(listOf(leaveClash), emptyList(), "oldest", null, false, cards = cards(leaveCard).copy(copy = null, labels = null), links = links))
+        assertNoDismissBut("warnings.card.${leaveClash.key}.dismiss.noRules")
+        rule.onNodeWithTag("warnings.card.${leaveClash.key}.links.noRules").assertDoesNotExist()
+    }
+
     /** Approve and Un-approve say it too. */
     @Test fun approveAndUnapproveSayWhenTheRulesCouldNotBeLoaded() {
         show(WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = ActionGate.RulesUnavailable, cards = cards()))
