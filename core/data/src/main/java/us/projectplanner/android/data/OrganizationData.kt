@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingIdsForAccount
+import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.bookingQueryPlan
 import us.projectplanner.android.rulebook.canScheduleOperatives
@@ -768,13 +769,13 @@ class OrganizationData(
      * answer after that, so a page opened again does not go through a shorter list first.
      */
     private val namingLists: List<StateFlow<Live?>> =
-        listOf<Flow<Live?>>(tasks, deadlineJobKeys, operatives, managers).map { it.stateIn(scope, sharing, null) }
+        listOf<Flow<Live?>>(tasks, deadlineJobKeys, operatives, managers, managerBookings).map { it.stateIn(scope, sharing, null) }
 
     /**
      * The reads of projects and small works, from `jobQueryPlan`. Staff list both collections, and the listeners restart only
      * when the plan itself changes, so not while bookings change. An operative reads the jobs they are on (RULEBOOK §21, P26;
-     * known issue #11), as web `replanOperativeJobs`: every booking's `projectId`, and `operativeJobIds` over the tasks and the
-     * deadlines that name them. The security rules let them read both: the whole `tasks` collection and that one settings
+     * known issue #11), as web `replanOperativeJobs`: every booking's `projectId`, the `bookingJobId` of the days they were booked
+     * as a manager, and `operativeJobIds` over the tasks and the deadlines that name them. The security rules let them read both: the whole `tasks` collection and that one settings
      * document, then each job by its own id.
      *
      * Waits for the bookings only: the jobs named so far are read at once, so Up next, My schedule and the person's own
@@ -815,10 +816,13 @@ class OrganizationData(
 
     /** [naming]: [namingLists], as far as each has answered. */
     private suspend fun namedJobPlanOf(viewer: ReadViewer, bookings: Live.Rows, naming: List<Live?>): JobPlan {
-        val (tasks, deadlines, operatives, managers) = naming.map { (it as? Live.Rows)?.items.orEmpty() }
+        val (tasks, deadlines, operatives, managers, managerDays) = naming.map { (it as? Live.Rows)?.items.orEmpty() }
         // The bookings are the viewer's own already (`bookingQueryPlan`): every one's job is read, a cancelled one's too, for
         // the pages that show it. So the rule is asked about the tasks and the deadlines only, as web asks it.
         val booked = bookings.items.mapNotNull { it.text("projectId")?.trim()?.ifEmpty { null } }
+        val managed = managerDays.mapNotNull { day ->
+            (engine.bookingJobId(JsonObject(day + ("collection" to JsonPrimitive("managerSiteBookings")))) ?: return JobPlan(Planned.RulesUnavailable)).value
+        }
         val named = engine.operativeJobIds(viewer.viewer, JsonObject(mapOf(
             "operatives" to JsonArray(operatives),
             "managers" to JsonArray(managers),
@@ -827,7 +831,7 @@ class OrganizationData(
             "tasks" to JsonArray(tasks),
             "deadlineJobIds" to JsonArray(deadlines.mapNotNull { it["id"] }),
         ))) ?: return JobPlan(Planned.RulesUnavailable)
-        val queries = engine.jobQueryPlan(viewer.viewer, (booked + named).distinct().sorted(), viewer.enforcedReads)
+        val queries = engine.jobQueryPlan(viewer.viewer, (booked + managed + named).distinct().sorted(), viewer.enforcedReads)
             ?: return JobPlan(Planned.RulesUnavailable)
         val answered = naming.filterIsInstance<Live.Rows>() + bookings
         val silent = naming.any { it == null }
