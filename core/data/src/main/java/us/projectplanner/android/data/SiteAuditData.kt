@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -337,7 +338,8 @@ class SiteAuditJobsData(
                         )
                     }
                 }
-                true -> withTheirOwn(viewer.personIds())
+                // Until their own jobs are read: never the list of who they were (staff made an operative, other ids).
+                true -> withTheirOwn(viewer.personIds()).onStart { emit(SiteState.Loading) }
             }
         }
     }.startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }.distinctUntilChanged()

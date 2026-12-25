@@ -345,11 +345,9 @@ internal class SiteAuditCreateController(
 
     /**
      * The photo of the item [itemId], which was open when the camera or library was: taken, taken again, or picked. Dropped
-     * when that item is no longer the open one, so it never lands on another.
+     * when that item is no longer the open one, so it never lands on another. [pick] copies or moves it to where the form keeps
+     * its files (null: it could not, and has said why).
      */
-    fun itemPhoto(source: UploadSource, itemId: String?) = itemPhoto(itemId) { source }
-
-    /** The same for a photo [pick] still has to copy out of the library (null: it could not, and has said why). */
     fun itemPhoto(itemId: String?, pick: suspend () -> UploadSource?) {
         _ui.update { if (it.item?.id == itemId) it.copy(photoError = null) else it }
         if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing + itemId) }
@@ -369,6 +367,17 @@ internal class SiteAuditCreateController(
                 if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing - itemId) }
             }
         }
+    }
+
+    /**
+     * The camera's photo for the item [itemId]: [move] takes it out of the viewer's swept folder, null when there is none. Here
+     * and not on the page, so Save waits for it too, and a page made again meanwhile (the phone turned) does not lose it.
+     */
+    fun cameraPhoto(itemId: String?, move: suspend () -> File?) = itemPhoto(itemId) {
+        val file = move()
+        if (file == null) photoRefused(itemId)
+        // A camera photo is JPEG; its bytes are checked by `uploadAllowed`.
+        file?.let { UploadSource(it, "${it.nameWithoutExtension}.jpg", null, photo = true) }
     }
 
     /**
