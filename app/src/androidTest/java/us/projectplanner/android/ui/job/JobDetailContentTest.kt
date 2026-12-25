@@ -171,6 +171,16 @@ class JobDetailContentTest {
         rule.onNodeWithText("Days left").assertIsDisplayed()
     }
 
+    /** A finished job reads "100%" at every text size: the narrow third of a small phone never drops the "%". */
+    @Test fun theHeroNumbersAreWholeAtTheLargestText() {
+        val done = ready(daysLeft = 365).copy(progress = 100, openTasks = 128)
+        rule.showUnderEachCondition(content = { JobDetailContent(done, onBack = {}, onOpenTile = {}, onOpenLocation = {}) }) {
+            mapOf("complete" to "100%", "daysLeft" to "365", "openTasks" to "128").forEach { (stat, value) ->
+                rule.textOf("job.hero.$stat").assertTextEquals(value).assertTextNotCut()
+            }
+        }
+    }
+
     @Test fun oneDayLeftIsSingular() {
         show(ready(daysLeft = 1))
         rule.onNodeWithText("Day left").assertIsDisplayed()

@@ -371,7 +371,13 @@ private fun ProgressBar(percent: Int, modifier: Modifier) {
 private fun HeroStat(value: String, label: String, tag: String, modifier: Modifier) {
     Column(modifier.testTag(tag)) {
         // `.title` rounded bold (PPHomeComponents.swift:200–202).
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
+        val size = MaterialTheme.typography.headlineMedium.fontSize
+        Text(
+            value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+            // iOS has no line limit here, so nothing is lost. A third of a small phone is too narrow for "100%" at large
+            // text: it shrinks, as the job number above, and never loses its "%".
+            maxLines = 1, autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1),
+        )
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
     }
 }

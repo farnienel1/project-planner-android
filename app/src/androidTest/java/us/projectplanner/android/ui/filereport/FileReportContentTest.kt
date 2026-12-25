@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -56,6 +57,10 @@ import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.deadlines.DeadlineCardUi
 import us.projectplanner.android.ui.deadlines.DeadlineFiltersUi
@@ -64,6 +69,8 @@ import us.projectplanner.android.ui.deadlines.DeadlineTimelineUi
 import us.projectplanner.android.ui.deadlines.DeadlineDetailContent
 import us.projectplanner.android.ui.deadlines.DeadlinesUi
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.site.HealthSafetyContent
 import us.projectplanner.android.ui.site.SiteAuditDetailContent
 import us.projectplanner.android.ui.site.VariationDetailContent
@@ -146,6 +153,31 @@ class FileReportContentTest {
         rule.onNodeWithTag("fileReport.reason.other").performClick()
         rule.onNodeWithTag("fileReport.send").assertIsEnabled().performClick()
         assertEquals(listOf("other", "send"), pressed)
+    }
+
+    /** Launch checklist 6.7: the bar's title and buttons never run into each other, and each reason can be reached. */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val pressed = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            FileReportContent(
+                formPhase(reason = "wrong_file"),
+                FileReportActions(onCancel = { pressed += "cancel" }, onSend = { pressed += "send" }, onChoose = { pressed += it }),
+            )
+        }) { condition ->
+            fun bounds(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            listOf("cancel", "title", "send").forEach {
+                rule.onNodeWithTag("fileReport.$it").assertUsable()
+                rule.textOf("fileReport.$it").assertTextNotCut()
+            }
+            val title = bounds("fileReport.title")
+            assertTrue("Cancel runs into the title", bounds("fileReport.cancel").right <= title.left)
+            assertTrue("Send report runs into the title", title.right <= bounds("fileReport.send").left)
+            if (condition.dark) rule.textOf("fileReport.title").assertStandsOutInDark()
+            rule.onNodeWithTag("fileReport.reason.other").assertUsable().performClick()
+            rule.onNodeWithTag("fileReport.send").performClick()
+            rule.onNodeWithTag("fileReport.cancel").performClick()
+        }
+        assertEquals(PhoneCondition.entries.flatMap { listOf("other", "send", "cancel") }, pressed)
     }
 
     @Test fun whileSendingNothingCanBePressed() {

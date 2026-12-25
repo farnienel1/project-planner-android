@@ -554,7 +554,11 @@ private fun FilterMenu(kind: WorksKind, ui: WorksUi.Ready, onChoose: (String) ->
     }
 }
 
-/** iOS `WorksDashboardSearchRow`, with the filter menu at its end. What it keeps is `worksListSearch`'s. */
+/**
+ * iOS `WorksDashboardSearchRow`, with the filter menu at its end. What it keeps is `worksListSearch`'s. iOS's 13 above and
+ * below is round the words: round the menu's 48 dp button it made the field half as high again as the iPhone's. The
+ * button has 12 of its own round its icon, so 3 more puts the icon at iOS's 15 from the edge.
+ */
 @Composable
 private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Unit, modifier: Modifier, trailing: @Composable () -> Unit = {}) {
     val shape = RoundedCornerShape(16.dp)
@@ -564,12 +568,13 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
             .clip(shape)
             .background(PPInk.Card)
             .border(1.dp, WorksPalette.Line, shape)
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .testTag("${kind.tag}.searchRow")
+            .padding(start = 15.dp, end = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Search, contentDescription = null, tint = WorksPalette.Ink3, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
             if (query.isEmpty()) Text(stringResource(kind.searchPlaceholder), style = MaterialTheme.typography.bodyLarge, color = WorksPalette.Ink2, maxLines = 1)
             BasicTextField(
                 value = query,
@@ -580,7 +585,6 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
                 modifier = Modifier.fillMaxWidth().testTag("${kind.tag}.search"),
             )
         }
-        Spacer(Modifier.width(10.dp))
         trailing()
     }
 }
