@@ -11,7 +11,7 @@ import kotlinx.serialization.json.booleanOrNull
 // have, the default order, what Customise offers and what a saved layout shows are the rulebook's. `homeQuickActionEligible`
 // already asks the page rule (§35) and the gates `canOpenSiteAudit`, `canOpenQualificationsHub`, `canAddWork`,
 // `canOpenTimesheets`, `canAddPeople` and `operativesManagerWritesAccepted` itself, so Android asks the tile functions
-// only. Icons, colours and where a tile opens stay in each app (§38). iOS twins: none yet (iOS 9ca3b11 predates 1.126.0:
+// only; the last one also for who may edit or delete a person, which is no tile. Icons, colours and where a tile opens stay in each app (§38). iOS twins: none yet (iOS 9ca3b11 predates 1.126.0:
 // `HomeQuickActionRegistry.isEligible`, `defaultOrderedIds`, `allEligibleIds` and `HomeView.displayedQuickActionIds`
 // decide in Swift). Kotlin only passes inputs and returns answers; null means the engine had no answer.
 
@@ -63,6 +63,15 @@ suspend fun RulebookEngine.homeQuickActionsBarred(): List<String>? = constant("H
  */
 suspend fun RulebookEngine.homeQuickActionEligible(id: String, user: JsonObject?, options: JsonObject): Boolean? =
     call("homeQuickActionEligible", qaArgs(JsonPrimitive(id), user ?: JsonNull, options)).valueOrNull().qaBool()
+
+/**
+ * `operativesManagerWritesAccepted(user, { organizationId })`: whether the security rules take an Operatives manager's changes
+ * to people: Manager and Operatives stored on the account itself, not only in its `permissions`, not in operative mode, and
+ * the open company their own. [user] is the session's users document. Web asks it before it offers Edit profile, Delete or Add
+ * (`operativesManagerWritesAllowed`); the iPhone does not yet. Null: no answer.
+ */
+suspend fun RulebookEngine.operativesManagerWritesAccepted(user: JsonObject, organizationId: String): Boolean? =
+    call("operativesManagerWritesAccepted", qaArgs(user, JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId))))).valueOrNull().qaBool()
 
 /** `homeQuickActionDefaults(user, options)`: the standard tiles in order. iOS: none yet (`defaultOrderedIds`). */
 suspend fun RulebookEngine.homeQuickActionDefaults(user: JsonObject?, options: JsonObject): List<String>? =

@@ -56,7 +56,7 @@ class PeopleDataTest {
         "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
         "users" to listOf(
             doc("ada", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true, "isActive" to true),
-            doc("mia", "organizationId" to "orgA", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operatives" to true)),
+            doc("mia", "organizationId" to "orgA", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true, "isActive" to true, "manager" to true, "operatives" to true, "permissions" to mapOf("manager" to true, "operatives" to true)),
             doc(
                 "ollie", "organizationId" to "orgA", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true, "isActive" to true,
                 "assignedManagerUserIds" to listOf("mia"), "payBasis" to "day", "dayRate" to 150, "employmentType" to "self_employed",
@@ -434,6 +434,18 @@ class PeopleDataTest {
         assertEquals(whole, offered.first { !it.isNullOrEmpty() })
         asking.cancel()
         reading.cancel()
+    }
+
+    /**
+     * Known issue #1350: the security rules take an Operatives manager's changes only when Manager and Operatives are stored on
+     * her account itself. Stored in its `permissions` alone, she is offered no change that would be refused.
+     */
+    @Test fun anOperativesManagerTheSecurityRulesRefuseIsOfferedNoChange() = runTest(timeout = 120.seconds) {
+        val users = withEmails().map { if (it.id == "mia") StoredDocument(it.id, JsonObject(it.data - "manager" - "operatives")) else it }
+        val (people, edit) = pages("mia", stored() + ("users" to users))
+        val ollie = edit.state("ollie").first { it is EditUserState.Ready } as EditUserState.Ready
+        assertEquals(Triple(false, false, false), Triple(ollie.canEdit, ollie.canDelete, ollie.deleteAllowed))
+        assertNull(withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { people.passwordResettable.first { it.isNotEmpty() } } })
     }
 
     /**

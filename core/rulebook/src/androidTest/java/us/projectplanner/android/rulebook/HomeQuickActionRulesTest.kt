@@ -109,6 +109,27 @@ class HomeQuickActionRulesTest {
         }
     }
 
+    /**
+     * Known issue #1350: an Operatives manager adds, edits and deletes people only where the security rules take it: in their
+     * own company, with both permissions stored on the account itself. "Add user" follows it.
+     */
+    @Test fun anOperativesManagersChangesAreTakenInTheirOwnCompanyOnly() = runTest {
+        val permissions = mapOf("permissions" to JsonObject(mapOf("manager" to JsonPrimitive(true), "operatives" to JsonPrimitive(true))))
+        val home = mapOf("organizationId" to JsonPrimitive("org1"))
+        val stored = JsonObject(manager + home + permissions + mapOf("manager" to JsonPrimitive(true), "operatives" to JsonPrimitive(true)))
+        val visiting = JsonObject(stored + mapOf("organizationId" to JsonPrimitive("org2"), "homeOrganizationId" to JsonPrimitive("org1")))
+        val expected = listOf(
+            Triple(stored, "org1", true), Triple(visiting, "org2", false), Triple(JsonObject(manager + home + permissions), "org1", false),
+            Triple(JsonObject(stored + ("operativeMode" to JsonPrimitive(true))), "org1", false),
+        )
+        for ((person, open, may) in expected) {
+            assertEquals("$person", may, engine.operativesManagerWritesAccepted(person, open))
+            val here = homeQuickActionOptions(profileLoading = false, organizationId = open)
+            assertEquals("$person", may, engine.homeQuickActionEligible("staff-add-user", person, here))
+        }
+        assertEquals("an administrator adds anybody", true, engine.homeQuickActionEligible("staff-add-user", admin, options))
+    }
+
     @Test fun anOperativesStandardTilesAlwaysShowAndCannotBeRemoved() = runTest {
         val defaults = engine.homeQuickActionDefaults(operative, options)!!
         assertTrue(defaults.contains("op-projects"))
