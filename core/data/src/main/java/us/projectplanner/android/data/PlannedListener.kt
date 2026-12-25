@@ -61,6 +61,11 @@ data class PlannedRows(
      * then reads the whole answer's flags.
      */
     val sources: List<SourceAnswer> = emptyList(),
+    /**
+     * Every source has said something since the listener started: its documents, if only this phone's copy of them, that
+     * there are none, or that it failed. False: [documents] are the first sources' only, and more may come at any moment.
+     */
+    val everySourceSpoke: Boolean = true,
 ) {
     /** [sources] at [index], or what the whole answer says when the listener named no sources. */
     fun source(index: Int): SourceAnswer = sources.getOrNull(index) ?: when {

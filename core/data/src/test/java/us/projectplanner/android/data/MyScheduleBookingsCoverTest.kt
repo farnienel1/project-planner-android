@@ -250,6 +250,7 @@ class MyScheduleBookingsCoverTest {
         rig.show("2026-12-24")
         assertEquals(listOf("fri"), rig.bookings)
         assertEquals("with its job", setOf("Kept by project"), rig.ready.places.values.toSet())
+        assertEquals("its bookings are the server's: not \"Last updated\"", false, rig.ready.fromCache)
     }
 
     /** Firestore gives the phone's saved rows first, even online: the new download is there, Monday is not. */

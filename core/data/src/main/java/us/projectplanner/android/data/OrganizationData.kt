@@ -105,10 +105,12 @@ sealed interface Live {
         val twinSmallWorks: List<JsonObject> = emptyList(),
         /**
          * For [OrganizationData.jobs] only: a list that names an operative's jobs has said nothing yet, not even from this
-         * phone's copy, or names other jobs than the ones read here. More jobs may come, so a page must not say from these
-         * [items] that there is no such job. [fromCache] is true with it.
+         * phone's copy, or names other jobs than the ones read here, or the document of a job it names has said nothing yet.
+         * More jobs may come, so a page must not say from these [items] that there is no such job. [fromCache] is true with it.
          */
         val moreToCome: Boolean = false,
+        /** [PlannedRows.everySourceSpoke], for the lists made by `read` (an operative's jobs are one source each); true on any other. */
+        val everySourceSpoke: Boolean = true,
     ) : Live {
         /**
          * [OrganizationData.jobs] only: the jobs of one collection, [kind] `projects` or `smallWorks`, as iOS
@@ -136,8 +138,8 @@ sealed interface Live {
 }
 
 /**
- * [OrganizationData.jobs] once every list that names a job has said something ([Live.Rows.moreToCome]): for one look-up by id,
- * which must not miss a job still to be named.
+ * [OrganizationData.jobs] once every list that names a job, and every job it names, has said something
+ * ([Live.Rows.moreToCome]): for one look-up by id, which must not miss a job still to be named or read.
  */
 fun Flow<Live?>.everyJobNamed(): Flow<Live> = filterNotNull().filter { it !is Live.Rows || !it.moreToCome }
 
@@ -263,7 +265,10 @@ class OrganizationData(
                     parse = parse,
                 ) { rows, items ->
                     if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
-                    Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered, signalLost = rows.signalLost)
+                    Live.Rows(
+                        items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(),
+                        serverAnswered = rows.serverAnswered, signalLost = rows.signalLost, everySourceSpoke = rows.everySourceSpoke,
+                    )
                 }
             }
             .distinctUntilChanged()
@@ -761,7 +766,7 @@ class OrganizationData(
             Planned.Ready(queries, null),
             fromCache = silent || answered.any { !it.serverAnswered },
             failedSources = answered.sumOf { it.failedSources } + naming.count { it is Live.RulesUnavailable },
-            moreToCome = silent,
+            moreToCome = silent || answered.any { !it.everySourceSpoke },
         )
     }
 
@@ -812,7 +817,8 @@ class OrganizationData(
                         failedSources = a.failedSources + b.failedSources + (plan?.failedSources ?: 0),
                         stored = a.stored + b.stored,
                         twinSmallWorks = once.twins,
-                        moreToCome = plan == null || plan.moreToCome,
+                        // A job's document gives a list as it comes, so the first one is a list without the others.
+                        moreToCome = plan == null || plan.moreToCome || !a.everySourceSpoke || !b.everySourceSpoke,
                     )
                 } ?: Live.RulesUnavailable
                 else -> null
