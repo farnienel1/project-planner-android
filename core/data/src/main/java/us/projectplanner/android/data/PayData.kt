@@ -479,6 +479,8 @@ data class SheetDetail(
     val signAgain: String? = null,
     /** No signal: the server's answer did not come in time, so the page says so with Retry, never "Loading…" for ever (#793). */
     val noSignal: SheetNoSignal? = null,
+    /** "Generate Timesheet" on the person's own sheet ([OwnDocumentOffers]); null where [signing] is. */
+    val ownDocument: OwnDocumentOffer? = null,
 ) {
     /** What the reviewer may press on [entry]: every part of the answer is the rulebook's ([ReviewStanding]). */
     fun buttons(entry: SheetEntry): EntryButtons = when {
@@ -1571,7 +1573,7 @@ class PayData(
             }
         if (reviewing) ReviewSheetLeaveReads(engine, org.leave, org.readsEveryLeave, zone, bankHolidays, offlineWaitMs).with(page, b.organization, b.operatives)
         else if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
-            .with(page, myIds, b.organization, b.users, b.operatives)
+            .with(OwnDocumentOffers(engine, session).with(page), myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 
     /**

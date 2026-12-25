@@ -59,7 +59,7 @@ import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 data class OwnSheetStatus(
     val text: String,
     val tone: String,
-    /** `TIMESHEET_GENERATE_INVOICE_PROMPT`, the card's heading while the line asks them to generate their timesheet (not built on Android yet, #699); else null. */
+    /** `TIMESHEET_GENERATE_INVOICE_PROMPT`, the card's heading while the line asks them to generate their timesheet; else null. */
     val generatePrompt: String? = null,
 )
 

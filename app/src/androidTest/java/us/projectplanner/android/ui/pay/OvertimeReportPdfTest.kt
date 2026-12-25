@@ -30,7 +30,7 @@ class OvertimeReportPdfTest {
         totalLabel = "Total overtime", totalValue = totalValue, emptyMessage = "No overtime.", footer = "Made by Pat Lee", outOfDateNote = outOfDate,
     )
 
-    private val captions = PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by")
+    private val captions = PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by", "Agreed with")
 
     /** The company's row as `documentBrandRow` places it: a logo and the name on two lines, ending at the right margin. */
     private val brand = (OvertimeReportLayout.PAGE_WIDTH - OvertimeReportLayout.MARGIN).let { right ->
