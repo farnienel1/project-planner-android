@@ -2,6 +2,12 @@ package us.projectplanner.android.ui.auth
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -11,6 +17,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -98,6 +105,38 @@ class PasswordResetContentTest {
         rule.onNodeWithTag("passwordReset.sendResetLink").performClick()
         assertEquals("sam@example.com", signInEmail)
         assertEquals(listOf("sam@example.com"), sent)
+    }
+
+    /** The page is kept when Android closes the app behind it, the sign-in page's box is not: Cancel found it empty. */
+    @Test fun theEmailIsInTheSignInBoxAfterAndroidClosedTheApp() {
+        var signInEmail by mutableStateOf("sam@example.co")
+        val tester = StateRestorationTester(rule)
+        tester.setContent { PasswordResetPage(ResetUi(), signInEmail, onEmail = { signInEmail = it }, onSend = {}, onClose = {}) }
+        rule.onNodeWithTag("passwordReset.emailAddress").performTextReplacement("sam@example.com")
+        rule.runOnIdle { signInEmail = "" }
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("passwordReset.emailAddress").assertTextContains("sam@example.com")
+        rule.runOnIdle { assertEquals("sam@example.com", signInEmail) }
+    }
+
+    /** As on the sign-in page (known issue 1080): the spinner and the red words are not left under the keyboard. */
+    @Test fun theDoneKeyTakesTheKeyboardAway() {
+        var hidden = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() = Unit
+            override fun hide() {
+                hidden++
+            }
+        }
+        rule.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                PasswordResetContent(ResetUi(), "sam@example.com", onEmailChange = {}, onSend = {}, onClose = {})
+            }
+        }
+        rule.onNodeWithTag("passwordReset.emailAddress").performClick()
+        val before = rule.runOnIdle { hidden }
+        rule.onNodeWithTag("passwordReset.emailAddress").performImeAction()
+        rule.runOnIdle { assertEquals(before + 1, hidden) }
     }
 
     @Test fun theKeyboardsDoneKeySends() {

@@ -79,6 +79,13 @@ class AppLockWindowTest {
         assertEquals(1, asked)
     }
 
+    /** The app locked behind a sign-out that still waits for a signal: a fingerprint asked for now would open nothing. */
+    @Test fun whileSigningOutThePhoneIsNotAsked() {
+        rule.setContent { AppLockWindow(state.value, onUnlock = { asked++ }, onSignOut = {}, signingOut = true) }
+        rule.onNodeWithTag("appLock.signingOut").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, asked) }
+    }
+
     /** While the phone asks, its own prompt has the focus; a new window of ours could end it. */
     @Test fun nothingIsReplacedWhileThePhoneAsks() {
         state.value = state.value.copy(authenticating = true)
