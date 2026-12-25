@@ -67,13 +67,14 @@ class TeamLeavePresentTest {
             teamSoon = TeamLeaveSoon(emptyList(), listOf("ollie"), 0, 1, "1 soon"), yearLabel = "Jan 2026 – Dec 2026", waitingWords = emptyMap(), alsoOff = emptyMap(),
             users = emptyList(), balance = LeaveBalance.Loading, bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0,
             lists = LeavePhoneLists(LeavePhoneList("", "", "", emptyList()), LeavePhoneList("", "", "", emptyList())), dayColours = emptyMap(),
+            teamSpokenDays = mapOf("2026-12-11" to "11 December 2026"),
         )
         assertEquals(
             listOf(
                 TeamDayCell("2026-12-08", 8, "Tue 8 Dec", emptyList(), isToday = true, colour = "none"),
                 TeamDayCell(
                     "2026-12-11", 11, "Fri 11 Dec", listOf(TeamOff("Ollie Op", "Full day", pending = false), TeamOff("Bob Fox", "PM", pending = true)),
-                    isToday = false, colour = "teamManyPending",
+                    isToday = false, colour = "teamManyPending", spokenDate = "11 December 2026",
                 ),
             ),
             AnnualLeaveViewModel.teamCells(state),

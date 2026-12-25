@@ -67,6 +67,7 @@ import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsScheduledTalks
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
@@ -76,6 +77,7 @@ import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LastUpdatedLabel
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -511,7 +513,7 @@ internal fun LazyListScope.toolboxLibraryItems(
     belowChips: (@Composable () -> Unit)? = null,
     end: @Composable (ToolboxPickerTalk) -> Unit,
 ) {
-    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", onChange = onSearch) }
+    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", searchKey = true, onChange = onSearch) }
     item(key = "$tag.trade") { ChipRow(library.trades, trade, "$tag.trade", onTrade) }
     belowChips?.let { item { it() } }
     if (incomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "$tag.incomplete") }
@@ -591,15 +593,16 @@ private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, 
 
 /** iOS `HSScheduledTalksView`: the talks waiting for their time. A tap opens the talk, to remove it or send it to more people. */
 @Composable
-internal fun ScheduledTalksDialog(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ScheduledTalksContent(scheduled, onClose, onOpen) }
+internal fun ScheduledTalksDialog(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit, unread: NotRead? = null) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ScheduledTalksContent(scheduled, onClose, onOpen, unread) }
 }
 
 @Composable
-internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit) {
+internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit, unread: NotRead? = null) {
     PPPage(title = scheduled.title, tag = "toolboxScheduled", onBack = onClose, inlineTitle = true, plainBar = true) {
         item { Spacer(Modifier.height(8.dp)) }
-        if (scheduled.talks.isEmpty()) item { TalkCard(null, scheduled.emptyText, "toolboxScheduled.empty") }
+        if (unread != null) item { NotReadCard(unread, "toolboxScheduled") }
+        else if (scheduled.talks.isEmpty()) item { TalkCard(null, scheduled.emptyText, "toolboxScheduled.empty") }
         itemsIndexed(scheduled.talks, key = { index, talk -> "$index-${talk.issue.id}" }) { _, talk ->
             PPCard(radius = HS.CardRadius, tag = "toolboxScheduled.talk.${talk.issue.id}", onClick = { onOpen(talk.issue) }) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

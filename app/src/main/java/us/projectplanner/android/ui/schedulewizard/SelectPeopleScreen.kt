@@ -92,14 +92,14 @@ internal fun SelectPeopleContent(
 ) {
     // Whose days are open. Somebody ticked with a clash or leave opens at once, because Save waits for an answer to each day,
     // and folds again when unticked (iOS `toggleSelection`). Whoever is ticked already opens with the page, once its bookings
-    // are here: until then nobody has a day to answer.
+    // are here (until then nobody has a day to answer) and the list is whole: a search typed meanwhile leaves out who they are.
     var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     var opened by rememberSaveable { mutableStateOf(false) }
-    val known = !picker.loading && !picker.planUnavailable
+    val known = !picker.loading && !picker.planUnavailable && picker.search.isBlank() && picker.filter == PeopleFilter.ALL && picker.trade.isEmpty()
     LaunchedEffect(known) {
         if (!known || opened) return@LaunchedEffect
         opened = true
-        expanded = ArrayList(picker.rows.filter { it.selected && it.rows.isNotEmpty() }.map { it.person.key })
+        expanded = ArrayList((expanded + picker.rows.filter { it.selected && it.rows.isNotEmpty() }.map { it.person.key }).distinct())
     }
     PPPage(
         title = stringResource(R.string.select_people_title),

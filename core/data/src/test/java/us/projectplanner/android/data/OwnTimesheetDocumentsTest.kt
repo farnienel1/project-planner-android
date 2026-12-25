@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -59,7 +60,18 @@ class OwnTimesheetDocumentsTest {
         "parseTimesheetStatusFields" to { a -> a[0] },
         "isTimesheetFullySigned" to { _ -> JsonPrimitive(true) },
         "signedTimesheetActions" to { _ -> json("""{"personMaySignAgain":false,"lineManagerMayCounterSign":true,"mayExport":true,"mayGenerateInvoice":true,"rebuildSnapshot":false}""") },
-        "timesheetGenerateLockedText" to { _ -> JsonPrimitive("Sign it first") },
+        // Stands for the rule: pressed when it is signed off, loaded and not being built again, else what it was asked with stands in for its line.
+        "timesheetGenerateButton" to { a ->
+            val input = a[0].jsonObject
+            fun on(key: String) = input[key] == JsonPrimitive(true)
+            val why = when {
+                !on("signedOff") -> if (input["change"] is JsonObject) "Bookings changed" else "Sign it first"
+                on("beingRebuilt") -> "Being rebuilt"
+                else -> (input["loadingText"] as? JsonPrimitive)?.contentOrNull
+            }
+            JsonObject(mapOf("enabled" to JsonPrimitive(why == null), "reason" to JsonPrimitive(why)))
+        },
+        "TIMESHEET_PAY_INPUTS_LOADING_MESSAGE" to { _ -> JsonPrimitive("Loading pay") },
         "parseTimesheetRevisionDocId" to { a ->
             val id = (a[0] as JsonPrimitive).content
             JsonObject(mapOf("documentId" to a[0], "baseDocumentId" to JsonPrimitive(id.substringBefore("_rev")), "revision" to JsonPrimitive(id.substringAfter("_rev", "0").toInt())))
@@ -116,37 +128,48 @@ class OwnTimesheetDocumentsTest {
 
     @Test fun untilItIsSignedOffTheButtonIsGrey() = runTest {
         assertEquals(OwnDocumentOffer.Locked("Sign it first"), offer(sheet(signed = false, managerSigned = false), engine(notSigned)))
-        // Signed off, then its bookings changed: the rule holds it.
-        assertEquals(OwnDocumentOffer.Locked(), offer(sheet(managerSigned = false, counterSigned = false), engine(changed)))
-        assertEquals("its empty signed copy is being built again", OwnDocumentOffer.Locked(), offer(sheet(labour.copy(copyBeingRebuilt = true))))
+        // Signed off, then its bookings changed: the rule holds it, and says so (P765).
+        assertEquals(OwnDocumentOffer.Locked("Bookings changed"), offer(sheet(labour.copy(change = change), managerSigned = false, counterSigned = false), engine(changed)))
+        assertEquals("its empty signed copy is being built again", OwnDocumentOffer.Locked("Being rebuilt"), offer(sheet(labour.copy(copyBeingRebuilt = true))))
     }
 
-    /** The line under it while it is not signed off (P765): from who has signed and who still must, and none after a change. */
+    private val change = json("""{"reopened":true,"bookingsChanged":true,"signedEntriesChanged":false,"waitingFor":"person"}""")
+
+    /** The line under it (P765): from who has signed, who still must, and what changed since. */
     @Test fun theGreyButtonsLineIsTheRulebooks() = runTest {
         for (signed in listOf(false, true)) for (lineManagerSigns in listOf(false, true)) {
             assertEquals(OwnDocumentOffer.Locked("Sign it first"), offer(sheet(signed = signed, managerSigned = false, counterSigned = lineManagerSigns), engine(notSigned)))
-            assertEquals(json("""{"signed":$signed,"lineManagerSigns":$lineManagerSigns}"""), asked.getValue("timesheetGenerateLockedText").single())
+            assertEquals(
+                json("""{"signed":$signed,"lineManagerSigns":$lineManagerSigns,"signedOff":false,"loadingText":null,"beingRebuilt":false,"change":null}"""),
+                asked.getValue("timesheetGenerateButton").single(),
+            )
         }
-        // Signed by the person, not yet by the line manager, and changed since or with late extras waiting: what it says then is the owner's to decide.
-        val held = engine(notSigned, changed)
-        assertEquals(OwnDocumentOffer.Locked(), offer(sheet(managerSigned = false), held))
-        assertTrue("the rule is not asked", "timesheetGenerateLockedText" !in held.calls)
-        assertEquals("no line without the rule's answer", OwnDocumentOffer.RulesUnavailable, offer(sheet(signed = false, managerSigned = false), engine(notSigned, without = "timesheetGenerateLockedText")))
+        // Signed by both, then changed: not signed off any more, and the rule gets the whole change.
+        assertEquals(OwnDocumentOffer.Locked("Bookings changed"), offer(sheet(labour.copy(change = change)), engine(changed)))
+        assertEquals(
+            json("""{"signed":true,"lineManagerSigns":true,"signedOff":false,"loadingText":null,"beingRebuilt":false,"change":$change}"""),
+            asked.getValue("timesheetGenerateButton").single(),
+        )
+        assertEquals("no button without the rule's answer", OwnDocumentOffer.RulesUnavailable, offer(sheet(signed = false, managerSigned = false), engine(notSigned, without = "timesheetGenerateButton")))
+        // A grey button always says why.
+        val silent: Pair<String, (JsonArray) -> JsonElement> = "timesheetGenerateButton" to { _ -> json("""{"enabled":false,"reason":null}""") }
+        assertEquals(OwnDocumentOffer.RulesUnavailable, offer(sheet(), engine(silent)))
     }
 
     /** "Not loaded" is not "unchanged": a signed-off sheet waits for its bookings with the rulebook's words. */
     @Test fun aSignedOffSheetWaitsForItsBookings() = runTest {
         assertEquals(OwnDocumentOffer.Checking("Loading bookings", failed = false), offer(sheet(SheetLabour.Waiting("Loading bookings", failed = false))))
         assertEquals(OwnDocumentOffer.Checking("Not worked out", failed = true), offer(sheet(SheetLabour.Failed("Not worked out"))))
-        // Not signed off: grey at once, and its line comes with the bookings, which say whether anything changed since it was signed.
-        assertEquals(OwnDocumentOffer.Locked(), offer(sheet(SheetLabour.Waiting("Loading bookings", failed = false), managerSigned = false)))
+        assertEquals("nothing says yet what it waits for", OwnDocumentOffer.Checking("Loading pay", failed = false), offer(sheet(labour = null)))
+        // Not signed off: whose turn it is, at once; the bookings, once read, say whether anything changed since it was signed.
+        assertEquals(OwnDocumentOffer.Locked("Sign it first"), offer(sheet(SheetLabour.Waiting("Loading bookings", failed = false), managerSigned = false)))
         // Figures from the phone's own copy, with no signal: shown, never made into a document.
         val held = labour.copy(held = SheetLabour.Waiting("Loading bookings", failed = false))
         assertEquals(OwnDocumentOffer.Checking("Loading bookings", failed = false), offer(sheet(held).copy(cardsInput = null)))
     }
 
     @Test fun withoutAnAnswerThePageStaysAndTheButtonSaysSo() = runTest {
-        for (missing in listOf("parseTimesheetStatusFields", "isTimesheetFullySigned", "signedTimesheetActions", "taskViewerRole", "canViewSensitiveProfile", "SENSITIVE_EXPORT_OPTION_LABEL"))
+        for (missing in listOf("parseTimesheetStatusFields", "isTimesheetFullySigned", "signedTimesheetActions", "timesheetGenerateButton", "taskViewerRole", "canViewSensitiveProfile", "SENSITIVE_EXPORT_OPTION_LABEL"))
             assertEquals(missing, OwnDocumentOffer.RulesUnavailable, offer(sheet(), engine(without = missing)))
         // A page they do not sign on has none, and a page still loading is passed on as it is.
         assertNull(offer(sheet().copy(signing = null)))

@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -79,6 +80,8 @@ class TimesheetExportReadsTest {
             val (name, id) = path.split('/').takeLast(2)
             return flowOf(PlannedRows(stored[name].orEmpty().filter { it.id == id && id !in refused }, false, if (id in refused) 1 else 0))
         }
+        /** As Firestore's own listener: a former login's document the rules refuse is "none here", not a failed read. */
+        override fun listenOldLoginDocument(path: String): Flow<PlannedRows> = listenDocument(path).map { it.copy(failedSources = 0) }
     }
 
     /** Ada's reads. Real time, not a test clock: the reads' own limits would otherwise run out while the engine works. */

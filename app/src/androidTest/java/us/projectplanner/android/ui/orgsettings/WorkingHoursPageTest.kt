@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -57,6 +59,7 @@ import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -258,6 +261,15 @@ class WorkingHoursPageTest {
         rule.onNodeWithTag(tag("scheduleDate.ok")).assertIsDisplayed().performClick()
         rule.onNodeWithTag(tag("scheduleConfirm")).assertIsEnabled().performClick()
         assertEquals(listOf("openSchedule", "schedule"), asked)
+    }
+
+    /** The day hours start to count takes its room from "Effective from" only as far as its words allow. */
+    @Test fun theScheduledDayFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = page(edit = OrgEditState(hoursPreview = preview, hoursFrom = "2027-09-28"))) {
+            reach("schedule").performClick()
+            rule.assertTextsNotCut(tag("scheduleDate"))
+            rule.onNodeWithTag(tag("scheduleDate")).assertHeightIsAtLeast(48.dp)
+        }
     }
 
     @Test fun theBoxesUnderEachCondition() {

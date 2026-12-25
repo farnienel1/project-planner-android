@@ -1,6 +1,6 @@
 {
  "rulebook": "1.125.0",
- "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditController passes and the rulebook answer (constants have no arguments). jobTaskLimitError(\"J1\", []) was added by hand for 1.128.0 (P209): with no task on the job it refuses nothing (null), as the packed rule's `>= JOB_TASK_LIMIT` count of 0 gives. staffTradeLabel's two answers, and op1's trade, were added for 1.167.0 with node from web's lib/canonical. taskItemTicked's answers were added by hand for 1.176.0, read from web's lib/canonical/taskRules.ts: a line is ticked when completedItemIds holds its id.",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditController passes and the rulebook answer (constants have no arguments). jobTaskLimitError(\"J1\", []) was added by hand for 1.128.0 (P209): with no task on the job it refuses nothing (null), as the packed rule's `>= JOB_TASK_LIMIT` count of 0 gives. staffTradeLabel's two answers, and op1's trade, were added for 1.167.0 with node from web's lib/canonical. taskItemTicked's answers were added by hand for 1.176.0, read from web's lib/canonical/taskRules.ts: a line is ticked when completedItemIds holds its id. newTaskAssignees with no email was added by hand for 1.181.0 (P767), read from web's lib/canonical/taskPeople.ts: nobody.",
  "refs": {
   "managers": [
    {
@@ -790,6 +790,41 @@
     "i3"
    ],
    "answer": false
+  },
+  {
+   "function": "newTaskAssignees",
+   "args": [
+    {
+     "email": null,
+     "managers": [
+      {
+       "id": "m1",
+       "firstName": "Max",
+       "lastName": "Field",
+       "isActive": true
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op1",
+       "firstName": "Olu",
+       "lastName": "Ade",
+       "isActive": true,
+       "tradeTypePreset": "Electrician"
+      },
+      {
+       "id": "op2",
+       "firstName": "Gone",
+       "lastName": "Person",
+       "isActive": false
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "managerIds": [],
+    "operativeIds": []
+   }
   }
  ]
 }

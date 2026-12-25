@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -28,6 +29,7 @@ import us.projectplanner.android.ui.gates.waitForSignOutQuestion
 import us.projectplanner.android.data.SettingsHub
 import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
@@ -126,6 +128,20 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.role", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** iOS `PPNavyPageTitle`: a long name grows smaller, down to 60 %, before it is cut. */
+    @Test fun aLongNameShrinksToFitItsLine() {
+        val header = SettingsHeaderText("Christopher Williams", "Acme Build", null, "CW")
+        rule.setContent {
+            OnPhone(1f, dark = false, size = DpSize(360.dp, 740.dp)) {
+                SettingsContent(
+                    AccountLoad.Ready(hub(admin = false).copy(header = header)), ThemeChoice.System, "Rules 1.0.0",
+                    onOpen = { _, _ -> }, onSignOut = {}, onBack = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("settings.name").assertTextNotCut()
+    }
+
     /** P43: the header shows `settingsHeaderText`'s answer as given; no badge, no pill (iOS `settingsHubRoleBadge` nil). */
     @Test fun headerShowsTheRulebookAnswerAndNoPillWithoutABadge() {
         val header = SettingsHeaderText("Jo.smith", "No organisation linked", null, "JO")
@@ -189,6 +205,7 @@ class SettingsContentTest {
             rule.onNodeWithTag("settings.back").assertUsable().performClick()
             rule.onNodeWithTag("settings.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("settings.name").assertUsable()
+            rule.textOf("settings.role").assertTextNotCut()
             scrollTo("settings.personFill")
             rule.onNodeWithTag("settings.personFill").assertUsable().performClick()
             if (condition.dark) rule.textOf("settings.personFill").assertStandsOutInDark()

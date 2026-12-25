@@ -7,7 +7,9 @@ import us.projectplanner.android.rulebook.PaymentRunCoverage
 import us.projectplanner.android.rulebook.PaymentRunDay
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -19,10 +21,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.CompanyChoices
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CompanyLogoChange
 import us.projectplanner.android.data.LOGO_UPLOAD_FAILED_CODE
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.LogoPhotoCheck
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
@@ -1532,6 +1536,26 @@ class OrgSettingsEditControllerTest {
         val asked = saves.glanceAsks.size
         c.askAgain()
         assertEquals("it has its answer", asked, saves.glanceAsks.size)
+    }
+
+    /** Warnings: who may be left out, on the card and in the full list. Their Try again did nothing until the page was closed. */
+    @Test fun tryAgainAsksForThePeopleToLeaveOutAgain() = runTest(UnconfinedTestDispatcher()) {
+        val tryAgain = MutableSharedFlow<Unit>()
+        val users = MutableStateFlow<Live>(Live.RulesUnavailable)
+        val bea = ExcludablePerson("u2", "Bea", "bea@example.test", setOf("u2"))
+        var answer: List<ExcludablePerson>? = null
+        var asks = 0
+        val seen = mutableListOf<AccountLoad<List<ExcludablePerson>>>()
+        backgroundScope.launch { exclusionList(users, tryAgain) { asks++; answer }.collect { seen += it } }
+        // The users are here now, the list of them still has no answer.
+        users.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
+        assertEquals(AccountLoad.RulesUnavailable, seen.last())
+        answer = listOf(bea)
+        tryAgain.emit(Unit)
+        assertEquals(AccountLoad.Ready(listOf(bea)), seen.last())
+        val asked = asks
+        tryAgain.emit(Unit)
+        assertEquals("it has its answer", asked, asks)
     }
 }
 

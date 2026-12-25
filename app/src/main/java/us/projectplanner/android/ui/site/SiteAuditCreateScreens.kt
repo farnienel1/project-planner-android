@@ -207,7 +207,7 @@ class SiteAuditCreateViewModel @Inject constructor(
         val made = SiteAuditCreateController(
             engine = shared.engine, sender = sender, store = sender.store, session = session, scope = viewModelScope,
             persistIn = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            redraw = { file, spec -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec) } },
+            redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
             photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
             photoTitle = context.getString(R.string.site_audit_photo_item),
@@ -942,8 +942,8 @@ private fun PlusBadge() {
 /** Where a submitted audit is, in one line. Null [state]: it waits its turn. */
 @Composable
 internal fun siteAuditSendText(state: SiteAuditSendState?): String = when (state) {
-    is SiteAuditSendState.Uploading -> stringResource(R.string.site_audit_uploading, state.number, state.total)
-    SiteAuditSendState.Saving -> stringResource(R.string.site_audit_saving)
+    // iOS `SiteAuditUploadState.uploading`: its photos and the save.
+    is SiteAuditSendState.Uploading, SiteAuditSendState.Saving -> stringResource(R.string.site_audit_uploading)
     is SiteAuditSendState.NotSent -> stringResource(R.string.site_audit_not_uploaded)
     SiteAuditSendState.Saved -> stringResource(R.string.site_audit_saved)
     SiteAuditSendState.Waiting, null -> stringResource(R.string.site_audit_waiting)

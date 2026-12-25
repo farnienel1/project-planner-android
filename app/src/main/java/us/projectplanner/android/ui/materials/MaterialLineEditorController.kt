@@ -148,8 +148,8 @@ sealed interface MaterialLineAlert {
     /** iOS "Could not save" with the reason; [item] names the material once its sheet has closed. */
     data class SaveFailed(val message: String, val item: String? = null) : MaterialLineAlert
 
-    /** iOS "Could Not Delete Material" with the reason. */
-    data class DeleteFailed(val message: String) : MaterialLineAlert
+    /** iOS "Could Not Delete Material" with the reason; [item] names the line, as several may be on their way at once. */
+    data class DeleteFailed(val message: String, val item: String) : MaterialLineAlert
 
     /** iOS "Duplicate material" (Cancel / Add anyway): [message] is `materialCatalogueDuplicateMessage`. */
     data class Duplicate(val message: String) : MaterialLineAlert
@@ -486,22 +486,26 @@ class MaterialLineEditorController(
         }
     }
 
-    /** A line's Delete (iOS context menu, no question first). Another line's may still be on its way, as iOS `deleteMaterial`. */
-    fun delete(id: String) {
+    /**
+     * A line's Delete (iOS context menu, no question first). Another line's may still be on its way, as iOS `deleteMaterial`;
+     * a delete that did not go through names its line, [item].
+     */
+    fun delete(id: String, item: String) {
         if (id in _deleting.value) return
         _deleting.update { it + id }
         scope.launch {
-            val result = editing.delete(session, id)
+            // Once started, the delete finishes even if the page is left meanwhile (as iOS, whose `Task` goes on).
+            val result = withContext(NonCancellable) { editing.delete(session, id) }
             _deleting.update { it - id }
             Feedback.saved(FeedbackOutcomes.materialLine(result))
             when (result) {
                 MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync, is MaterialLineSave.WaitingForServer -> Unit
-                is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
-                is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
-                is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
-                is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
-                MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable({ delete(id) })
-                MaterialLineSave.NotAllowed -> notAllowed({ delete(id) }) { MaterialLineAlert.DeleteFailed(it) }
+                is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.DeleteFailed(result.message, item)
+                is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.DeleteFailed(result.message, item)
+                is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.DeleteFailed(result.message, item)
+                is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.DeleteFailed(result.message, item)
+                MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable({ delete(id, item) }, item)
+                MaterialLineSave.NotAllowed -> notAllowed({ delete(id, item) }, item) { MaterialLineAlert.DeleteFailed(it, item) }
             }
         }
     }

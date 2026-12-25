@@ -96,6 +96,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnQualificationReminders
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
@@ -151,6 +152,8 @@ import androidx.compose.material3.ButtonDefaults
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
+import us.projectplanner.android.ui.components.NotReadCard
+import us.projectplanner.android.ui.components.figure
 import androidx.compose.foundation.lazy.LazyListScope
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
@@ -435,7 +438,7 @@ private fun EmptyTasks(title: String, body: String, tag: String, icon: Boolean =
 
 /** iOS `projectStatChip` (ProjectDetailView.swift:2819–2834): the count in 18 medium over its name in 10, centred on a small card. */
 @Composable
-private fun JobTaskCount(key: String, label: String, count: Int) {
+private fun JobTaskCount(key: String, label: String, count: String) {
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape).padding(horizontal = 6.dp, vertical = 10.dp).testTag("jobTasks.stat.$key"),
@@ -446,7 +449,7 @@ private fun JobTaskCount(key: String, label: String, count: Int) {
             "completed" -> RevampColors.ActiveGreen
             else -> RevampColors.UpcomingAmber
         }
-        Text("$count", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = colour)
+        Text(count, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = colour)
         Text(label, fontSize = 10.sp, color = RevampColors.Muted, textAlign = TextAlign.Center)
     }
 }
@@ -485,9 +488,14 @@ private fun EmptyJobTasks(title: String, body: String, onCreate: (() -> Unit)?) 
 
 /**
  * iOS `TasksDetailView.errorState` (and `ProjectDetailView`'s): the tasks could not be read, so never "no tasks". Retry
- * asks for them again ([refresh]); the page's loading row shows meanwhile, as iOS's store is loading then.
+ * asks for them again ([refresh]); the page's loading row shows meanwhile, as iOS's store is loading then. No signal and none
+ * kept on this phone: as every other list ([NotReadCard]).
  */
-private fun LazyListScope.tasksNotLoaded(refresh: PageRefresh?, tag: String) = item {
+private fun LazyListScope.tasksNotLoaded(why: NotRead, refresh: PageRefresh?, tag: String) = item {
+    if (why == NotRead.WAITING) {
+        NotReadCard(why, tag)
+        return@item
+    }
     if (refresh?.refreshing == true) {
         LoadingRow(tag)
         return@item
@@ -569,7 +577,7 @@ private fun TaskSearchBox(
 private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
     TasksHubUi.Loading -> PageState.Loading
     TasksHubUi.RulesUnavailable -> PageState.RulesUnavailable
-    is TasksHubUi.Ready -> PageState.Ready(this, offline && !failed)
+    is TasksHubUi.Ready -> PageState.Ready(this, offline && unread == null)
 }
 
 @Composable
@@ -659,7 +667,7 @@ internal fun TasksHubContent(
         header = {
             if (ready != null) {
                 // iOS `tasksNavyHeader` (TasksDetailView.swift:317–327): overdue in amber while there is any.
-                NavyStats(ready.tabs.map { (key, label, count) -> NavyStat("$count", label, "tasks.stat.$key", tint = statTint(key == "overdue" && count > 0)) }, Modifier.padding(top = 16.dp))
+                NavyStats(ready.tabs.map { (key, label, count) -> NavyStat(figure("$count", ready.unread), label, "tasks.stat.$key", tint = statTint(key == "overdue" && count > 0)) }, Modifier.padding(top = 16.dp))
                 ready.search?.let { HubSearch(search, it.placeholder, onSearch) }
                 if (ready.scopes.isNotEmpty()) {
                     Row(Modifier.padding(top = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -668,7 +676,7 @@ internal fun TasksHubContent(
                 }
                 Row(Modifier.padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ready.tabs.forEach { (key, label, count) ->
-                        HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), ready.tab == key, "tasks.tab.$key") { onTab(key) }
+                        HeaderChip(if (ready.unread == null) stringResource(R.string.job_tasks_pill_count, label, count) else label, ready.tab == key, "tasks.tab.$key") { onTab(key) }
                     }
                 }
             }
@@ -682,8 +690,8 @@ internal fun TasksHubContent(
         stateItems(ui.pageState(), "tasks") { hub ->
             // RULEBOOK 1.91.0 §34 (decision B): Filters (n), the sort and the chips (iOS `TasksDetailView.filterBar`).
             hub.filter?.let { filter -> item { TaskFilterSortBar(filter, "tasks", { showingFilters = true }, onSort, onFilters) } }
-            if (hub.failed) {
-                tasksNotLoaded(refresh, "tasks")
+            if (hub.unread != null) {
+                tasksNotLoaded(hub.unread, refresh, "tasks")
             } else if (hub.tasks.isEmpty()) {
                 item {
                     val words = hub.search?.emptyWords(hub.tab, mine = hub.scope == "mine")
@@ -709,7 +717,7 @@ private fun JobTasksUi.pageState(): PageState<JobTasksUi.Ready> = when (this) {
     JobTasksUi.Loading -> PageState.Loading
     // NotFound is drawn before the states (its own card); never "Couldn't load the rules".
     JobTasksUi.RulesUnavailable, JobTasksUi.NotFound -> PageState.RulesUnavailable
-    is JobTasksUi.Ready -> PageState.Ready(this, offline && !failed)
+    is JobTasksUi.Ready -> PageState.Ready(this, offline && unread == null)
 }
 
 @Composable
@@ -785,7 +793,7 @@ internal fun JobTasksContent(
         header = {
             if (ready != null) {
                 EqualOrStacked(8.dp, Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                    ready.counts.forEach { (key, label, count) -> JobTaskCount(key, label, count) }
+                    ready.counts.forEach { (key, label, count) -> JobTaskCount(key, label, figure("$count", ready.unread)) }
                 }
                 ready.search?.let { JobSearch(search, it.placeholder, onSearch) }
             }
@@ -807,13 +815,13 @@ internal fun JobTasksContent(
                     HeaderChip(stringResource(R.string.job_tasks_assigned_to_me), job.pill == "mine", "jobTasks.pill.mine") { onPill("mine") }
                     job.counts.forEach { (key, label, count) ->
                         // iOS: "Active · n" always; Overdue and Completed show their count only above 0.
-                        val text = if (key == "active" || count > 0) stringResource(R.string.job_tasks_pill_count, label, count) else label
+                        val text = if (job.unread == null && (key == "active" || count > 0)) stringResource(R.string.job_tasks_pill_count, label, count) else label
                         HeaderChip(text, job.pill == key, "jobTasks.pill.$key") { onPill(key) }
                     }
                 }
             }
-            if (job.failed) {
-                tasksNotLoaded(refresh, "jobTasks")
+            if (job.unread != null) {
+                tasksNotLoaded(job.unread, refresh, "jobTasks")
             } else if (job.tasks.isEmpty()) {
                 item {
                     val words = job.search?.emptyWords(job.pill, mine = job.pill == "mine")

@@ -57,7 +57,7 @@ sealed interface JobDetailState {
         val typeLabel: String?,
         /** The tiles this person gets, in order. */
         val tiles: List<JobTile>,
-        /** `jobTileBadges`: `tentativeBookings`, `openTasks`, `activeUsers`. */
+        /** `jobTileBadges`: `tentativeBookings`, `openTasks`, `activeUsers`. A 0 of a list that was not read is left out ([NotRead]). */
         val badges: Map<String, Int>,
         /** `jobManagerDisplayNames(job, roster)`: the job's current managers, in order (the Details "Manager" row). */
         val managerNames: List<String>,
@@ -185,6 +185,7 @@ class JobDetailData(
             // 1.160.0: one deleted person's ids count once, as on the job's Active users list.
             "formerPeople" to JsonArray(formerPeople),
         ))) ?: return no
+        val bookingsUnread = listOf(bookings, managerBookings, subcontractorBookings).any { it.notRead() != null }
 
         // The same roster the job cards name managers from (`WorksListData`): the managers catalogue and every users row.
         val managerNames = engine.jobManagerDisplayNames(job, jobManagerRoster(managers.items, users.items, session.organizationId)) ?: return no
@@ -204,7 +205,7 @@ class JobDetailData(
             status = status,
             typeLabel = type,
             tiles = tiles,
-            badges = badges,
+            badges = knownBadges(badges, tasksUnread = board.tasksUnread != null, bookingsUnread = bookingsUnread),
             managerNames = managerNames,
             progress = progress,
             deadline = deadline,
@@ -218,6 +219,10 @@ class JobDetailData(
     }
 
     internal companion object {
+        /** [badges] without a 0 that only says that its list was not read ([NotRead]): the tile and the hero then show no number. */
+        fun knownBadges(badges: Map<String, Int>, tasksUnread: Boolean, bookingsUnread: Boolean): Map<String, Int> =
+            badges.filterNot { (key, count) -> count == 0 && if (key == "openTasks") tasksUnread else bookingsUnread }
+
         /**
          * The job is not among [jobs]: "not found" only when it can't still be on its way. The page is loading instead while a
          * list that names an operative's jobs, or a job it names, has said nothing at all (a failed read and this phone's copy

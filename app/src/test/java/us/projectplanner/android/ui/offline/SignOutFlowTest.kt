@@ -29,6 +29,7 @@ class SignOutFlowTest {
             MutableStateFlow(2),
             syncFirst = { left().also { done += "synced" } },
             waitUntilIdle = { idle(); done += "idle" },
+            who = { "ann" },
             out = OneSignOut(backgroundScope) { signOut() },
         )
         backgroundScope.launch { flow.askAgain.collect { asks++ } }
@@ -81,16 +82,42 @@ class SignOutFlowTest {
         val noSignal = CompletableDeferred<Unit>()
         var times = 0
         val out = OneSignOut(backgroundScope) { times++; noSignal.await() }
-        val flow = SignOutFlow(backgroundScope, MutableStateFlow(2), syncFirst = { 0 }, waitUntilIdle = { sending.await() }, out = out)
+        val flow = SignOutFlow(backgroundScope, MutableStateFlow(2), syncFirst = { 0 }, waitUntilIdle = { sending.await() }, who = { "ann" }, out = out)
         flow.signOutAnyway()
-        assertFalse("still sending", out.running.value)
+        assertTrue("the lock's spinner, from the press on", out.running.value)
+        assertEquals("still sending", 0, times)
         sending.complete(Unit)
-        assertTrue("the lock's spinner", out.running.value)
+        assertTrue("and while it signs out", out.running.value)
         out.start()
         noSignal.complete(Unit)
         assertEquals(1, times)
         assertFalse(out.running.value)
         assertFalse(flow.finishing.value)
+    }
+
+    /**
+     * The app signed Ann out by itself while "Sync now" was still sending (her session had expired), and Ben, or Ann again, signed
+     * in before it was done. Failed before: they were signed out and what they had waiting was cleared, or Ben was asked about
+     * Ann's changes.
+     */
+    @Test fun whoeverSignedInWhileItWasStillSendingIsLeftAlone() = runTest(UnconfinedTestDispatcher()) {
+        for ((next, left) in listOf("ben" to 0, "ben" to 1, "ann" to 0)) {
+            var who: String? = "ann"
+            val signedOut = mutableListOf<String?>()
+            val sending = CompletableDeferred<Int>()
+            val out = OneSignOut(backgroundScope) { signedOut += who; who = null }
+            val flow = SignOutFlow(backgroundScope, MutableStateFlow(2), syncFirst = { sending.await() }, waitUntilIdle = {}, who = { who }, out = out)
+            backgroundScope.launch { flow.askAgain.collect { asks++ } }
+            flow.syncNow()
+            out.finish(chosen = false)
+            assertEquals("the app's own sign-out does not wait for the sending", listOf<String?>("ann"), signedOut)
+            who = next
+            sending.complete(left)
+            assertEquals("$next stays signed in", listOf<String?>("ann"), signedOut)
+            assertEquals("$next is asked nothing", 0, asks)
+            assertFalse(flow.finishing.value)
+            assertFalse(out.running.value)
+        }
     }
 
     /** "Finishing sync…" goes when the sign-out ends, not before it. */

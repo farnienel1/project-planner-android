@@ -62,11 +62,13 @@ import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.HsYourTalks
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
@@ -736,6 +738,27 @@ class HealthSafetyContentTest {
             reach("hsSignTalk.submitSignature").assertIsNotEnabled()
             rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
         }
+    }
+
+    /** Known issue #1221: "Nothing to sign", "No RAMS" and a row of noughts stood here for a job this phone had never opened, without a signal. */
+    @Test fun healthAndSafetyThatWasNotReadIsNotNone() {
+        var tab by mutableStateOf("hub")
+        var ready by mutableStateOf(page.copy(issues = emptyList(), rams = emptyList(), others = emptyList()))
+        rule.setContent { WithSignal(online = false) { HealthSafetyContent(PageState.Ready(ready, unread = NotRead.WAITING), "projects", tab, onTab = {}, onBack = {}, onOpenFile = {}) } }
+        fun says(list: String) {
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.$list.notRead"))
+            rule.onNodeWithTag("healthSafety.$list.empty").assertDoesNotExist()
+        }
+        says("hub.mine")
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.stats"))
+        for (stat in listOf("issued", "awaiting", "rams", "scheduled")) rule.onNodeWithTag("healthSafety.hub.stat.$stat.value", useUnmergedTree = true).assertTextEquals("–")
+        for (list in listOf("tracking", "rams", "other")) {
+            rule.runOnIdle { tab = list }
+            says(list)
+            rule.onNodeWithText("(0)", substring = true).assertDoesNotExist()
+        }
+        rule.runOnIdle { ready = ready.copy(operativeMode = true); tab = "toolbox" }
+        says("toolbox")
     }
 
     /** Submit closes the page. Opened again for the same talk (the save was refused, say), it starts empty, on a turned phone too. */

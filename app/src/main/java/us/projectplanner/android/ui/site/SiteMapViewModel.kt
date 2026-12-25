@@ -42,12 +42,14 @@ import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.overview.overviewDaysToLoad
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 /** Why a pin set from the unplaced list was not saved, worded by the screen. */
@@ -154,6 +156,12 @@ class SiteMapViewModel @Inject constructor(
     private var shared: SessionDataViewModel? = null
     private val days = Mutex()
 
+    private val _notice = MutableStateFlow<BookingEditRouting.Notice?>(null)
+    private val noticeIds = AtomicLong(0)
+
+    /** "Couldn't load the rules — try again" for a move to another day, as Daily overview says it. */
+    val notice: StateFlow<BookingEditRouting.Notice?> = _notice
+
     private val page: Flow<SiteState<SiteMapPage>> = combine(source, noDay) { s, failed -> s to failed }
         .flatMapLatest { (s, failed) -> if (failed) flowOf(SiteState.RulesUnavailable) else s?.map?.page ?: flowOf(SiteState.Loading) }
 
@@ -235,19 +243,25 @@ class SiteMapViewModel @Inject constructor(
         placed = false
         completed.value = false
         selected.value = null
+        _notice.value = null
         closePin()
     }
 
-    /** The day before (−1) or after (+1) the one shown. */
+    /** The day before (−1) or after (+1) the one shown. No answer from the rulebook: the day stays and the page says so ([notice]). */
     fun shift(by: Int) {
         val engine = shared?.engine ?: return
         viewModelScope.launch {
             days.withLock {
                 val current = day.value ?: return@withLock
-                show(engine.addCalendarDayKeys(current, by) ?: return@withLock)
+                val next = engine.addCalendarDayKeys(current, by)
+                if (next != null) show(next)
+                else _notice.value = BookingEditRouting.Notice(noticeIds.incrementAndGet(), BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
             }
         }
     }
+
+    /** The page has shown the notice [id] (a newer one stays). */
+    fun noticeShown(id: Long) = _notice.update { if (it?.id == id) null else it }
 
     fun showCompleted(on: Boolean) { completed.value = on }
     fun select(id: String?) { selected.value = id }

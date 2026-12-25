@@ -86,12 +86,11 @@ class MyTimesheetsContentTest {
         assertEquals(listOf("timesheet_sam_30 2026-11-30 2026-12-06", "timesheet_sam-old_23 2026-11-23 2026-11-29"), opened)
     }
 
-    /** A past run's page has no "Generate Timesheet" on Android yet (known issue #699): its row does not promise one (#866). */
-    @Test fun aPastPayRunDoesNotPromiseToMakeTheTimesheetAgain() {
+    /** A past run's page has "Generate Timesheet" too (#778), so its row says so in the iPhone's words (#866). */
+    @Test fun aPastPayRunSaysTheTimesheetCanBeMadeAgain() {
         rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(past = listOf(untouched))), onBack = {}, onOpen = { _, _, _ -> }) }
         to("pay.mine.past.${untouched.key}").assertIsDisplayed()
-        rule.onNodeWithText("View breakdown and signatures.").assertExists()
-        rule.onNodeWithText("generate", substring = true, ignoreCase = true).assertDoesNotExist()
+        rule.onNodeWithText("View breakdown, signatures, and generate the timesheet again.").assertExists()
     }
 
     /**

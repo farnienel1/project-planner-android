@@ -1,9 +1,18 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -35,18 +44,21 @@ import us.projectplanner.android.data.VariationJob
 import us.projectplanner.android.data.VariationOpened
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.VariationSaving
+import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 
 /**
  * Known issue #810: the variation form after Android closed the app behind the camera or a file picker. Its page is brought back
  * with a new controller, and gives the form back once the variations are read. What is in the form: `VariationEditorControllerTest`.
+ * And the page under the form, which is left as it was.
  */
 @RunWith(AndroidJUnit4::class)
 class VariationFormKeptTest {
@@ -123,5 +135,49 @@ class VariationFormKeptTest {
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
         assertNull(now.editor.value)
+    }
+
+    private val many = page.copy(variations = List(40) {
+        VariationView(
+            id = "v$it", voNumber = "VO-$it", fromTracker = false, status = "open", heading = "Extra socket", description = "", previousNumbers = emptyList(),
+            hours = 0.0, materialsCount = 0, evidenceCount = 0, cost = null, raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
+            labour = emptyList(), materials = emptyList(), costLines = emptyList(), evidence = emptyList(),
+            removedHeading = null, removed = emptyList(), statusHistory = emptyList(), numberHistory = emptyList(),
+        )
+    })
+
+    /** Scrolled down to [last], the form opened over the page and cancelled: [last] is still on the screen. */
+    private fun comesBack(now: VariationEditorController, pageTag: String, last: String) {
+        rule.onNodeWithTag(pageTag).performScrollToNode(hasTestTag(last))
+        rule.runOnIdle { now.openNew() }
+        rule.onNodeWithTag(pageTag).assertDoesNotExist()
+        rule.runOnIdle { now.cancel() }
+        rule.onNodeWithTag(last).assertIsDisplayed()
+    }
+
+    /** iOS presents the form over the list, which stays where it was scrolled to. */
+    @Test fun theListComesBackWhereItWasAfterTheForm() {
+        lateinit var now: VariationEditorController
+        rule.setContent {
+            UnderVariationForm(remember { controller().also { now = it } }, SiteState.Ready(many, offline = false)) {
+                VariationsListContent(PageState.Ready(many), "all", onFilter = {}, onBack = {}, onOpen = {})
+            }
+        }
+        comesBack(now, "variations.page", "variations.row.v30")
+    }
+
+    /** The same for a variation's own page. */
+    @Test fun aVariationsPageComesBackWhereItWasAfterTheForm() {
+        lateinit var now: VariationEditorController
+        rule.setContent {
+            // Low enough that the history is not on the screen before the page is scrolled.
+            Box(Modifier.height(400.dp)) {
+                UnderVariationForm(remember { controller().also { now = it } }, SiteState.Ready(many, offline = false)) {
+                    VariationDetailContent(PageState.Ready(many), "v1", "Europe/London", onBack = {}, onOpenFile = {})
+                }
+            }
+        }
+        rule.onNodeWithTag("variation.history").assertIsNotDisplayed()
+        comesBack(now, "variation.page", "variation.history")
     }
 }

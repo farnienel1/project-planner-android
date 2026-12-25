@@ -250,6 +250,8 @@ sealed interface AnnualLeaveState {
         val request: LeaveRequestBasis? = null,
         /** The month's days in words for TalkBack (`englishDayKeyText` `dayMonthYear`, "14 December 2026"); empty without an answer. */
         val spokenDays: Map<String, String> = emptyMap(),
+        /** The same for the Team calendar's month ([teamDays]). */
+        val teamSpokenDays: Map<String, String> = emptyMap(),
         /**
          * My leave's lists (`leavePhoneLists` over [mine]'s records, 1.152.0 P20): "Upcoming leave" and "Your requests",
          * with every heading, row, order, word, note and button the rulebook's. Each row's "Pending sync" is [mine]'s, by
@@ -570,6 +572,7 @@ class AnnualLeaveData(
             }) ?: return unavailable,
         ).toMap()
         val teamDayTitles = teamDayKeys.zip(engine.englishDayKeyTexts(teamDayKeys, TEAM_DAY_STYLE) ?: return unavailable).toMap()
+        val teamSpokenDays = engine.englishDayKeyTexts(teamDayKeys, SPOKEN_DAY_STYLE)?.let { teamDayKeys.zip(it).toMap() }.orEmpty()
         val clashes = teamClashes(team, people, users.items, leave.items, waiting, today, nonWorking) ?: return unavailable
         val yearLabel = engine.leaveYearLabel(yearStart, yearEnd) ?: return unavailable
         val counts = TeamHeroCounts(clashes.soon.awayTodayCount, clashes.soon.soonCount, waiting.size, people.size, yearLabel)
@@ -642,6 +645,7 @@ class AnnualLeaveData(
             weekendDayKeys = weekend,
             request = request,
             spokenDays = spokenDays,
+            teamSpokenDays = teamSpokenDays,
             lists = myLists,
             dayColours = dayColours,
             team = teamBasis,

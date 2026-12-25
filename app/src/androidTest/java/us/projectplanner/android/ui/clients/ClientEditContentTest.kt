@@ -158,6 +158,17 @@ class ClientEditContentTest {
         rule.runOnIdle { assertEquals(listOf("c1") to 1, deleting.deleted to closed) }
     }
 
+    /** iOS presents New Client over the list, which stays where it was scrolled to. */
+    @Test fun theClientsListComesBackWhereItWasAfterTheForm() {
+        val c = controller(Deleting())
+        rule.setContent { ClientsPage(PageState.Ready(List(40) { ClientUi("c$it", "Client $it", null, null, null) }), c, onBack = {}, onClient = {}) }
+        rule.onNodeWithTag("clients.page").performScrollToNode(hasTestTag("clients.row.c30"))
+        rule.runOnIdle { c.openNew() }
+        rule.onNodeWithTag("clients.page").assertDoesNotExist()
+        rule.onNodeWithTag("clientEditor.cancel").performClick()
+        rule.onNodeWithTag("clients.row.c30").assertIsDisplayed()
+    }
+
     /** iOS presents Edit Client over the page, which stays where it was scrolled to. */
     @Test fun theClientsPageComesBackWhereItWasAfterTheForm() {
         val c = controller(Deleting())
@@ -216,14 +227,16 @@ class ClientEditContentTest {
         rule.setContent { ClientAlertDialog(alert, onDismiss = {}, onRetry = { retries++ }) }
         rule.onNodeWithTag("client.alert.message").assertTextEquals("Client 'Acme Homes' has been created successfully!")
         rule.runOnIdle { alert = ClientAlert.NotSaved("This was deleted on another device.") }
-        rule.onNodeWithTag("client.alert.title").assertTextEquals("Could not save client")
+        rule.onNodeWithTag("client.alert.title").assertTextEquals("Not saved")
         rule.runOnIdle { alert = ClientAlert.RulesUnavailable({}) }
         rule.onNodeWithTag("client.alert.message").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("client.alert.retry").performClick()
         assertEquals(1, retries)
         // Their form has closed: the alert names the client and there is nothing to try again.
         rule.runOnIdle { alert = ClientAlert.NotSaved("This was deleted on another device.", "Acme Homes") }
-        rule.onNodeWithTag("client.alert.title").assertTextEquals("Could not save client: Acme Homes")
+        rule.onNodeWithTag("client.alert.title").assertTextEquals("Not saved: Acme Homes")
+        rule.runOnIdle { alert = ClientAlert.NotDeleted("Missing permissions.") }
+        rule.onNodeWithTag("client.alert.title").assertTextEquals("Not deleted")
         rule.runOnIdle { alert = ClientAlert.RulesUnavailable(retry = null, "Acme Homes") }
         rule.onNodeWithTag("client.alert.title").assertTextEquals("Acme Homes")
         rule.onNodeWithTag("client.alert.retry").assertDoesNotExist()

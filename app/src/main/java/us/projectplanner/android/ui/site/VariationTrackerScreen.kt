@@ -244,7 +244,8 @@ internal fun VariationTrackerContent(
         tag = "variationTracker",
         onBack = onBack,
         header = {
-            if (page != null && tracker != null) {
+            // Not read: no "0 variations" over it.
+            if (page != null && tracker != null && (state as? PageState.Ready)?.unread == null) {
                 OverviewTitle(
                     eyebrow = jobLine(page.job.jobNumber, page.job.siteName),
                     count = "${tracker.count}",

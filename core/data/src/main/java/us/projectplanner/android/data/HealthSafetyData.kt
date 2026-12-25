@@ -229,14 +229,15 @@ class HealthSafetyData(
 ) {
     private sealed interface Docs {
         data object NoAnswer : Docs
-        data class Rows(val documents: List<JsonObject>, val failed: Boolean, val pendingWrites: Boolean = false) : Docs
+        data class Rows(val documents: List<JsonObject>, val failed: Boolean, val pendingWrites: Boolean = false, val unread: NotRead? = null) : Docs
     }
 
     private val docs: Flow<Docs> = flow { emit(engine.healthSafetyDocumentIds(jobId, kind == "smallWorks")) }
         .flatMapLatest { ids ->
             if (ids.isNullOrEmpty()) flowOf(Docs.NoAnswer)
             else combine(ids.map { listener.listenDocument(siteDocumentPath(session.organizationId, "settings", it)) }) { all ->
-                Docs.Rows(all.flatMap { rows -> rows.documents.map { it.data } }, all.any { it.failedSources > 0 }, all.any { it.pendingWrites })
+                val documents = all.flatMap { rows -> rows.documents.map { it.data } }
+                Docs.Rows(documents, all.any { it.failedSources > 0 }, all.any { it.pendingWrites }, if (documents.isEmpty()) notReadAmong(*all) else null)
             }
         }
 
@@ -425,6 +426,7 @@ class HealthSafetyData(
                 yourTalks = yourTalks,
             ),
             offline = docs.failed || jobs.failedSources > 0,
+            unread = docs.unread,
         )
         return Built(page, issues.filter { it.text("id").orEmpty() in waitingIds }.mapNotNull { it.siteLong("publishAtMs") }.minOrNull())
     }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -136,5 +137,10 @@ class JobVisibilityData(
  * copy is in, which can be empty or part of the list: `listedRosterUsers` then keeps an emailed invite.
  */
 fun claimedEmailsOf(listener: PlannedListener, organizationId: String): Flow<List<String>?> =
-    listener.listen(organizationId, listOf(PlannedQuery.All("userEmails")))
-        .map { rows -> if (rows.failedSources > 0 || !rows.serverAnswered) null else rows.documents.map { it.id }.sorted() }
+    listener.listen(organizationId, listOf(PlannedQuery.All("userEmails"))).map { it.claimedEmails() }
+
+/** [claimedEmailsOf] for one answer: waits while only the phone's saved copy is in. Null when the read failed. */
+suspend fun claimedEmailsOnce(listener: PlannedListener, organizationId: String): List<String>? =
+    listener.listen(organizationId, listOf(PlannedQuery.All("userEmails"))).first { it.failedSources > 0 || it.serverAnswered }.claimedEmails()
+
+private fun PlannedRows.claimedEmails(): List<String>? = if (failedSources > 0 || !serverAnswered) null else documents.map { it.id }.sorted()

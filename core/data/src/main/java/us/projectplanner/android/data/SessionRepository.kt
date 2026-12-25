@@ -40,15 +40,18 @@ data class Session(
     val timeZone: String,
     /** `permissionLevelOf`: "admin", "manager" or "operative". */
     val permissionLevel: String,
-    /** The person as `parseUserDocument` reads them. */
-    val user: JsonObject,
+    /**
+     * The person as `parseUserDocument` reads them. How they are named, pictured and reached follows the server while the
+     * session is open ([takeOwnDetails], known issue #1164), so read it when it is used and don't keep a copy.
+     */
+    @Volatile var user: JsonObject,
     /**
      * The raw `users/{uid}` document, for rules that read the stored flags (`taskViewerRole`, `effectivePermissions`).
      * In a company that is not the person's home one, the rulebook's `organizationSessionUser` of it (P46, P264:
      * without the home company's pay, employment and leave-allowance fields, with this company's level, toggles and
-     * line manager), as iOS's `deviceSessionProfile`.
+     * line manager), as iOS's `deviceSessionProfile`. Follows the server as [user] does.
      */
-    val userDocument: JsonObject,
+    @Volatile var userDocument: JsonObject,
     /**
      * The organisation document's top-level `annualLeaveDefaults` map as the session read it (known issue #119), for
      * the users reader (`parseUserDocument`) until the live organisation document answers. Null when the document had
@@ -60,7 +63,18 @@ data class Session(
      * `users/{uid}` is read the same way ([sessionUserDocument], review M2). Null in the home company.
      */
     val otherCompany: OrganizationSessionInputs? = null,
-)
+) {
+    /**
+     * Takes the [fields] of [now], the same person in the same company as the server has them now, and nothing else. In
+     * place: a session that was replaced would make every page again, and what was typed there would be gone. Only for
+     * [SessionAccessWatch].
+     */
+    internal fun takeOwnDetails(now: Session, fields: Set<String>) {
+        fun JsonObject.with(newer: JsonObject) = JsonObject(filterKeys { it !in fields } + newer.filterKeys { it in fields })
+        user = user.with(now.user)
+        userDocument = userDocument.with(now.userDocument)
+    }
+}
 
 /** Where a signed-in person lands, in the order iOS `ProjectPlannerRootView.authenticatedShell` checks. */
 sealed interface SessionGate {

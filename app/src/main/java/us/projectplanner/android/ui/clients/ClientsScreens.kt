@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -104,6 +105,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.TwoSides
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
@@ -140,7 +142,7 @@ data class ClientDetailUi(val client: ClientUi?, val jobs: List<ClientJobUi>)
 internal fun <T, R> CatalogueState<T>.page(map: (T) -> R): PageState<R> = when (this) {
     CatalogueState.Loading -> PageState.Loading
     CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
-    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline)
+    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline, unread)
 }
 
 internal fun clientUi(c: ClientRow) = ClientUi(
@@ -317,6 +319,12 @@ fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: Cli
     val controller by viewModel.editor.collectAsState()
     ClosesWhenLocked(locked, onBack)
     val c = controller ?: return
+    ClientsPage(ui, c, onBack, onClient)
+}
+
+/** The clients and New Client over them (iOS `.sheet`): after it the list is where it was scrolled to. */
+@Composable
+internal fun ClientsPage(ui: PageState<List<ClientUi>>, c: ClientEditorController, onBack: () -> Unit, onClient: (String) -> Unit) {
     PageUnderSheet(covered = clientEditorHost(c)) { ClientsContent(ui, onBack, onClient, onNew = c::openNew) }
 }
 
@@ -361,7 +369,7 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
         actions = { if (list != null) BarAction(stringResource(R.string.client_new_title), "$tag.new", onClick = onNew) },
         header = {
             if (list != null) OverviewTitle(
-                stringResource(R.string.clients_eyebrow), "${list.size}", pluralStringResource(R.plurals.clients_count_label, list.size), tag,
+                stringResource(R.string.clients_eyebrow), figure("${list.size}", (ui as? PageState.Ready)?.unread), pluralStringResource(R.plurals.clients_count_label, list.size), tag,
                 Modifier.padding(top = 12.dp), note = stringResource(R.string.clients_subtitle),
             )
         },
@@ -407,7 +415,7 @@ private fun IconText(icon: ImageVector, text: String, iconTint: Color, textColou
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = iconTint, modifier = Modifier.size(13.dp).padding(top = 2.dp))
         Spacer(Modifier.width(5.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = textColour, maxLines = maxLines)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = textColour, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 

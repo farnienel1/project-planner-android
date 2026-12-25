@@ -46,8 +46,8 @@ suspend fun RulebookEngine.timesheetEntryGoneMessage(): String? =
 /**
  * `timesheetReviewAmountEdit({ sheet, list, entryId, newAmount, writerUserId, writerIsReviewer, reviewedAtMs })`:
  * `{ refusal, message, entry, sheet, reviewWrite, entryReviews, follows }`. [sheet] is the sheet as read (its entries from
- * `parseTimesheetEntries`, late extras from `parseTimesheetLateExtras`). [newAmount] is the typed amount: a number, or the
- * text itself when it is not one, so the rule's own `badAmount` refusal answers it. The answer's `sheet` is saved as
+ * `parseTimesheetEntries`, late extras from `parseTimesheetLateExtras`). [newAmount] is the amount [typedMoney] read, or ""
+ * for an empty box, so the rule's own `badAmount` refusal answers it. The answer's `sheet` is saved as
  * `next` through [timesheetSavePlan]; `reviewWrite` is never written on its own (RULEBOOK §8 1.140.0).
  */
 suspend fun RulebookEngine.timesheetReviewAmountEdit(

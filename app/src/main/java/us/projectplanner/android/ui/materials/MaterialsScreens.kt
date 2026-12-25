@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -61,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -68,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,12 +84,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -193,7 +198,7 @@ internal fun JobMaterialsContent(
     refresh: PageRefresh? = null,
     onAdd: ((String) -> Unit)? = null,
     onEdit: ((MaterialLineOpened) -> Unit)? = null,
-    onDelete: ((String) -> Unit)? = null,
+    onDelete: ((id: String, name: String) -> Unit)? = null,
 ) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
@@ -201,9 +206,10 @@ internal fun JobMaterialsContent(
         tag = "materials",
         onBack = onBack,
         refresh = refresh,
-        header = { if (ready != null) WeekHeader(ready, onWeek, onDay) },
+        header = { if (ready != null) WeekHeader(ready, (ui as? PageState.Ready)?.unread, onWeek, onDay) },
     ) {
-        stateItems(ui, "materials") { m ->
+        val unread = (ui as? PageState.Ready)?.unread
+        stateItems(ui, "materials", saysUnread = true) { m ->
             item {
                 val sendLabel = stringResource(R.string.materials_send_list)
                 // iOS `HStack(spacing: 8)` (MaterialsProjectListUI.swift:247–262): the day title, `Spacer(minLength: 4)`,
@@ -213,7 +219,7 @@ internal fun JobMaterialsContent(
                     // (`minimumScaleFactor(0.8)`), then "…".
                     val titleSize = MaterialTheme.typography.titleMedium.fontSize
                     Text(
-                        stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
+                        if (unread == null) stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size) else m.selectedDayMonth,
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         autoSize = WholeWordsAutoSize(titleSize, minScale = 0.8f, lines = 1, stopAtFloor = true),
@@ -252,7 +258,9 @@ internal fun JobMaterialsContent(
                     }
                 }
             }
-            if (m.lines.isEmpty()) {
+            if (unread != null) {
+                item { NotReadCard(unread, "materials") }
+            } else if (m.lines.isEmpty()) {
                 item {
                     if (m.operativeMode) {
                         Text(
@@ -294,7 +302,7 @@ internal fun JobMaterialsContent(
                     MaterialLineCard(
                         line,
                         onEdit = if (line.mayManage && onEdit != null && opened != null) { { onEdit(opened) } } else null,
-                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id) } } else null,
+                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id, line.name) } } else null,
                     )
                 }
             }
@@ -329,7 +337,7 @@ private fun DraftSendBanner(cutOff: String?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) -> Unit) {
+private fun WeekHeader(m: JobMaterialsUi, unread: NotRead?, onWeek: (Int) -> Unit, onDay: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.materials_week_previous), "materials.week.previous") { onWeek(-1) }
@@ -342,7 +350,7 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
                     autoSize = IosLineLimitShrink(MaterialTheme.typography.titleMedium.fontSize, minScale = 0.8f),
                     modifier = Modifier.testTag("materials.week.title"),
                 )
-                Text(stringResource(R.string.materials_week_items, m.weekCount), style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("materials.week.count"))
+                if (unread == null) Text(stringResource(R.string.materials_week_items, m.weekCount), style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("materials.week.count"))
             }
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.materials_week_next), "materials.week.next") { onWeek(1) }
         }
@@ -776,8 +784,11 @@ internal fun SearchField(
     clearLabel: String? = null,
     /** iOS `.textInputAutocapitalization(.never)` and `.autocorrectionDisabled()`, on the searches that have them. */
     asTyped: Boolean = false,
+    /** iOS `HSSearchField`'s keyboard: its key says Search (`.submitLabel(.search)`) and closes it, and nothing is corrected. */
+    searchKey: Boolean = false,
     onChange: (String) -> Unit,
 ) {
+    val focus = LocalFocusManager.current
     val typed = rememberTypedText(value)
     val change = { text: String ->
         typed.type(text)
@@ -792,7 +803,12 @@ internal fun SearchField(
             { IconButton(onClick = { change("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = label, tint = PPInk.Ink3) } }
         },
         singleLine = true,
-        keyboardOptions = if (asTyped) KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false) else KeyboardOptions.Default,
+        keyboardOptions = when {
+            searchKey -> KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
+            asTyped -> KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
+            else -> KeyboardOptions.Default
+        },
+        keyboardActions = if (searchKey) KeyboardActions(onSearch = { focus.clearFocus() }) else KeyboardActions.Default,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),

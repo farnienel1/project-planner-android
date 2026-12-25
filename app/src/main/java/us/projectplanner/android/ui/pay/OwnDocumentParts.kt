@@ -219,7 +219,7 @@ internal fun LazyListScope.ownDocument(sheet: SheetDetail, actions: OwnDocumentA
         }
         is OwnDocumentOffer.Locked -> {
             item { GenerateButton(words.generate, enabled = false, busy = false) {} }
-            offer.message?.let { item { DocumentNote(it, "pay.sheet.document.why") } }
+            item { DocumentNote(offer.message, "pay.sheet.document.why") }
         }
     }
 }

@@ -175,6 +175,15 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("Sunday: Same as Saturday", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** The badge stands whole beside its dates or under them: at the largest text the dates took the whole line and left it none. */
+    @Test fun theHistoryBadgesFitEveryPhone() = rule.showUnderEachCondition(content = {
+        OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = true)
+    }) { _ ->
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithTag("orgSettings.hours.history.2027-01-04.scheduled", useUnmergedTree = true).assertTextNotCut()
+        rule.onNodeWithTag("orgSettings.hours.history.1970-01-01.inEffectToday", useUnmergedTree = true).assertTextNotCut()
+    }
+
     /** An admin gets this read-only page only when the rulebook gave its editor nothing to start from, and is told so. */
     @Test fun anAdminWhoCannotEditIsToldWhyAndNobodyElseIs() {
         var mayEdit by mutableStateOf<Boolean?>(true)
@@ -440,6 +449,37 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("warningExcludedUsersPicker.row.gone").assertDoesNotExist()
         rule.onNodeWithTag("warningExcludedUsersPicker.removed.gone").performClick()
         assertEquals(listOf(listOf("u2")), changes)
+    }
+
+    /** Two people are left out and who they are is not known: never "No users excluded" beside the number 2. */
+    @Test fun peopleLeftOutAreNotCalledNobodyWhileTheyAreNotKnown() {
+        var people by mutableStateOf<AccountLoad<List<ExcludablePerson>>>(AccountLoad.Loading)
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = people)
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.manageExcluded").performClick()
+        rule.onNodeWithTag("orgSettings.warnings.excludedPeople.loading", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("orgSettings.warnings.noneExcluded").assertDoesNotExist()
+        people = AccountLoad.RulesUnavailable
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.warnings.excludedPeople.rulesUnavailable", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("orgSettings.warnings.noneExcluded").assertDoesNotExist()
+        people = warningsPeople
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.warnings.row.u2").assertExists()
+    }
+
+    /** `activePaymentRunSummary`'s label is a sentence: it wraps beside "Active payment run", or goes under it, and neither is cut. */
+    @Test fun theActivePaymentRunFitsEveryPhone() = rule.showUnderEachCondition(content = {
+        val invoicing = settings.copy(
+            edit = warningsBase.copy(warnings = warningsBase.warnings!!.copy(mode = "endOfInvoicingPeriod")),
+            warnings = settings.warnings.copy(paymentRun = ACTIVE_RUN),
+        )
+        OrgSettingsEditContent(OrgSection.Warnings, invoicing, warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
+    }) { _ ->
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.invoicingSchedule"))
+        rule.assertTextsNotCut("orgSettings.warnings.invoicingSchedule")
     }
 
     @Test fun aNestedWarningSettingsMapKeepsThePageReadOnly() {
@@ -1112,4 +1152,6 @@ class OrgSettingsContentTest {
 /** The rulebook's `PAYE_PAYDAY_HELP`, `payePaydayShortMonthNote` and `PAYE_PAYDAY_MISSING_BANNER`, word for word: a shorter stand-in hides a text that does not fit. */
 private const val PAYE_HELP = "The day of the month PAYE staff are paid. A payday of the 29th–31st is the last day of shorter months; paydays never move off weekends. A change applies from the next payrun."
 private const val SHORT_MONTHS = "In shorter months the payday is the last day of the month."
+/** As the rulebook's `paymentRunLabel` writes one. */
+private const val ACTIVE_RUN = "Tue 1 Dec – Tue 15 Dec · paid Mon 21 Dec"
 private const val PAYE_BANNER = "No PAYE payday is set. Set it in Settings → Payment runs and timesheets so PAYE overtime, price work and expenses can use payruns."

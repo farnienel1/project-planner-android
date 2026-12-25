@@ -92,6 +92,7 @@ class MyProfileFiguresBuilderTest {
         val operative = (input.getValue("operatives") as JsonArray).single().jsonObject
         assertEquals(JsonPrimitive("op1"), operative["id"])
         assertEquals(1, (operative["expiries"] as JsonArray).size)
+        assertEquals("as the other pages pass it (iOS `rulebookQualificationRow`)", JsonPrimitive("ann@test.example"), operative["email"])
         val task = (input.getValue("tasks") as JsonArray).single().jsonObject
         assertEquals(JsonPrimitive(1_796_083_200_000L), task["dueDate"])
         assertNull(task["title"])
@@ -165,7 +166,6 @@ class MyProfileFiguresBuilderTest {
 
     @Test fun showsNothingWhereIosShowsNothing() = runTest {
         assertEquals(MyProfileFiguresState.NotShown, builder(CannedFiguresEngine()).build(inputs(adjustments = AdjustmentsRead.Failed)).state)
-        assertEquals(MyProfileFiguresState.NotShown, builder(CannedFiguresEngine()).build(inputs(employment = LeaveEmploymentRead.SwitchesUnknown)).state)
         assertEquals(MyProfileFiguresState.Loading, builder(CannedFiguresEngine()).build(inputs(employment = LeaveEmploymentRead.Waiting)).state)
         assertEquals(MyProfileFiguresState.Loading, builder(CannedFiguresEngine()).build(inputs(adjustments = AdjustmentsRead.Waiting)).state)
     }

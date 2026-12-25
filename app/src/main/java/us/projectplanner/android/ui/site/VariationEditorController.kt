@@ -33,6 +33,7 @@ import us.projectplanner.android.data.variationActorName
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.VariationCostInput
+import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.nextVariationNumber
@@ -206,6 +207,8 @@ data class VariationEditorUi(
     /** The organisation's subcontractors (id, name), A to Z. */
     val firms: List<Pair<String, String>> = emptyList(),
     val fullDayHours: Double? = null,
+    /** The buttons under "Hours each" ([VariationsPage.hourShortcuts]). */
+    val hourShortcuts: List<VariationHourShortcut> = emptyList(),
     val canSeeCosts: Boolean = false,
     val currencySymbol: String = "",
     val figures: VariationFigures = VariationFigures(),
@@ -308,7 +311,7 @@ class VariationEditorController(
     fun setPage(value: VariationsPage) {
         page = value
         if (_editor.value != null) {
-            _editor.update { it?.copy(canSeeCosts = value.canSeeCosts, fullDayHours = value.fullDayHours) }
+            _editor.update { it?.copy(canSeeCosts = value.canSeeCosts, fullDayHours = value.fullDayHours, hourShortcuts = value.hourShortcuts) }
             refresh()
         }
     }
@@ -433,8 +436,8 @@ class VariationEditorController(
         val mine = ++sheet
         scope.launch {
             val read = saving.open(session, variationId, page.job.id)
-            _opening.update { if (it == variationId) null else it }
             if (sheet != mine) return@launch
+            _opening.value = null
             val row = when (read) {
                 is VariationOpened.Ready -> read.row
                 VariationOpened.RulesUnavailable -> return@launch show(VariationAlert.About.EDIT, VariationEditorError.Rules)
@@ -466,6 +469,7 @@ class VariationEditorController(
 
     private fun start(ui: VariationEditorUi, page: VariationsPage, adding: String? = null, before: Filled? = null, files: List<QueuedEvidence> = emptyList()) {
         sheet++
+        _opening.value = null
         opened = before?.opened
         addingId = adding
         typedNumber = before?.typedNumber
@@ -475,7 +479,7 @@ class VariationEditorController(
         queued = files
         coming.formClosed()
         _editor.value = ui.copy(
-            canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours,
+            canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours, hourShortcuts = page.hourShortcuts,
             labourComposer = before?.labourComposer ?: freshLabour(page.fullDayHours, open = false),
         )
         load()
@@ -1048,6 +1052,7 @@ class VariationEditorController(
         listOf(watching, working, searching, toasting, lineWork).forEach { it?.cancel() }
         undo = null
         opened = null
+        _opening.value = null
         _editor.value = null
         coming.formClosed()
     }

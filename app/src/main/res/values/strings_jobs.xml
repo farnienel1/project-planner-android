@@ -63,7 +63,7 @@
     <string name="task_created_by_label">Created by</string>
     <string name="task_due">Due</string>
     <string name="task_assigned_to">Assigned to</string>
-    <string name="task_nobody_assigned">Nobody assigned</string>
+    <string name="task_nobody_assigned">—</string>
     <string name="task_checklist_caps">CHECKLIST</string>
     <string name="task_checklist_done">%1$d of %2$d done</string>
     <string name="task_attachments_caps">ATTACHMENTS</string>

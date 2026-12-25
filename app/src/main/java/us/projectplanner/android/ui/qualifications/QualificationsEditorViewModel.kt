@@ -231,13 +231,14 @@ class QualificationsEditorViewModel @Inject constructor(
 
     // MARK: - The form
 
-    private fun change(edit: (QualificationsDraft) -> QualificationsDraft) {
+    /** [keepProblem]: nobody pressed anything, so what was said of another file stays. */
+    private fun change(keepProblem: Boolean = false, edit: (QualificationsDraft) -> QualificationsDraft) {
         var dropped = emptyList<UploadSource>()
         working.update { now ->
             if (now.saving) return
             val next = edit(now.draft)
             dropped = now.draft.pending.values - next.pending.values.toSet()
-            now.copy(draft = next, problem = null)
+            now.copy(draft = next, problem = if (keepProblem) now.problem else null)
         }
         dropped.forEach { it.file.delete() }
     }
@@ -344,7 +345,7 @@ class QualificationsEditorViewModel @Inject constructor(
             return
         }
         when (val ready = prepared) {
-            is CertificatePick.Ready -> change { it.attach(id, ready.source) }
+            is CertificatePick.Ready -> change(keepProblem = true) { it.attach(id, ready.source) }
             is CertificatePick.Refused -> refuse(ready.message)
             CertificatePick.Unreadable -> refuse(context.getString(R.string.qualifications_edit_unreadable))
             CertificatePick.RulesUnavailable -> refuse(context.getString(R.string.engine_failed))

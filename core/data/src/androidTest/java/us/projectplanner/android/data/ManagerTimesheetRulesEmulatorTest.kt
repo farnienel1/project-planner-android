@@ -78,6 +78,9 @@ class ManagerTimesheetRulesEmulatorTest {
         /** Sam's line manager. */
         private lateinit var pat: WriterRulesRig.Person
 
+        /** Sam's other line manager. */
+        private lateinit var kim: WriterRulesRig.Person
+
         /** A line manager of nobody here. */
         private lateinit var mo: WriterRulesRig.Person
 
@@ -90,11 +93,12 @@ class ManagerTimesheetRulesEmulatorTest {
                 // The switches as the company has them on, for this test's own organisation.
                 r.seed("platformConfig", "app", rigObj(*listOf("enforcedReads", "privatePay", "operativeOwnLeave").map { "${it}OrganizationIds" to listOf(r.org) }.toTypedArray()))
                 pat = r.person("pat", "manager")
+                kim = r.person("kim", "manager")
                 mo = r.person("mo", "manager")
                 sam = r.person("sam", "operative")
-                documents += listOf(pat, mo).associate { it.uid to it.document }
+                documents += listOf(pat, kim, mo).associate { it.uid to it.document }
                 documents[sam.uid] = JsonObject(sam.document + rigObj(
-                    "assignedManagerUserId" to pat.uid, "assignedManagerUserIds" to listOf(pat.uid), "formerUserIds" to listOf("old-${sam.uid}"),
+                    "assignedManagerUserId" to pat.uid, "assignedManagerUserIds" to listOf(pat.uid, kim.uid), "formerUserIds" to listOf("old-${sam.uid}"),
                 ))
                 r.seed("users", sam.uid, documents.getValue(sam.uid))
                 // Self-employed at £255 a day, said on the pay profile alone.
@@ -260,13 +264,22 @@ class ManagerTimesheetRulesEmulatorTest {
         fun paid(list: String) = copy.getValue(list).jsonArray.map { (it.jsonObject.getValue("amount") as JsonPrimitive).doubleOrNull }
         assertEquals(listOf<Double?>(255.0, 255.0), paid("lines"))
         assertEquals("the amount agreed", listOf<Double?>(10.0), paid("expenses"))
-        // Sam is told, in the row the rulebook names for this signature: the security rules took it.
+        // Sam is told, and Kim, his other line manager, in the rows the rulebook names for this signature: the security rules took them.
         val signedAt = (saved["managerSignedAt"] as Timestamp).toDate().time
-        val row = engine.timesheetSignedNotices(
-            subject = rigObj("id" to sam.uid), signer = rigObj("id" to pat.uid), signedByName = "Pat Tester",
+        val people = roster()
+        fun one(who: WriterRulesRig.Person) = people.first { it.text("id") == who.uid }
+        val (row, others) = engine.timesheetSignedNotices(
+            subject = one(sam), signer = one(pat), signedByName = "Pat Tester",
             periodStartDayKey = period.start, periodEndDayKey = period.end, timeZone = WriterRulesRig.ZONE, revision = 0, signedAtMs = signedAt,
-            changedByReviewer = false, payChanged = false, roster = emptyList(), otherLineManagersOpenSheet = false,
-        )!!.single()
+            changedByReviewer = false, payChanged = false, roster = people,
+        )!!.let { it.first() to it.drop(1) }
+        assertEquals("not Mo, who is no line manager of his", listOf(kim.uid), others.map { it.text("userId") })
+        val kims = rig().stored(kim.db, "organizations/${rig().org}/notifications/${others.single().text("id")}")
+        assertNotNull("the notice is in Kim's inbox", kims)
+        assertEquals(
+            listOf("line_manager_peer_update", others.single().text("message"), kim.uid, sam.uid, pat.uid),
+            listOf("type", "message", "userId", "deepLinkUserId", "actorUserId").map { kims!!.text(it) },
+        )
         val told = rig().stored(sam.db, "organizations/${rig().org}/notifications/${row.text("id")}")
         assertNotNull("the notice is in Sam's inbox", told)
         assertEquals(

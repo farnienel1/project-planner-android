@@ -35,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.MaterialLineInput
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.ui.OnPhone
@@ -53,6 +54,7 @@ import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -121,7 +123,7 @@ class MaterialsContentTest {
         fun opened(id: String) = MaterialLineOpened(id, MaterialLineInput(name = "Glue", dayKey = "2026-12-08", quantity = "1"), null, null)
         val ui = ready(lines = listOf(draft.copy(mayManage = true, opened = opened("m1")), ordered.copy(mayManage = false, opened = opened("m2"))), operative = true)
         rule.setContent {
-            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onEdit = { edited += it.id }, onDelete = { deleted += it })
+            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onEdit = { edited += it.id }, onDelete = { id, name -> deleted += "$id $name" })
         }
         rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1"))
         rule.onNodeWithTag("materials.line.m1").performClick()
@@ -130,7 +132,7 @@ class MaterialsContentTest {
         rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m2"))
         rule.onNodeWithTag("materials.line.m2").assertHasNoClickAction()
         assertEquals(listOf("m1"), edited)
-        assertEquals(listOf("m1"), deleted)
+        assertEquals("the line and its name", listOf("m1 Twin & Earth 2.5mm"), deleted)
     }
 
     /** iOS `MaterialsDraftSendBanner`: under the lines or the empty day, opening the Send list of the day it names. */
@@ -164,6 +166,23 @@ class MaterialsContentTest {
         show(ready(lines = emptyList()))
         rule.onNodeWithText("No materials for 8 Dec 2026").assertIsDisplayed()
         rule.onNodeWithText("Add what you need delivered on this day.").assertIsDisplayed()
+    }
+
+    /** Known issue #1221: "No materials for this day" stood here for a job this phone had never opened, without a signal. */
+    @Test fun materialsThatWereNotReadAreNotNone() {
+        val none = ready(lines = emptyList()).copy(unread = NotRead.WAITING)
+        rule.setContent { WithSignal(online = false) { JobMaterialsContent(none, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}) } }
+        rule.onNodeWithTag("materials.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("materials.empty").assertDoesNotExist()
+        rule.onNodeWithTag("materials.week.count").assertDoesNotExist()
+        rule.onNodeWithText("0 items", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun wholesalersThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { WholesalersContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), onBack = {}, onWholesaler = {}) } }
+        rule.onNodeWithTag("wholesalers.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("wholesalers.empty").assertDoesNotExist()
+        rule.onNodeWithTag("wholesalers.count").assertDoesNotExist()
     }
 
     @Test fun anEmptyDayForAnOperative() {

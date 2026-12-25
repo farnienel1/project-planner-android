@@ -43,6 +43,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -106,6 +108,7 @@ import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.ppDynamic
+import us.projectplanner.android.data.NotRead
 
 /**
  * The shared page parts, after iOS `PPDesign` (`PPTheme`, `PPMenuComponents`, `ppContentSheet`, grouped cards).
@@ -290,7 +293,8 @@ object PPInkLight {
 sealed interface PageState<out T> {
     data object Loading : PageState<Nothing>
     data object RulesUnavailable : PageState<Nothing>
-    data class Ready<T>(val value: T, val offline: Boolean = false) : PageState<T>
+    /** [unread]: the page's own list has nothing in it and was not read ([NotRead]), so it is not known to be empty. */
+    data class Ready<T>(val value: T, val offline: Boolean = false, val unread: NotRead? = null) : PageState<T>
 }
 
 /**
@@ -781,6 +785,9 @@ internal fun ReasonOrRetry(
 /** While the phone is offline, "Last updated 24 Oct 2026, 14:05" (`offlineLastUpdatedLabel`); null: online, or no moment kept yet. */
 val LocalLastUpdated = compositionLocalOf<String?> { null }
 
+/** The phone has a signal, as the offline row over the app goes by; true where nobody says. */
+val LocalPhoneOnline = compositionLocalOf { true }
+
 /**
  * A page's rows may be old ([stale]): "Last updated" alone, as the kept moment is that of the bookings and may not be this
  * page's. A page that is read only offline (RULEBOOK §2: Daily Overview, Warnings, Weekly report, My Schedule) says the day and
@@ -797,20 +804,59 @@ fun LastUpdatedLabel(modifier: Modifier = Modifier, color: Color = PPInk.Ink2, s
 /**
  * Draws [state]: a spinner, "Couldn't load the rules — try again" with Try again, or [ready] (with "Last updated" when offline).
  * [loadingText] replaces "Loading…" where the iOS twin words its wait itself ("Opening weekly report…"). [readOnlyOffline]: as
- * [LastUpdatedLabel]'s.
+ * [LastUpdatedLabel]'s. A list that was not read ([PageState.Ready.unread]) has a [NotReadCard] in place of [ready], so no page
+ * says "No … yet" of it; [saysUnread]: a page with more than its list, which puts that card in the list's place itself.
  */
-fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, loadingText: String? = null, readOnlyOffline: Boolean = false, ready: LazyListScope.(T) -> Unit) {
+fun <T> LazyListScope.stateItems(
+    state: PageState<T>, tag: String, loadingText: String? = null, readOnlyOffline: Boolean = false, saysUnread: Boolean = false, ready: LazyListScope.(T) -> Unit,
+) {
     when (state) {
         PageState.Loading -> item { LoadingRow(tag, loadingText) }
         PageState.RulesUnavailable -> item { RulesUnavailableRow(tag, modifier = Modifier.padding(24.dp)) }
         is PageState.Ready -> {
-            if (state.offline || readOnlyOffline) item {
+            val unread = state.unread
+            // "Last updated" over a list that never came would be untrue.
+            if ((state.offline && unread == null) || readOnlyOffline) item {
                 LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"), stale = state.offline, readOnlyOffline = readOnlyOffline)
             }
-            ready(state.value)
+            if (unread != null && !saysUnread) item { NotReadCard(unread, tag) } else ready(state.value)
         }
     }
 }
+
+/**
+ * In place of a list's "No … yet" while nobody knows what is in it: still loading with a signal, "Not loaded yet" without one,
+ * and "Could not load this list" with Try again when the read failed.
+ */
+@Composable
+fun NotReadCard(why: NotRead, tag: String) {
+    if (why == NotRead.WAITING && LocalPhoneOnline.current) {
+        LoadingRow(tag)
+        return
+    }
+    val failed = why == NotRead.FAILED
+    PPCard(radius = 20.dp, tag = "$tag.notRead") {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconTile(if (failed) Icons.Rounded.Warning else Icons.Rounded.WifiOff, PPInk.Slate, PPInk.SlateTint, size = 54.dp)
+            Text(
+                stringResource(if (failed) R.string.list_not_read_failed else R.string.list_not_read), style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).testTag("$tag.notRead.title"),
+            )
+            Text(
+                stringResource(if (failed) R.string.list_not_read_failed_message else R.string.list_not_read_message), style = MaterialTheme.typography.bodyMedium,
+                color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.notRead.message"),
+            )
+            if (failed) LocalAskAgain.current?.let {
+                val asking by LocalAskingAgain.current.collectAsStateWithLifecycle()
+                TextButton(onClick = it, enabled = !asking, modifier = Modifier.testTag("$tag.notRead.retry")) { Text(stringResource(R.string.try_again)) }
+            }
+        }
+    }
+}
+
+/** [text], or "–" while what it counts was not read ([unread]): never 0. */
+@Composable
+fun figure(text: String, unread: NotRead?): String = if (unread == null) text else stringResource(R.string.figure_not_known)
 
 @Composable
 fun LoadingRow(tag: String, text: String? = null) {

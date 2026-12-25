@@ -36,8 +36,13 @@ enum class WarningsMessageKind {
     STILL_LOADING,
 }
 
-/** One message; a new [id] each time, so the same words twice show twice. */
-data class WarningsMessage(val id: Long, val kind: WarningsMessageKind, val text: String? = null, val updated: WarningsUpdated? = null)
+/** One message; a new [id] each time, so the same words twice show twice. [ofRefresh]: Refresh said it, about the list on screen then. */
+data class WarningsMessage(
+    val id: Long, val kind: WarningsMessageKind, val text: String? = null, val updated: WarningsUpdated? = null, val ofRefresh: Boolean = false,
+) {
+    /** What a new visit of the page still says: what an approve or a dismissal came to, never the last visit's Refresh (iOS `refreshMessage` goes with its page). */
+    fun forNextVisit(): WarningsMessage? = takeUnless { ofRefresh }
+}
 
 object WarningsActions {
     /** Approve's message (iOS `approveClash`): none when it was saved. */

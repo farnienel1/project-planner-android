@@ -112,6 +112,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NavyPageTitle
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
@@ -478,7 +479,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         )
         issuing?.let { LibraryTalkDialog(it, onOpenFile = { file -> viewing = file }, onReportFile = { target -> reporting = target }) }
         if (scheduledOpen && page != null) {
-            ScheduledTalksDialog(page.scheduled, onClose = { scheduledOpen = false }, onOpen = { trackingId = it.id })
+            ScheduledTalksDialog(page.scheduled, onClose = { scheduledOpen = false }, onOpen = { trackingId = it.id }, unread = (state as? SiteState.Ready)?.unread)
         }
         page?.let { it.issues + it.scheduled.talks.map { talk -> talk.issue } }?.firstOrNull { it.id == trackingId }?.let { issue ->
             TrackIssueDialog(
@@ -607,6 +608,8 @@ internal fun HealthSafetyContent(
     otherSearch: HsSearchTab<HsOtherView>? = null,
 ) {
     val page = (state as? PageState.Ready)?.value
+    // The job's health & safety was not read: no list here says "none" and no figure 0. What can be sent is still there.
+    val unread = (state as? PageState.Ready)?.unread
     // iOS `HSManagerTab`.
     val tabs = if (page?.operativeMode == false) listOf("hub", "library", "tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
@@ -647,7 +650,7 @@ internal fun HealthSafetyContent(
                                 else -> R.string.hs_tab_other
                             },
                         )
-                        val count = when (key) {
+                        val count = if (unread != null) null else when (key) {
                             "toolbox" -> page.pendingMine
                             "tracking" -> page.stats.awaitingSignatures
                             "rams" -> page.rams.size
@@ -670,7 +673,7 @@ internal fun HealthSafetyContent(
             }
         },
     ) {
-        stateItems(state, "healthSafety") { ready ->
+        stateItems(state, "healthSafety", saysUnread = true) { ready ->
             // iOS `operativeContent`: the person's unsigned talks, over every operative tab.
             if (ready.operativeMode && ready.pendingMine > 0) item { ToSignBanner(ready.pendingMine) }
             when (shown) {
@@ -689,7 +692,9 @@ internal fun HealthSafetyContent(
                             },
                         )
                     }
-                    if (mine.isEmpty()) {
+                    if (unread != null) {
+                        item { NotReadCard(unread, "healthSafety.hub.mine") }
+                    } else if (mine.isEmpty()) {
                         item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty", Icons.Rounded.Verified, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     } else {
                         itemsIndexed(assignedShown(mine, showAllAssignedInHub), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
@@ -710,7 +715,7 @@ internal fun HealthSafetyContent(
                             tag = "healthSafety.hub.figures",
                         )
                     }
-                    item { HubStatGrid(hubStats(ready.stats), onOpen = { if (it.opens == OPENS_SCHEDULED) onScheduled() else onTab(it.opens) }) }
+                    item { HubStatGrid(hubStats(ready.stats), unread, onOpen = { if (it.opens == OPENS_SCHEDULED) onScheduled() else onTab(it.opens) }) }
                     item { HsSectionHeader(stringResource(R.string.tbi_quick_actions), tag = "healthSafety.hub.actions") }
                     item {
                         HsActionRow(
@@ -760,14 +765,15 @@ internal fun HealthSafetyContent(
                     val issueById = ready.issues.associateBy { it.id }
                     val mine = talks.issueIds(week).mapNotNull { issueById[it] }
                     item { SectionTitle(talks.title, rounded = false) }
-                    if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty", Icons.Rounded.Verified) }
+                    if (unread != null) item { NotReadCard(unread, "healthSafety.toolbox") }
+                    else if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty", Icons.Rounded.Verified) }
                     else itemsIndexed(mine, key = { index, issue -> "mine-$index-${issue.id}" }) { _, issue ->
                         MyTalkCard(issue, ready.signerCopy, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
                     }
                 }
                 "tracking" -> {
                     // iOS `managerTracking`: the sign-off of everything sent, then the talks issued to this person.
-                    item {
+                    if (unread == null) item {
                         SignOffHero(stringResource(R.string.hs_all_sent), ready.stats.signedCount, ready.stats.signatureCount, "healthSafety.tracking.hero")
                     }
                     val mine = assignedTalks(ready)
@@ -794,7 +800,8 @@ internal fun HealthSafetyContent(
                         }
                     }
                     item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
-                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", Icons.AutoMirrored.Rounded.Send, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
+                    if (unread != null) item { NotReadCard(unread, "healthSafety.tracking") }
+                    else if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", Icons.AutoMirrored.Rounded.Send, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue, onOpen = { onTrack(issue) }) }
                 }
                 "rams" -> {
@@ -804,7 +811,8 @@ internal fun HealthSafetyContent(
                     // iOS: a manager's button and empty-state action; an operative reads only (`isOperative`).
                     val upload = { onUpload(HsUploadKind.Rams) }
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_quick_rams, "healthSafety.rams.upload", upload) }
-                    if (ready.rams.isEmpty()) item {
+                    if (unread != null) item { NotReadCard(unread, "healthSafety.rams") }
+                    else if (ready.rams.isEmpty()) item {
                         Empty(
                             stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty", Icons.Rounded.Description,
                             if (ready.operativeMode) null else stringResource(R.string.hsu_quick_rams), upload,
@@ -835,7 +843,8 @@ internal fun HealthSafetyContent(
                     item { SectionTitle(stringResource(R.string.hs_other_title), rounded = false) }
                     val upload = { onUpload(HsUploadKind.Other) }
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_add_trade_doc, "healthSafety.other.upload", upload) }
-                    if (ready.others.isEmpty()) item {
+                    if (unread != null) item { NotReadCard(unread, "healthSafety.other") }
+                    else if (ready.others.isEmpty()) item {
                         Empty(
                             stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty", Icons.Rounded.Folder,
                             if (ready.operativeMode) null else stringResource(R.string.hsu_add_document), upload,

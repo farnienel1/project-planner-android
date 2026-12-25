@@ -180,11 +180,11 @@ class VariationRulesTest {
             listOf("2 × 4h = 8h", "7.5h", "3 × 10h = 10h", "0h"),
             engine.variationLabourTextEach(objsOf("""[{"operatives":2,"hoursEach":4,"hours":8},{"hours":7.5},{"operatives":3,"hours":10},{}]""")),
         )
-        // A comma decimal is read; a quantity of 0 counts as 1; a negative cost is 0.
+        // "1,095.50" is read and "95,50" is not (`typedMoney`, 1.181.0: refused before it is saved); a quantity of 0 counts as 1; a negative cost is 0.
         assertEquals(
-            listOf(191.0, 120.0, 0.0, 15.5),
+            listOf(2191.0, 0.0, 120.0, 0.0, 15.5),
             engine.variationLineTotalEach(
-                objsOf("""[{"quantity":"2","cost":"95,50"},{"quantity":0,"cost":120},{"quantity":3,"cost":-5},{"quantity":1.5,"cost":10.333}]"""),
+                objsOf("""[{"quantity":"2","cost":"1,095.50"},{"quantity":"2","cost":"95,50"},{"quantity":0,"cost":120},{"quantity":3,"cost":-5},{"quantity":1.5,"cost":10.333}]"""),
             ),
         )
     }

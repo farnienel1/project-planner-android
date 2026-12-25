@@ -56,6 +56,7 @@ class EditUserPayContentTest {
         override fun setRate(text: String) { calls += "rate $text" }
         override fun closeQuestion() { calls += "close" }
         override fun confirmEmployment() { calls += "confirm" }
+        override fun confirmSelfBookOff() { calls += "self book off" }
         override fun startPayChange(dayKey: String) { calls += "start $dayKey" }
     }
 
@@ -79,10 +80,14 @@ class EditUserPayContentTest {
         rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertTextContains("Self-Employed").performClick()
         rule.onNodeWithTag("editUser.employment.paye").performClick()
         rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().assertTextContains("200.00").performTextReplacement("220")
-        // Not a rate: refused at the field, so nothing is handed over.
-        rule.onNodeWithTag("editUser.dayRate.field").performTextReplacement("abc")
-        rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("220")
-        assertEquals(listOf("first Ollie", "surname Opp", "mobile 07700 900123", "type paye", "rate 220"), calls)
+        // Whatever is typed is handed over: the rulebook says what it is (`typedMoney`, 1.181.0, P778). Before, "1,250.00" could not be typed.
+        for (typed in listOf("1,250.00", "£1,250", "abc")) {
+            rule.onNodeWithTag("editUser.dayRate.field").performTextReplacement(typed)
+            rule.onNodeWithTag("editUser.dayRate.field").assertTextContains(typed)
+        }
+        assertEquals(
+            listOf("first Ollie", "surname Opp", "mobile 07700 900123", "type paye", "rate 220", "rate 1,250.00", "rate £1,250", "rate abc"), calls,
+        )
     }
 
     @Test fun aPersonWithNoMobileHasOptionalInTheField() {
@@ -139,6 +144,17 @@ class EditUserPayContentTest {
         rule.onNodeWithTag("editUser.employmentConfirm.yes").performClick()
         rule.onNodeWithTag("editUser.payQuestion.cancel").performClick()
         assertEquals(listOf("confirm", "close"), calls)
+    }
+
+    /** iOS "Turn off Annual Leave Management?" (ManageUsersView.swift:2567). */
+    @Test fun turningOffTheirOwnLeaveIsAskedFirst() {
+        rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.SelfBookOff, actions, "editUser") }) { _ ->
+            rule.onNodeWithText("Turn off Annual Leave Management?").assertExists()
+            rule.onNodeWithTag("editUser.selfBookOff").assertTextEquals("Their existing annual leave stays as it is. From now on, their new annual leave will be sent as a request for approval.")
+            rule.onNodeWithTag("editUser.payQuestion.cancel").assertUsable().performClick()
+            rule.onNodeWithTag("editUser.selfBookOff.yes").assertUsable().performClick()
+        }
+        assertEquals(listOf("close", "self book off"), calls.take(2))
     }
 
     @Test fun itsDayIsTodayTomorrowOrPicked() {

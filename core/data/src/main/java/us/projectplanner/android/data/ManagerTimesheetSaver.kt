@@ -21,6 +21,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetSnapshotActions
+import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.personSignatureName
@@ -39,6 +40,7 @@ import us.projectplanner.android.rulebook.timesheetSavePlan
 import us.projectplanner.android.rulebook.timesheetSheetChangedByReviewer
 import us.projectplanner.android.rulebook.timesheetSignedSnapshot
 import us.projectplanner.android.rulebook.timesheetSnapshotStep
+import us.projectplanner.android.rulebook.typedMoney
 
 /** What a reviewer does to a sheet on Review Timesheet. */
 sealed interface ManagerAction {
@@ -178,6 +180,8 @@ class ManagerTimesheetSaver(
         /** The id the document is filed under (web `timesheetSaveTarget`); the person's own when it names none. */
         val subjectId: String,
         val at: Long,
+        /** The ⚙ box as `typedMoney` read it ([asNewAmount]); "" for every other action, which never asks for it. */
+        val newAmount: JsonPrimitive,
     )
 
     suspend fun save(session: Session, request: ManagerSheetRequest, action: ManagerAction): ManagerSaveOutcome {
@@ -202,6 +206,9 @@ class ManagerTimesheetSaver(
         if (!request.who.reviewer || inputs.person.text("id") != request.personId) return ManagerSaveOutcome.NotNow
         if (action is ManagerAction.SignOff && action.signaturePngBase64.isBlank()) return ManagerSaveOutcome.NotNow
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return unavailable
+        // The ⚙ box is read before the transaction (1.181.0, P778): a text `typedMoney` cannot read is refused in its words.
+        val typed = if (action is ManagerAction.Amount) engine.typedMoney(action.text) ?: return unavailable else TypedAmount.Nothing
+        if (typed is TypedAmount.Refused) return ManagerSaveOutcome.Refused(typed.message)
         val lines = when (val read = engine.reviewLines(request, session.timeZone)) {
             is ReviewLinesRead.Not -> return read.outcome
             is ReviewLinesRead.Ready -> read.lines
@@ -212,6 +219,7 @@ class ManagerTimesheetSaver(
             personName = engine.personSignatureName(inputs.person) ?: return unavailable,
             subjectId = (engine.timesheetDocumentSubjectId(request.documentId) ?: return unavailable).ifBlank { request.personId },
             at = nowMs(),
+            newAmount = typed.asNewAmount(),
         )
         val path = "organizations/${session.organizationId}/settings/${request.documentId}"
         val runs = Runs()
@@ -276,7 +284,7 @@ class ManagerTimesheetSaver(
             }
             is ManagerAction.Amount -> {
                 notOpen(request, sheet, standing, exportedAtStored, action)?.let { return it }
-                val edit = engine.timesheetReviewAmountEdit(shown, action.list, action.entryId, typedAmount(action.text), session.uid, request.who.reviewer, prepared.at)
+                val edit = engine.timesheetReviewAmountEdit(shown, action.list, action.entryId, prepared.newAmount, session.uid, request.who.reviewer, prepared.at)
                     ?: noAnswer()
                 edit.text("refusal")?.let { return Step.Refused(edit.text("message") ?: noAnswer()) }
                 edit["sheet"] as? JsonObject ?: noAnswer()
