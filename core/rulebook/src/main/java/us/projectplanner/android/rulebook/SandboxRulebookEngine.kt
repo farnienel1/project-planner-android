@@ -2,7 +2,6 @@ package us.projectplanner.android.rulebook
 
 import android.content.Context
 import android.os.SystemClock
-import androidx.javascriptengine.EvaluationFailedException
 import androidx.javascriptengine.IsolateStartupParameters
 import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
@@ -19,7 +18,6 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlin.time.Duration
@@ -37,13 +35,10 @@ data class EngineConfig(
     val maxHeapBytes: Long = 256L * 1024 * 1024,
     val connectTimeout: Duration = 60.seconds,
     val loadTimeout: Duration = 60.seconds,
+    /** For one trip of calls, from when its turn comes ([RuleTurns]): waiting for another page's trip never counts. */
     val callTimeout: Duration = 10.seconds,
     val memoEntries: Int = 64,
 )
-
-/** One of the engine's own time limits ran out. Deliberately NOT a CancellationException, so it is never mistaken for
- *  the caller cancelling, and never escapes as one. */
-class EngineTimeoutException(what: String, limit: Duration) : Exception("$what took longer than $limit")
 
 /** How the engine came back after its last rebuild. For tests and error reports. */
 enum class RecoveryPath { NONE, NEW_ISOLATE, NEW_SANDBOX }
@@ -76,6 +71,16 @@ class SandboxRulebookEngine(
     private var pack: VerifiedPack? = null
     private var generation = 0
     private val memo = AnswerMemo(config.memoEntries)
+
+    /** Every rule call goes through here: one trip in the isolate at a time, each with its own time limit. */
+    private val turns = RuleTurns<JavaScriptIsolate>(
+        scope = scope,
+        running = { lifecycle.withLock { isolate?.let { RunningIsolate(it, generation) } } },
+        evaluate = { target, code -> target.evaluateJavaScriptAsync(code).await() },
+        limit = { callTimeout },
+        rebuild = { recover(it) },
+        notRunning = { "the rule engine isn't running (${stateFlow.value})" },
+    )
 
     /** How many times the engine has been rebuilt after a death or a hang. For tests and error reports. */
     @Volatile var recoveries: Int = 0
@@ -158,43 +163,20 @@ class SandboxRulebookEngine(
     }
 
     override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
-        if (calls.isEmpty()) emptyList() else withContext(dispatcher) { batchOnEngineThread(calls) }
-
-    private suspend fun batchOnEngineThread(calls: List<RuleCall>): List<RuleAnswer> {
-        if (!started) start() // a call before the app started the engine; after a failure only "Try again" restarts
-        val code = JsCalls.batch(calls)
-        for (attempt in 0..1) {
-            val (current, gen) = lifecycle.withLock { isolate to generation }
-            if (current == null) return calls.noAnswer("the rule engine isn't running (${stateFlow.value})")
-            try {
-                val text = engineTimeout("a rule call", callTimeout) { current.evaluateJavaScriptAsync(code).await() }
-                return JsCalls.parseBatch(text, calls)
-            } catch (e: EngineTimeoutException) {
-                // A call that hangs would block every later call, so rebuild the engine, but don't retry the call.
-                recover(gen)
-                return calls.noAnswer(e.message ?: "timed out")
-            } catch (e: CancellationException) {
-                throw e // the caller went away; the engine itself is untouched
-            } catch (e: EvaluationFailedException) {
-                // The script itself refused (each call already catches its own errors, so this is rare).
-                return calls.noAnswer("script error: ${e.message}")
-            } catch (e: Exception) {
-                // IsolateTerminatedException, SandboxDeadException, a closed isolate: rebuild, then retry once.
-                if (attempt == 1) return calls.noAnswer("engine died twice: ${e.javaClass.simpleName}")
-                recover(gen)
-            }
+        if (calls.isEmpty()) emptyList() else withContext(dispatcher) {
+            if (!started) start() // a call before the app started the engine; after a failure only "Try again" restarts
+            turns.ask(calls)
         }
-        return calls.noAnswer("unreachable")
-    }
 
     /**
      * Rebuilds the isolate, or the whole sandbox if the isolate can't be rebuilt. Once per death, however many calls
-     * saw it. Runs in the engine's own scope: if the caller is cancelled, the rebuild still finishes.
+     * saw it: also when that rebuild failed, so the calls waiting behind it do not each try again for a minute or more.
+     * Runs in the engine's own scope: if the caller is cancelled, the rebuild still finishes.
      */
     private suspend fun recover(seenGeneration: Int) {
         scope.async {
             lifecycle.withLock {
-                if (seenGeneration != generation) return@withLock // another call already recovered
+                if (seenGeneration != generation || isolate == null) return@withLock // another call already recovered, or could not
                 val verified = pack ?: return@withLock
                 closeQuietly(isolate)
                 isolate = null
@@ -252,10 +234,6 @@ class SandboxRulebookEngine(
         sandbox = null
     }
 
-    /** Runs [block] within [limit] of real time; on overrun throws [EngineTimeoutException], never a cancellation. */
-    private suspend fun <T : Any> engineTimeout(what: String, limit: Duration, block: suspend () -> T): T =
-        withTimeoutOrNull(limit) { block() } ?: throw EngineTimeoutException(what, limit)
-
     private suspend fun connect(): JavaScriptSandbox =
         engineTimeout("connecting to the engine", config.connectTimeout) {
             JavaScriptSandbox.createConnectedInstanceAsync(appContext).await()
@@ -290,8 +268,6 @@ class SandboxRulebookEngine(
     }
 
     private fun readAsset(path: String): ByteArray = appContext.assets.open(path).use { it.readBytes() }
-
-    private fun List<RuleCall>.noAnswer(reason: String): List<RuleAnswer> = map { RuleAnswer.NoAnswer(reason) }
 }
 
 /** Closing a dead isolate or sandbox can itself throw; there is nothing more to do with it then. */

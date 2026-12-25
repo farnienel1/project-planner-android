@@ -75,7 +75,7 @@ project-planner-android/
 2. **Checks the pack before loading.** The script's sha256 must equal the `.sha256` file and the manifest's `bundleSha256`. Then, inside the engine, `rulebookStamp()` must equal the mirrored `RULEBOOK.md` version and sha. On any mismatch the engine refuses to start and the app shows "Couldn't load the rules". [Recommended: stricter than iOS, which only checks in tests]
 3. **One sandbox, one long-lived isolate**, created with a heap limit.
 4. **Calls work like iOS `callJSON`:** a JSON array goes in, JSON text comes out, built as `ProjectPlannerCanonical[fn].apply(null, args)`. [Certain: same as iOS]
-5. **`suspend` functions.** Every call is asynchronous, with a per-call timeout.
+5. **`suspend` functions.** Every call is asynchronous, with a per-call timeout. Trips to the isolate go one at a time, in the order asked (`RuleTurns`), and a trip's time starts when its turn comes, so a slow page never costs another page its answer.
 6. **Batching is built in.** `engine.batch { … }` sends many calls in one evaluation (0.2 ms per call against about 1.2 ms one at a time) [Certain]. A screen asks for everything it needs in one batch.
 7. **Recovery.** If the sandbox or isolate dies (an out-of-memory error kills the whole sandbox [Certain]): reconnect, reload, retry the call **once**. If it still fails, the call returns "no answer" and the screen shows "Couldn't load the rules — try again". **Never a guessed value.**
 8. **A small result cache** for pure functions, keyed by function name + sha256 of the arguments, like iOS's 64-entry memo, and limited in size.

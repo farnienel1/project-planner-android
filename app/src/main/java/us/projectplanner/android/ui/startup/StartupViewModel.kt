@@ -13,6 +13,12 @@ import javax.inject.Inject
 class StartupViewModel @Inject constructor(private val engine: RulebookEngine) : ViewModel() {
     val engineState: StateFlow<EngineState> = engine.state
 
+    init {
+        // The app opened again while it was still running (Back closes its page on Android 10 and 11, not the app): the
+        // phone's WebView may have been updated since the engine last looked.
+        if (engine.state.value is EngineState.Unsupported) retry()
+    }
+
     fun retry() {
         viewModelScope.launch { engine.start() }
     }
