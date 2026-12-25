@@ -105,7 +105,7 @@ class ScheduleSubcontractorData(
         val years = values[5] as BankHolidayYears
         val viewer = (values[6] as? ViewerState.Ready)?.viewer?.viewer
         val unavailable = ScheduleSubcontractorState.RulesUnavailable
-        if (lists.any { it is Live.RulesUnavailable } || years.rulesUnavailable) return unavailable
+        if (lists.any { it is Live.RulesUnavailable } || years.rulesUnavailable || values[6] is ViewerState.RulesUnavailable) return unavailable
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return ScheduleSubcontractorState.Loading
         val orgDoc = rows[0]; val managers = rows[1]; val firms = rows[2]; val jobs = rows[3]
         val orgData = orgDoc.items.firstOrNull()

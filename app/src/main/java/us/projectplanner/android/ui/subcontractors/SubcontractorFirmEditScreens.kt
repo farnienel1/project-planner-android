@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.materials.CategoryChips
 import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -65,9 +66,20 @@ import us.projectplanner.android.ui.theme.PPFamily
 // The sub contractor sheets (parity A46): iOS `SubcontractorFirmEditorView` and `SubcontractorOperativeEditorSheet`, words
 // as iOS. What may be saved and what is stored are the rulebook's, asked by `SubcontractorFirmEditor`.
 
+/**
+ * [page] under its sheets (iOS presents them over it): after Cancel or Save it comes back as it was left, scrolled to the
+ * same place. True while a sheet is open.
+ */
+@Composable
+internal fun underFirmEditor(c: SubcontractorFirmEditorController?, page: @Composable () -> Unit): Boolean {
+    val open = c?.let { firmEditorHost(it) } == true
+    PageUnderSheet(covered = open, page)
+    return open
+}
+
 /** The open sheet over the list or a firm's page (true), else nothing (false); "Not saved" either way. */
 @Composable
-internal fun firmEditorHost(c: SubcontractorFirmEditorController): Boolean {
+private fun firmEditorHost(c: SubcontractorFirmEditorController): Boolean {
     val firm by c.firm.collectAsStateWithLifecycle()
     val operative by c.operative.collectAsStateWithLifecycle()
     val save by c.save.collectAsStateWithLifecycle()

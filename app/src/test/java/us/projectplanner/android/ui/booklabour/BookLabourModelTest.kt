@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.booklabour
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -327,6 +330,8 @@ class BookLabourModelTest {
 
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
+        /** A slow connection: when set, a save waits for it. */
+        var hold: CompletableDeferred<Unit>? = null
         /** How long the rulebook takes to answer a plan (virtual time): a slow phone. */
         var planTakes = 0L
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? {
@@ -335,6 +340,7 @@ class BookLabourModelTest {
         }
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
         override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+            hold?.await()
             saved += input
             return report(input)
         }
@@ -835,6 +841,20 @@ class BookLabourModelTest {
         bookMaxToTheOffice(h)
         assertTrue(h.model.alert.value is BookLabourAlert.Outcome)
         assertEquals(emptyList<Boolean>(), h.closed)
+    }
+
+    /** On a slow connection: Back while saving, then Book labour again. The new visit ends the old one's scope (`PageVisit`). */
+    @Test
+    fun aSaveOnItsWayIsFinishedAndLeavesThePageOpenedSinceOpen() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash().apply { hold = CompletableDeferred() }
+        val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+        val h = visit.harness(Source(snapshot()), saver)
+        bookMaxToTheOffice(h)
+        visit.cancel()
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the booking is made", 1, saver.saved.size)
+        assertEquals("the page opened since stays open", emptyList<Boolean>(), h.closed)
     }
 
     private suspend fun TestScope.bookMaxToTheOffice(h: Harness) {

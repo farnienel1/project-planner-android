@@ -12,6 +12,7 @@ import us.projectplanner.android.rulebook.StaffTradeType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +21,9 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -863,9 +866,11 @@ class ScheduleBookingModel(
             val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
             val shared = shared(d)
             val input = shared?.let { source.input(snap, session, ScheduleBookingSelection(d.days, picked, it, overridesOf(d, picked)), d.decisions, saver) }
-            val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
+            // Once started, every booking is written even if Back is pressed and the page opened again meanwhile, as Book labour.
+            val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else withContext(NonCancellable) { saver.save(session, input) }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            finished(report, d)
+            // This visit is over: the page opened since is left alone.
+            if (isActive) finished(report, d)
         }
     }
 
