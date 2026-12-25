@@ -128,6 +128,15 @@ class WorksListDataTest {
         assertEquals(100, cards["p-done"]?.progress)
     }
 
+    /** The list, the My list and the job's own page show one address (iOS `displaySiteAddress`); a blank one has none. */
+    @Test fun aStoredAddressShowsWithItsPostcodeTidied() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("projects" to listOf(
+            doc("p-now", "jobNumber" to "P1", "siteName" to "Now", "siteAddress" to "1 High St, London sw1× 9hr", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z"), "managerId" to "admin-uid"),
+            doc("p-done", "jobNumber" to "P3", "siteName" to "Done", "siteAddress" to " ", "startDate" to day("2026-10-01T09:00:00Z"), "endDate" to day("2026-11-01T09:00:00Z")),
+        ))
+        assertEquals(mapOf("p-now" to "1 High St, London SW1X 9HR"), list("projects", docs).addresses)
+    }
+
     @Test fun smallWorksHoldOnlySmallWorks() = runTest(timeout = 120.seconds) {
         assertEquals(listOf("s-now"), ids(list("smallWorks").visible))
     }

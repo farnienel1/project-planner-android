@@ -225,7 +225,7 @@ internal fun JobDetailContent(
         header = { if (ready != null) Hero(ready) },
     ) {
         if (ui == JobUi.NotFound) {
-            item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "job.notFound", detail = stringResource(R.string.job_unavailable_body)) }
+            item { JobGone("job.notFound") }
             return@PPPage
         }
         stateItems(ui.pageState(), "job") { job ->
@@ -446,6 +446,11 @@ internal fun JobLocationContent(
 ) {
     // iOS's location page sits on `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark), not the page grey.
     PPPage(systemBar = true, systemBarPage = PPInk.WorksCanvas, title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
+        // The job was deleted, or taken from this person, while the page was open: Try again would never bring it back.
+        if (ui == JobUi.NotFound) {
+            item { JobGone("jobLocation.notFound") }
+            return@PPPage
+        }
         stateItems(ui.pageState(), "jobLocation") { job ->
             item {
                 PPCard(radius = 12.dp, tag = "jobLocation.card") {
@@ -476,6 +481,11 @@ internal fun JobLocationContent(
         }
     }
 }
+
+/** The job is no longer there: "Job unavailable" and what to do, on its page and its Location page. */
+@Composable
+private fun JobGone(tag: String) =
+    UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), tag, detail = stringResource(R.string.job_unavailable_body))
 
 @Composable
 private fun SmallMap(place: MapPoint, name: String) {

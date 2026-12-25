@@ -103,7 +103,7 @@ class ScheduleSubcontractorModelTest {
         ScheduleSubcontractorSnapshot(
             job = JsonObject(mapOf(
                 "id" to JsonPrimitive("job-1"), "jobNumber" to JsonPrimitive("C1"), "siteName" to JsonPrimitive("One"),
-                "siteAddress" to JsonPrimitive("1 High St"), "client" to obj("name" to "Bloggs"),
+                "siteAddress" to JsonPrimitive("1 High St, London sw1× 9hr"), "client" to obj("name" to "Bloggs"),
             )),
             jobCollection = "projects",
             todayKey = TODAY,
@@ -169,7 +169,8 @@ class ScheduleSubcontractorModelTest {
         assertEquals("C1", ui.jobNumber)
         assertEquals("One", ui.siteName)
         assertEquals("Bloggs", ui.clientName)
-        assertEquals("1 High St", ui.address)
+        // `tidyUkPostcodesInText`, as the job's own page shows it (iOS `displaySiteAddress`).
+        assertEquals("1 High St, London SW1X 9HR", ui.address)
         assertEquals("December 2026", ui.month?.title)
         assertEquals(listOf("Acme Roofing", "Volt Ltd"), ui.firms.map { it.name })
         assertEquals(listOf("AR", "VL"), ui.firms.map { it.initials })
@@ -627,6 +628,8 @@ class ScheduleSubcontractorModelTest {
          */
         val SUB_ANSWERS: Map<String, String> = mapOf(
             """offlineAvailability ["booking.create_subcontractor"]""" to """"onlineOnly"""",
+            // The answer JobEditRulesTest gets from the packed script.
+            """tidyUkPostcodesInText ["1 High St, London sw1× 9hr"]""" to """"1 High St, London SW1X 9HR"""",
             """#SUBCONTRACTOR_ALL_TRADES []""" to """"All"""",
             """#OFFLINE_ONLINE_ONLY_MESSAGE []""" to """"Connect to the internet to change this"""",
         )
