@@ -249,7 +249,8 @@ class ClaimsController(
         val subjectId = claims.subject.text("id").orEmpty()
         val plan = engine.payeClaimReviewWrites(claims.items, decisions, claims.reviews, subjectId, claims.personIds, session.uid)
         if (plan == null) {
-            _ui.update { it.copy(plan = null, notice = ClaimNotice.RulesUnavailable { scope.launch { replan(claims, decisions) } }) }
+            // Not once the marks are others, or went with their page.
+            _ui.update { if (it.decisions == decisions) it.copy(plan = null, notice = ClaimNotice.RulesUnavailable { scope.launch { replan(claims, decisions) } }) else it }
             return null
         }
         val outcomes = plan["outcomes"] as? JsonObject
@@ -290,11 +291,17 @@ class ClaimsController(
         }
     }
 
-    /** The page has closed: ✓ and ✕ not saved, an open question and what was said go, as the iPhone's `@State`. One being saved stays until its answer. */
+    /**
+     * The page has closed: ✓ and ✕ not saved, an open question and what was said go, as the iPhone's `@State`. While something is
+     * being saved the marks stay until its answer: saved, they go too ([savedOn]); not saved, they are there to try again.
+     */
     fun startAgain() {
         visits++
-        _ui.update { if (it.busy) it else ClaimsUi(blocked = it.blocked) }
+        _ui.update { if (it.busy) it.copy(confirmDelete = null, share = null) else ClaimsUi(blocked = it.blocked) }
     }
+
+    /** What was asked for on the visit [visit] is saved: the other marks go with that page if it has closed meanwhile. */
+    private fun ClaimsUi.savedOn(visit: Int): ClaimsUi = if (visit == visits) this else copy(decisions = emptyMap(), plan = null, outcomeLabels = emptyMap())
 
     fun askDelete(itemId: String) = _ui.update { it.copy(confirmDelete = itemId) }
 
@@ -305,10 +312,11 @@ class ClaimsController(
         val id = _ui.value.confirmDelete ?: return
         val item = claims.items.firstOrNull { it.text("id") == id } ?: return
         _ui.update { it.copy(busy = true, confirmDelete = null, notice = null) }
+        val visit = visits
         scope.launch {
             val outcome = editor.delete(session, kind, item)
             Feedback.saved(FeedbackOutcomes.claim(outcome))
-            _ui.update { it.copy(busy = false, notice = if (outcome == ClaimOutcome.Saved) null else notice(outcome) { askDelete(id) }) }
+            _ui.update { if (outcome == ClaimOutcome.Saved) it.savedOn(visit).copy(busy = false, notice = null) else it.copy(busy = false, notice = notice(outcome) { askDelete(id) }) }
             if (outcome == ClaimOutcome.Saved) onDone()
         }
     }
@@ -351,7 +359,7 @@ class ClaimsController(
     private suspend fun made(pdf: ClaimPdf?, visit: Int) {
         val words = engine.payeClaimReportNotice(pdf != null, pdf?.notDrawn ?: 0)
         _ui.update {
-            it.copy(
+            it.savedOn(visit).copy(
                 busy = false, sharing = null,
                 notice = words?.let(ClaimNotice::Text) ?: ClaimNotice.PdfFailed.takeIf { pdf == null },
                 share = pdf?.takeIf { visit == visits }?.let { made -> SharedFile(made.file, "application/pdf") },
@@ -394,3 +402,6 @@ class ClaimsController(
         is ClaimOutcome.WaitingForServer -> ClaimNotice.WaitingForServer(ServerWaitState.WAITING)
     }
 }
+
+/** The lists [closed] start again, their pages having closed; what another one said after its page had closed waits for that page. */
+internal fun Map<String, ClaimsController>.startAgain(closed: Set<String>) = forEach { (key, claims) -> if (key in closed) claims.startAgain() }

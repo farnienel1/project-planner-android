@@ -223,6 +223,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             // The days too: after a change of schedule, two pay runs with the same first day share a sheet's id.
             val (start, end) = page.arg("start") to page.arg("end")
             val read by vm.sheet(doc, person, start, end).collectAsStateWithLifecycle()
+            vm.shows(page.visit, doc)
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
