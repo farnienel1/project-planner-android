@@ -43,6 +43,9 @@ class OpenPages {
         open.value = pages.map { Open(it, it.visit) }
     }
 
+    /** The visits open now ([Page.visit]). */
+    fun visits(): Set<String> = open.value.mapTo(HashSet()) { it.visit }
+
     /**
      * True while [page] is open, also under another page or with the phone locked; false once it has closed. Always true for
      * a screen that is not a page (null).

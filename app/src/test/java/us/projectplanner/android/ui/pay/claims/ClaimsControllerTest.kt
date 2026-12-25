@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -23,6 +24,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,6 +49,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.ShownPages
 import java.io.File
 
 /**
@@ -82,7 +85,9 @@ class ClaimsControllerTest {
         var answerAtOnce = true
         override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; if (answerAtOnce) onComplete(null) }
         override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = onComplete(null)
-        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) { batches += ops; onComplete(null) }
+        /** Set: a batch's answer waits here until the test gives it. */
+        var held: MutableList<(Throwable?) -> Unit>? = null
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) { batches += ops; if (held?.add(onComplete) != true) onComplete(null) }
         override fun errorCode(error: Throwable): String? = null
     }
 
@@ -210,6 +215,59 @@ class ClaimsControllerTest {
         report.startAgain()
         advanceUntilIdle()
         assertEquals("said, but no share sheet by itself", ClaimNotice.Text("ready") to null, report.ui.value.let { it.notice to it.share })
+    }
+
+    /** Approve on Ann's claims, Back while it waits, and it fails: Bob's page opened and closed meanwhile takes none of it along. */
+    @Test
+    fun aFailedApproveIsStillToldAfterAnotherListOpenedAndClosed() = runTest {
+        val sink = Sink().apply { held = mutableListOf() }
+        val ann = claimsController(Engine(answers()), sink)
+        val lists = mapOf("ann" to ann, "bob" to claimsController(Engine(answers()), Sink()))
+        val shown = ShownPages()
+        fun closed(vararg open: String) = lists.startAgain(shown.closed(open.toSet()))
+
+        shown.add("visit 1", "ann")
+        ann.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        ann.approve(claims)
+        runCurrent()
+        closed()
+        assertTrue(ann.ui.value.busy)
+        sink.held!!.single()(IllegalStateException("No"))
+        advanceUntilIdle()
+        val told = ann.ui.value
+        assertFalse(told.busy)
+        assertNotNull(told.notice)
+        assertEquals("the ticks are there to try again", mapOf("i1" to "approved"), told.decisions)
+
+        shown.add("visit 2", "bob")
+        closed()
+        assertEquals(told, ann.ui.value)
+        // Bob's page gives way to Ann's in one step: hers is open now, and has not closed.
+        shown.add("visit 3", "bob")
+        shown.add("visit 4", "ann")
+        closed("visit 4")
+        assertEquals(told, ann.ui.value)
+        closed()
+        assertEquals(ClaimsUi(), ann.ui.value)
+    }
+
+    /** A save that was still running when its page closed: once saved, the ticks left there go too; not saved, they stay to try again. */
+    @Test
+    fun ticksNotSentGoOnceTheSaveOfAClosedPageHasComeThrough() = runTest {
+        for (online in listOf(true, false)) {
+            val c = claimsController(Engine(answers()), Sink(), online = online)
+            c.decide(claims, "i1", "approved")
+            advanceUntilIdle()
+            c.generate(claims, "priceWork", "2026-12-01", "2026-12-24", words)
+            c.askDelete("i1")
+            c.startAgain()
+            assertEquals("the question goes at once, the ticks wait", null to setOf("i1"), c.ui.value.let { it.confirmDelete to it.decisions.keys })
+            advanceUntilIdle()
+            assertFalse(c.ui.value.busy)
+            assertNotNull("what came of it is told", c.ui.value.notice)
+            assertEquals("saved: $online", if (online) emptySet<String>() else setOf("i1"), c.ui.value.decisions.keys)
+        }
     }
 
     /** `payeClaimReportNotice`'s words; with no answer for them either, Android's own line. */
