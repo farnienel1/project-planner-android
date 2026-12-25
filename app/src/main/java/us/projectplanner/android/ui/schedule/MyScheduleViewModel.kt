@@ -157,9 +157,8 @@ sealed interface MyScheduleUi {
         /** `OFFLINE_PENDING_SYNC_LABEL` when a row is pending; null otherwise, or with no rulebook answer (no mark then). */
         val pendingLabel: String? = null,
         /**
-         * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them, and the
-         * page shows `holidays_not_counted` (built on owner question Q149's recommended answer, as the person calendar and the
-         * leave report; iOS shows none).
+         * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them. The page says
+         * nothing of it, as the website and the iPhone (Q149, known issue #23).
          */
         val holidaysMissing: Boolean = false,
         /**

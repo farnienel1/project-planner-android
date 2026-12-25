@@ -247,7 +247,6 @@ internal fun PersonLeaveContent(
                             }
                         }
                     }
-                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     // iOS `futureApprovedList`, under the calendar.
                     leaveList(page.upcoming, "personLeave.upcoming", remove = page.remove { removing = it })
                     leaveList(LeaveListUi(recordsTitle, recordsEmpty, page.records), "personLeave.record", emptyTag = "personLeave.records.empty")
@@ -507,7 +506,6 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                 LeaveReportPage.NotOnTeam -> item { EmptyCard(stringResource(R.string.leave_report_not_on_team), "leaveReport.notOnTeam") }
                 is LeaveReportPage.Shown -> {
                     val yearTitle = page.selected?.title
-                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "leaveReport.holidaysMissing") }
                     item { GroupTitle(stringResource(R.string.leave_report_summary)) }
                     item {
                         PPCard(tag = "leaveReport.summary") {
