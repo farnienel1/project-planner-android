@@ -14,6 +14,10 @@ with the same id (the first cell's leading `A41`, `P400`, `220` ...). Two target
 same first cell is an error: copy the full first cell. A row with a new id is inserted after the row with the
 highest lower number of the same kind (A, P, plain number) in the table that holds most rows of that kind.
 
+A row must have as many cells as the header of the table it goes into: GitHub drops what is over and leaves the rest
+empty, without a word. An escaped `\\|` is text. A bare `|` inside `code` ends the cell on GitHub all the same, so it is
+refused too: write it as `\\|`, which GitHub shows as `|`.
+
 Every replaced row is printed old and new: a person checks it, because the script cannot tell whether a later PR
 changed the row after the row file was written. Exit code 1 on any problem; nothing is written then.
 """
@@ -35,6 +39,26 @@ def first_cell(line):
     if len(parts) < 3:
         return None
     return parts[1].strip()
+
+
+def cells(line, code_is_text=False):
+    """The cells of a table row as GitHub splits it: at each `|` with no backslash before it, inside `code` too.
+    With code_is_text, a `|` inside `code` is read as text instead."""
+    line = line.strip()
+    if code_is_text:
+        line = re.sub(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", lambda m: m.group(0).replace("|", " "), line)
+    parts = re.split(r"\|", re.sub(r"\\.", "  ", line))
+    return parts[1:-1] if len(parts) > 1 and not parts[-1].strip() else parts[1:]
+
+
+def cell_problem(row, table_row):
+    """What is wrong with the number of cells of a row for the table that table_row (its header) belongs to, or None."""
+    want, have = len(cells(table_row)), len(cells(row))
+    if have == want:
+        return None
+    if len(cells(row, code_is_text=True)) == want:
+        return "a '|' inside `code` ends the cell on GitHub, and the last cells are lost; write it as \\|"
+    return f"the row has {have} cells and its table {want} (a '|' that is text is written as \\|)"
 
 
 def row_id(cell):
@@ -107,6 +131,15 @@ def find_match(lines, cell, rid):
         return None, (f"{len(same_id)} rows have the id {rid[0]}{rid[1]} (lines "
                       f"{', '.join(str(i + 1) for i in same_id)}); copy the full first cell of the one to replace")
     return None, None
+
+
+def header_of(lines, i):
+    """The header row of the table that line i belongs to, or that a row put in at i joins."""
+    if i == len(lines) or not lines[i].startswith("|"):
+        i -= 1
+    while i > 0 and lines[i - 1].startswith("|"):
+        i -= 1
+    return lines[i]
 
 
 def insert_at(lines, rid):
@@ -186,6 +219,8 @@ def main():
                     # the second would silently overwrite the first. A person picks the wording.
                     problems.append(f"{rel}:{n}: {target}:{i + 1} ({cell}) was already written from {done[i]}; "
                                     f"merge the two rows into one")
+                elif i is not None and cell_problem(row, header_of(lines, i)):
+                    problems.append(f"{rel}:{n}: {cell!r}: {cell_problem(row, header_of(lines, i))}")
                 elif i is not None:
                     done[i] = f"{rel}:{n}"
                     if lines[i] != row:
@@ -197,6 +232,10 @@ def main():
                     at = insert_at(lines, rid)
                     if at is None:
                         problems.append(f"{rel}:{n}: {target} has no table with {rid[0] or 'numbered'} rows to put {cell!r} in")
+                        continue
+                    wrong = cell_problem(row, header_of(lines, at))
+                    if wrong:
+                        problems.append(f"{rel}:{n}: {cell!r}: {wrong}")
                         continue
                     report.append(f"INSERT  {target}:{at + 1} ({cell}) from {rel}\n  NEW {row}")
                     lines.insert(at, row)
