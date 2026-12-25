@@ -155,15 +155,13 @@ class DailyOverviewContentTest {
         DailyOverviewContent(OverviewUi.Ready(view()), onClose = {}, onToday = {}, onBack = {}, onNext = {})
     }
 
-    /** Known issue #9: when the bank holidays could not be loaded the day still shows, with a notice. */
-    @Test fun missingBankHolidaysSaySo() {
+    /** Q149, as the website and the iPhone: with bank holidays that could not be loaded the page works, and says nothing of it. */
+    @Test fun missingBankHolidaysLeaveThePageUsable() {
         show(OverviewUi.Ready(view().copy(holidaysMissing = true)))
-        rule.onNodeWithTag("dailyOverview.holidaysMissing").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun loadedBankHolidaysShowNoNotice() {
-        show(OverviewUi.Ready(view()))
-        rule.onNodeWithTag("dailyOverview.holidaysMissing").assertDoesNotExist()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("dailyOverview.chevronRight").performClick()
+        assertEquals(1, nexts)
+        rule.onNodeWithTag("dailyOverview.unbooked").performScrollTo().assertIsDisplayed()
     }
 
     // MARK: - Edit booking (wave 3 slice 3C1)

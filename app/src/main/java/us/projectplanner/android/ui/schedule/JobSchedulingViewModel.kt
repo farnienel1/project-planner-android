@@ -163,7 +163,10 @@ sealed interface JobSchedulingUi {
         val subcontractors: List<GridRowUi>,
         val legend: List<String>,
         val offline: Boolean,
-        /** The bank holidays could not be loaded: the leave marks were worked out without them (a small notice). */
+        /**
+         * The bank holidays could not be loaded: the leave marks were worked out without them. The page says nothing of it,
+         * as the website and the iPhone (Q149, known issue #9).
+         */
         val holidaysMissing: Boolean = false,
         /** The day list under the grid (A29; iOS `schedulingDayCard`), one card per day of the week. */
         val days: List<JobDayUi> = emptyList(),

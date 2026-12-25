@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -359,6 +360,20 @@ class ScheduleContentTest {
         rule.onNodeWithText("Std + OT").assertIsDisplayed()
         // iOS `SchedulingV2Legend`: each word has a square in the colour of the tiles it stands for.
         for (tone in listOf("standard", "split", "otOnly", "leave", "halfDay", "requested")) rule.onNodeWithTag("jobgrid.legend.$tone").assertExists()
+    }
+
+    /** Q149, as the website and the iPhone: with bank holidays that could not be loaded the job's page works, and says nothing of it. */
+    @Test fun missingBankHolidaysLeaveTheJobGridUsable() {
+        val moved = mutableListOf<Int>()
+        rule.setContent { JobSchedulingContent(grid().copy(holidaysMissing = true), onClose = {}, onShift = { moved += it }) }
+        rule.onNodeWithTag("jobgrid.row.ollie").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.nextWeek").performClick()
+        assertEquals(listOf(1), moved)
+        // The page builds its rows as they are scrolled to: looked for down the whole of it, not only among those in view.
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.legend"))
+        assertThrows(AssertionError::class.java) {
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasText("Bank holidays could not be loaded", substring = true))
+        }
     }
 
     private fun fullGrid() = grid().let { g ->

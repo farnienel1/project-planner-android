@@ -64,7 +64,7 @@ class OverviewViewTest {
         assertEquals(1, view.jobs.single().peopleCount)
         assertNull("no leave answer stays 'could not be worked out', never an empty list", view.leave)
         assertTrue("a failing source shows Last updated", view.offline)
-        assertTrue("bank holidays that did not load show a notice", view.holidaysMissing)
+        assertTrue("bank holidays that did not load are known, though the page says nothing of them", view.holidaysMissing)
         assertTrue(view.pendingRowIds.isEmpty())
 
         // "Pending sync" marks (iOS `PendingSyncIndicator`): only with the rulebook's label; without one, no mark.

@@ -104,7 +104,8 @@ sealed interface JobScheduleState {
         val legend: List<String>,
         /**
          * The week's bank holidays: loading (the marks are worked out without them meanwhile), loaded, or missing (worked
-         * out without them, with a notice). Loaded when nobody is on the grid (no marks are asked for).
+         * out without them; the page says nothing of it, as the website and iOS). Loaded when nobody
+         * is on the grid (no marks are asked for).
          */
         val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,

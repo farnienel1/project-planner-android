@@ -41,8 +41,8 @@ sealed interface DailyOverviewState {
         /** The region's bank holiday day keys passed to `dailyOverviewDay` (the day's calendar year). */
         val bankHolidayDayKeys: List<String>,
         /**
-         * The day's bank holidays: loading (the day is built without them meanwhile, no notice), loaded, or missing (built
-         * without them and the screen says so).
+         * The day's bank holidays: loading (the day is built without them meanwhile), loaded, or missing (built
+         * without them; the page says nothing of it, as the website and iOS).
          */
         val bankHolidayStatus: HolidayStatus,
         /** Not every source has answered from the server yet. */
