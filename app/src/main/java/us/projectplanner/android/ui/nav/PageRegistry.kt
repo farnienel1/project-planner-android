@@ -109,6 +109,7 @@ import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.warnings.WarningsScreen
 import us.projectplanner.android.ui.compliance.InsuranceAccreditationsScreen
 import us.projectplanner.android.ui.jobview.JobVisibilityScreen
+import us.projectplanner.android.ui.materials.MaterialSendListViewModel
 
 /**
  * The view model of a list's [page]: found again at each visit, and started again after each ([StartsAgain]) once every page
@@ -289,7 +290,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val id = page.arg("id")
             val day = page.arg("day")
             if (id == null || day == null) PageNotOpened(page)
-            else MaterialSendListScreen(session, shared, hiltViewModel(key = page.encode()), id, day, onBack = nav::back, kind = page.arg("kind"))
+            else MaterialSendListScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel<MaterialSendListViewModel>(key = page.encode())), id, day, onBack = nav::back, kind = page.arg("kind"))
         }
         Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(

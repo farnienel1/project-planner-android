@@ -2,13 +2,17 @@ package us.projectplanner.android.ui.materials
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialEmailSending
 import us.projectplanner.android.data.MaterialSendInput
 import us.projectplanner.android.data.MaterialSendList
@@ -197,6 +201,10 @@ data class SendEmailUi(
     /** The rulebook did not answer one of the above: "Couldn't load the rules — try again" (Try again asks again). */
     val rulesUnavailable: Boolean = false,
     val sending: Boolean = false,
+    /** Which button is sending ("Sending…" on it); null while neither is. */
+    val pressed: MaterialRequestType? = null,
+    /** The job the last press was for, as the page calls it. */
+    val job: String? = null,
     /** Why the last press did not send (iOS "Could not send" alert); the screen words it. */
     val error: MaterialSendResult? = null,
     val sent: SendConfirmation? = null,
@@ -384,7 +392,7 @@ class MaterialSendListController(
             sendAsPlainText = ui.plainText,
             deliveryAt = deliveryAt(list),
         )
-        _email.update { it.copy(sending = true, error = null) }
+        _email.update { it.copy(sending = true, pressed = type, job = list.siteName.trim().ifEmpty { list.jobNumber }, error = null) }
         scope.launch {
             // A typed address goes too, without Add; one too many is said and nothing is sent (RULEBOOK §28).
             val typed = typed(ui) ?: return@launch stop(MaterialSendResult.RulesUnavailable)
@@ -445,8 +453,28 @@ class MaterialSendListController(
         val chosen = review.chosen.toSet()
         if (chosen.isEmpty()) return
         pending = null
-        _email.update { it.copy(review = null, sending = true, error = null) }
+        _email.update { it.copy(review = null, sending = true, pressed = review.type, error = null) }
         scope.launch { send(review.type, sending, s, input.copy(lines = input.lines.filter { it.text("id") in chosen })) }
+    }
+
+    /**
+     * Why the last press sent nothing, or may not have ([us.projectplanner.android.ui.nav.SaysWhatFailed]): the page's own words
+     * under the job's name. A question nobody is left to answer sends nothing either.
+     */
+    val failed: Flow<LateReason?> = _email.map { ui ->
+        when {
+            ui.error != null -> ui.error.lateReason(ui.job)
+            ui.oneWholesaler != null -> LateReason.Words(ui.oneWholesaler.message, ui.job)
+            ui.review != null -> LateReason.Own(R.string.materials_email_review_left, ui.job)
+            else -> null
+        }
+    }
+
+    /** [failed] was said over the app. */
+    fun failedTold() {
+        dismissSendError()
+        dismissOneWholesaler()
+        cancelReview()
     }
 
     private fun stop(result: MaterialSendResult) = _email.update { it.copy(sending = false, error = result) }
@@ -724,3 +752,16 @@ class MaterialSendListController(
 
 /** The rulebook's day style on the delivery editor's day button ("11 Dec 2026", as iOS's compact date picker). */
 private const val DELIVERY_DAY_STYLE = "dayShortMonthYear"
+
+/** The words of the page's "Could not send" ([sendErrorText]) for the app's own late message, under [job]. */
+private fun MaterialSendResult.lateReason(job: String?): LateReason? = when (this) {
+    is MaterialSendResult.Refused -> LateReason.Words(message, job)
+    is MaterialSendResult.OnlineOnly -> LateReason.Words(message, job)
+    is MaterialSendResult.EmailRefused -> LateReason.Own(R.string.materials_email_not_sent, job, reason)
+    is MaterialSendResult.Unconfirmed -> message?.let { LateReason.Words(it, job) } ?: LateReason.Own(R.string.materials_email_unconfirmed, job)
+    MaterialSendResult.StillSending -> LateReason.Own(R.string.materials_email_still_sending, job)
+    MaterialSendResult.NotSignedIn -> LateReason.Own(R.string.materials_email_not_signed_in, job)
+    MaterialSendResult.NotConfigured -> LateReason.Own(R.string.materials_email_not_configured, job)
+    MaterialSendResult.RulesUnavailable -> LateReason.NoRules(job)
+    is MaterialSendResult.Sent -> null
+}
