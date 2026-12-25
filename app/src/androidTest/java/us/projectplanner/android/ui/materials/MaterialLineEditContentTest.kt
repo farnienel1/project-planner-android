@@ -186,6 +186,9 @@ class MaterialLineEditContentTest {
         // Its sheet has closed: the alert names the material and there is nothing to try again.
         rule.runOnIdle { alert = MaterialLineAlert.SaveFailed("Missing or insufficient permissions.", "Glue") }
         rule.onNodeWithTag("materialLine.alert.title").assertTextEquals("Could not save: Glue")
+        // Several lines' deletes may be on their way: the one refused is named.
+        rule.runOnIdle { alert = MaterialLineAlert.DeleteFailed("Missing or insufficient permissions.", "Cable") }
+        rule.onNodeWithTag("materialLine.alert.title").assertTextEquals("Could Not Delete Material: Cable")
         rule.runOnIdle { alert = MaterialLineAlert.RulesUnavailable(retry = null, "Glue") }
         rule.onNodeWithTag("materialLine.alert.title").assertTextEquals("Glue")
         rule.onNodeWithTag("materialLine.alert.retry").assertDoesNotExist()

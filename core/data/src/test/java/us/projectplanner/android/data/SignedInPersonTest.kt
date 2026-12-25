@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -53,7 +54,7 @@ class SignedInPersonTest {
     )
 
     /** Firestore with [own], the person's `users/{uid}` as its listener gives it; the organisation, and nothing else. */
-    private class Store(val own: MutableStateFlow<PlannedRows>) : PlannedListener {
+    private class Store(val own: MutableStateFlow<PlannedRows>, override val retryAsks: Flow<Unit>? = null) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = flowOf(none)
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(none)
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
@@ -84,6 +85,19 @@ class SignedInPersonTest {
         val store = Store(MutableStateFlow(rows(changed)))
         backgroundScope.launch { signedInPerson(CannedEngine(rules - "parseUserDocument"), store, session).collect { shown += it } }
         assertEquals(listOf(SignedInPerson.of(atSignIn)), shown)
+    }
+
+    /** A new photo that came while the rulebook had no answer: Try again on any page brings it, though the document does not change again. */
+    @Test fun aChangeWithoutAnAnswerIsAskedAboutAgainOnTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        val asked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val answers = (rules - "parseUserDocument").toMutableMap()
+        val store = Store(MutableStateFlow(rows(changed)), asked)
+        val shown = mutableListOf<SignedInPerson>()
+        backgroundScope.launch { signedInPerson(CannedEngine(answers), store, session).collect { shown += it } }
+        assertEquals(listOf("Olly"), shown.map { it.firstName })
+        answers["parseUserDocument"] = rules.getValue("parseUserDocument")
+        asked.emit(Unit)
+        assertEquals(listOf("Olly", "Ollie"), shown.map { it.firstName })
     }
 
     /** Back on Home from My Profile: the page collects again, and starts with what it last showed, not the sign-in copy. */

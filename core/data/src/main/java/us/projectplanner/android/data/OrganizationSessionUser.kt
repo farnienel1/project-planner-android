@@ -1,11 +1,9 @@
 package us.projectplanner.android.data
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -150,15 +148,15 @@ data class SignedInPerson(val firstName: String?, val surname: String?, val disp
  * [SignedInPerson] from the live `users/{uid}` (iOS `userStore.currentUser`), so a photo or a name changed while the app
  * is open shows on Home and in Settings at once: [Session.user] is the copy from when the company opened, and a change
  * that gives no other access leaves it as it is ([SessionAccessWatch]). The session's copy first; after that the last one
- * shown, also when it is collected again, while the document is not there or the rulebook has no answer.
+ * shown, also when it is collected again, while the document is not there or the rulebook has no answer; Try again on any
+ * page asks the rulebook once more.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 fun signedInPerson(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<SignedInPerson> {
     val last = MutableStateFlow(SignedInPerson.of(session.user))
     return listener.listenDocument("users/${session.uid}")
         .mapNotNull { it.documents.firstOrNull()?.data }
         .distinctUntilChanged()
-        .mapLatest { stored ->
+        .mapLatestAgain(listener.retryAsks, { it == null }) { stored ->
             engine.sessionUserDocument(session, stored)
                 ?.let { engine.parseUserDocument(session.uid, it, session.annualLeaveDefaults, session.timeZone) }
                 ?.let { SignedInPerson.of(it) }
