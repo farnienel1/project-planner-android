@@ -42,7 +42,6 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
-import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostToggleVisible
 import us.projectplanner.android.rulebook.homeQuickActionEligible
