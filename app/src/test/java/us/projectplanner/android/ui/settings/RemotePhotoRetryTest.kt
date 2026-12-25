@@ -61,6 +61,46 @@ class RemotePhotoRetryTest {
         assertEquals(0L, currentTime)
     }
 
+    /** The same file sent again gets a new link: the old one is refused, and Storage gives the one that opens (iOS `ProfilePhotoAvatar.load`). */
+    @Test
+    fun aLinkThatNoLongerOpensIsAskedForAfreshAndRemembered() = runTest {
+        val opened = mutableListOf<String>()
+        val asked = mutableListOf<String>()
+        val links = PhotoLinks { asked += it; "fresh" }
+        suspend fun photo() = links.open("stored") { opened += it; if (it == "fresh") "photo" else null }
+        assertEquals("photo", photo())
+        assertEquals(listOf("stored", "fresh"), opened)
+        // Every other avatar of that photo goes straight to the link that opened.
+        opened.clear()
+        assertEquals("photo", photo())
+        assertEquals(listOf("fresh"), opened)
+        assertEquals(listOf("stored"), asked)
+    }
+
+    @Test
+    fun aPhotoThatOpensAsksStorageForNothing() = runTest {
+        val links = PhotoLinks { error("asked for $it") }
+        assertEquals("photo", links.open("stored") { "photo" })
+    }
+
+    @Test
+    fun withNoFreshLinkOrTheSameOneThePhotoIsNotLoadedTwice() = runTest {
+        for (answer in listOf(null, "stored")) {
+            val opened = mutableListOf<String>()
+            assertNull(PhotoLinks { answer }.open<String>("stored") { opened += it; null })
+            assertEquals("$answer", listOf("stored"), opened)
+        }
+    }
+
+    /** A fresh link that does not open either is not remembered: the next try starts at the stored one again. */
+    @Test
+    fun aFreshLinkThatFailsIsNotRemembered() = runTest {
+        val opened = mutableListOf<String>()
+        val links = PhotoLinks { "fresh" }
+        repeat(2) { assertNull(links.open<String>("stored") { opened += it; null }) }
+        assertEquals(listOf("stored", "fresh", "stored", "fresh"), opened)
+    }
+
     @Test
     fun onlyTheLatestPhotosAreHeld() {
         val recent = RecentPhotos<String>(max = 2)

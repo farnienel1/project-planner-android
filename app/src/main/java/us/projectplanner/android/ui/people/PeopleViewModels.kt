@@ -1,8 +1,10 @@
 package us.projectplanner.android.ui.people
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,8 +18,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountTypeSyncNotice
 import us.projectplanner.android.data.AddUserData
+import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleData
@@ -32,10 +36,12 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostToggleVisible
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -65,6 +71,10 @@ data class PersonRowUi(
     val segment: RosterSegment,
     val trade: String?,
     val mobile: String?,
+    /** The reader's `isActive`: a purple avatar, else a grey one (iOS `user.isActive ? .people : .system`). */
+    val isActive: Boolean = true,
+    /** The reader's `passwordSet` (Manage Users' "Verified"). */
+    val passwordSet: Boolean = false,
 )
 
 /** A Managers or Operatives page (iOS tabs 3 and 4). */
@@ -257,6 +267,8 @@ class ManageUsersViewModel @Inject constructor(
     connectivity: Connectivity,
     private val deleteNotices: UserDeleteNotices,
     private val deleter: UserDeleter,
+    private val auth: AuthRepository,
+    @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
     private val organizationId = MutableStateFlow<String?>(null)
@@ -273,6 +285,15 @@ class ManageUsersViewModel @Inject constructor(
 
     /** iOS `ManageUsersView`: "Add" is disabled offline (RULEBOOK §2: invites are online only). */
     val online: StateFlow<Boolean> = connectivity.isOnline
+    private val rules = MutableStateFlow<RulebookEngine?>(null)
+
+    /**
+     * Offline: the rulebook's online-only line at the top of the list (iOS `OfflinePolicy.onlineOnlyMessage`); empty when
+     * the rules gave no answer. Null while online.
+     */
+    val offlineMessage: StateFlow<String?> = combine(rules, online) { engine, isOnline ->
+        if (isOnline || engine == null) null else engine.offlineOnlineOnlyMessage().orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val data = MutableStateFlow<PeopleData?>(null)
     private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
 
@@ -285,6 +306,14 @@ class ManageUsersViewModel @Inject constructor(
 
     /** The row Delete's actions; null until [open]. */
     val deleteActions: ManageUsersDeleteController? get() = rowDelete.value
+
+    /** A row's key, "Send password reset email", set up in [open]. */
+    private val rowReset = MutableStateFlow<ManageUsersResetController?>(null)
+    val resetUi: StateFlow<RowResetUi> = rowReset.flatMapLatest { it?.ui ?: flowOf(RowResetUi()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RowResetUi())
+
+    /** The key's actions; null until [open]. */
+    val resetActions: ManageUsersResetController? get() = rowReset.value
 
     /** "Add" shows ([addEntryAvailable]). */
     val canAdd: StateFlow<Boolean> = addEntry.flatMapLatest { it ?: flowOf(false) }
@@ -301,11 +330,17 @@ class ManageUsersViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         organizationId.value = session.organizationId
+        rules.value = shared.engine
         val people = peopleData(session, shared, config, this)
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
         rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, deleter, deleteNotices, online)
+        rowReset.value = ManageUsersResetController(viewModelScope, people.passwordResettable, auth::sendPasswordReset, online, object : RowResetWords {
+            override fun sent(email: String) = context.getString(R.string.manage_users_reset_sent, email)
+            override fun notSent(why: String) = context.getString(R.string.account_actions_reset_not_sent, why)
+            override suspend fun offline() = shared.engine.offlineOnlineOnlyMessage() ?: context.getString(R.string.engine_failed)
+        })
     }
 
     /** iOS: changing tab resets the segment to Active. */
@@ -453,6 +488,8 @@ internal fun rowUi(row: RosterRow): PersonRowUi {
         // As iOS rows (`if displayTradeType != "—"`): the rulebook's "no trade" is not shown on a list row.
         trade = row.trade.takeUnless { it == NO_TRADE },
         mobile = p.text("mobileNumber")?.trim()?.ifEmpty { null },
+        isActive = (p["isActive"] as? JsonPrimitive)?.content != "false",
+        passwordSet = (p["passwordSet"] as? JsonPrimitive)?.content == "true",
     )
 }
 

@@ -124,6 +124,16 @@ suspend fun RulebookEngine.editUserAccess(
     )
 }
 
+/**
+ * `editUserAccess(viewer, target, { creatorUserId, organizationId }).canEdit` ([editUserAccess]) for many [targets] in trips
+ * of 100 ([batchInTrips]), in order; null when any had no answer. For a list that offers what Edit user offers.
+ */
+suspend fun RulebookEngine.mayEditUsers(viewer: JsonObject, targets: List<JsonObject>, creatorUserId: String?, organizationId: String): List<Boolean>? {
+    val options = JsonObject(mapOf("creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull), "organizationId" to JsonPrimitive(organizationId)))
+    return batchInTrips(targets.map { RuleCall("editUserAccess", args(viewer, it, options)) })
+        .map { answer -> (answer.valueOrNull() as? JsonObject)?.get("canEdit").asBool() ?: return null }
+}
+
 // MARK: Trade (P227)
 
 /** One trade the picker offers (`STAFF_TRADE_TYPES`): [value] is stored as `tradeTypePreset`, [label] is shown. */

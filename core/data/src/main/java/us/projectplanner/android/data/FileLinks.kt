@@ -3,7 +3,9 @@ package us.projectplanner.android.data
 import com.google.firebase.Firebase
 import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.storage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 /**
@@ -17,6 +19,22 @@ fun interface FileLinks {
      */
     suspend fun downloadUrl(path: String): String
 }
+
+/**
+ * The download link Storage gives now for the file that a stored download [link] is of (iOS
+ * `ProfilePhotoAvatar.currentDownloadURL`): the same file sent again gets a new link, so an older copy of it no longer
+ * opens. The Storage SDK reads the file out of the link itself. Null for a link that is not to this app's Storage, and
+ * when Storage gives none (no connection, no access, file gone) within [CURRENT_LINK_MILLIS].
+ */
+suspend fun currentStorageLink(link: String): String? = try {
+    withTimeoutOrNull(CURRENT_LINK_MILLIS) { Firebase.storage.getReferenceFromUrl(link).downloadUrl.await().toString() }
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
+
+private const val CURRENT_LINK_MILLIS = 10_000L
 
 /** No connection to Storage: the page says "check your connection" rather than "cannot be opened". */
 class FileLinkUnreachable(cause: Throwable? = null) : Exception(cause)

@@ -11,6 +11,7 @@
     <string name="edit_user_cancel">Cancel</string>
     <string name="edit_user_save">Save</string>
     <string name="edit_user_saving">Saving…</string>
+    <string name="edit_user_pay_loading">Loading pay…</string>
     <string name="edit_user_verified">Verified</string>
     <string name="edit_user_pending">Pending</string>
     <string name="edit_user_active">Active</string>
@@ -44,6 +45,7 @@
     <string name="edit_user_no_permission">You do not have permission to change access for this user. Ask an organisation admin.</string>
     <string name="edit_user_operative_only_note">You can adjust materials and site audit for this operative. Other permissions are managed by an admin.</string>
     <string name="edit_user_admin_access">Admin Access</string>
+    <string name="edit_user_always_on_for_managers">%1$s is always on for managers.</string>
     <string name="edit_user_ok">OK</string>
     <string name="edit_user_account_actions">Account actions</string>
     <string name="edit_user_change_type">Change user type</string>

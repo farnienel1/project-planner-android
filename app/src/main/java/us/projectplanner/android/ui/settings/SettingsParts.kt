@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.currentStorageLink
 import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
@@ -238,9 +239,13 @@ fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
 /** The photos shown lately, for every page ([RecentPhotos]). */
 internal val recentPhotos = RecentPhotos<ImageBitmap>(max = 32)
 
+/** The fresh links found for photos whose stored one no longer opens ([PhotoLinks]). */
+private val photoLinks = PhotoLinks(::currentStorageLink)
+
 /**
  * A round photo from [url] (already checked by the rulebook's `safeExternalUrl`), with [placeholder] until it loads or
- * while it can't be read: it is tried again as iOS `ProfilePhotoAvatar` does ([loadPhotoWithRetries]). Display only.
+ * while it can't be read: when its link no longer opens, Storage is asked for the file's link now ([PhotoLinks]), then it is
+ * tried again, as iOS `ProfilePhotoAvatar` does ([loadPhotoWithRetries]). Display only.
  */
 @Composable
 fun RemotePhoto(
@@ -263,7 +268,9 @@ fun RemotePhoto(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(key, lifecycle) {
         if (url == null || image != null) return@LaunchedEffect
-        val loaded = loadPhotoWithRetries({ lifecycle.currentStateFlow.awaitBackInFront() }) { loadImage(url, targetPx, crop) }
+        val loaded = loadPhotoWithRetries({ lifecycle.currentStateFlow.awaitBackInFront() }) {
+            photoLinks.open(url) { loadImage(it, targetPx, crop) }
+        }
         recentPhotos[key] = loaded
         image = loaded
     }
