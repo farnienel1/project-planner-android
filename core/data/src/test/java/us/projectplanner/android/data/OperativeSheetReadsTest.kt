@@ -1366,6 +1366,31 @@ class OperativeSheetReadsTest {
         }
     }
 
+    /**
+     * Known issue #819: the sheet under the older login was stored an hour before the other one (another phone's time zone), so
+     * the rulebook lists that one. What opens stays the one under the login they have now, as on web and the iPhone: from the
+     * card, from Pending, from a past pay run, and from a run that starts on the same day. Fails without the fix: the older
+     * login's opened, and the other one could not be reached.
+     */
+    @Test fun theSheetUnderTheirPresentLoginOpensAlsoWhereTheOlderOneIsListed() = runTest(UnconfinedTestDispatcher()) {
+        fun anHourEarlier(start: String) = """"weekStart":{"seconds":${dayStart(start) / 1000 - 3600},"nanoseconds":0}"""
+        val sheets = listOf("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06").flatMap { (start, end) ->
+            listOf(sheet("mia-old", start, end, "awaiting", anHourEarlier(start)), sheet("mia", start, end, "exported"))
+        }
+        val answers = listed + ("selectableTimesheetPaymentRunPeriods" to runs("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06", "2026-11-30" to "2026-12-05"))
+        for (order in listOf(sheets, sheets.reversed())) {
+            val mine = mine(pages("mia", Rules("mia", true, data = stored + ("settings" to order)), true, answers, level = "manager")).value
+            assertEquals("the card", "timesheet_mia_2026-12-07", mine.currentDocumentId)
+            assertEquals("the state is the listed one's", "2026-12-07–2026-12-13 timesheet_mia_2026-12-07 awaiting", mine.current?.line())
+            assertEquals(
+                "this run is the card's only",
+                listOf("2026-11-30–2026-12-06 timesheet_mia_2026-11-30 awaiting", "2026-11-30–2026-12-05 timesheet_mia_2026-11-30 exported"),
+                mine.past.map { it.line() },
+            )
+            assertEquals(listOf("timesheet_mia_2026-12-07", "timesheet_mia_2026-11-30"), mine.pending.map { it.documentId })
+        }
+    }
+
     /** Never both sheets again, and never the phone's own choice. */
     @Test fun withoutTheRulebooksChoiceOfSheetTheListSaysTheRulesCouldNotBeLoaded() = runTest(UnconfinedTestDispatcher()) {
         for (missing in listOf("ownTimesheetPerPeriod", "documentInstantMs")) {
