@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.booklabour
 
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -42,6 +43,7 @@ import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.ManagedJob
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.holding
 import us.projectplanner.android.data.secondBookingPromptInput
 import us.projectplanner.android.rulebook.BookLabourDraft
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
@@ -339,6 +341,9 @@ class BookLabourModel(
         val warned: Boolean = false,
     )
 
+    /** What a plan was asked about, and the bookings it was read from: read again before it is saved when they have changed since. */
+    private class Planned(val snapshot: BookLabourSnapshot, val input: BookingSaveInput)
+
     private val draft = MutableStateFlow(Draft(step = if (selfBooking) BookLabourStep.Destination else BookLabourStep.People))
     private val pending = MutableStateFlow<Pending?>(null)
     private val _ui = MutableStateFlow<BookLabourUi>(BookLabourUi.Loading)
@@ -348,7 +353,7 @@ class BookLabourModel(
     private val _second = MutableStateFlow<SecondBookingAskUi?>(null)
 
     /** The save waiting on "Another booking this day" (its input and plan). */
-    @Volatile private var secondHeld: Pair<BookingSaveInput, Pending>? = null
+    @Volatile private var secondHeld: Pair<Planned, Pending>? = null
     private val alerts = ArrayDeque<BookLabourAlert>()
 
     val ui: StateFlow<BookLabourUi> = _ui.asStateFlow()
@@ -378,7 +383,9 @@ class BookLabourModel(
     /** The clock page's hours as last shown (what Save books). */
     @Volatile private var clockShown: BookLabourDraft? = null
 
-    @Volatile private var snapshot: BookLabourSnapshot? = null
+    /** The day's bookings, people and jobs as last read. */
+    private val stored = MutableStateFlow<BookLabourSnapshot?>(null)
+    private val snapshot: BookLabourSnapshot? get() = stored.value
     private var started: Job? = null
     private var booked = false
 
@@ -408,7 +415,7 @@ class BookLabourModel(
             BookLabourState.NoAccess -> return BookLabourUi.NoAccess
             is BookLabourState.Ready -> state.snapshot
         }
-        snapshot = snap
+        stored.value = snap
         val unavailable = BookLabourUi.RulesUnavailable
         val candidates = snap.candidates
         val ids = candidates.map { it.userId }
@@ -1007,38 +1014,38 @@ class BookLabourModel(
         if (tapped.saving || finished) return
         if (partyOf(snapshot ?: return, tapped).isEmpty()) return
         draft.update { it.copy(saving = true) }
-        scope.launch {
+        launchSave {
             val stop = { alert: BookLabourAlert -> draft.update { it.copy(saving = false) }; post(alert) }
-            if (!earlierSavesEnded()) return@launch
-            val snap = snapshot ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+            // Another page's save may still be writing: the bookings are read once they hold what it kept, so none is made twice.
+            val snap = storedHolding(saver.waitForEarlierSaves(session)) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             val party = partyOf(snap, tapped)
-            if (party.isEmpty()) return@launch stop(BookLabourAlert.RulesUnavailable)
+            if (party.isEmpty()) return@launchSave stop(BookLabourAlert.RulesUnavailable)
             if (party.size > 1) {
-                val blocks = source.blocks(snap, party) ?: return@launch stop(BookLabourAlert.BlocksUnavailable)
-                if (blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(blocks.map { it.name }, blocks.first().message))
+                val blocks = source.blocks(snap, party) ?: return@launchSave stop(BookLabourAlert.BlocksUnavailable)
+                if (blocks.isNotEmpty()) return@launchSave stop(BookLabourAlert.Blocked(blocks.map { it.name }, blocks.first().message))
             }
             // RULEBOOK §4.3: one request never mixes weekdays and weekend days (`bookingDaysMixWeekdayAndWeekend`), and a
             // named slot must be offered on every day booked (`allowedTimeSlotsOnDay` for each). Asked again here, on the
             // days as saved, whatever the page showed.
             when (source.daysMixed(snap)) {
-                null -> return@launch stop(BookLabourAlert.RulesUnavailable)
-                true -> return@launch stop(engine.weekendWeekdayMixMessage()?.let { BookLabourAlert.DaysRefused(it) } ?: BookLabourAlert.RulesUnavailable)
+                null -> return@launchSave stop(BookLabourAlert.RulesUnavailable)
+                true -> return@launchSave stop(engine.weekendWeekdayMixMessage()?.let { BookLabourAlert.DaysRefused(it) } ?: BookLabourAlert.RulesUnavailable)
                 false -> Unit
             }
             if (namedSlot != null) {
-                val offered = source.slots(snap) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+                val offered = source.slots(snap) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
                 // Not offered on some day although the days do not mix: the rulebook gives no words for that, so the
                 // screen says it could not get the rules rather than guess (nothing is saved).
-                if (namedSlot !in offered) return@launch stop(BookLabourAlert.RulesUnavailable)
+                if (namedSlot !in offered) return@launchSave stop(BookLabourAlert.RulesUnavailable)
             }
             when (source.covered(snap)) {
-                null -> return@launch stop(BookLabourAlert.RulesUnavailable)
-                false -> return@launch stop(BookLabourAlert.StillLoading)
+                null -> return@launchSave stop(BookLabourAlert.RulesUnavailable)
+                false -> return@launchSave stop(BookLabourAlert.StillLoading)
                 true -> Unit
             }
-            val input = source.input(snap, session, party, place, hours, emptyMap(), saver) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
-            val plan = saver.plan(input, session.timeZone) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
-            if (plan.blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
+            val input = source.input(snap, session, party, place, hours, emptyMap(), saver) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
+            val plan = saver.plan(input, session.timeZone) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
+            if (plan.blocks.isNotEmpty()) return@launchSave stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
             val asked = Pending(party, place, hours, plan = plan, existing = input.existing, warned = warned)
             // Book yourself in on one day that already holds one of the viewer's manager schedule bookings: asked first
             // (iOS `runBookingFlow`; the rulebook's `secondBookingPrompt` decides, and says no when the plan already
@@ -1046,36 +1053,42 @@ class BookLabourModel(
             if (selfBooking) {
                 val promptInput = input.secondBookingPromptInput(snap.jobs)
                 if (promptInput != null) {
-                    val prompt = engine.secondBookingPrompt(promptInput) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+                    val prompt = engine.secondBookingPrompt(promptInput) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
                     val asking = prompt.value
                     if (asking?.ask == true) {
-                        val add = engine.secondBookingAddLabel() ?: return@launch stop(BookLabourAlert.RulesUnavailable)
-                        val cancel = engine.secondBookingCancelLabel() ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+                        val add = engine.secondBookingAddLabel() ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
+                        val cancel = engine.secondBookingCancelLabel() ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
                         draft.update { it.copy(saving = false) }
-                        secondHeld = input to asked
+                        secondHeld = Planned(snap, input) to asked
                         _second.value = SecondBookingAskUi(asking.title, asking.message, add, cancel)
-                        return@launch
+                        return@launchSave
                     }
                 }
             }
-            proceed(input, asked)
+            proceed(Planned(snap, input), asked)
         }
     }
 
     /**
-     * Another page's save may still be writing: the bookings are read after it has ended, so none is made twice. False:
-     * the page was left and opened again meanwhile. Nothing is saved then (this visit's bookings are no longer kept up
-     * to date), and the app says so.
+     * A Save's work before it writes. The page left and opened again meanwhile ends it: nothing is saved then (this visit's
+     * bookings are no longer kept up to date), and the app says so.
      */
-    private suspend fun earlierSavesEnded(): Boolean {
-        withContext(NonCancellable) { saver.waitForEarlierSaves() }
-        if (currentCoroutineContext().isActive) return true
-        refusedAfterLeaving()
-        return false
+    private fun launchSave(work: suspend CoroutineScope.() -> Unit) {
+        scope.launch {
+            try {
+                work()
+            } catch (stopped: CancellationException) {
+                if (!isActive) refusedAfterLeaving()
+                throw stopped
+            }
+        }
     }
 
+    /** The newest bookings, once they hold what the saves before have just kept ([kept]). */
+    private suspend fun storedHolding(kept: Set<String>): BookLabourSnapshot? = stored.holding(kept) { listOf(it.labour, it.schedule) }
+
     /** Rows to decide open "Check these days"; with none, it saves. */
-    private suspend fun proceed(input: BookingSaveInput, asked: Pending) {
+    private suspend fun proceed(planned: Planned, asked: Pending) {
         if (asked.plan?.unresolvedRequestIds?.isNotEmpty() == true) {
             draft.update { it.copy(saving = false) }
             pending.value = asked
@@ -1085,7 +1098,7 @@ class BookLabourModel(
             return
         }
         draft.update { it.copy(saving = true) }
-        save(input, asked)
+        save(asked, planned)
     }
 
     /** "Add booking" on "Another booking this day": the booking goes on as planned (iOS `onConfirm: commit`). */
@@ -1094,7 +1107,7 @@ class BookLabourModel(
         if (draft.value.saving) return
         secondHeld = null
         _second.value = null
-        scope.launch { proceed(held.first, held.second) }
+        launchSave { proceed(held.first, held.second) }
     }
 
     /** "Cancel" on "Another booking this day": nothing is saved; the slots stay. */
@@ -1151,15 +1164,7 @@ class BookLabourModel(
         if (_check.value?.canBook != true || draft.value.saving) return
         draft.update { it.copy(saving = true) }
         pending.value = null
-        scope.launch {
-            if (!earlierSavesEnded()) return@launch
-            val input = snapshot?.let { snap -> source.input(snap, session, partyOf(snap, p), p.place, p.hours, p.decisions, saver) }
-            if (input == null) {
-                draft.update { it.copy(saving = false) }
-                return@launch post(BookLabourAlert.RulesUnavailable)
-            }
-            save(input, p)
-        }
+        launchSave { save(p) }
     }
 
     /** Cancel on "Check these days": nothing is saved; the slots stay. */
@@ -1167,15 +1172,36 @@ class BookLabourModel(
         pending.value = null
     }
 
-    private suspend fun save(input: BookingSaveInput, p: Pending) {
+    /** Saves [p]; [planned]: what its plan was asked about, saved as it is when the bookings are still those. */
+    private suspend fun save(p: Pending, planned: Planned? = null) {
+        val page = currentCoroutineContext()
+        var saved: BookingSaveInput? = null
         // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
-        val report = withContext(NonCancellable) { saver.save(session, input) }
+        val report = withContext(NonCancellable) {
+            saver.save(session) { kept ->
+                // Left before its turn, or while its list was waited for: nothing is saved on bookings no longer kept up to date.
+                if (!page.isActive) return@save null
+                val snap = storedHolding(kept)
+                if (!page.isActive) return@save null
+                val input = when {
+                    snap == null -> null
+                    planned != null && planned.snapshot === snap -> planned.input
+                    else -> source.input(snap, session, partyOf(snap, p), p.place, p.hours, p.decisions, saver)
+                }
+                saved = input
+                input
+            }
+        }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
         // Back, and the page opened again meanwhile: that page is another visit's, so it is left alone (it does not
         // close), and what was not saved is said over the app.
-        if (!currentCoroutineContext().isActive) {
+        if (!page.isActive) {
             if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
             return
+        }
+        val input = saved ?: run {
+            draft.update { it.copy(saving = false) }
+            return post(BookLabourAlert.RulesUnavailable)
         }
         val outcome = report.outcome
         // Set before Save works again, so no tap falls between the two.

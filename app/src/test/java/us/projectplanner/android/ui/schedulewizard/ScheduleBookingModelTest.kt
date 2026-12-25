@@ -5,7 +5,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +60,7 @@ import us.projectplanner.android.rulebook.MultiPersonBookingBlock
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 
@@ -185,20 +185,25 @@ open class ScheduleBookingModelTest {
     }
 
     /** The save plan and the save, scripted: [plan] answers each input, [report] each save. */
+    /** A list of stored bookings that has heard of [ids]. */
+    private fun heard(vararg ids: String) =
+        Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = ids.map { StoredDocument(it, JsonObject(emptyMap())) })
+
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
         /** A slow connection: when set, a save waits for it. */
         var hold: CompletableDeferred<Unit>? = null
-        /** How long a save goes on once it has written everything (virtual time). */
-        var endsAfter = 0L
+        /** What the save before has just kept, as the next one is told it. */
+        var kept = emptySet<String>()
         private val oneSave = Mutex()
-        override suspend fun waitForEarlierSaves() = oneSave.withLock { }
+        override suspend fun waitForEarlierSaves(session: Session) = oneSave.withLock { kept }
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = oneSave.withLock {
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = oneSave.withLock {
+            val input = read(kept) ?: return@withLock BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
             hold?.await()
             saved += input
-            report(input).also { if (endsAfter > 0) delay(endsAfter) }
+            report(input)
         }
     }
 
@@ -335,14 +340,14 @@ open class ScheduleBookingModelTest {
     @Test
     fun aConfirmWhileTheSaveBeforeItIsStillWritingPlansOnWhatItWrote() = runTest(UnconfinedTestDispatcher()) {
         val source = Source()
-        // The stored bookings hold the first save's days once it has written them (`now` 1).
+        // The page's list hears of the first save's days only once that save has ended (`now` 1).
         source.storedIn = { snap ->
             if (snap.now == 0L) emptyList()
             else listOf(MONDAY, TUESDAY).map { BookingSaveExisting("B-$it", "bookings", "OP-1", it, "FULL DAY", null, null, locationId = "job-1", mayDelete = true) }
         }
-        val saver = noClash().apply { hold = CompletableDeferred(); endsAfter = 5 }
+        val saver = noClash().apply { hold = CompletableDeferred() }
         saver.report = {
-            source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L))
+            saver.kept = setOf("B-$MONDAY", "B-$TUESDAY")
             BookingSaveReport(CONFIRMED)
         }
         val left = backgroundScope.visit()
@@ -359,7 +364,9 @@ open class ScheduleBookingModelTest {
         advanceUntilIdle()
         assertTrue("both wait for the server", saver.saved.isEmpty())
         saver.hold!!.complete(Unit)
-        advanceTimeBy(100)
+        advanceTimeBy(300)
+        assertEquals("the first has ended, and the second waits for its list", 1, saver.saved.size)
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L, labour = heard("B-$MONDAY"), schedule = heard("B-$TUESDAY")))
         runCurrent()
         assertEquals(2, saver.saved.size)
         // What each save writes: the days asked for that its plan does not find stored already.
