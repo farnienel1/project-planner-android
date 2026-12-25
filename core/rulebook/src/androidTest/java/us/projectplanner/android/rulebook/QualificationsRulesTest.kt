@@ -269,6 +269,9 @@ class QualificationsRulesTest {
             row.set,
         )
         assertEquals(row.set - setOf("payBasis", "dayRate", "hourlyRate"), made(privatePay = true).set.toMap())
+        // Taking the pay off the person is not enough (known issue 864): the row then has a rate of 0, which is pay to the security rules.
+        val unpaid = engine.qualificationRowCreateDocument(JsonObject(cal - setOf("payBasis", "dayRate", "hourlyRate")), "org-1", "GBP", false, 1_798_102_800_000) as CreateDocumentAnswer.Ok
+        assertEquals(setOf("dayRate", "hourlyRate"), unpaid.document.set.keys intersect setOf("payBasis", "dayRate", "hourlyRate"))
         val nobody = engine.qualificationRowCreateDocument(objOf("""{"id":"u-cal","email":""}"""), "org-1", "GBP", false, 1_000)
         assertEquals(CreateDocumentAnswer.Refused(listOf("missing_email")), nobody)
     }

@@ -64,7 +64,7 @@ class QualificationsEditorTest {
     private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
     private fun JsonElement?.string() = (this as? JsonPrimitive)?.contentOrNull
 
-    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "manager", json("""{"id":"u1"}"""), json("""{"role":"manager"}"""))
+    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "manager", json("""{"id":"u1"}"""), json("""{"role":"manager","operatives":true}"""))
     private val row = "organizations/org1/operatives/op1"
     private val newFile = "$row/qualifications/Q1/certificates/u1_1000.pdf"
     private val stored = json(
@@ -81,6 +81,10 @@ class QualificationsEditorTest {
     private fun map(value: JsonElement?): Map<String, JsonElement> = (value as? JsonObject).orEmpty()
 
     /** The rules this saver asks, as web `operativeQualifications.ts` answers them for these cases. */
+    /** `canChangePersonPay`'s answer, and the writer and person it was asked about. */
+    private var mayChangePay = true
+    private val payAsked = mutableListOf<JsonArray>()
+
     private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
@@ -170,6 +174,9 @@ class QualificationsEditorTest {
         "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to { _ -> JsonPrimitive("you no longer have permission") },
         "securitySwitchOn" to { a -> JsonPrimitive(a[0] is JsonObject && a[2].string() == "privatePay") },
         "resolveOrganizationCurrency" to { _ -> JsonPrimitive("GBP") },
+        "permissionLevelOf" to { a -> a[0].jsonObject.getValue("role") },
+        "canManageOperatives" to { a -> JsonPrimitive("operatives" in a[0].jsonObject) },
+        "canChangePersonPay" to { a -> payAsked += a; JsonPrimitive(mayChangePay) },
         "qualificationRowCreateDocument" to { a ->
             val asked = a[0].jsonObject
             assertEquals(listOf("org1", "GBP", "1000"), listOf("organizationId", "currencyCode", "nowMs").map { asked[it].string() })
@@ -461,7 +468,34 @@ class QualificationsEditorTest {
         assertTrue(unread.sink.docs.isEmpty())
     }
 
-    /** A manager whose save web's rules refuse (known issue 864) reads plain words, never the server's own. */
+    /** Known issue 864 (owner, 25 Dec 2026: as the iPhone): somebody who may not change this person's pay makes the row without it. */
+    @Test
+    fun payIsLeftOffTheRowByWhoeverMayNotChangeIt() = runTest {
+        for (secret in listOf(false, true)) for (may in listOf(true, false)) {
+            mayChangePay = may
+            val r = rig(document = null)
+            if (secret) r.reader.answer = DocumentRead.Found(emptyMap(), fromCache = false)
+            assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", firstAid, newRowFor = pat))
+            val made = r.sink.committed.single().single().second!!
+            assertEquals("private pay $secret, may change $may", may && !secret, "dayRate" in made)
+            assertEquals("Pat", made["firstName"])
+            assertEquals(1, (made["qualifications"] as List<*>).size)
+        }
+    }
+
+    @Test
+    fun thePayQuestionIsAboutThisViewerAndThisPerson() = runTest {
+        val ann = json("""{"id":"u1","email":"ann@example.test","firstName":"Ann","role":"manager"}""")
+        rig(document = null).editor.save(session, "op1", firstAid, newRowFor = pat)
+        rig(document = null).editor.save(session.copy(userDocument = json("""{"role":"manager"}""")), "u1", firstAid, newRowFor = ann)
+        val expected = Json.parseToJsonElement(
+            """[[{"userId":"u1","isAdmin":false,"isManager":true,"hasOperativesAccess":true,"isOperativeMode":false},{"userId":"op1","isOperative":true}],
+                [{"userId":"u1","isAdmin":false,"isManager":true,"hasOperativesAccess":false,"isOperativeMode":false},{"userId":"u1","isOperative":false}]]""",
+        )
+        assertEquals(expected, JsonArray(payAsked))
+    }
+
+    /** A save web's rules refuse all the same reads plain words, never the server's own. */
     @Test
     fun aRefusedSaveSaysSoInPlainWords() = runTest {
         for ((without, words) in listOf(null to "You no longer have permission", "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to null)) {
@@ -479,7 +513,9 @@ class QualificationsEditorTest {
         nothing.editor.save(session, "op1", QualificationChanges(removed = setOf("Q1")), newRowFor = pat)
         val other = rig(document = null)
         assertTrue(other.editor.save(session, "op1", firstAid, newRowFor = JsonObject(pat + ("id" to JsonPrimitive("op2")))) is QualificationOutcome.Failed)
-        val silent = listOf("qualificationRowCreateDocument", "securitySwitchOn", "resolveOrganizationCurrency").map { rig(without = it, document = null) }
+        val silent = listOf(
+            "qualificationRowCreateDocument", "securitySwitchOn", "resolveOrganizationCurrency", "permissionLevelOf", "canManageOperatives", "canChangePersonPay",
+        ).map { rig(without = it, document = null) }
         for (r in silent) assertEquals(QualificationOutcome.RulesUnavailable, r.editor.save(session, "op1", firstAid, newRowFor = pat))
         assertTrue((silent + nothing + other).all { it.sink.docs.isEmpty() && it.sink.committed.flatten().isEmpty() })
     }

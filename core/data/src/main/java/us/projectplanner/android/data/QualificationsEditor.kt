@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.newQualificationCertificatePath
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseOperatives
 import us.projectplanner.android.rulebook.parseQualificationDocument
+import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.photoPrepareRefusal
 import us.projectplanner.android.rulebook.qualificationLibraryWrite
 import us.projectplanner.android.rulebook.qualificationNameCheck
@@ -214,7 +215,11 @@ class QualificationsEditor(
         class Stopped(val outcome: QualificationOutcome) : NewRow
     }
 
-    /** `qualificationRowCreateDocument` for [person], with the company's currency and its `privatePay` switch as they are now. */
+    /**
+     * `qualificationRowCreateDocument` for [person], with the company's currency and its `privatePay` switch as they are now.
+     * While pay is not private, `canChangePersonPay` says whether this viewer may put it on the row; for somebody who may not
+     * it is left out, as on the iPhone (`UserStore.ensureOperativeProfileForAppUser`; owner, 25 Dec 2026, known issue #864).
+     */
     private suspend fun newRow(session: Session, person: JsonObject): NewRow {
         val noRules = NewRow.Stopped(QualificationOutcome.RulesUnavailable)
         suspend fun document(path: String): Result<JsonObject?> = when (val read = reader.serverThenCache(path)) {
@@ -227,8 +232,14 @@ class QualificationsEditor(
         val organization = document("organizations/${session.organizationId}").getOrElse { return NewRow.Stopped(QualificationOutcome.Failed(it.message)) }
         val privatePay = engine.securitySwitchOn(config, session.organizationId, "privatePay") ?: return noRules
         val currency = engine.resolveOrganizationCurrency(organization) ?: return noRules
-        val made = engine.qualificationRowCreateDocument(person, session.organizationId, currency, privatePay, nowMs()) as? CreateDocumentAnswer.Ok ?: return noRules
+        val withoutPay = privatePay || !(mayPutPayOn(session, person) ?: return noRules)
+        val made = engine.qualificationRowCreateDocument(person, session.organizationId, currency, withoutPay, nowMs()) as? CreateDocumentAnswer.Ok ?: return noRules
         return NewRow.Ready(made.document)
+    }
+
+    private suspend fun mayPutPayOn(session: Session, person: JsonObject): Boolean? {
+        val level = engine.permissionLevelOf(person) ?: return null
+        return engine.mayChangePay(session, person.text("id").orEmpty(), level)
     }
 
     /**
