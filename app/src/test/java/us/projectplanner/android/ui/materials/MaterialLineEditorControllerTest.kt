@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -75,6 +77,17 @@ class MaterialLineEditorControllerTest {
         }
     }
 
+    /** Answers the units late, and to a sheet already closed as well: one of [gates] for each sheet, in the order they open. */
+    private class LateUnits(private val rules: RulebookEngine, private val gates: ArrayDeque<CompletableDeferred<Unit>>) : RulebookEngine by rules {
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            if (calls.any { it.function == "MATERIAL_ORDER_UNITS" }) {
+                val gate = gates.removeFirst()
+                withContext(NonCancellable) { gate.await() }
+            }
+            return rules.batch(calls)
+        }
+    }
+
     private class FakeEditing(online: Boolean = true) : MaterialLineEditing {
         override val connection = MutableStateFlow(online)
         val answers = ArrayDeque<MaterialLineSave>()
@@ -119,7 +132,7 @@ class MaterialLineEditorControllerTest {
     private fun engine(silent: Set<String> = emptySet(), until: CompletableDeferred<Unit>? = null) =
         Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent, until)
 
-    private fun TestScope.controller(editing: FakeEditing, rules: Canned = engine()) =
+    private fun TestScope.controller(editing: FakeEditing, rules: RulebookEngine = engine()) =
         MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1", onSaved = { savedDays += it }, jobKind = "smallWorks")
 
     private val savedDays = mutableListOf<String>()
@@ -318,6 +331,45 @@ class MaterialLineEditorControllerTest {
         val form = c.editor.value!!.form
         assertEquals(drumItem, form.selected)
         assertEquals(listOf("Drum", "50", "m"), listOf(form.orderUnit, form.contentAmount, form.contentMeasure))
+    }
+
+    /** On Edit too, an item picked while the units are read is fitted to its unit, as one picked later is; a line nobody touched stays as stored. */
+    @Test fun anItemPickedWhileAStoredLineOpensIsFittedToItsUnit() = runTest(UnconfinedTestDispatcher()) {
+        fun MaterialLineForm.one() = listOf(orderUnit, contentAmount, contentMeasure)
+        val stored = MaterialLineInput(name = "Cable", dayKey = "2026-12-21", orderUnit = "Metre", contentAmount = "50", contentMeasure = "m")
+        val read = CompletableDeferred<Unit>()
+        val untouched = controller(FakeEditing(), engine(until = read))
+        untouched.openEdit(MaterialLineOpened("line1", stored, null, null))
+        val picked = controller(FakeEditing(), engine(until = read))
+        picked.openEdit(MaterialLineOpened("line2", MaterialLineInput(name = "Glue", dayKey = "2026-12-21"), null, null))
+        picked.pick(drumItem.copy(orderUnit = "Metre"))
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("as stored", listOf("Metre", "50", "m"), untouched.editor.value!!.form.one())
+        assertEquals("a metre has nothing in one", listOf("Metre", "", null), picked.editor.value!!.form.one())
+    }
+
+    /** Cancel, then another line, while the first one's units are read: its late answer never puts its id under the second's words. */
+    @Test fun aLateAnswerForAClosedLineLeavesTheNextOneAlone() = runTest(UnconfinedTestDispatcher()) {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
+        val c = controller(editing, LateUnits(engine(), ArrayDeque(listOf(first, second))))
+        c.openEdit(MaterialLineOpened("line1", MaterialLineInput(name = "Glue", dayKey = "2026-12-21"), null, null))
+        c.cancel()
+        val next = MaterialLineOpened("line2", MaterialLineInput(name = "Tape", dayKey = "2026-12-21"), null, null)
+        c.openEdit(next)
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        first.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(next, c.editor.value!!.opened)
+        assertTrue("its own units are still being read", c.editor.value!!.busy)
+        second.complete(Unit)
+        advanceUntilIdle()
+        c.save()
+        advanceUntilIdle()
+        assertEquals(listOf<Any?>("line2"), editing.updated.map { it.first() })
+        assertEquals("Level 3", (editing.updated.single()[1] as MaterialLineInput).notes)
     }
 
     @Test fun withoutTheUnitsTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {

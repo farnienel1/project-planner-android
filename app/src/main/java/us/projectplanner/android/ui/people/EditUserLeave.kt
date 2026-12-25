@@ -56,6 +56,7 @@ import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import java.text.DateFormatSymbols
 import java.util.Locale
@@ -176,7 +177,7 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = PPInk.Ink),
                     cursorBrush = SolidColor(PPInk.Blue),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag("$tag.leaveDays"),
+                    modifier = Modifier.fillMaxWidth().spokenField(label, value).testTag("$tag.leaveDays"),
                 )
             }
         }

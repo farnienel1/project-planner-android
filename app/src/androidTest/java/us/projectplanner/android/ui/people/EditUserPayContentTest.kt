@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertTextContains
@@ -91,6 +92,15 @@ class EditUserPayContentTest {
         rule.onNodeWithTag("editUser.mobile").performTextReplacement("1")
         rule.onNodeWithText("Optional").assertDoesNotExist()
         assertEquals(listOf("mobile 1"), calls)
+    }
+
+    /** TalkBack says what stands in each field after its label. */
+    @Test fun eachFieldIsSaidWithItsLabel() {
+        rule.setContent { Rows(pay) }
+        rule.onNodeWithTag("editUser.mobile").performScrollTo().assertContentDescriptionEquals("Mobile number, 07700 900100")
+        val rate = rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().assertContentDescriptionEquals("Day rate, 200.00")
+        rate.performTextReplacement("220")
+        rate.assertContentDescriptionEquals("Day rate, 220")
     }
 
     @Test fun thePreviousRatesAreNewestFirstAndAClearedOneIsNotSet() {

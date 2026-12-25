@@ -347,6 +347,7 @@ class OrgSettingsContentTest {
         }
         assertEquals(emptyList<Triple<String, Boolean, String>>(), times)
         rule.onNodeWithTag(start).performTextReplacement("8:15")
+        rule.onNodeWithTag(start).assertContentDescriptionEquals("From, 8:15")
         assertEquals(listOf(Triple("saturday", true, "08:15")), times)
     }
 
@@ -440,8 +441,8 @@ class OrgSettingsContentTest {
         val saturday = "orgSettings.warnings.saturday"
         rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("$saturday.coverStart"))
         val words = rule.onNodeWithTag("$saturday.coverHours", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val start = rule.onNodeWithTag("$saturday.coverStart").assertContentDescriptionEquals("From").getUnclippedBoundsInRoot()
-        val end = rule.onNodeWithTag("$saturday.coverEnd").assertContentDescriptionEquals("To").getUnclippedBoundsInRoot()
+        val start = rule.onNodeWithTag("$saturday.coverStart").assertContentDescriptionEquals("From, 07:30").getUnclippedBoundsInRoot()
+        val end = rule.onNodeWithTag("$saturday.coverEnd").assertContentDescriptionEquals("To, 13:00").getUnclippedBoundsInRoot()
         assertTrue("the times follow the words on the same line: $words, $start", start.left >= words.right && start.top < words.bottom && start.bottom > words.top)
         assertTrue("and each other: $start, $end", end.left > start.right && end.top == start.top)
         assertEquals(72f, (start.right - start.left).value, 1f)
