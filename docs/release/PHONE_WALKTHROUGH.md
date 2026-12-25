@@ -22,8 +22,13 @@ If a step shows something else, don't stop. Write down the step number and what 
 delete things.**
 
 1. Wait until I tell you that the newest app is on `main` and every check is green.
-2. Put the app on the phone from your Mac: "Before the first internal build (checklist)" in
-   [the release guide](RELEASE_GUIDE.md) has the commands. You should see the Project Planner icon on the phone.
+2. Put the app on the phone. **Without a Mac:** open the coordinator's chat on that phone, tap the file
+   `project-planner-android.apk` and download it. Open it. If the phone says it doesn't allow apps from here, tap
+   *Settings*, switch on *Allow from this source*, go back and tap *Install*. If Play Protect warns about an unknown app, tap
+   *More details* and *Install anyway*: it is your own app, not yet known to Google. If an older Project Planner is on the
+   phone and it says "App not installed", take that one off first. You should see the Project Planner icon. **With a Mac:**
+   "Before the first internal build (checklist)" in [the release guide](RELEASE_GUIDE.md) has the commands. The file is the
+   shrunk build, so with it step 60 is done as soon as you have signed in as the admin and opened its three pages.
 3. On the phone, set up a screen lock and a fingerprint, if it has none.
 4. On the *website*, in the test organisation, get these ready:
 
