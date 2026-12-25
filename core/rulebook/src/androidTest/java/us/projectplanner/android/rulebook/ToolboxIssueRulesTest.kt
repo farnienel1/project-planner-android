@@ -184,7 +184,7 @@ class ToolboxIssueRulesTest {
         val all = samples("healthSafetyHubStats")
         assertTrue(all.size >= 2)
         all.forEach { sample ->
-            val input = sample.input()
+            val input = sample.args().single().jsonObject
             fun list(name: String) = if (input[name] is JsonArray) input.objects(name) else emptyList()
             fun count(name: String) = sample.expected().getValue(name).jsonPrimitive.int
             assertEquals(

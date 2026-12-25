@@ -199,7 +199,7 @@ class LeaveDecisionRulesTest {
             kind, holidayId, withTwoManagers.single { it.text("id") == "u1" }, "Sam Fox", objOf("""{"id":"$decider"}"""), "Lee Boss", start, end, slot, withTwoManagers,
         )
 
-    /** One row for each other line manager, in the rulebook's words, with the id the iPhone and the website have always written. */
+    /** One row for each other line manager, in the rulebook's words. Its id is the leave decision's own (`lineManagerPeerNoticeKey`, 1.178.0). */
     @Test fun theOtherLineManagersAreToldInTheRulebooksWords() = runTest {
         val words = mapOf(
             HolidayDecisionNoticeKind.APPROVED to ("approved" to "annual leave request"), HolidayDecisionNoticeKind.DECLINED to ("declined" to "annual leave request"),
@@ -210,7 +210,7 @@ class LeaveDecisionRulesTest {
             assertEquals(
                 kind,
                 listOf(objOf(
-                    """{"id":"${engine.notificationDocumentId("lmPeer|Lee Boss|8 Sept 2026 (FULL DAY)|m-kim|$verb")}","type":"line_manager_peer_update","title":"Line manager update",
+                    """{"id":"${engine.notificationDocumentId("lmPeer|Lee Boss|8 Sept 2026 (FULL DAY)|m-kim|$verb|$kind|h1")}","type":"line_manager_peer_update","title":"Line manager update",
                         "message":"Lee Boss $verb Sam Fox's $what. 8 Sept 2026 (FULL DAY)","userId":"m-kim","relatedId":"h1"}""",
                 )),
                 peers(kind),
