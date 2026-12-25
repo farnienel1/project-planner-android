@@ -210,6 +210,8 @@ class ClaimsController(
 
     /** The claims the plan was last made from. */
     private var latest: PayeClaims? = null
+    /** Counts the visits of the page ([startAgain]). */
+    private var visits = 0
 
     /** Asks `offlineAvailability` for each claim action again (call when [online] changes). */
     fun refreshGates() {
@@ -288,6 +290,12 @@ class ClaimsController(
         }
     }
 
+    /** The page has closed: ✓ and ✕ not saved, an open question and what was said go, as the iPhone's `@State`. One being saved stays until its answer. */
+    fun startAgain() {
+        visits++
+        _ui.update { if (it.busy) it else ClaimsUi(blocked = it.blocked) }
+    }
+
     fun askDelete(itemId: String) = _ui.update { it.copy(confirmDelete = itemId) }
 
     fun cancelDelete() = _ui.update { it.copy(confirmDelete = null) }
@@ -310,14 +318,15 @@ class ClaimsController(
         if (_ui.value.busy) return
         val currency = claims.currency ?: return
         _ui.update { it.copy(busy = true, notice = null) }
+        val visit = visits
         scope.launch {
             val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items)
                 .let { if (it is ClaimReportOutcome.WaitingForServer) awaitServer(it.confirmation) else it }
             // Guide §4 `timesheetSaved`: the report is saved (iOS plays it once the copy is stored).
             Feedback.play(if (saved is ClaimReportOutcome.NotSaved) FeedbackEvent.ACTION_REFUSED else FeedbackEvent.TIMESHEET_SAVED)
             when (saved) {
-                is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words)
-                ClaimReportOutcome.SavedNotReadBack -> made(null)
+                is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words, visit)
+                ClaimReportOutcome.SavedNotReadBack -> made(null, visit)
                 is ClaimReportOutcome.NotSaved -> _ui.update { it.copy(busy = false, notice = notice(saved.outcome) { generate(claims, kind, start, end, words) }) }
                 // [awaitServer] never gives another WaitingForServer; listed so every answer has one.
                 is ClaimReportOutcome.WaitingForServer -> _ui.update { it.copy(busy = false) }
@@ -329,19 +338,23 @@ class ClaimsController(
     fun share(row: ClaimReportRow, words: ClaimWords) {
         if (_ui.value.busy) return
         _ui.update { it.copy(busy = true, sharing = row.id, notice = null) }
-        scope.launch { draw(row.report, row.generatedByName, words) }
+        val visit = visits
+        scope.launch { draw(row.report, row.generatedByName, words, visit) }
     }
 
-    private suspend fun draw(report: JsonObject, generatedByName: String?, words: ClaimWords) = made(pdf.make(report, generatedByName, words))
+    private suspend fun draw(report: JsonObject, generatedByName: String?, words: ClaimWords, visit: Int) = made(pdf.make(report, generatedByName, words), visit)
 
-    /** The PDF of a saved report, or null when it could not be made: `payeClaimReportNotice`'s words, and the share sheet. */
-    private suspend fun made(pdf: ClaimPdf?) {
+    /**
+     * The PDF of a saved report, or null when it could not be made: `payeClaimReportNotice`'s words, and the share sheet. Not once
+     * the page it was asked on ([visit]) has closed: the report is saved and listed, and nothing opens by itself at the next visit.
+     */
+    private suspend fun made(pdf: ClaimPdf?, visit: Int) {
         val words = engine.payeClaimReportNotice(pdf != null, pdf?.notDrawn ?: 0)
         _ui.update {
             it.copy(
                 busy = false, sharing = null,
                 notice = words?.let(ClaimNotice::Text) ?: ClaimNotice.PdfFailed.takeIf { pdf == null },
-                share = pdf?.let { made -> SharedFile(made.file, "application/pdf") },
+                share = pdf?.takeIf { visit == visits }?.let { made -> SharedFile(made.file, "application/pdf") },
             )
         }
     }

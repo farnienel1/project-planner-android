@@ -93,6 +93,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -108,6 +110,9 @@ import java.util.Locale
 @Composable
 fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: String, start: String, end: String, onBack: () -> Unit) {
     val vm: OvertimeViewModel = hiltViewModel(key = "overtime|$person|$start|$end")
+    vm.startsAgainAfter(shared.openPages) {
+        it.route == Routes.OVERTIME_LINES && (it.arg("person") ?: session.uid) == person && it.arg("start").orEmpty() == start && it.arg("end").orEmpty() == end
+    }
     val controller = remember(session.uid, session.organizationId, person, start, end) { vm.open(session, shared, person, start, end) }
     val ui by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -49,6 +50,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimNotice
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import java.io.File
+import us.projectplanner.android.ui.AskedKeyboard
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
@@ -205,6 +207,23 @@ class ClaimFormDialogTest {
         // iOS `in: from...` (PayeClaimsViews.swift:1041): "To" only offers days from "From" (1 Dec) on, so it cannot page back to November.
         rule.onNodeWithTag("pay.claims.form.to.calendar.day.2026-12-02").assertIsEnabled()
         rule.onNodeWithTag("pay.claims.form.to.calendar.previous").assertIsNotEnabled()
+    }
+
+    /** The phone turned with the calendar open: it is still there, not gone as if the day had been given up. */
+    @Test fun theCalendarStaysOpenWhenThePhoneIsTurned() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { WithOrgCalendar(calendar) { DayField("To", "2026-12-01", "Tue 1 Dec", "day") {} } }
+        rule.onNodeWithTag("day").performClick()
+        rule.onNodeWithTag("day.ok").assertExists()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("day.ok").assertExists()
+    }
+
+    /** iOS `TextField`: the keyboard starts a sentence with a capital. */
+    @Test fun aBoxStartsWithACapital() {
+        val keyboard = AskedKeyboard()
+        rule.setContent { keyboard.Watch { FormField("Description", "", "box") {} } }
+        keyboard.assertStartsWithACapital(rule, "box")
     }
 
     private val money = form().copy(currency = "GBP", currencySymbol = "£", jobNumberMax = 60)

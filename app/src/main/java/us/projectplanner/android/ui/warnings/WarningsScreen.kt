@@ -363,7 +363,10 @@ private fun WarningsFailureDetail(detail: String) {
 internal fun failureDetailWords(detail: String): String =
     detail.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ").lowercase()
 
-/** "Some checks could not run: material cut-off. Their warnings are not listed." Over the list, never a guess. */
+/**
+ * "Some warnings were not checked: material cut-off. Tap Refresh to try again." Over the list, never a guess. It does not say
+ * that none are listed: a kind's other checks can still have rows under it (its chip then says "Materials · 1").
+ */
 @Composable
 private fun WarningsSkippedNote(skipped: List<String>) {
     Text(

@@ -48,6 +48,9 @@ internal class OwnEntryForms(
     /** The open form. */
     val form = MutableStateFlow<OwnEntryForm?>(null)
 
+    /** Counts the visits of the sheet's page ([pageClosed]). */
+    private var visits = 0
+
     /**
      * Opens the form that adds ([isNew]) or changes [entry]. Its words are read first: with no answer the sheet says so and no
      * form opens. [filled]: the form as it was left; with no answer, or nobody signed in yet, it waits ([OwnEntriesUi.waiting]) and
@@ -60,9 +63,12 @@ internal class OwnEntryForms(
         val start = if (isNew) null else sheet.starts[entry] ?: return entryGone(rules, sheetId, filled)
         val asked = work(sheet, entry, start) ?: return keepWaiting(sheetId, filled)
         entries.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
+        val visit = visits
         scope.launch {
             val words = load(rules, entry.kind, !isNew)
             if (givenUp(filled)) return@launch
+            // The page closed meanwhile: no form opens by itself over the next one.
+            if (visit != visits) return@launch entries.update { OwnEntriesUi() }
             entries.update { it.afterWords(answered = words != null, noAnswer = noAnswer()) }
             if (words == null) return@launch
             val opened = controller(asked)
@@ -80,6 +86,13 @@ internal class OwnEntryForms(
     /** Cancel on that Try again, or the page is left: what was typed goes, and the files picked for it. */
     fun giveUp() {
         entries.value.waiting?.let(::forget)
+    }
+
+    /** The page has closed: [giveUp], and what the last change said was read on it. */
+    fun pageClosed() {
+        visits++
+        giveUp()
+        entries.update { if (it.busy) it else it.copy(message = null) }
     }
 
     /** The person has read that the entry is gone ([OwnEntriesUi.gone]). */

@@ -101,8 +101,9 @@
     <string name="warnings_empty_filter">No warnings of this kind.</string>
     <!-- Under "Couldn't load the rules — try again" on Warnings: the input or rule that failed (developer words). -->
     <string name="warnings_failure_detail">Details: %1$s</string>
-    <!-- Over the Warnings list when some checks' rules had no answer: their rows are left out, never guessed. -->
-    <string name="warnings_checks_skipped">Some checks could not run: %1$s. Their warnings are not listed.</string>
+    <!-- Over the Warnings list when some checks' rules had no answer, never guessed. The iPhone's "… so warnings were not checked. Pull
+         to refresh." (`WarningsDataCompleteness`), naming the checks; the button on the bar is Refresh. -->
+    <string name="warnings_checks_skipped">Some warnings were not checked: %1$s. Tap Refresh to try again.</string>
     <!-- Android only: a check still loading its own records; the rest of the list is shown meanwhile. -->
     <string name="warnings_checks_waiting">Still checking: %1$s.</string>
     <!-- iOS `WarningsHeroCard` PPStat labels and `WarningPriorityBadge` words, over the rulebook's `severity` (P380). -->
