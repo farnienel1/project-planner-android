@@ -1,6 +1,6 @@
 # Rows from branch rules-left
 
-Proposals that still read as open, though the rulebook answers them and Android asks it (checked against 1.179.0).
+Proposals that still read as open, though the rulebook answers them and Android asks it (checked against 1.179.0), and P817, which is open.
 
 ## docs/ANDROID_PARITY_CHECKLIST.md
 
@@ -10,7 +10,12 @@ Proposals that still read as open, though the rulebook answers them and Android 
 | P402 (new, A49 email, known issue #300) | ~~**A one-off row's address**~~ **Done** on Android: `materialOneOffRecipient` and `materialOneOffNeedsName` (1.147.0) | Materials Send list |
 | P403 (new, A49 email, known issue #300) | ~~**An address added twice**~~ **Done** on Android: `materialOneOffRecipientsWith` (1.160.0) puts the new row in place of the old one | Materials Send list |
 | P404 (new, A49 email, known issue #300) | ~~**The send's write values**~~ **Done** on Android (branch `rules-left`): `materialSendStatusUpdate` and `materialSendRecordCreateDocument` (1.147.0) give the fields and name the ones stored as Timestamps; Kotlin named them itself before. What is stored is the same. The iPhone still names them in Swift | Materials Send list |
-| P405 (new, A49 email, known issue #300) | ~~**Retries**~~ **Done** on Android: `materialSendRetryStep` (1.147.0). The iPhone's own `MaterialRequestSendRetry` stays until an iOS session takes the rule | Materials Send list |
+| P405 (new, A49 email, known issue #300) | ~~**Retries**~~ **Done** on Android: `materialSendRetryStep` (1.147.0), which the iPhone asks too (`MaterialRequestSendRetry`) | Materials Send list |
 | P496 (new, A65, known issue #405) | ~~A rulebook constant for the pay-rate history collection~~ **Done**: `PAY_RATE_HISTORY_COLLECTION` (1.151.0), used on Android | Timesheets |
 | P510 (new, A49 resend review, known issue #420) | ~~**A material line's status in words**~~ **Done** on Android: `MATERIAL_STATUS_LABELS` (1.157.0) on the Materials page, the Send list and "Review materials" | Materials, Send list |
 | P769 (new, A68, known issue #72) | ~~**Two texts of the overtime pages**~~ **Done** on Android: `overtimeLineDetailText` and `overtimeRequestLineText` (1.172.0) | Overtime |
+| P817 (new, known issues #10 and #1290; the rest of P18) | **Two answers Android still works out itself, because the rulebook has no function for them.** (a) `rosterPeopleFromUsers(users)`: which of two accounts on one email is kept, with the rule for an admin's inside it. Android marks an admin's account itself for Warnings and the Weekly report (`withAdminMarks`) and not at all elsewhere. (b) `dailyOverviewShows(input)`: when Daily Overview may show and when it may name who is unbooked, also without a signal (`DailyOverviewData`; the website's `dailyOverviewMayPublish`). Paste-ready in `docs/reports/WEB_PROMPT_P817.md`, with three questions for the owner | Daily Overview, Home, Warnings, every page that joins two accounts |
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1290 | **Without a signal Daily Overview can stay at "Loading…"** (A26, `DailyOverviewData`). The page names who is unbooked, which is everybody in neither booking list, so it waits while the labour or the manager bookings are empty in the phone's own copy and the server has not answered. [Certain, from the code] The whole day waits; the website shows the day and holds back only the unbooked names ("…"). The iPhone does not wait at all, so it can name everybody as unbooked until the bookings arrive | A company with no manager bookings, or a phone that has not saved them yet, sees "Loading…" for as long as there is no signal, though its other bookings are saved (RULEBOOK §2 says the last synced data is shown). It comes right when the signal does. Nothing wrong is shown. [Likely: not tried on a phone] | P817 (b), `docs/reports/WEB_PROMPT_P817.md`: when the day may show, and what it says without a signal, are the rulebook's to answer. Two questions for the owner are in it. The iPhone's part is for an iOS session. |
