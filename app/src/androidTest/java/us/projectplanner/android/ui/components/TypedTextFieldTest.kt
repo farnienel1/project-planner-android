@@ -45,7 +45,44 @@ class TypedTextFieldTest {
         rule.setContent { Field("SW1A") }
         rule.onNodeWithTag("field").performTextReplacement("SW1a")
         rule.onNodeWithTag("field").assertTextEquals("SW1a")
-        rule.mainClock.advanceTimeBy(TYPED_TEXT_SETTLES_MS + 500)
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
         rule.onNodeWithTag("field").assertTextEquals("SW1A")
+    }
+
+    /** "J" typed, deleted and typed again fast: a slow page answers once. What it skipped never holds back its own next word. */
+    @Test fun theLettersASlowPageSkippedAreNotWaitedForAnyMore() {
+        var page by mutableStateOf("")
+        rule.setContent { Field(page) }
+        for (typed in listOf("J", "", "J")) rule.onNodeWithTag("field").performTextReplacement(typed)
+        rule.runOnIdle { page = "J" }
+        rule.onNodeWithTag("field").assertTextEquals("J")
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_SETTLES_MS + 500)
+        rule.onNodeWithTag("field").assertTextEquals("J")
+        rule.runOnIdle { page = "" }
+        rule.onNodeWithTag("field").assertTextEquals("")
+    }
+
+    /** The page takes longer over the letters than it is given once it has answered: they are not taken away meanwhile. */
+    @Test fun aPageThatAnswersVeryLateLosesNoLetter() {
+        var page by mutableStateOf("Ann")
+        rule.setContent { Field(page) }
+        rule.onNodeWithTag("field").performTextReplacement("Anna")
+        rule.onNodeWithTag("field").assertTextEquals("Anna")
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS - 3_000)
+        rule.onNodeWithTag("field").assertTextEquals("Anna")
+        rule.runOnIdle { page = "Anna" }
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
+        rule.onNodeWithTag("field").assertTextEquals("Anna")
+    }
+
+    /** Its own word that looks like a late answer is held back, but only for the quiet seconds after it. */
+    @Test fun thePagesOwnWordThatLooksLateShowsSoon() {
+        var page by mutableStateOf("Ri")
+        rule.setContent { Field(page) }
+        for (typed in listOf("Rig", "Ri")) rule.onNodeWithTag("field").performTextReplacement(typed)
+        rule.runOnIdle { page = "Rig" }
+        rule.onNodeWithTag("field").assertTextEquals("Ri")
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_SETTLES_MS + 500)
+        rule.onNodeWithTag("field").assertTextEquals("Rig")
     }
 }
