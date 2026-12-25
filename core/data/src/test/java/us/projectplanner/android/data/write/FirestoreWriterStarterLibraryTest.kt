@@ -43,7 +43,10 @@ class FirestoreWriterStarterLibraryTest {
         assertTrue(sink.written.isEmpty() && sink.committedMerges.isEmpty() && sink.committedUpdates.isEmpty())
     }
 
-    /** Firestore runs the transaction again when another phone made the entry meanwhile: then it is there, and is left. */
+    /**
+     * Another phone made the entry after the page read the list: the transaction's own read finds it, and it is left. Two
+     * phones at the very same moment: `QualificationsRulesEmulatorTest`.
+     */
     @Test fun anEntryThatTurnsUpInBetweenIsLeftAlone() = runTest {
         val sink = FakeSink()
         val theirs = JsonObject(mapOf("name" to JsonPrimitive("Made by another phone")))
