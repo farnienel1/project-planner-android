@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -326,6 +327,22 @@ class MaterialLineEditorControllerTest {
         assertNull(c.editor.value!!.units)
         c.change(c.editor.value!!.form.copy(name = "Glue"))
         assertFalse(c.editor.value!!.saveEnabled)
+    }
+
+    /** The boxes show the page's own copy: each letter is in it at once, before anything else runs, so none typed fast is lost. */
+    @Test fun lettersTypedFastAreAllKept() = runTest {
+        val c = controller(FakeEditing())
+        c.openNew("2026-12-21")
+        runCurrent()
+        fun type(text: String, put: (MaterialLineForm, String) -> MaterialLineForm, shown: (MaterialLineForm) -> String) {
+            for (n in 1..text.length) {
+                c.change(put(c.editor.value!!.form, text.take(n)))
+                assertEquals(text.take(n), shown(c.editor.value!!.form))
+            }
+        }
+        type("By the gate", { form, text -> form.copy(notes = text) }) { it.notes }
+        type("12.5", { form, text -> form.copy(quantity = text) }) { it.quantity }
+        type("50", { form, text -> form.copy(contentAmount = text) }) { it.contentAmount }
     }
 
     @Test fun aPickedCatalogueItemIsMatchedAndFitsItsUnit() = runTest(UnconfinedTestDispatcher()) {

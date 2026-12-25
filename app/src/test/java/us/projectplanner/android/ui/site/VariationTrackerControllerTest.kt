@@ -154,6 +154,17 @@ class VariationTrackerControllerTest {
         assertEquals(TrackerMessage("Saved.", TrackerMessage.Tone.Ok), c.message.value)
     }
 
+    /** The box shows the page's own copy: each letter is in it at once, before anything else runs, so none typed fast is lost. */
+    @Test fun lettersTypedFastAreAllKept() = runTest {
+        val c = VariationTrackerController(backgroundScope, "j1", saving).apply { setTracker(tracker()) }
+        c.openNumber(v2)
+        for (n in 1.."VO-019".length) {
+            val letters = "VO-019".take(n)
+            c.typeNumber(letters)
+            assertEquals(letters, c.number.value!!.typed)
+        }
+    }
+
     @Test fun aRefusedNumberStaysInTheSheetWithTheReason() = test { c ->
         saving.answer = TrackerChange.NotSaved("VO-001 is already used.")
         c.openNumber(v2)
