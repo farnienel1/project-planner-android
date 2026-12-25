@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -89,8 +90,17 @@ class SessionAccessWatchTest {
             JsonArray(listOf("home", "projects", "smallWorks", "annualLeave", "settings").plus(if (role(a) == "operative") emptyList() else listOf("help")).map(::JsonPrimitive))
         },
     )
+
+    /** Web's `USER_DOCUMENT_KEYS`. */
+    private val detailKeys: Pair<String, (JsonArray) -> JsonElement> = "USER_DOCUMENT_KEYS" to {
+        json(
+            "firstName" to listOf("firstName", "givenName"), "surname" to listOf("surname", "lastName", "familyName"),
+            "combinedName" to listOf("displayName", "name"), "mobileNumber" to listOf("mobileNumber", "mobile", "phone", "phoneNumber"),
+            "profilePhotoURL" to listOf("profilePhotoURL", "photoURL"),
+        )
+    }
     private var engineAnswers = true
-    private val engine = CannedEngine(rules)
+    private val engine = CannedEngine(rules + detailKeys)
 
     private fun session(person: JsonObject, organizationId: String = "orgA", level: String? = null) = Session(
         uid = "u1", email = user.email, organizationId = organizationId, organizationName = "Acme Build", timeZone = "Europe/London",
@@ -122,7 +132,7 @@ class SessionAccessWatchTest {
         return SessionGate.Open(session(seen, id))
     }
 
-    private fun TestScope.follow(opened: SessionGate): List<SessionGate> {
+    private fun TestScope.follow(opened: SessionGate, engine: CannedEngine = this@SessionAccessWatchTest.engine): List<SessionGate> {
         val seen = mutableListOf<SessionGate>()
         val watch = SessionAccessWatch(engine, listener, reader) { who, id, documents ->
             assertEquals(user, who)
@@ -326,6 +336,41 @@ class SessionAccessWatchTest {
         runCurrent()
         assertEquals(listOf<SessionGate>(shown), seen)
         assertTrue("the listeners stay", listener.removed.isEmpty())
+    }
+
+    /**
+     * Known issue #1164: what the person signs or sends reads their name from the open session, so a corrected one is put
+     * into that same session. The pages stay (no other session is given), and nothing else in the document comes along.
+     */
+    @Test fun aCorrectedNameOrNumberReachesTheOpenSession() = runTest {
+        val named = JsonObject(manager + json("firstName" to "Mai", "surname" to "Day", "mobile" to "07700 900111"))
+        val opened = SessionGate.Open(session(named))
+        val seen = follow(opened)
+        serverHas(person = named)
+        runCurrent()
+        answer(account, JsonObject(manager + json("firstName" to "Mia", "surname" to "Day", "mobileNumber" to "07700 900222", "lastSeenAt" to 1L)))
+        runCurrent()
+        assertSame("the session that is open, once", opened, seen.single())
+        val expected = JsonObject(manager + json("firstName" to "Mia", "surname" to "Day", "mobileNumber" to "07700 900222"))
+        assertEquals("the new number, and the old one gone", expected, opened.session.user)
+        assertEquals(expected, opened.session.userDocument)
+        // Access that changes afterwards still replaces the session.
+        answer(account, JsonObject(operative + json("firstName" to "Mia", "surname" to "Day")))
+        runCurrent()
+        assertEquals(2, seen.size)
+        assertEquals("manager", opened.session.permissionLevel)
+    }
+
+    /** No answer for which fields those are: the session keeps the name it has, and takes the new one with the next change. */
+    @Test fun aNameIsNotTakenWithoutTheRules() = runTest {
+        val opened = SessionGate.Open(session(manager))
+        val seen = follow(opened, CannedEngine(rules))
+        serverHas()
+        runCurrent()
+        answer(account, JsonObject(manager + json("firstName" to "Mia")))
+        runCurrent()
+        assertEquals(manager, opened.session.user)
+        assertEquals(listOf<SessionGate>(opened), seen)
     }
 
     // MARK: - Only the server's answer counts

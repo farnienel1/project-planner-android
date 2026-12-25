@@ -154,6 +154,14 @@ suspend fun RulebookEngine.organizationTimeZone(countryCode: String?): String? =
     call("organizationTimeZone", args(str(countryCode)), memo = true).valueOrNull().asText()
 
 /**
+ * `USER_DOCUMENT_KEYS`: the stored fields `parseUserDocument` reads a person's name, phone number and photo from, all of
+ * them together. No iOS wrapper: the iPhone's pages read the live record (`userStore.currentUser`). Null: no answer.
+ */
+suspend fun RulebookEngine.userDocumentKeys(): Set<String>? =
+    (constant("USER_DOCUMENT_KEYS").valueOrNull() as? JsonObject)?.values
+        ?.flatMap { keys -> (keys as? JsonArray ?: return null).map { it.asText() ?: return null } }?.toSet()
+
+/**
  * `parseUserDocument(docId, data, { timeZone, annualLeaveDefaults })`: the person as every app reads them, or null
  * without an answer. The one Kotlin wrapper of the users reader (known issue #119); [parseUsers] is the same call over
  * a list. iOS: `CanonicalBusinessEngine.parseUserDocument(documentId:data:annualLeaveDefaults:timeZone:)`

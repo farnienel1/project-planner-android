@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.navigationPages
 import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.userDocumentKeys
 
 /**
  * Follows what decides a signed-in person's access while the app is open, so a person who is deactivated, demoted or
@@ -40,8 +41,10 @@ import us.projectplanner.android.rulebook.taskViewerRole
  * - The gate is worked out by [SessionRepository.reopen]: the same steps and the same rulebook answers as when the
  *   session opened, from the copies held here, for the company already open.
  * - The session is replaced only when the answer gives other access ([sameAccess]). Everything else in those documents
- *   (the heartbeat's `lastSeenAt`, push tokens, a changed phone number) leaves the open session, its pages and typed
- *   text alone.
+ *   (the heartbeat's `lastSeenAt`, push tokens) leaves the open session, its pages and typed text alone.
+ * - A corrected name, a new photo or phone number gives no other access: the open session takes it over in place
+ *   ([takeOwnDetails]), so what the person signs or sends next carries it, as on the iPhone, whose pages read
+ *   `userStore.currentUser`. Known issue #1164.
  *
  * The listeners are the app's own ([PlannedListener.listenDocument]): a refused one is attached again when the ID token
  * was refreshed for newer claims ([AuthClaimsRefreshes]) and when the app comes back to the front.
@@ -142,11 +145,20 @@ class SessionAccessWatch(
             val now = reopen(user, organizationId, documents)
             val answered = now != SessionGate.RulesUnavailable && now != SessionGate.Unreadable
             when (if (answered) sameAccess(shown, now) else null) {
-                true -> return null
+                true -> return null.also { takeOwnDetails(shown.openSession(), now.openSession()) }
                 false -> return now
                 null -> delay(FirestorePlannedListener.retryDelayMs(retries++))
             }
         }
+    }
+
+    /**
+     * How the person is named, pictured and reached, as [now] has it, put into the [open] session. Which fields those are
+     * is the rulebook's (`USER_DOCUMENT_KEYS`); without its answer the session keeps what it has, until the next change.
+     */
+    private suspend fun takeOwnDetails(open: Session?, now: Session?) {
+        if (open == null || now == null || (open.user == now.user && open.userDocument == now.userDocument)) return
+        open.takeOwnDetails(now, engine.userDocumentKeys() ?: return)
     }
 
     /**

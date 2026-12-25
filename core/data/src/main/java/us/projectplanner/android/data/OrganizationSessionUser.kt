@@ -148,7 +148,7 @@ data class SignedInPerson(val firstName: String?, val surname: String?, val disp
 
 /**
  * [SignedInPerson] from the live `users/{uid}` (iOS `userStore.currentUser`), so a photo or a name changed while the app
- * is open shows on Home and in Settings at once: [Session.user] is the copy from when the company opened, and a change
+ * is open shows on Home and in Settings at once: [Session.user] takes it over too, but the page isn't redrawn: a change
  * that gives no other access leaves it as it is ([SessionAccessWatch]). The session's copy first; after that the last one
  * shown, also when it is collected again, while the document is not there or the rulebook has no answer.
  */
