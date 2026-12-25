@@ -158,8 +158,8 @@ class AccountActionsController(
     private val superAdmins: SuperAdminTransferring? = null,
     /** Whether the page is still open; once it has closed, an invitation or its email that did not go is [late]'s to tell. */
     private val pageOpen: () -> Boolean = { true },
-    /** Whose invitation, and why it or its set-up email did not go ([LateInvitations]). */
-    private val late: (person: String, why: String) -> Unit = { _, _ -> },
+    /** Whose invitation, why it or its set-up email did not go, and the invitation when only its email did not ([LateInvitations]). */
+    private val late: (person: String, why: String, unsent: UnsentInvite?) -> Unit = { _, _, _ -> },
 ) : AccountActions {
     private data class Shown(val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean, val superAdmin: SuperAdminChange? = null)
     private data class Chrome(
@@ -221,8 +221,8 @@ class AccountActionsController(
 
     /**
      * Cancel and back: closes the box, also while the invitation is on its way, which carries on (iOS's Cancel is never
-     * greyed out). What came of it is then the note on the page, also when the page is opened again; left meanwhile, a
-     * failure is told over the page the person is on ([late]).
+     * greyed out). What came of it is then the note on the page, as long as the page stays open. Left meanwhile, a failure
+     * is told over the page the person is on ([late]): Edit user opened again is a new page, without this one's note.
      */
     override fun closeAppAccess() = chrome.update { it.copy(form = null) }
 
@@ -230,9 +230,12 @@ class AccountActionsController(
         val page = loaded.value ?: return
         val form = chrome.value.form ?: return
         once {
+            // Asked again from this person's page opened anew: the answer is told there, or by it once it is left too.
+            var passedOn = false
             // Once started it finishes, its set-up email too, even if the box and the page close (Cancel, then Back) meanwhile.
             val result = withContext(NonCancellable) {
-                giving.giveAppAccess(session, page.stored, form.email.trim()).also { tellIfLeft(page, problem(it)) }
+                giving.giveAppAccess(session, page.stored, form.email.trim()) { passedOn = true }
+                    .also { if (!passedOn) tellIfLeft(page, problem(it), (it as? AppAccessResult.Given)?.invite) }
             }
             val problem = problem(result)
             // The box closes by itself once the phone's own copy says they are invited, before the server has answered.
@@ -256,15 +259,16 @@ class AccountActionsController(
         AppAccessResult.RulesUnavailable -> words.rules
     }
 
-    private fun tellIfLeft(page: EditUserState.Ready, problem: String?) {
-        if (problem != null && !(scope.isActive && pageOpen())) late(nameOf(page.person), problem)
+    /** [invite]: the invitation, when it was written and only its set-up email can have failed. */
+    private fun tellIfLeft(page: EditUserState.Ready, problem: String?, invite: UnsentInvite?) {
+        if (problem != null && !(scope.isActive && pageOpen())) late(nameOf(page.person), problem, invite)
     }
 
     override fun sendSetupEmailAgain() {
         val unsent = chrome.value.unsent ?: return
         val page = loaded.value ?: return
         once {
-            val problem = withContext(NonCancellable) { giving.resendSetupEmail(unsent)?.let(words::emailNotSent).also { tellIfLeft(page, it) } }
+            val problem = withContext(NonCancellable) { giving.resendSetupEmail(unsent)?.let(words::emailNotSent).also { tellIfLeft(page, it, unsent) } }
             it.copy(note = problem ?: words.invited(unsent.email), unsent = unsent.takeIf { problem != null })
         }
     }

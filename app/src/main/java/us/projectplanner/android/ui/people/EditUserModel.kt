@@ -113,7 +113,7 @@ class EditUserViewModel @Inject constructor(
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
-            pageOpen = { stillOpen.value }, late = { person, why -> lateInvitations.failed(session, person, why) },
+            pageOpen = { stillOpen.value }, late = { person, why, unsent -> lateInvitations.failed(session, person, why, unsent) },
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,

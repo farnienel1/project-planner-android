@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -458,14 +459,33 @@ class EditUserContentTest {
     /** A set-up email that failed once the page was left: the alert over any page says whose invitation. */
     @Test fun aLateInvitationAlertNamesThePerson() {
         val why = "App access was given, but the set-up email was not sent: 500."
-        var closed = 0
-        rule.showUnderEachCondition(content = { LateInvitationAlert(LateInvitations.Failed("a1", "org1", "Gus Ghost", why)) { closed++ } }) { _ ->
+        val failed = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", why, UnsentInvite("org1", "gus@x.test", "i1"))
+        val pressed = mutableListOf<String>()
+        rule.showUnderEachCondition(content = { LateInvitationAlert(failed, online = true, onSendAgain = { pressed += "again" }, onOk = { pressed += "ok" }) }) { _ ->
             rule.onNodeWithTag("lateInvitation.title").assertTextEquals("Invitation: Gus Ghost").assertTextNotCut()
             rule.onNodeWithTag("lateInvitation.message").assertTextEquals(why).assertTextNotCut()
-            closed = 0
+            rule.textOf("lateInvitation.sendAgain").assertTextEquals("Send the email again").assertTextNotCut()
+            pressed.clear()
+            rule.onNodeWithTag("lateInvitation.sendAgain").assertUsable().performClick()
             rule.onNodeWithTag("lateInvitation.ok").assertUsable().performClick()
-            rule.runOnIdle { assertEquals(1, closed) }
+            rule.runOnIdle { assertEquals(listOf("again", "ok"), pressed) }
         }
+    }
+
+    /** "Send the email again" is there only while there is an email to send, and greyed out offline and on its way; OK never is. */
+    @Test fun aLateInvitationIsSentAgainOnlyWhileItCanBe() {
+        val unsent = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", "WHY", UnsentInvite("org1", "gus@x.test", "i1"))
+        var failed by mutableStateOf(unsent)
+        var online by mutableStateOf(false)
+        rule.setContent { LateInvitationAlert(failed, online, onSendAgain = {}, onOk = {}) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertIsNotEnabled()
+        rule.runOnIdle { online = true; failed = unsent.copy(sending = true) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertIsNotEnabled()
+        rule.textOf("lateInvitation.sendAgain").assertTextEquals("Sending…")
+        rule.onNodeWithTag("lateInvitation.ok").assertIsEnabled()
+        rule.runOnIdle { failed = unsent.copy(unsent = null) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertDoesNotExist()
+        rule.onNodeWithTag("lateInvitation.ok").assertIsEnabled()
     }
 
     @Test fun theAccountActionsAreGreyedOutOfflineButTheReportOpens() {
