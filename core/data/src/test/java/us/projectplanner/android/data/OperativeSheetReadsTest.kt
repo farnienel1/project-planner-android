@@ -117,6 +117,7 @@ class OperativeSheetReadsTest {
         // An operative's jobs are also those of their tasks and deadlines (known issue #11): nobody here has one.
         "liveCollection" to { json("""{"path":"organizations/{orgId}/tasks"}""") },
         "operativeJobIds" to { empty },
+        "bookingJobId" to { a -> a[0].jsonObject["locationId"] ?: JsonNull },
         cannedWorkDocuments,
         "parseJobDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseInvoicing" to { json("{}") },
