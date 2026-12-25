@@ -185,7 +185,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
             ) {
                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(
-                    stringResource(if (offer.again) R.string.pay_sign_again else R.string.pay_sign_continue),
+                    offer.againLabel ?: stringResource(R.string.pay_sign_continue),
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp),
                 )
             }

@@ -76,7 +76,7 @@ class SiteMapContentTest {
         bookings = WeekBookings.Arrived,
     )
     private val day = SiteMapJobDay(
-        "p1", "2026-12-08", "Mo Manager", "24", "2", "1.5", listOf("Al Away", null),
+        "p1", "2026-12-08", "Mo Manager", "24", "2", "1.5", listOf("Al Away", "Unknown person"),
         listOf(SiteMapPerson("Ola Op", "Full standard day · 07:30–16:00")),
     )
 

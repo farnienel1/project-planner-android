@@ -92,7 +92,7 @@ class OwnSheetSignContentTest {
         signing = signing, operativeSignedAtMs = 1797415200000.0, managerSignedAtMs = 1797501600000.0, timeZone = "Europe/London",
     )
 
-    private fun open(again: Boolean = false, counterSigned: Boolean = true) = SheetSigning(counterSigned, SignOffer.Open(again, page))
+    private fun open(again: Boolean = false, counterSigned: Boolean = true) = SheetSigning(counterSigned, SignOffer.Open(again, page, "Review and sign again".takeIf { again }))
     private fun onSheet(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
     private fun onPage(tag: String) = rule.onNodeWithTag("pay.sign.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
     private fun draw() = onPage("pay.sign.pad").performTouchInput { swipe(Offset(width * 0.2f, height * 0.5f), Offset(width * 0.8f, height * 0.4f)) }

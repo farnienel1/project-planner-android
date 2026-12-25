@@ -59,8 +59,11 @@ sealed interface SignOffer {
     /** No signing now, and why: loading words, lines that could not be worked out, or a line manager's draft revision. */
     data class Held(val message: String, val failed: Boolean) : SignOffer
 
-    /** "Continue to sign", or "Review and sign again" ([again]) once the signed bookings changed. */
-    data class Open(val again: Boolean, val page: SignPage) : SignOffer
+    /**
+     * "Continue to sign", or, once the signed bookings changed ([again]), [againLabel]: "Review and sign again"
+     * (`TIMESHEET_REVIEW_AND_SIGN_REVISION_LABEL`).
+     */
+    data class Open(val again: Boolean, val page: SignPage, val againLabel: String? = null) : SignOffer
 
     /** Signed, and not waiting for the person. */
     data object Signed : SignOffer
@@ -104,7 +107,10 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
             is SheetLabour.Waiting -> signing(SignOffer.Held(labour.message, labour.failed))
             is SheetLabour.Failed -> signing(SignOffer.Held(labour.message, failed = true))
             is SheetLabour.Ready -> if (labour.held != null) signing(SignOffer.Held(labour.held.message, labour.held.failed))
-            else signing(SignOffer.Open(again, page(request, sheet, labour, roster) ?: return null))
+            else signing(SignOffer.Open(
+                again, page(request, sheet, labour, roster) ?: return null,
+                againLabel = if (again) engine.textConstant("TIMESHEET_REVIEW_AND_SIGN_REVISION_LABEL") ?: return null else null,
+            ))
         }
     }
 

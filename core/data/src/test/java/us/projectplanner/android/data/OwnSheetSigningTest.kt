@@ -37,6 +37,7 @@ class OwnSheetSigningTest {
     private fun answers(maySign: Boolean = true, changes: JsonElement = noChanges): Map<String, (JsonArray) -> JsonElement> = mapOf(
         "timesheetRevisionDraftState" to { _ -> json("""{"personMaySign":$maySign}""") },
         "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE" to { _ -> JsonPrimitive("Still being prepared.") },
+        "TIMESHEET_REVIEW_AND_SIGN_REVISION_LABEL" to { _ -> JsonPrimitive("Review and sign again") },
         "personSignatureName" to { _ -> JsonPrimitive("Sam Jones") },
         "timesheetBookingDocuments" to { a -> a[0] },
         "timesheetReviewerChangesForPerson" to { a -> changesAsked = a[0].jsonObject; changes },
@@ -75,7 +76,10 @@ class OwnSheetSigningTest {
         assertEquals(SignOffer.Signed, build(signed = true)!!.offer)
         // Signed, and the bookings still loading: nothing says it must be signed again.
         assertEquals(SignOffer.Signed, build(labour = SheetLabour.Waiting("Loading bookings…", failed = false), signed = true)!!.offer)
-        assertEquals(true, (build(labour = ready.copy(mustSignAgain = true), signed = true)!!.offer as SignOffer.Open).again)
+        val again = build(labour = ready.copy(mustSignAgain = true), signed = true)!!.offer as SignOffer.Open
+        assertEquals("the button's words are the rulebook's", true to "Review and sign again", again.again to again.againLabel)
+        assertNull("a first signature has none", (build()!!.offer as SignOffer.Open).againLabel)
+        assertNull("no words: no answer", build(labour = ready.copy(mustSignAgain = true), signed = true, rules = answers() - "TIMESHEET_REVIEW_AND_SIGN_REVISION_LABEL"))
     }
 
     @Test fun whileTheFiguresAreNotKnownThereIsNoButton() = runTest {

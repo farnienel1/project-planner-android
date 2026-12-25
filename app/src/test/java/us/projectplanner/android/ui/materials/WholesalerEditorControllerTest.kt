@@ -75,6 +75,9 @@ class WholesalerEditorControllerTest {
         }
         override suspend fun blocked(): WholesalerSave? = blockedAnswer
         override fun newContactId(): String = "new${++ids}"
+        /** `WHOLESALER_CONTACT_REQUIRED_MESSAGE` as canned (null: no answer). */
+        var contactRequired: String? = CONTACT_REQUIRED
+        override suspend fun contactRequiredMessage(): String? = contactRequired
         override suspend fun save(session: Session, opened: WholesalerOpened?, input: WholesalerInput): WholesalerSave {
             saved += opened to input
             val answer = hold?.await() ?: answers.removeFirst()
@@ -130,6 +133,16 @@ class WholesalerEditorControllerTest {
         assertFalse("a contact needs a name and an email", c.ui().saveEnabled)
         c.changeContact(c.ui().input.contacts[0].copy(name = "Sam", email = "sam@acme.test"))
         assertTrue(c.ui().saveEnabled)
+    }
+
+    /** The sheet's line while it has no contact is the rulebook's, and none is made up without an answer. */
+    @Test fun whatAFirmWithoutContactsNeedsIsTheRulebooksSentence() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing())
+        c.openNew()
+        assertEquals(CONTACT_REQUIRED, c.ui().needContact)
+        val silent = controller(FakeEditing().apply { contactRequired = null })
+        silent.openNew()
+        assertNull(silent.ui().needContact)
     }
 
     @Test fun aSavedFirmClosesTheSheet() = runTest(UnconfinedTestDispatcher()) {

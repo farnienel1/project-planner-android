@@ -144,7 +144,7 @@ internal fun WholesalerEditorContent(
             PPCard(tag = "wholesalerEditor.contacts") {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (input.contacts.isEmpty()) {
-                        Text(stringResource(R.string.wholesaler_editor_need_contact), fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(4.dp).testTag("wholesalerEditor.needContact"))
+                        Text(ui.needContact ?: stringResource(R.string.engine_failed), fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(4.dp).testTag("wholesalerEditor.needContact"))
                     }
                     input.contacts.forEach { contact ->
                         ContactEditRow(contact, canRemove = input.contacts.size > 1, onContact = onContact, onMakePrimary = onMakePrimary, onRemove = onRemoveContact)

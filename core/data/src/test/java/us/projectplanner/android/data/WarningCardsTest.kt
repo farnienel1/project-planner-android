@@ -149,6 +149,7 @@ class WarningCardsTest {
         assertEquals("Dismiss permanently", cards.copy!!.confirm)
         assertEquals(listOf("WARNING_DISMISS_COPY", "WARNING_CARD_ACTION_LABELS"), engine.calls)
         assertEquals("Open operative", cards.labels!!.openOperative)
+        assertEquals("Approve for weekly report" to "Open daily overview", cards.labels!!.approveClash to cards.labels!!.openDailyOverview)
         val none = CannedEngine(answers)
         assertEquals(NoticeCards(), WarningCards.of(none, emptyList()))
         assertEquals(emptyList<String>(), none.calls)

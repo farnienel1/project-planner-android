@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.rulebook.OfflineSyncResultTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.claimEvidencePhotoStampTextEach
+import us.projectplanner.android.rulebook.lateRefusalTitle
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.offlineSyncResultTexts
 import javax.inject.Inject
@@ -84,6 +85,8 @@ data class OfflineSyncUi(
     val notSyncedBanner: String? = null,
     /** The person's submitted site audits not saved yet (iOS `SiteAuditOfflineStore.pendingCount`). */
     val siteAudits: Int = 0,
+    /** What a refused change is headed (`LATE_REFUSAL_TITLE`, "Change not saved"); null until it answers. */
+    val refusedTitle: String? = null,
 ) {
     /** Every queued change and site audit (iOS `SmartCacheService.pendingSyncCount`). */
     val pendingCount: Int get() = changes.size + siteAudits
@@ -164,6 +167,11 @@ class OfflineSyncViewModel @Inject constructor(
         .startedAgain(retries.asked) { it == null }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val refusedTitle: StateFlow<String?> = engine.state.filterIsInstance<EngineState.Ready>()
+        .map { engine.lateRefusalTitle() }
+        .startedAgain(retries.asked) { it == null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /**
      * When each change was queued and its booking in words, by its id. On its own, so a slow engine never holds back the banner or "Change not
      * saved". Asked again once [texts] answer, so an engine that starts late still dates the rows.
@@ -189,7 +197,9 @@ class OfflineSyncViewModel @Inject constructor(
             notSyncedTitle = words?.title,
             notSyncedBanner = words?.banner?.takeIf { banner && mine.isNotEmpty() },
         )
-    }.combine(control.siteAuditsWaiting) { base, audits -> base.copy(siteAudits = audits) }.stateIn(viewModelScope, SharingStarted.Eagerly, OfflineSyncUi())
+    }.combine(control.siteAuditsWaiting) { base, audits -> base.copy(siteAudits = audits) }
+        .combine(refusedTitle) { base, title -> base.copy(refusedTitle = title) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, OfflineSyncUi())
 
     /** A tap on the notification, the red banner or the sync list's row asked to open "Not synced". */
     val notSyncedOpen: StateFlow<Boolean> = opener.requested

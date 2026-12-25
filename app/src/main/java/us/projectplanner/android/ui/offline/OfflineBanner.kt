@@ -185,7 +185,7 @@ fun OfflineFrame(
     ui.refused.firstOrNull()?.takeIf { !LocalAppLockCovering.current }?.let { refusal ->
         AlertDialog(
             onDismissRequest = { onAcknowledge(setOf(refusal.entry.id)) },
-            title = { Text(stringResource(R.string.sync_refused_title)) },
+            title = { Text(ui.refusedTitle ?: stringResource(R.string.engine_failed)) },
             text = { Text(refusal.message ?: stringResource(R.string.sync_refused_fallback)) },
             confirmButton = {
                 TextButton(

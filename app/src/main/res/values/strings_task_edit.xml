@@ -2,7 +2,6 @@
 <!-- The task writes (parity A42). The form, complete step and delete words are the rulebook's TASK_COPY; these are the
      iPhone's own words where TASK_COPY has none (iOS AddProjectTaskView / EditProjectTaskView / TaskCompletionPopupView). -->
 <resources>
-    <string name="task_edit_new_task">New task</string>
     <!-- TalkBack for the pencil on a job's task card (iOS ProjectTaskRow accessibilityLabel). -->
     <string name="task_card_edit">Edit task</string>
     <string name="task_edit_saving">Saving…</string>

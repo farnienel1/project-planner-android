@@ -60,6 +60,7 @@ import us.projectplanner.android.data.TimesheetClaims
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
 import us.projectplanner.android.rulebook.PayePagesCopy
+import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -292,10 +293,12 @@ class PayContentTest {
             exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
             managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
             expenses = listOf(SheetEntry("e1", "Fuel", "", "2026-12-02", "£20.00", "approved")),
-            labourTotal = null, extrasTotal = null, total = null, managerNote = null,
+            labourTotal = null, extrasTotal = null, total = null, managerNote = null, listTitles = TimesheetEntryListTitles("Price Work", "Expenses (after review)"),
         )
         rule.setContent { SheetContent(PageState.Ready(sheet), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.operativeSigned").assertIsDisplayed()
+        // The headings are the rulebook's (`timesheetEntryListTitles`), as on the person's own sheet.
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasText("Expenses (after review)", ignoreCase = true))
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.expenses.e1"))
         rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
@@ -838,6 +841,7 @@ class PayContentTest {
             managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
             expenses = listOf(SheetEntry("e1", "Fuel", "Van to site", "2026-12-02", "£20.00", "approved")),
             labourTotal = "£1,250.00", extrasTotal = "£20.00", total = "£1,270.00", managerNote = null,
+            listTitles = TimesheetEntryListTitles("Price Work", "Expenses"), extrasLabel = "Approved extras",
         )
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) { condition ->
             rule.onNodeWithTag("pay.sheet.back").assertUsable()

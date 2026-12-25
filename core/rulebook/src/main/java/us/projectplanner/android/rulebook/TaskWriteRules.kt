@@ -202,7 +202,21 @@ suspend fun RulebookEngine.taskCopy(group: String, key: String, values: Map<Stri
 }
 
 /** What a list says when it has no tasks: its title and the line under it. */
-data class TaskEmptyWords(val title: String, val body: String)
+data class TaskEmptyWords(val title: String, val body: String) {
+    companion object {
+        const val ACTIVE_MINE = "active_mine"
+        const val ACTIVE_EVERYONE = "active_everyone"
+        const val OVERDUE = "overdue"
+        const val COMPLETED = "completed"
+        val KEYS = listOf(ACTIVE_MINE, ACTIVE_EVERYONE, OVERDUE, COMPLETED)
+
+        /** The key of the empty list on [tab] (web `TaskList`'s empty words): only Active tells the person's own tasks from everyone's. */
+        fun key(tab: String, mine: Boolean): String = when (tab) {
+            OVERDUE, COMPLETED -> tab
+            else -> if (mine) ACTIVE_MINE else ACTIVE_EVERYONE
+        }
+    }
+}
 
 /**
  * `TASK_COPY.empty.search`: what a list says when the words typed match no task, its title filled with [query]
@@ -214,6 +228,15 @@ suspend fun RulebookEngine.taskNoMatchWords(query: String): TaskEmptyWords? {
     val title = words["title"].twText() ?: return null
     val filled = call("taskCopyText", twArgs(JsonPrimitive(title), JsonObject(mapOf("query" to JsonPrimitive(query))))).valueOrNull().twText()
     return TaskEmptyWords(filled ?: return null, words["body"].twText() ?: return null)
+}
+
+/** What an empty list says by `TASK_COPY.empty`'s own keys ([TaskEmptyWords.KEYS]); null when any is missing. */
+suspend fun RulebookEngine.taskEmptyWords(): Map<String, TaskEmptyWords>? {
+    val empty = (constant("TASK_COPY").valueOrNull() as? JsonObject)?.get("empty") as? JsonObject ?: return null
+    return TaskEmptyWords.KEYS.associateWith { key ->
+        val words = empty[key] as? JsonObject ?: return null
+        TaskEmptyWords(words["title"].twText() ?: return null, words["body"].twText() ?: return null)
+    }
 }
 
 /** The whole `TASK_COPY` group [group] (`form`, `complete`, `detail`, `delete`, `toasts`, `errors`), each key with its text. */

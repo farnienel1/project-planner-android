@@ -494,10 +494,9 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
         } else if (page.bookings == WeekBookings.MayBeMissing) {
             Problem(stringResource(R.string.site_map_bookings_may_be_missing), "siteMap.card.mayBeMissing", actions.onRetry)
         }
-        val unknown = stringResource(R.string.site_map_unknown_person)
         day?.onLeave?.takeIf { it.isNotEmpty() }?.let { names ->
             Text(
-                stringResource(R.string.site_map_leave_names, names.joinToString(", ") { it ?: unknown }),
+                stringResource(R.string.site_map_leave_names, names.joinToString(", ")),
                 style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.card.leave"),
             )
         }

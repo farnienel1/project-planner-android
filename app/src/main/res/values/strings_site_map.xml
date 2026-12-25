@@ -28,7 +28,6 @@
     <string name="site_map_hours_value">%1$sh</string>
     <string name="site_map_overtime_value">%1$sh × %2$s</string>
     <string name="site_map_leave_names">On annual leave: %1$s</string>
-    <string name="site_map_unknown_person">Unknown person</string>
     <string name="site_map_no_bookings">No bookings for this day.</string>
     <!-- My Schedule's words (schedule_calendar_may_be_missing), for a day. -->
     <string name="site_map_bookings_may_be_missing">This day\'s bookings could not all be loaded, so some may be missing. Check your connection and try again.</string>

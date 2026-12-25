@@ -51,7 +51,7 @@ class JobAndPeopleFeedbackTest {
         assertEquals(saved, FeedbackOutcomes.materialEmail(MaterialSendResult.Sent(1, 2)))
         listOf(
             MaterialSendResult.Refused("x"), MaterialSendResult.OnlineOnly("x"), MaterialSendResult.EmailRefused("x"),
-            MaterialSendResult.Unconfirmed, MaterialSendResult.StillSending, MaterialSendResult.NotSignedIn,
+            MaterialSendResult.Unconfirmed(null), MaterialSendResult.StillSending, MaterialSendResult.NotSignedIn,
         ).forEach { assertEquals("$it", refused, FeedbackOutcomes.materialEmail(it)) }
     }
 }

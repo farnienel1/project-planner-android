@@ -16,11 +16,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.HealthSafetyHubStats
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.rulebook.dayAndTimeTextEach
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
+import us.projectplanner.android.rulebook.healthSafetyHubStats
 import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.normalizeDocumentIds
@@ -30,12 +33,11 @@ import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
-import us.projectplanner.android.rulebook.toolboxTalkAwaitingCount
-import us.projectplanner.android.rulebook.toolboxTalkSignOffTotals
 import us.projectplanner.android.rulebook.toolboxIssueTitles
 import us.projectplanner.android.rulebook.toolboxIssuesOverdue
 import us.projectplanner.android.rulebook.toolboxLibraryTalks
 import us.projectplanner.android.rulebook.toolboxOverdueLabel
+import us.projectplanner.android.rulebook.toolboxSignerCopy
 import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
 import us.projectplanner.android.rulebook.toolboxTalksToSign
 import us.projectplanner.android.rulebook.toolboxTalksToSignInWeeks
@@ -197,14 +199,10 @@ data class HealthSafetyPage(
     val signerName: String? = null,
     /** `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`, for a signature this phone has not had confirmed yet. */
     val signedOfflineLabel: String? = null,
-    /** `toolboxTalkAwaitingCount`: the signatures still waited for (iOS `pendingSignatureCount`, the Tracking tab's count). */
-    val pendingSignatures: Int = 0,
-    /**
-     * Tracking's sign-off hero (`toolboxTalkSignOffTotals`; iOS `trackingSignOffTotals`): the signed rows and all rows
-     * of the issues already sent.
-     */
-    val signOffSigned: Int = 0,
-    val signOffTotal: Int = 0,
+    /** Every figure of the Hub and of Tracking (`healthSafetyHubStats`). */
+    val stats: HealthSafetyHubStats = HealthSafetyHubStats(),
+    /** The words on a talk to sign (`TOOLBOX_SIGNER_COPY`). */
+    val signerCopy: ToolboxSignerCopy = ToolboxSignerCopy(),
     val scheduled: HsScheduledTalks = HsScheduledTalks(),
     /** The job's `talks` as stored, for the library's own talks (`toolboxTalkPicker`, `toolboxTalkById`). */
     val storedTalks: JsonArray = JsonArray(emptyList()),
@@ -331,8 +329,8 @@ class HealthSafetyData(
             ?: return Built(SiteState.RulesUnavailable)
         val signedOfflineLabel = engine.healthSafetySignedOfflineLabel() ?: return Built(SiteState.RulesUnavailable)
         val signerName = engine.rosterPersonName(session.user) ?: return Built(SiteState.RulesUnavailable)
-        val awaiting = engine.toolboxTalkAwaitingCount(issues, signerRows, users.items, at) ?: return Built(SiteState.RulesUnavailable)
-        val totals = engine.toolboxTalkSignOffTotals(issues, signerRows, at) ?: return Built(SiteState.RulesUnavailable)
+        val stats = engine.healthSafetyHubStats(issues, signerRows, ramsRows.map { slim(it, RAMS_FIELDS) }, users.items, at) ?: return Built(SiteState.RulesUnavailable)
+        val signerCopy = engine.toolboxSignerCopy() ?: return Built(SiteState.RulesUnavailable)
         val counts = HsSignatureCounts.perIssue(issues.map { it.text("id").orEmpty() }, signatures)
         val signerViews = signers(signatures, users.items) ?: return Built(SiteState.RulesUnavailable)
         val signersByIssue = signatures.indices.groupBy({ signatures[it].text("issueId").orEmpty() }, { signerViews[it] })
@@ -417,9 +415,8 @@ class HealthSafetyData(
                 pendingMine = lists.bannerCount,
                 signerName = signerName.ifEmpty { session.user.text("email")?.trim()?.ifEmpty { null } },
                 signedOfflineLabel = signedOfflineLabel,
-                pendingSignatures = awaiting,
-                signOffSigned = totals.signed,
-                signOffTotal = totals.total,
+                stats = stats,
+                signerCopy = signerCopy,
                 scheduled = HsScheduledTalks(
                     waiting.title, waiting.emptyText,
                     waiting.rows.mapNotNull { row -> viewById[row.issueId]?.let { HsScheduledTalk(it, row.title, row.whenText, row.recipientsText) } },
@@ -542,7 +539,7 @@ private fun listOfArray(value: kotlinx.serialization.json.JsonElement?) = (value
  * "N of M operatives signed" on one issue's card: counts of the rulebook reader's signature rows
  * (`parseHealthSafetyDocument`'s folded `signatures`, each `status` already `normalizeHSSignatureStatus`'s `pending` or
  * `signed`). Counting only: who signed is the reader's answer, and the job's own counts are the rulebook's
- * (`toolboxTalkAwaitingCount`, `toolboxTalkSignOffTotals`).
+ * (`healthSafetyHubStats`).
  */
 internal object HsSignatureCounts {
     const val SIGNED = "signed"

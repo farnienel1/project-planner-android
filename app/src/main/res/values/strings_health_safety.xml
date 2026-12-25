@@ -35,12 +35,8 @@
         <item quantity="one">%1$d toolbox talk to sign</item>
         <item quantity="other">%1$d toolbox talks to sign</item>
     </plurals>
-    <string name="hs_open_to_sign">Open to sign</string>
-    <string name="hs_view_signed">View signed</string>
     <!-- Manager tabs (iOS managerTracking / assignedTalkCard, HSSignOffHero, HSTalkCard). -->
-    <string name="hs_sign_now">Sign now</string>
     <string name="hs_details">Details</string>
-    <string name="hs_assigned_to_me">Assigned to me</string>
     <string name="hs_see_all">See all</string>
     <string name="hs_show_less">Show less</string>
     <string name="hs_all_sent">All sent RAMS &amp; talks</string>

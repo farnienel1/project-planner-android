@@ -190,8 +190,14 @@ class MaterialsSendEmailContentTest {
         assertEquals(1, dismissed)
     }
 
+    @Test fun anUnconfirmedSendIsInTheRulebooksWords() {
+        show(ready.copy(error = MaterialSendResult.Unconfirmed("It may already have been sent.")))
+        rule.onNodeWithTag("materialsSendList.sendError").assertTextEquals("It may already have been sent.")
+    }
+
     @Test fun anUnconfirmedSendSaysSendAgainIsSafe() {
-        show(ready.copy(error = MaterialSendResult.Unconfirmed))
+        // Also without the rulebook's words: the app's own say it may have gone.
+        show(ready.copy(error = MaterialSendResult.Unconfirmed(null)))
         rule.onNodeWithTag("materialsSendList.sendError").assertTextEquals(
             "The email service did not confirm this send, so it may already have been sent — check your sent items. " +
                 "Pressing Send again is safe: the same email is never sent twice.",

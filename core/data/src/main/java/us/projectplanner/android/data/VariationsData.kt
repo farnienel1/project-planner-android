@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.removedEvidenceHeading
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationLabourTextEach
 import us.projectplanner.android.rulebook.variationLineTotalEach
@@ -315,7 +316,7 @@ class VariationsData(
                 VariationRemovedFile(
                     name = entry.text("name").orEmpty(),
                     path = entry.text("path").orEmpty(),
-                    removedBy = names[by.lowercase()]?.takeIf { it.isNotBlank() } ?: by.ifEmpty { "Unknown person" },
+                    removedBy = names[by.lowercase()]?.takeIf { it.isNotBlank() } ?: by.ifEmpty { engine.textConstant("UNKNOWN_PERSON_LABEL") ?: return SiteState.RulesUnavailable },
                     removedAtMs = entry.siteLong("removedAtMs"),
                 )
             }

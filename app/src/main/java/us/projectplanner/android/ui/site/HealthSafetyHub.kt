@@ -38,12 +38,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
-import us.projectplanner.android.data.HealthSafetyPage
+import us.projectplanner.android.rulebook.HealthSafetyHubStats
 import us.projectplanner.android.ui.components.PPInk
 
 /*
  * The manager Hub tab (parity A54). iOS: `ProjectHealthSafetyView.swift` `managerHub` (:1472) with `HSStatTile`
- * (`HSComponents.swift`). Every figure is a count of the rulebook reader's rows.
+ * (`HSComponents.swift`). Every figure is the rulebook's (`healthSafetyHubStats`).
  */
 
 /** iOS `managerHub`'s first card: "Manager access" on the blue hero (darkened so its white text passes 4.5:1). */
@@ -69,13 +69,13 @@ internal data class HubStat(val key: String, val value: Int, val label: Int, val
 /**
  * iOS `managerHub`'s "This project" tiles: Talks issued and Awaiting signatures (open Tracking), RAMS documents (open
  * RAMS) and Scheduled talks (open the scheduled page). A scheduled talk is not counted as issued, nor its signatures as
- * awaiting, until its time (`toolboxScheduledTalks`, iOS `visibleIssues`).
+ * awaiting, until its time (`healthSafetyHubStats`, iOS `visibleIssues`).
  */
-internal fun hubStats(page: HealthSafetyPage): List<HubStat> = listOf(
-    HubStat("issued", page.issues.size, R.string.hs_talks_issued, "tracking"),
-    HubStat("awaiting", page.pendingSignatures, R.string.hs_awaiting_signatures, "tracking"),
-    HubStat("rams", page.rams.size, R.string.hs_rams_documents, "rams"),
-    HubStat("scheduled", page.scheduled.talks.size, R.string.tbi_scheduled_talks, OPENS_SCHEDULED),
+internal fun hubStats(stats: HealthSafetyHubStats): List<HubStat> = listOf(
+    HubStat("issued", stats.talksIssued, R.string.hs_talks_issued, "tracking"),
+    HubStat("awaiting", stats.awaitingSignatures, R.string.hs_awaiting_signatures, "tracking"),
+    HubStat("rams", stats.ramsDocuments, R.string.hs_rams_documents, "rams"),
+    HubStat("scheduled", stats.scheduledTalks, R.string.tbi_scheduled_talks, OPENS_SCHEDULED),
 )
 
 /** [HubStat.opens] of the tile that opens the scheduled page, not a tab. */

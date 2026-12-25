@@ -15,6 +15,7 @@ import us.projectplanner.android.rulebook.sortTasks
 import us.projectplanner.android.rulebook.taskActiveFilterCount
 import us.projectplanner.android.rulebook.taskCopy
 import us.projectplanner.android.rulebook.taskDueFilterChoices
+import us.projectplanner.android.rulebook.taskEmptyWords
 import us.projectplanner.android.rulebook.taskFilterMatchCounts
 import us.projectplanner.android.rulebook.taskFilterOptions
 import us.projectplanner.android.rulebook.taskNoFilters
@@ -49,8 +50,14 @@ data class TaskFilterPanel(
     val showsJobFilters: Boolean,
 )
 
-/** The search box's words (`TASK_COPY`). [noMatch]: what an empty tab says while something is typed; null while nothing is. */
-data class TaskSearchPanel(val placeholder: String, val noMatch: TaskEmptyWords? = null)
+/**
+ * The list's words (`TASK_COPY`): the search box's, and what an empty tab says: [noMatch] while something is typed (null
+ * while nothing is), else [empty]'s for the tab ([TaskEmptyWords.key]).
+ */
+data class TaskSearchPanel(val placeholder: String, val noMatch: TaskEmptyWords? = null, val empty: Map<String, TaskEmptyWords> = emptyMap(), val newTask: String = "") {
+    /** Null: no words, never a guess. */
+    fun emptyWords(tab: String, mine: Boolean): TaskEmptyWords? = noMatch ?: empty[TaskEmptyWords.key(tab, mine)]
+}
 
 /**
  * One list with the filters and sort on: the tab counts follow the filters, as web and iOS. [search]: the box, once
@@ -108,12 +115,14 @@ class TaskListFilters(private val engine: RulebookEngine, private val timeZone: 
      */
     suspend fun search(board: TaskBoardState.Ready, found: FilteredTasks, query: String, location: Boolean): FilteredTasks? {
         val placeholder = engine.taskCopy("page", if (location) "searchPlaceholderLocation" else "searchPlaceholder") ?: return null
-        if (query.isBlank()) return found.copy(search = TaskSearchPanel(placeholder))
+        val empty = engine.taskEmptyWords() ?: return null
+        val newTask = engine.taskCopy("page", "newTask") ?: return null
+        if (query.isBlank()) return found.copy(search = TaskSearchPanel(placeholder, empty = empty, newTask = newTask))
         val rows = found.slice.tabs.values.flatten().distinctBy { it.text("id") }.map { searchRow(board, it) }
         val kept = (engine.taskSearch(rows, query) ?: return null).map { it.text("id") }.toSet()
         return found.copy(
             slice = found.slice.copy(tabs = found.slice.tabs.mapValues { (_, tasks) -> tasks.filter { it.text("id") in kept } }),
-            search = TaskSearchPanel(placeholder, engine.taskNoMatchWords(query.trim()) ?: return null),
+            search = TaskSearchPanel(placeholder, engine.taskNoMatchWords(query.trim()) ?: return null, empty, newTask),
         )
     }
 

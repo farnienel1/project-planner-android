@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.UUID
+import us.projectplanner.android.rulebook.textConstant
 
 /** One person a quote or order goes to (iOS `WholesalerContact` / `MaterialSendRecipientSnapshot`); a one-off has no [wholesalerName]. */
 data class MaterialSendRecipient(val name: String, val email: String, val wholesalerName: String?)
@@ -75,8 +76,11 @@ sealed interface MaterialSendResult {
     /** The function refused it; [reason] is its text (iOS "Email not sent: …"). */
     data class EmailRefused(val reason: String) : MaterialSendResult
 
-    /** No answer in time, or not confirmed: it may have gone; Send again is safe (iOS `MaterialSendUnconfirmedError`). */
-    data object Unconfirmed : MaterialSendResult
+    /**
+     * No answer in time, or not confirmed: it may have gone; Send again is safe (iOS `MaterialSendUnconfirmedError`).
+     * [message]: `MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE`; null without an answer, and the screen still says it may have gone.
+     */
+    data class Unconfirmed(val message: String?) : MaterialSendResult
 
     /** An earlier press of this email is still sending (iOS `.stillSending`). */
     data object StillSending : MaterialSendResult
@@ -243,7 +247,7 @@ class MaterialRequestSender(
                 )
             }
             MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
-            MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed
+            MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed(engine.textConstant("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"))
             MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
             MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
             MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured

@@ -149,4 +149,8 @@ class ToolboxSignRulesTest {
             )
         }
     }
+
+    @Test fun theWordsOnATalkToSign() = runTest {
+        assertEquals(ToolboxSignerCopy("Open to sign", "View signed", "Assigned to me", "Sign now"), engine.toolboxSignerCopy())
+    }
 }

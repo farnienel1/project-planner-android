@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertCountEquals
@@ -32,8 +33,10 @@ import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.rulebook.HealthSafetyHubStats
 import us.projectplanner.android.rulebook.ToolboxPickerGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
@@ -72,6 +75,7 @@ class HealthSafetyContentTest {
         issues = listOf(HsIssueView("I1", "Ladders", "T1", null, false, "2026-12-07", null, "7 Dec 2026", null, "complete", 2)),
         rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "live", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf")),
         others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
+        signerCopy = ToolboxSignerCopy("Open to sign", "View signed", "Assigned to me", "Sign now"),
     )
 
     /** iOS `PPIconTile(symbol: "shield.lefthalf.filled", family: .sites, size: 40)` (ProjectHealthSafetyView.swift:934). */
@@ -250,9 +254,7 @@ class HealthSafetyContentTest {
             operativePage.issues[0].copy(id = "I5", title = "Manual handling", mine = mineAwaiting.copy(id = "S5")),
             operativePage.issues[2],
         ),
-        pendingSignatures = 4,
-        signOffSigned = 3,
-        signOffTotal = 5,
+        stats = HealthSafetyHubStats(talksIssued = 5, ramsDocuments = 1, signatureCount = 5, signedCount = 3, awaitingSignatures = 4),
     )
 
     @Test fun anAdminSignsTalksAssignedToThemFromTracking() {
@@ -275,7 +277,9 @@ class HealthSafetyContentTest {
         rule.onNodeWithText("Assigned to me").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I1"))
         rule.onNodeWithText("1 of 3 operatives signed").assertIsDisplayed()
-        rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertIsDisplayed().performClick()
+        rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasText("Sign now") and hasAnyAncestor(hasTestTag("healthSafety.assigned.I1")), useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I2"))
         rule.onNodeWithTag("healthSafety.assigned.I2.viewSigned", useUnmergedTree = true).performClick()
         assertEquals(listOf("I1"), signing)
@@ -650,7 +654,7 @@ class HealthSafetyContentTest {
         val scheduled = HsScheduledTalks("Scheduled Toolbox Talks", "No scheduled toolbox talks.", listOf(HsScheduledTalk(page.issues.first(), "Ladders", "Scheduled for 17 Dec 2026, 08:00", "3 recipients")))
         rule.setContent {
             HealthSafetyContent(
-                PageState.Ready(page.copy(scheduled = scheduled)), "projects", "hub", onTab = { opened += "tab $it" }, onBack = {}, onOpenFile = {},
+                PageState.Ready(page.copy(scheduled = scheduled, stats = HealthSafetyHubStats(scheduledTalks = 1))), "projects", "hub", onTab = { opened += "tab $it" }, onBack = {}, onOpenFile = {},
                 onIssueTalk = { opened += "issue" }, onScheduled = { opened += "scheduled" },
             )
         }

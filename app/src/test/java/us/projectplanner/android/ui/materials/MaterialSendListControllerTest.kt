@@ -449,6 +449,7 @@ class MaterialSendListControllerTest {
         override suspend fun storedContacts(session: Session, id: String): JsonElement? = null
         override suspend fun formCheck(opened: WholesalerOpened?, input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? = null
         override fun newContactId() = "new"
+        override suspend fun contactRequiredMessage(): String? = null
         override suspend fun save(session: Session, opened: WholesalerOpened?, input: WholesalerInput): WholesalerSave {
             saved += opened to input
             return queue.removeFirst()
@@ -572,13 +573,13 @@ class MaterialSendListControllerTest {
     }
 
     @Test fun aSendThatDidNotGoShowsWhyAndStaysOnTheList() = runTest {
-        val email = FakeEmail(result = MaterialSendResult.Unconfirmed)
+        val email = FakeEmail(result = MaterialSendResult.Unconfirmed("May have gone"))
         val c = emailController(email)
         advanceUntilIdle()
         c.toggleContact("c1")
         c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
         advanceUntilIdle()
-        assertEquals(MaterialSendResult.Unconfirmed, c.email.value.error)
+        assertEquals(MaterialSendResult.Unconfirmed("May have gone"), c.email.value.error)
         assertNull(c.email.value.sent)
         c.dismissSendError()
         assertNull(c.email.value.error)

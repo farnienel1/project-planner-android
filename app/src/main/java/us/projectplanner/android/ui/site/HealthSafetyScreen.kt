@@ -651,7 +651,7 @@ internal fun HealthSafetyContent(
                         )
                         val count = when (key) {
                             "toolbox" -> page.pendingMine
-                            "tracking" -> page.pendingSignatures
+                            "tracking" -> page.stats.awaitingSignatures
                             "rams" -> page.rams.size
                             "other" -> page.others.size
                             else -> null
@@ -696,11 +696,11 @@ internal fun HealthSafetyContent(
                     } else {
                         itemsIndexed(assignedShown(mine, showAllAssignedInHub), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
-                                issue,
+                                issue, ready.signerCopy,
                                 onSign = { onSign(issue) },
                                 onViewSigned = { onViewSigned(issue) },
                                 tagPrefix = "healthSafety.hubMine",
-                                signLabel = R.string.hs_sign_now,
+                                signLabel = ready.signerCopy.signNow,
                                 showProgress = true,
                                 onDetails = { onTrack(issue) },
                             )
@@ -712,7 +712,7 @@ internal fun HealthSafetyContent(
                             tag = "healthSafety.hub.figures",
                         )
                     }
-                    item { HubStatGrid(hubStats(ready), onOpen = { if (it.opens == OPENS_SCHEDULED) onScheduled() else onTab(it.opens) }) }
+                    item { HubStatGrid(hubStats(ready.stats), onOpen = { if (it.opens == OPENS_SCHEDULED) onScheduled() else onTab(it.opens) }) }
                     item { HsSectionHeader(stringResource(R.string.tbi_quick_actions), tag = "healthSafety.hub.actions") }
                     item {
                         HsActionRow(
@@ -764,19 +764,19 @@ internal fun HealthSafetyContent(
                     item { SectionTitle(talks.title, rounded = false) }
                     if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty", Icons.Rounded.Verified) }
                     else itemsIndexed(mine, key = { index, issue -> "mine-$index-${issue.id}" }) { _, issue ->
-                        MyTalkCard(issue, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
+                        MyTalkCard(issue, ready.signerCopy, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
                     }
                 }
                 "tracking" -> {
                     // iOS `managerTracking`: the sign-off of everything sent, then the talks issued to this person.
                     item {
-                        SignOffHero(stringResource(R.string.hs_all_sent), ready.signOffSigned, ready.signOffTotal, "healthSafety.tracking.hero")
+                        SignOffHero(stringResource(R.string.hs_all_sent), ready.stats.signedCount, ready.stats.signatureCount, "healthSafety.tracking.hero")
                     }
                     val mine = assignedTalks(ready)
                     if (mine.isNotEmpty()) {
                         item {
                             HsSectionHeader(
-                                stringResource(R.string.hs_assigned_to_me),
+                                ready.signerCopy.assignedTitle,
                                 tag = "healthSafety.assigned.header",
                                 trailing = if (mine.size > ASSIGNED_PREVIEW) stringResource(if (showAllAssignedInTracking) R.string.hs_show_less else R.string.hs_see_all) else null,
                                 onTrailing = { showAllAssignedInTracking = !showAllAssignedInTracking },
@@ -785,11 +785,11 @@ internal fun HealthSafetyContent(
                         val visible = assignedShown(mine, showAllAssignedInTracking)
                         itemsIndexed(visible, key = { index, issue -> "assigned-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
-                                issue,
+                                issue, ready.signerCopy,
                                 onSign = { onSign(issue) },
                                 onViewSigned = { onViewSigned(issue) },
                                 tagPrefix = "healthSafety.assigned",
-                                signLabel = R.string.hs_sign_now,
+                                signLabel = ready.signerCopy.signNow,
                                 showProgress = true,
                                 onDetails = { onTrack(issue) },
                             )

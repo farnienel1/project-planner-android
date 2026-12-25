@@ -194,7 +194,7 @@ class FeedbackDecisionTest {
         assertEquals(savedHaptic, FeedbackOutcomes.compliance(ComplianceOutcome.Saved))
         assertEquals(refused, FeedbackOutcomes.compliance(ComplianceOutcome.Failed(null)))
         assertEquals(savedHaptic, FeedbackOutcomes.document(DocumentOutcome.SavedFileKept(null)))
-        assertEquals(refused, FeedbackOutcomes.document(DocumentOutcome.DocumentGone))
+        assertEquals(refused, FeedbackOutcomes.document(DocumentOutcome.DocumentGone("gone")))
         assertEquals(savedHaptic, FeedbackOutcomes.personalAudit(PersonalAuditOutcome.Saved("a1")))
         assertEquals(refused, FeedbackOutcomes.personalAudit(PersonalAuditOutcome.NotSaveable))
         assertEquals(offline, FeedbackOutcomes.siteAudit(SiteAuditSubmit.Kept))

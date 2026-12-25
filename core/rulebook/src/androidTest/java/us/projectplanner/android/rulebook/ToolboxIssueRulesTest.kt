@@ -181,18 +181,17 @@ class ToolboxIssueRulesTest {
     // MARK: The counts
 
     @Test fun theCountsAnswerAsTheContract() = runTest {
-        samples("toolboxTalkAwaitingCount").forEach { sample ->
+        val all = samples("healthSafetyHubStats")
+        assertTrue(all.size >= 2)
+        all.forEach { sample ->
             val input = sample.input()
+            fun list(name: String) = if (input[name] is JsonArray) input.objects(name) else emptyList()
+            fun count(name: String) = sample.expected().getValue(name).jsonPrimitive.int
             assertEquals(
-                sample.name(), sample.getValue("expected").jsonPrimitive.int,
-                engine.toolboxTalkAwaitingCount(input.objects("issues"), input.objects("signatures"), input.objects("roster"), input.getValue("nowMs").jsonPrimitive.long),
+                sample.name(),
+                HealthSafetyHubStats(count("talksIssued"), count("scheduledTalks"), count("ramsDocuments"), count("signatureCount"), count("signedCount"), count("awaitingSignatures")),
+                engine.healthSafetyHubStats(list("issues"), list("signatures"), list("ramsDocuments"), list("roster"), input.getValue("nowMs").jsonPrimitive.long),
             )
-        }
-        samples("toolboxTalkSignOffTotals").forEach { sample ->
-            val input = sample.input()
-            val answer = engine.toolboxTalkSignOffTotals(input.objects("issues"), input.objects("signatures"), input.getValue("nowMs").jsonPrimitive.long)
-            assertEquals(sample.name(), sample.expected().getValue("signed").jsonPrimitive.int, answer?.signed)
-            assertEquals(sample.name(), sample.expected().getValue("total").jsonPrimitive.int, answer?.total)
         }
     }
 
@@ -201,9 +200,11 @@ class ToolboxIssueRulesTest {
         fun row(issue: String, user: String, status: String) = objOf("""{"id":"$issue-$user","issueId":"$issue","userId":"$user","status":"$status"}""")
         val issues = listOf("I1", "I2", "I9").map { objOf("""{"id":"$it","talkId":"T1","status":"awaiting"}""") }
         val rows = listOf(row("I1", "u1", "signed"), row("I1", "u2", "pending"), row("I1", "u3", "signed"), row("I2", "u1", "pending"), row("I9", "u4", "signed"))
-        assertEquals(2, engine.toolboxTalkAwaitingCount(issues, rows, emptyList(), 1_798_104_600_000))
-        assertEquals(0, engine.toolboxTalkAwaitingCount(emptyList(), emptyList(), emptyList(), 1_798_104_600_000))
-        assertEquals(ToolboxSignOffTotals(3, 5), engine.toolboxTalkSignOffTotals(issues, rows, 1_798_104_600_000))
+        assertEquals(
+            HealthSafetyHubStats(talksIssued = 3, signatureCount = 5, signedCount = 3, awaitingSignatures = 2),
+            engine.healthSafetyHubStats(issues, rows, emptyList(), emptyList(), 1_798_104_600_000),
+        )
+        assertEquals(HealthSafetyHubStats(), engine.healthSafetyHubStats(emptyList(), emptyList(), emptyList(), emptyList(), 1_798_104_600_000))
     }
 
     // MARK: The library

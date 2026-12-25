@@ -159,7 +159,6 @@
     <string name="sync_queue_undo_replace">Undo replace</string>
     <string name="sync_queue_not_synced">%1$s (%2$d)</string>
     <string name="not_synced_done">Done</string>
-    <string name="sync_refused_title">Change not saved</string>
     <string name="sync_refused_fallback">This change couldn\'t be sent.</string>
     <!-- Sign-out fallback labels, only while the rulebook has no answer ("Couldn't load the rules — try again"), so a
          sign-out with changes waiting is never blocked. UI labels, not a rule (known issue #168). -->

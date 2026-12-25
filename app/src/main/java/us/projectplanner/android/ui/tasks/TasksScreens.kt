@@ -678,16 +678,9 @@ internal fun TasksHubContent(
                 tasksNotLoaded(refresh, "tasks")
             } else if (hub.tasks.isEmpty()) {
                 item {
-                    val mine = hub.scope == "mine"
-                    val (title, body) = when (hub.tab) {
-                        "completed" -> R.string.tasks_empty_completed to if (mine) R.string.tasks_empty_completed_mine_body else R.string.tasks_empty_completed_everyone_body
-                        "overdue" -> R.string.tasks_empty_overdue to R.string.tasks_empty_overdue_body
-                        else -> if (mine) R.string.tasks_empty_active_mine to R.string.tasks_empty_active_mine_body
-                        else R.string.tasks_empty_active_everyone to R.string.tasks_empty_active_everyone_body
-                    }
-                    val noMatch = hub.search?.noMatch
+                    val words = hub.search?.emptyWords(hub.tab, mine = hub.scope == "mine")
                     Spacer(Modifier.height(12.dp))
-                    EmptyTasks(noMatch?.title ?: stringResource(title), noMatch?.body ?: stringResource(body), "tasks.empty", icon = true)
+                    EmptyTasks(words?.title ?: stringResource(R.string.engine_failed), words?.body.orEmpty(), "tasks.empty", icon = true)
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -780,7 +773,7 @@ internal fun JobTasksContent(
         tag = "jobTasks",
         onBack = onBack,
         // iOS `ProjectDetailView` tasks "+" (AddProjectTaskView), where `taskAccess.canCreate` (parity A42).
-        actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
+        actions = { if (ready?.canCreate == true) NewTaskButton(ready.search?.newTask.orEmpty(), onNewTask) },
         header = {
             if (ready != null) {
                 EqualOrStacked(8.dp, Modifier.fillMaxWidth().padding(top = 16.dp)) {
@@ -815,15 +808,9 @@ internal fun JobTasksContent(
                 tasksNotLoaded(refresh, "jobTasks")
             } else if (job.tasks.isEmpty()) {
                 item {
-                    val (title, body) = when (job.pill) {
-                        "completed" -> R.string.job_tasks_empty_completed to R.string.job_tasks_empty_completed_body
-                        "mine" -> R.string.job_tasks_empty_mine to R.string.job_tasks_empty_mine_body
-                        "overdue" -> R.string.job_tasks_empty_overdue to R.string.job_tasks_empty_overdue_body
-                        else -> R.string.job_tasks_empty_active to R.string.job_tasks_empty_active_body
-                    }
-                    val noMatch = job.search?.noMatch
+                    val words = job.search?.emptyWords(job.pill, mine = job.pill == "mine")
                     Spacer(Modifier.height(12.dp))
-                    EmptyJobTasks(noMatch?.title ?: stringResource(title), noMatch?.body ?: stringResource(body), onNewTask.takeIf { job.canCreate && job.pill == "active" })
+                    EmptyJobTasks(words?.title ?: stringResource(R.string.engine_failed), words?.body.orEmpty(), onNewTask.takeIf { job.canCreate && job.pill == "active" })
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }

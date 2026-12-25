@@ -900,7 +900,7 @@ object DataModule {
 
     /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
     @Provides @Singleton
-    fun provideServerReads(): UserDeleteReads = FirestoreUserDeleteReads(Firebase.firestore)
+    fun provideServerReads(engine: RulebookEngine): UserDeleteReads = FirestoreUserDeleteReads(engine, Firebase.firestore)
 
     /**
      * The Add user writes (parity A57): the invitation, the placeholder (`invitePlaceholderUserCreateFields`, 1.128.0

@@ -75,7 +75,11 @@ class MaterialRequestSenderTest {
         }
     }
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
+    private fun engine(silent: Set<String> = emptySet(), more: List<JsonObject> = emptyList()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + more, silent)
+
+    private val unconfirmedWords = JsonObject(mapOf(
+        "function" to JsonPrimitive("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"), "args" to JsonArray(emptyList()), "answer" to JsonPrimitive("It may already have been sent."),
+    ))
 
     private val sentAnswer = MaterialEmailAnswer.Sent(sentCount = 2, failed = emptyList(), deduped = false)
 
@@ -302,8 +306,8 @@ class MaterialRequestSenderTest {
     @Test fun anUnconfirmedEmailKeepsItsRequestIdForSendAgain() = runTest {
         val sink = FakeSink()
         val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.Unconfirmed, sentAnswer, sentAnswer)
-        val s = sender(engine(), sink, transport)
-        assertEquals("tried once more by itself, then said", MaterialSendResult.Unconfirmed, s.send(session, input()))
+        val s = sender(engine(more = listOf(unconfirmedWords)), sink, transport)
+        assertEquals("tried once more by itself, then said in the rulebook's words", MaterialSendResult.Unconfirmed("It may already have been sent."), s.send(session, input()))
         assertEquals(2, transport.sent.size)
         assertTrue("nothing is recorded until it is confirmed", sink.written.isEmpty())
         assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
@@ -354,6 +358,12 @@ class MaterialRequestSenderTest {
         assertTrue(engine.missed.toString(), engine.missed.isEmpty())
         @Suppress("UNCHECKED_CAST")
         assertEquals("50 m", (sink.sets.single().second["lines"] as List<Map<String, Any?>>).single()["lengthDisplay"])
+    }
+
+    /** No words from the rulebook: still "not confirmed" (the screen says it may have gone), never "the rules did not load", which reads as not sent. */
+    @Test fun anUnconfirmedEmailWithoutTheRulebooksWordsIsStillUnconfirmed() = runTest {
+        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed)
+        assertEquals(MaterialSendResult.Unconfirmed(null), sender(engine(), FakeSink(), transport).send(session, input()))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
