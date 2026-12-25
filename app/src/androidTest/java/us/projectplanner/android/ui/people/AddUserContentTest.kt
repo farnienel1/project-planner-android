@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -343,6 +344,19 @@ class AddUserContentTest {
                 rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.stepTitle"))
                 rule.textOf("addUser.stepTitle").assertStandsOutInDark()
             }
+        }
+    }
+
+    /** Why a rate was refused, under its box. */
+    @Test fun aRefusedRateIsReadUnderEachCondition() {
+        val why = "Enter a day rate for this person before you send the invitation."
+        rule.showUnderEachCondition(content = {
+            AddUserContent(PageState.Ready(ui(filled.copy(rateFieldError = why))), NoAddUserActions, onClose = {})
+        }) { condition ->
+            rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.payRateRequired"))
+            rule.onNodeWithTag("addUser.payRateRequired").assertUsable().assertTextEquals(why)
+            rule.textOf("addUser.payRateRequired").assertTextNotCut()
+            if (condition.dark) rule.textOf("addUser.payRateRequired").assertStandsOutInDark()
         }
     }
 

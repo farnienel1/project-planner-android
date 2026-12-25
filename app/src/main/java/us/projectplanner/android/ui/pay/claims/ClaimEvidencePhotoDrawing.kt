@@ -36,6 +36,20 @@ internal fun claimStampLayout(width: Float, height: Float, stamp: String): Claim
 
 private const val STAMP_PAD = 8f
 
+/** [stamp] in white on a dark bar at the foot of a photo of [width] x [height] px, [scale] times its size on one of 1280 px. */
+internal fun Canvas.drawPhotoStamp(width: Int, height: Int, stamp: String, scale: Float) {
+    val layout = claimStampLayout(width / scale, height / scale, stamp)
+    val bar = min(height.toFloat(), layout.bar * scale)
+    val fontSize = layout.fontSize * scale
+    drawRect(0f, height - bar, width.toFloat(), height.toFloat(), Paint().apply { color = Color.argb(184, 8, 16, 32) })
+    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = fontSize
+        typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+    }
+    layout.lines.forEachIndexed { i, line -> drawText(line, STAMP_PAD * scale, height - bar + 4 * scale + fontSize * (i + 1), text) }
+}
+
 private class BitmapClaimPhoto(private val base: Bitmap) : ClaimPhotoDrawing {
     override val width: Int get() = base.width
     override val height: Int get() = base.height
@@ -58,19 +72,10 @@ private class BitmapClaimPhoto(private val base: Bitmap) : ClaimPhotoDrawing {
         val shrink = min(1f, longEdge.toFloat() / max(base.width, base.height))
         val w = max(1, (base.width * shrink).roundToInt())
         val h = max(1, (base.height * shrink).roundToInt())
-        val layout = claimStampLayout(w / stampScale, h / stampScale, stamp)
-        val bar = min(h.toFloat(), layout.bar * stampScale)
-        val fontSize = layout.fontSize * stampScale
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { photo ->
             Canvas(photo).apply {
                 drawBitmap(base, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-                drawRect(0f, h - bar, w.toFloat(), h.toFloat(), Paint().apply { color = Color.argb(184, 8, 16, 32) })
-                val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE
-                    textSize = fontSize
-                    typeface = Typeface.create(Typeface.DEFAULT, 600, false)
-                }
-                layout.lines.forEachIndexed { i, line -> drawText(line, STAMP_PAD * stampScale, h - bar + 4 * stampScale + fontSize * (i + 1), text) }
+                drawPhotoStamp(w, h, stamp, stampScale)
             }
         }
     }

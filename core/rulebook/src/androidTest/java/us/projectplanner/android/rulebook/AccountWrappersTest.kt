@@ -398,4 +398,12 @@ class AccountWrappersTest {
         )
         assertEquals(objOf("""{"kind":"notifications"}"""), engine.notificationDestination(objOf("""{"type":"something_new","userId":"sam"}"""), "operative"))
     }
+
+    /** A "Line manager update" about a timesheet opens the sheet of the person it names, not of the line manager it was sent to. */
+    @Test fun aLineManagersNoticeOpensTheSheetItNames() = runTest {
+        assertEquals(
+            objOf("""{"kind":"timesheetTeamSigned","userId":"sam"}"""),
+            engine.notificationDestination(objOf("""{"type":"line_manager_peer_update","userId":"mia","deepLinkUserId":"sam"}"""), "manager"),
+        )
+    }
 }
