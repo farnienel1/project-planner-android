@@ -23,8 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.UnfoldMore
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -314,7 +312,7 @@ internal fun OrgSettingsEditContent(
             onDismissRequest = close,
             title = { Text(stringResource(R.string.org_edit_add_item_title)) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column {
                     Text(stringResource(R.string.org_edit_add_item_message), modifier = Modifier.padding(bottom = 12.dp).testTag("$tag.addItemMessage"))
                     EditField(stringResource(R.string.org_edit_new_item), edit.newItem, "$tag.newItem", enabled = true, padded = false, onChange = actions.newItem)
                 }

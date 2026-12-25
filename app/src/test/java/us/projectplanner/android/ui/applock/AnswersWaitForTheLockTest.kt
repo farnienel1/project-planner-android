@@ -27,7 +27,8 @@ class AnswersWaitForTheLockTest {
     )
 
     @Test fun everyBoxThatOpensOnAnAnswerWaits() {
-        val found = File("src/main").walk().filter { it.extension == "kt" }.flatMap { file ->
+        // `components/AlertDialog.kt` is the frame of every box, not a box that opens by itself.
+        val found = File("src/main").walk().filter { it.extension == "kt" && it.name != "AlertDialog.kt" }.flatMap { file ->
             val source = file.readText()
             // Each function alone: to its last line, or to the next function where it is one expression and has no such line.
             box.findAll(source).toList().let { all -> all.zip(all.drop(1).map { it.range.first } + source.length) }

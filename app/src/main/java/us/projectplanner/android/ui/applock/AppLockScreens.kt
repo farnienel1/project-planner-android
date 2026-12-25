@@ -26,7 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -291,7 +291,7 @@ fun AppLockContent(
             onDismissRequest = { asking = false },
             modifier = Modifier.testTag("appLock.signOutQuestion"),
             title = { Text(stringResource(R.string.app_lock_sign_out_title)) },
-            text = { Text(stringResource(R.string.app_lock_sign_out_message), modifier = Modifier.verticalScroll(rememberScrollState())) },
+            text = { Text(stringResource(R.string.app_lock_sign_out_message)) },
             confirmButton = {
                 TextButton(onClick = { asking = false; onSignOut() }, modifier = Modifier.testTag("appLock.signOutConfirm")) {
                     Text(stringResource(R.string.app_lock_sign_out_title), color = PPInk.RedText)

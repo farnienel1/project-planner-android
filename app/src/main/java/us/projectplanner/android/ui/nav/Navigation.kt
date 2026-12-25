@@ -1,7 +1,7 @@
 package us.projectplanner.android.ui.nav
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton

@@ -17,12 +17,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Business
@@ -40,7 +38,7 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -269,7 +267,7 @@ internal fun SecondBookingDialog(ask: SecondBookingAskUi, onAdd: () -> Unit, onC
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(ask.title) },
-        text = { Text(ask.message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("managerScheduleContent.secondBookingMessage")) },
+        text = { Text(ask.message, modifier = Modifier.testTag("managerScheduleContent.secondBookingMessage")) },
         confirmButton = {
             TextButton(onClick = onAdd, modifier = Modifier.testTag("managerScheduleContent.addBooking")) { Text(ask.addLabel) }
         },
@@ -287,7 +285,7 @@ internal fun BreakWarningDialog(message: String, onSave: () -> Unit, onBack: () 
     AlertDialog(
         onDismissRequest = onBack,
         title = { Text(stringResource(R.string.book_labour_break_title)) },
-        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("bookLabourFlow.breakWarning.message")) },
+        text = { Text(message, modifier = Modifier.testTag("bookLabourFlow.breakWarning.message")) },
         confirmButton = {
             TextButton(onClick = onSave, modifier = Modifier.testTag("bookLabourFlow.breakWarning.save")) { Text(stringResource(R.string.book_labour_break_save)) }
         },

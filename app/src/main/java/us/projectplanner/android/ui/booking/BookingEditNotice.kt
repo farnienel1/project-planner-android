@@ -2,7 +2,7 @@ package us.projectplanner.android.ui.booking
 
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
