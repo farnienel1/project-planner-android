@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertCountEquals
@@ -705,6 +706,26 @@ class HealthSafetyContentTest {
         reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
         assertEquals(1, submitted.size)
         assertTrue("a base64 PNG", submitted.single().startsWith("iVBOR"))
+    }
+
+    /** Turning the phone makes the page again: the tick and the drawing stay, as on the iPhone, and never come back on another talk. */
+    @Test fun theTickAndTheSignatureStayWhenThePhoneTurns() {
+        val submitted = mutableListOf<String>()
+        var issue = operativePage.issues.first()
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            SignTalkDialog(issue, onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {})
+        }
+        reach("hsSignTalk.readConfirmed").performClick()
+        reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
+        tester.emulateSavedInstanceStateRestore()
+        reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
+        assertTrue("a base64 PNG", submitted.single().startsWith("iVBOR"))
+
+        issue = issue.copy(id = "another-talk")
+        tester.emulateSavedInstanceStateRestore()
+        reach("hsSignTalk.submitSignature").assertIsNotEnabled()
+        rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
     }
 
     @Test fun clearEmptiesThePad() {

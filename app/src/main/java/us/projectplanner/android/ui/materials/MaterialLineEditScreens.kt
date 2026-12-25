@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -52,8 +55,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -170,6 +177,7 @@ internal fun MaterialLineEditorContent(
                 placeholder = { Text(stringResource(R.string.material_line_notes_placeholder)) },
                 minLines = 2,
                 maxLines = 4,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = RoundedCornerShape(11.dp),
                 colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("materialLine.notes"),
@@ -265,7 +273,10 @@ private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, on
             fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).testTag("materialLine.suggestions.count"),
         )
-        suggestions.forEach { s -> SuggestionRow(s, onPick) }
+        // iOS: the matches scroll in a list of 420 at most, so "Use “…” as custom item" and the boxes under it stay near.
+        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("materialLine.suggestions.list")) {
+            suggestions.forEach { s -> SuggestionRow(s, query, onPick) }
+        }
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onUseCustom).padding(9.dp).testTag("materialLine.useCustom"),
             verticalAlignment = Alignment.CenterVertically,
@@ -284,7 +295,7 @@ private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, on
 
 /** iOS `suggestionRow`: the box (catalogue) or clock (used before), the name, "Brand · Code · Unit · Size: x", and where it is from. */
 @Composable
-private fun SuggestionRow(s: MaterialSuggestion, onPick: (MaterialSuggestion) -> Unit) {
+private fun SuggestionRow(s: MaterialSuggestion, query: String, onPick: (MaterialSuggestion) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(s) }.background(MaterialsTheme.PrimaryTint.copy(alpha = 0.35f))
             .padding(9.dp).testTag("materialLine.suggestion.${s.id}"),
@@ -295,7 +306,7 @@ private fun SuggestionRow(s: MaterialSuggestion, onPick: (MaterialSuggestion) ->
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            Text(highlighted(s.name, query), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             Text(subtitle(s), fontSize = 11.sp, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materialLine.suggestion.${s.id}.subtitle"))
         }
         Spacer(Modifier.width(8.dp))
@@ -303,6 +314,18 @@ private fun SuggestionRow(s: MaterialSuggestion, onPick: (MaterialSuggestion) ->
             stringResource(if (s.fromCatalogue) R.string.material_line_in_catalogue else R.string.material_line_previously_used),
             fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary,
         )
+    }
+}
+
+/** iOS `highlighted`: the first place the typed words stand in the name, on pale amber. */
+@Composable
+private fun highlighted(name: String, query: String): AnnotatedString {
+    val typed = query.trim()
+    val at = if (typed.isEmpty()) -1 else name.indexOf(typed, ignoreCase = true)
+    val tint = PPInk.AmberTint
+    return buildAnnotatedString {
+        append(name)
+        if (at >= 0) addStyle(SpanStyle(background = tint), at, at + typed.length)
     }
 }
 
@@ -426,6 +449,12 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line,
 )
 
+/** iOS's keyboard for words starts with a capital letter; one for an address, an email or a number does not. */
+internal fun materialKeyboard(type: KeyboardType) = KeyboardOptions(
+    capitalization = if (type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+    keyboardType = type,
+)
+
 /** A text field with iOS's small label (red * when required) over it; no label where iOS has none. */
 @Composable
 private fun Field(
@@ -449,7 +478,7 @@ private fun Field(
             onValueChange = onChange,
             placeholder = { Text(placeholder) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            keyboardOptions = materialKeyboard(keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = fieldColors(),
             modifier = Modifier.fillMaxWidth().testTag(tag),
