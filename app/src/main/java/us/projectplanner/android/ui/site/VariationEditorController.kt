@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.variationMaterialUnitForEach
 import us.projectplanner.android.rulebook.variationMaterialUnits
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.rulebook.variationTradeOptions
+import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.FilledFile
@@ -245,7 +246,7 @@ internal fun typedNumber(text: String): Double? = text.trim().replace(',', '.').
 
 /** iOS `variationNumberText`: a number as an input's text ("8", "2.5", "0.125"). */
 internal fun numberInput(value: Double): String =
-    String.format(java.util.Locale.UK, "%.3f", value).trimEnd('0').trimEnd('.')
+    swiftDecimals(value, 3).trimEnd('0').trimEnd('.')
 
 /**
  * The variation form and the status control of one job (iOS `VariationEditorSheet`, `VariationDetailView.applyStatus`). It

@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import java.text.DateFormatSymbols
 import java.util.Locale
@@ -118,9 +119,14 @@ sealed interface LeaveRemaining {
     }
 }
 
-/** iOS `formatDays`: a whole number, else one decimal ("22.5"). Display only. */
-internal fun leaveDaysField(days: Double): String =
-    if (kotlin.math.abs(days - Math.rint(days)) < 0.001) Math.rint(days).toLong().toString() else String.format(Locale.UK, "%.1f", days)
+/**
+ * The days a year as the field starts, iOS `formatAnnualLeaveDaysText`: first to the nearest tenth, a half going up (12.25
+ * is "12.3" here, unlike Add user's field), then a whole number without its decimal ("22.5", "22.96" is "23").
+ */
+internal fun leaveDaysField(days: Double): String {
+    val tenths = Math.round(days * 10) / 10.0
+    return if (kotlin.math.abs(tenths - Math.rint(tenths)) < 0.001) Math.rint(tenths).toLong().toString() else swiftDecimals(tenths, 1)
+}
 
 /** iOS `AnnualLeaveEntitlementDraft.editedFields`: "25" and "25.0" are the same figure; anything else typed is a change. */
 private fun sameFigure(typed: String, shown: String): Boolean {

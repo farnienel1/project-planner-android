@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
@@ -31,6 +32,7 @@ import us.projectplanner.android.rulebook.annualLeaveBalanceNotes
 import us.projectplanner.android.rulebook.annualLeaveBankHolidayRange
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.constant
+import us.projectplanner.android.rulebook.leaveAllowanceDaysTexts
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.payProfilePath
@@ -263,6 +265,9 @@ internal class LeavePayRecords(
  * My leave and a Team person's leave page so both pass the rulebook the same fields. Every figure is `annualLeaveBalance`'s.
  */
 internal object LeaveBalanceInputs {
+    /** The figures of `annualLeaveBalance`'s answer the hero writes ([LeaveBalance.Shown.dayWords]). */
+    private val SHOWN_DAYS = listOf("remaining", "usedThisYear", "shownTaken", "shownPending", "allowance", "carriedForward")
+
     /** The balance's `employment` input: not known yet, no answer from the engine, or the value. */
     sealed interface Employment {
         /** The pay record is not known yet: the balance waits. */
@@ -363,7 +368,9 @@ internal object LeaveBalanceInputs {
         val zone = (base["timeZone"] as? JsonPrimitive)?.content ?: return null
         val hasAllowance = (answer["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
         val adjustmentsCard = adjustmentsCard(engine, adjustments, yearKey, zone, hasAllowance, card) ?: return null
-        return LeaveBalance.Shown(answer, notes, label, adjustmentsCard.value, input)
+        val days = SHOWN_DAYS.mapNotNull { name -> (answer[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let { name to it } }
+        val words = engine.leaveAllowanceDaysTexts(days.map { it.second }) ?: return null
+        return LeaveBalance.Shown(answer, notes, label, adjustmentsCard.value, input, days.map { it.first }.zip(words).toMap())
     }
 
     /**
