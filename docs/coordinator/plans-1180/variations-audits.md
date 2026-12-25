@@ -1,5 +1,5 @@
-# Variations and site audits (A52, A53) after rulebook 1.180.0: plan
-Written before 1.180.0 was here: names only. Read each signature in `canonical-manifest.json` and RULEBOOK first; where it differs from this page, the rulebook wins. Nothing was built or run.
+# Variations and site audits (A52, A53) after rulebook 1.178.0: plan
+**Built** on 25 Dec 2026 (branches `variation-rules` and `audit-photos`, batch 24): kept for its file list. It was written before the rules came, when they were planned for 1.180.0; they are all in 1.178.0. Names only: read each signature in `canonical-manifest.json` and RULEBOOK first; where it differs from this page, the rulebook wins.
 Short paths: DATA = `core/data/src/main/java/us/projectplanner/android/data`, UI = `app/src/main/java/us/projectplanner/android/ui/site`, RULES = `core/rulebook/src/main/java/us/projectplanner/android/rulebook`, UITEST = `app/src/androidTest/java/us/projectplanner/android/ui/site`, JVM = `app/src/test/java/us/projectplanner/android/ui/site`, RULETEST = `core/rulebook/src/androidTest/java/us/projectplanner/android/rulebook`. iPhone = `project-planner-ios/Project Planner/Views`.
 Line numbers are those of branch `ready-variations-audits`. Two branches can work at once: 1 to 4 (variations) and 5 to 6 (audits) share no file.
 
