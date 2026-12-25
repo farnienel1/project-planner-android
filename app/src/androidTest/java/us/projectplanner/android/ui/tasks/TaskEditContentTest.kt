@@ -162,12 +162,22 @@ class TaskEditContentTest {
         check("taskComplete.offline", "taskComplete.saveProgress", "taskComplete.confirm")
     }
 
-    /** Edit's Save is in the bar at the top, and so are the words. */
-    @Test fun withoutASignalEditSaysSoAtItsTop() {
-        rule.setContent { WithSignal(false) { TaskFormContent(form(editing = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
-        rule.onNodeWithTag("taskForm.offline").assertUsable()
-        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
-        rule.assertStandsOver("taskForm.offline", "taskForm.name")
+    /** Edit's Save is in the bar at the top, which stays: so do the words, at the foot. Failed before: at the end of the form Save was grey without them. */
+    @Test fun withoutASignalEditSaysSoFromItsTopToItsEnd() {
+        var online by mutableStateOf(false)
+        rule.setContent {
+            WithSignal(online) { Box(Modifier.height(500.dp)) { TaskFormContent(form(editing = true).copy(deleteLabel = "Delete task"), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        }
+        for (place in listOf("taskForm.name", "taskForm.delete")) {
+            rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(place))
+            rule.onNodeWithTag("taskForm.offline").assertIsDisplayed()
+            rule.onNodeWithTag("taskForm.save").assertIsDisplayed().assertIsNotEnabled()
+            // Under the page, never over it.
+            rule.assertStandsOver("taskForm.page", "taskForm.offline")
+        }
+        rule.runOnIdle { online = true }
+        rule.onNodeWithTag("taskForm.bar").assertDoesNotExist()
+        rule.onNodeWithTag("taskForm.save").assertIsEnabled()
     }
 
     @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromATask() {
@@ -191,20 +201,20 @@ class TaskEditContentTest {
         rule.assertTypingOutlastsTheSignal("taskComplete.notes") { online = it }
     }
 
-    /** At the largest text with the keyboard open the words over the buttons give their room to what is being typed, as the hint. */
-    @Test fun theWordsOverTheButtonsMakeRoomForTheKeyboardAtTheLargestText() {
-        val completing = mutableStateOf(false)
+    /** At the largest text with the keyboard open the words at the foot give their room to what is being typed, as the hint. */
+    @Test fun theWordsAtTheFootMakeRoomForTheKeyboardAtTheLargestText() {
+        val page = mutableStateOf("new")
         val keyboard = mutableStateOf(true)
         rule.showUnderEachCondition(content = {
             WithSignal(false) {
                 Box { Box(Modifier.height(300.dp)) {
-                    if (completing.value) TaskCompleteContent(complete(2), {}, {}, {}, {}, {}, keyboardOpen = keyboard.value)
-                    else TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, keyboardOpen = keyboard.value)
+                    if (page.value == "complete") TaskCompleteContent(complete(2), {}, {}, {}, {}, {}, keyboardOpen = keyboard.value)
+                    else TaskFormContent(form(editing = page.value == "edit"), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, keyboardOpen = keyboard.value)
                 } }
             }
         }) { condition ->
-            for ((second, note) in listOf(false to "taskForm.offline", true to "taskComplete.offline")) {
-                rule.runOnIdle { completing.value = second }
+            for ((shown, note) in listOf("new" to "taskForm.offline", "edit" to "taskForm.offline", "complete" to "taskComplete.offline")) {
+                rule.runOnIdle { page.value = shown }
                 if (condition.fontScale > 1f) rule.onNodeWithTag(note).assertDoesNotExist() else rule.onNodeWithTag(note).assertIsDisplayed()
                 rule.runOnIdle { keyboard.value = false }
                 rule.onNodeWithTag(note).assertExists()
