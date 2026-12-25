@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.BookingHours
@@ -135,6 +136,9 @@ class PayViewModel @Inject constructor(
     val removal: StateFlow<BookingRemovalUi> = removalState.asStateFlow()
 
     private val hoursState = MutableStateFlow<LineHoursSheet?>(null)
+
+    /** Counts the visits of a sheet ([startAgain]): a question or a sheet asked for on one that has closed never opens over the next. */
+    private var visits = 0
 
     /** ⚙ on a labour line of the sheet under review: its open Edit Hours sheet. */
     val hoursSheet: StateFlow<LineHoursSheet?> = hoursState.asStateFlow()
@@ -442,9 +446,11 @@ class PayViewModel @Inject constructor(
         val session = session ?: return
         if (reviewSaves.busy(request.documentId)) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(line))
+        val visit = visits
         viewModelScope.launch {
             val asked = bookingEditor.ask(session, request, line)
             reviewState.value = SheetReviewUi(documentId = request.documentId)
+            if (visit != visits) return@launch
             removalState.value = BookingRemovalUi(
                 documentId = request.documentId, request = request,
                 removal = (asked as? BookingRemovalAsked.Ask)?.removal,
@@ -527,9 +533,11 @@ class PayViewModel @Inject constructor(
         if (reviewSaves.busy(request.documentId) || hoursState.value != null) return
         val key = lineKey(line)
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = key)
+        val visit = visits
         viewModelScope.launch {
             val asked = bookingEditor.hours(session, request, line)
             reviewState.value = SheetReviewUi(documentId = request.documentId)
+            if (visit != visits) return@launch
             when (asked) {
                 is BookingHoursAsked.No -> removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(asked.outcome))
                 is BookingHoursAsked.Open -> hoursState.value = LineHoursSheet(request.documentId, hoursSheet(engine, session, request, asked.hours))
@@ -648,9 +656,15 @@ class PayViewModel @Inject constructor(
      * One being saved stays until its answer has come.
      */
     override fun startAgain() {
+        visits++
         claimForms.values.forEach { (_, form) -> if (form.ui.value?.saving == null) form.close() }
         if (entryFormState.value?.form?.ui?.value?.saving == null) closeEntryForm()
-        dropWaitingEntry()
+        entryForms.pageClosed()
+        // What a save said was read on the page, as on the iPhone; not where it asks whether the save was made ([SheetSignUi.opened]).
+        signState.value.documentId?.let(::signOpened)
+        reviewState.value.documentId?.let(::reviewOpened)
+        correctionState.update { if (it.busy) it else SheetCorrectionUi() }
+        claimControllers.forEach { (key, claims) -> if (key.startsWith("claims|")) claims.startAgain() }
         if (hoursState.value?.sheet?.ui?.value?.review?.saving != true) hoursState.value = null
         // The question, not what an answer said: that is still to be read.
         if (reviewState.value.busy == null && removalState.value.notice == null) closeRemoval()

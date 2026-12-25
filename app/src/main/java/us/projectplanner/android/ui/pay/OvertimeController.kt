@@ -142,6 +142,8 @@ class OvertimeController(
     private val local = MutableStateFlow(OvertimeUi())
     /** One ✓ ✕ ⚙ step at a time: each reads the choices as the last step left them (quick taps never overwrite). */
     private val marks = Mutex()
+    /** Counts the visits of the page ([startAgain]). */
+    private var visits = 0
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -188,6 +190,18 @@ class OvertimeController(
     override fun retry() {
         local.update { it.copy(message = null) }
         retries.update { it + 1 }
+    }
+
+    /**
+     * The page has closed: the marks not sent, an open ⚙ or question and what was said go, as the iPhone's `@State` does. While
+     * something is being saved the marks stay until its answer has come, and the next visit shows that.
+     */
+    fun startAgain() {
+        visits++
+        if (local.value.busy) return local.update { it.copy(cog = null, confirm = null) }
+        personChoices.value = JsonObject(emptyMap())
+        deciderChoices.value = JsonObject(emptyMap())
+        local.value = OvertimeUi()
     }
 
     private fun ready(): OvertimePage? = (page.value as? PayLoad.Ready)?.value
@@ -379,11 +393,13 @@ class OvertimeController(
     /** Generate overtime report (iOS `generateReport`): saved, then its PDF goes to the share sheet. */
     override fun generate() = run {
         val p = ready() ?: return@run
+        val visit = visits
         val made = actions.generateReport(p)
         // Guide §4 `timesheetSaved`: the overtime report is saved (iOS `generateReport`).
         Feedback.play(FeedbackOutcomes.overtime(made.result, FeedbackEvent.TIMESHEET_SAVED))
         say(message(made.result, OvertimeMessage.Kind.ReportSaved))
-        made.rows?.let(::share)
+        // The page was closed meanwhile: the report is saved and listed, but no share sheet opens by itself at the next visit.
+        if (visit == visits) made.rows?.let(::share)
     }
 
     /** A saved report's row: its PDF to the share sheet (iOS `share(report)`). */

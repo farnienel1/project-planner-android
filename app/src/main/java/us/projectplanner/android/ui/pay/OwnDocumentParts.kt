@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
@@ -71,6 +72,10 @@ import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.nav.OpenPages
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.StartsAgain
+import us.projectplanner.android.ui.nav.startsAgainAfter
 import java.io.File
 import javax.inject.Inject
 
@@ -86,6 +91,9 @@ data class OwnDocumentUi(
     val made: File? = null,
 ) {
     fun forSheet(sheetKey: String): OwnDocumentUi = if (key == sheetKey) this else OwnDocumentUi()
+
+    /** Done, Back, or the page has closed: what was asked or said goes; one being made stays until it is there. */
+    fun closed(): OwnDocumentUi = if (busy) this else OwnDocumentUi()
 }
 
 /** The button's own words (`TIMESHEET_GENERATE_LABEL`, `TIMESHEET_GENERATED_TITLE`, `TIMESHEET_SHARE_LABEL`). */
@@ -124,7 +132,7 @@ class OwnDocumentViewModel @Inject constructor(
     engine: RulebookEngine,
     retries: ReadRetries,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val state = MutableStateFlow(OwnDocumentUi())
     val ui: StateFlow<OwnDocumentUi> = state.asStateFlow()
 
@@ -154,9 +162,10 @@ class OwnDocumentViewModel @Inject constructor(
 
     private fun notMade(sheet: String) = OwnDocumentUi(sheet, message = context.getString(R.string.own_document_failed))
 
-    fun close() {
-        if (!state.value.busy) state.value = OwnDocumentUi()
-    }
+    fun close() = state.update { it.closed() }
+
+    /** The red words of the last visit, or its "generated successfully", are not the next one's (iOS keeps them in the view). */
+    override fun startAgain() = close()
 
     companion object {
         fun keyOf(session: Session, documentId: String) = "${session.organizationId}/${session.uid}/$documentId"
@@ -165,8 +174,9 @@ class OwnDocumentViewModel @Inject constructor(
 
 /** What the sheet [documentId] shows of the person's own document. */
 @Composable
-internal fun rememberOwnDocument(session: Session, documentId: String): OwnDocumentActions {
+internal fun rememberOwnDocument(session: Session, documentId: String, pages: OpenPages): OwnDocumentActions {
     val vm: OwnDocumentViewModel = hiltViewModel()
+    vm.startsAgainAfter(pages) { it.route == Routes.TIMESHEET }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val words by vm.words.collectAsStateWithLifecycle()
     val context = LocalContext.current

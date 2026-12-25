@@ -56,6 +56,7 @@ class OvertimeCogControllerTest {
     /** The answers the ⚙ needs; [answers] on top, one of them null for "no answer". */
     private inner class Engine(private val answers: Map<String, JsonElement?>) : RulebookEngine {
         val asked = mutableListOf<RuleCall>()
+        val choice = obj("""{"mark":"none","edit":{"start":"07:15","end":"18:50","multiplier":2}}""")
         private val canned = mapOf<String, JsonElement?>(
             "overtimeRateControl" to obj("""{"organizationLabel":"Organisation (×1.5)","steps":[1,1.5,2]}"""),
             "overtimeCogStart" to obj("""{"start":"07:10","end":"18:50","multiplier":1.5}"""),
@@ -63,7 +64,7 @@ class OvertimeCogControllerTest {
             "overtimeEditValidationError" to JsonNull,
             "formatPayePayrunDay" to JsonPrimitive("27 Nov"),
             "overtimeLineChoice" to JsonNull,
-            "overtimeChoiceAfter" to obj("""{"mark":"none","edit":{"start":"07:15","end":"18:50","multiplier":2}}"""),
+            "overtimeChoiceAfter" to choice,
         ) + answers
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -182,5 +183,32 @@ class OvertimeCogControllerTest {
         runCurrent()
         assertNull(page.state.value.cog)
         assertEquals(OvertimeMessage.Kind.RulesUnavailable, page.state.value.message)
+    }
+
+    /** The iPhone keeps the marks not sent, the open ⚙ and what was said in the view: they go with the page. */
+    @Test fun theNextVisitStartsWithoutTheMarksNotSentAndWhatWasSaid() = runTest {
+        val engine = Engine(emptyMap())
+        val page = page(engine)
+        fun startedFrom() = engine.asked.last { it.function == "overtimeChoiceAfter" }.args[0]
+        repeat(2) { page.decide("b1", "tick"); runCurrent() }
+        assertEquals("the second tap starts from the first", engine.choice, startedFrom())
+        page.openDeciderCog(booking, requestLine)
+        runCurrent()
+        assertEquals("b1", page.state.value.cog?.bookingId)
+
+        page.startAgain()
+        runCurrent()
+        assertNull(page.state.value.cog)
+        page.decide("b1", "tick")
+        runCurrent()
+        assertEquals("nothing is marked at the next visit", JsonNull, startedFrom())
+
+        val silent = page(Engine(mapOf("overtimeCogStart" to null)))
+        silent.openCog(line)
+        runCurrent()
+        assertEquals(OvertimeMessage.Kind.RulesUnavailable, silent.state.value.message)
+        silent.startAgain()
+        runCurrent()
+        assertNull(silent.state.value.message)
     }
 }

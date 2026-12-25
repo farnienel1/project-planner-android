@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.AttachFile
@@ -68,6 +69,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -820,8 +823,9 @@ internal fun FormCard(title: String? = null, icon: ImageVector? = null, family: 
     }
 }
 
+/** A box of the form. iOS `TextField`: its keyboard starts a sentence with a capital, or each word ([capitals]). */
 @Composable
-internal fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, symbol: String = "", hint: String = "", onChange: (String) -> Unit) {
+internal fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, symbol: String = "", hint: String = "", capitals: KeyboardCapitalization = KeyboardCapitalization.Sentences, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -831,7 +835,7 @@ internal fun FormField(label: String, value: String, tag: String, singleLine: Bo
         // Always there, as iOS's currency sign beside the amount; the label already says the currency to TalkBack.
         leadingIcon = if (symbol.isEmpty()) null else ({ Text(symbol, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.clearAndSetSemantics {}) }),
         singleLine = singleLine,
-        keyboardOptions = if (number) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal) else androidx.compose.foundation.text.KeyboardOptions.Default,
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions(capitalization = capitals),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
     )
 }
@@ -839,7 +843,8 @@ internal fun FormField(label: String, value: String, tag: String, singleLine: Bo
 /** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as `WeeklyReportScreen`). */
 @Composable
 internal fun DayField(label: String, dayKey: String, shown: String, tag: String, firstKey: String? = null, onPicked: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    // Turned with the calendar open: it stays open, as every other calendar in the app.
+    var open by rememberSaveable { mutableStateOf(false) }
     // iOS `DatePicker(label, selection:)`: one control, the whole row, that TalkBack reads with its label and day
     // ("From, Tue 1 Dec, Button") and that opens the calendar. Before, the row was a tap target with no role.
     Row(
@@ -878,7 +883,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
         PPPage(systemBar = true, title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
             item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink2) }
             when (val s = state) {
-                SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink2) }
+                SiteState.Loading -> item { ClaimNote(stringResource(R.string.loading), "pay.claims.audits.loading", PPInk.Ink2) }
                 SiteState.RulesUnavailable -> item { RulesUnavailableRow("pay.claims.audits") }
                 is SiteState.Ready -> {
                     // Wave 7 slice 1 (Q36): "Create Personal Site Audit" here too; once saved it is in this list to pick.

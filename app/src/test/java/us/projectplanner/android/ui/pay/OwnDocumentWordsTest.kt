@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay
 
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,5 +43,13 @@ class OwnDocumentWordsTest {
         assertEquals(OwnDocumentWords("TIMESHEET_GENERATE_LABEL", "TIMESHEET_GENERATED_TITLE", "TIMESHEET_SHARE_LABEL"), seen.last())
         retries.askAndWait()
         assertEquals("answered: not asked again", 2, engine.asks)
+    }
+
+    /** What "Generate Timesheet" said, asked or made at the last visit is not shown at the next one; one being made is. */
+    @Test fun theNextVisitStartsWithoutTheLastAnswer() {
+        val left = OwnDocumentUi("org1/u1/t1", message = "Could not make the PDF")
+        for (ui in listOf(left, left.copy(message = null, blankUtr = true), left.copy(message = null, made = File("timesheet.pdf")))) assertEquals(OwnDocumentUi(), ui.closed())
+        val making = OwnDocumentUi("org1/u1/t1", busy = true)
+        assertEquals(making, making.closed())
     }
 }

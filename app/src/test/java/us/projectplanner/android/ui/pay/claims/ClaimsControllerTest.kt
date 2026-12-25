@@ -181,6 +181,37 @@ class ClaimsControllerTest {
         assertTrue(c.ui.value.decisions.isEmpty())
     }
 
+    /** The iPhone keeps ✓ and ✕ not saved, and what was said, in the view: they go with the page, a save that is running does not. */
+    @Test
+    fun theNextVisitStartsWithoutWhatWasMarkedAndSaid() = runTest {
+        val away = claimsController(Engine(answers()), Sink(), online = false)
+        away.refreshGates()
+        away.decide(claims, "i1", "approved")
+        away.askDelete("i1")
+        advanceUntilIdle()
+        val left = away.ui.value
+        assertEquals(mapOf("i1" to "approved") to "i1", left.decisions to left.confirmDelete)
+        assertTrue("no signal is still no signal", left.blocked.isNotEmpty())
+        away.startAgain()
+        assertEquals(ClaimsUi(blocked = left.blocked), away.ui.value)
+
+        val saving = claimsController(Engine(answers()), Sink())
+        saving.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        saving.approve(claims)
+        saving.startAgain()
+        assertTrue(saving.ui.value.busy)
+        advanceUntilIdle()
+        assertEquals("the answer is still told", ClaimNotice.Text("Approved 1 of 1."), saving.ui.value.notice)
+
+        val file = File.createTempFile("report", ".pdf").apply { deleteOnExit() }
+        val report = claimsController(Engine(answers(mapOf("payeClaimReportNotice" to { _ -> s("ready") }))), Sink(), ClaimPdfMaker { _, _, _ -> ClaimPdf(file) })
+        report.generate(claims, "priceWork", "2026-12-01", "2026-12-24", words)
+        report.startAgain()
+        advanceUntilIdle()
+        assertEquals("said, but no share sheet by itself", ClaimNotice.Text("ready") to null, report.ui.value.let { it.notice to it.share })
+    }
+
     /** `payeClaimReportNotice`'s words; with no answer for them either, Android's own line. */
     @Test
     fun aReportThatCannotBeDrawnSaysSoAndSharesNothing() = runTest {
