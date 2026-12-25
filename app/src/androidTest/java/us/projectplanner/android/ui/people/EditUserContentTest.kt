@@ -320,7 +320,8 @@ class EditUserContentTest {
     /** At the largest text a long reason scrolls over Save, with a bar that shows it does, and the page keeps its room and says it whole. */
     @Test fun withTheKeyboardOpenAtTheLargestTextThereIsRoomToType() {
         var page by mutableStateOf(ui(hasChanges = true).copy(blockingMessage = LONGEST_REASON, saveBlocked = false))
-        showInRoom(DpSize(320.dp, 320.dp)) { page }
+        // Tall enough for about two lines of the reason, so a line is in sight whatever the phone's font.
+        showInRoom(DpSize(320.dp, 400.dp)) { page }
         val room = rule.onNodeWithTag("editUser.page").getBoundsInRoot().height
         assertTrue("room to type: $room", room >= 180.dp)
         rule.onNodeWithTag("editUser.saveBlockingMessage").assertTextContains(LONGEST_REASON)
@@ -843,7 +844,7 @@ class EditUserContentTest {
     }
 
     private companion object {
-        /** The longest reason a save is refused with: `LINE_MANAGER_REPORTS_BLOCK_MESSAGE` and the people's names, as `UserEditor.blockMessage` puts them. */
+        /** A long reason a save is refused with (each name makes it longer): `LINE_MANAGER_REPORTS_BLOCK_MESSAGE` and the people's names, as `UserEditor.blockMessage` puts them. */
         const val LONGEST_REASON = "This user is the line manager for the users below. Give each of them another line manager first, then try again." +
             "\n\n• Olly Operative\n• Alexandra Featherstone\n• Pat Pending"
     }

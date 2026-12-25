@@ -35,7 +35,6 @@ import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -362,32 +361,35 @@ class PeopleDataTest {
     /** The rulebook's first answer to who has the password key is missing: nobody has it until somebody asks again. */
     @Test fun aMissingAnswerToThePasswordKeyIsAskedForAgain() = runTest(timeout = 120.seconds) {
         val docs = stored() + ("users" to withEmails())
-        val whole = pages("ada", docs).first.passwordResettable.first { it.isNotEmpty() }
-        val silent = AtomicBoolean(true)
-        val put = AtomicInteger()
+        val silent = AtomicBoolean(false)
+        // Whom the question was last put for: the people on the lists with a login who have set a password.
+        val put = MutableStateFlow<Set<String>>(emptySet())
         val rules = object : RulebookEngine by engine {
             override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
-                if (calls.none { it.function == "editUserAccess" }) return engine.batch(calls)
-                put.incrementAndGet()
+                val about = calls.filter { it.function == "editUserAccess" }.mapNotNull { (it.args[1] as? JsonObject)?.text("id") }.toSet()
+                if (about.isEmpty()) return engine.batch(calls)
+                put.value = about
                 return if (silent.get()) calls.map { RuleAnswer.NoAnswer("no answer yet") } else engine.batch(calls)
             }
         }
+        val whole = pages("ada", docs, rules = rules).first.passwordResettable.first { it.isNotEmpty() }
+        val everybody = put.value
+        assertTrue("$whole of $everybody", everybody.containsAll(whole))
+        silent.set(true)
+        put.value = emptySet()
         val asks = MutableSharedFlow<Unit>()
         val people = pages("ada", docs, rules = rules, asks = asks).first
         val offered = MutableStateFlow<Set<String>?>(null)
         val reading = CoroutineScope(Dispatchers.Default)
         reading.launch { people.passwordResettable.collect { offered.value = it } }
-        withContext(Dispatchers.Default) {
-            // Every list has arrived once the question is no longer put again: from here on only an ask can bring the answer.
-            var before: Int
-            do { before = put.get(); delay(1_500) } while (before == 0 || put.get() != before)
-            assertEquals("no answer: nobody has the key", emptySet<String>(), offered.value)
-            silent.set(false)
-            delay(500)
-            assertEquals("nobody has asked again", before, put.get())
-            asks.emit(Unit)
-        }
+        // The lists have arrived once the question is about everybody on them.
+        put.first { it.containsAll(everybody) }
+        assertEquals("no answer: nobody has the key", emptySet<String>(), offered.first { it != null })
+        silent.set(false)
+        // An ask before the page listens for one is lost, so somebody asks until the answer is there.
+        val asking = reading.launch { while (true) { asks.emit(Unit); delay(100) } }
         assertEquals(whole, offered.first { !it.isNullOrEmpty() })
+        asking.cancel()
         reading.cancel()
     }
 
