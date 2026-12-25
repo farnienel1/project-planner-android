@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -545,5 +546,20 @@ class ScheduleBookingContentTest {
         rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { ScheduleBookingContent(ready().copy(month = null), ScheduleBookingActions()) } }
         on("scheduleOperative.calendar.retry").performClick()
         assertEquals(1, asks)
+    }
+
+    /** The list answers a moment after each letter: until then what was typed stays. */
+    @Test fun lettersTypedBeforeThePeopleAnswerAreKept() {
+        val heard = mutableListOf<String>()
+        rule.setContent {
+            SelectPeopleContent(
+                picker(selectedAnn = false), check, "Remove",
+                onBack = {}, onSave = {}, onSearch = { heard += it }, onFilter = {}, onToggle = {}, onRemove = {}, onDecide = { _, _ -> },
+            )
+        }
+        on("selectOperatives.search").performTextInput("An")
+        on("selectOperatives.search").performTextInput("n")
+        rule.waitForIdle()
+        assertEquals("Ann", heard.last())
     }
 }

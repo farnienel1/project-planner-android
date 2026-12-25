@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -319,5 +320,15 @@ class ScheduleSubcontractorContentTest {
         rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { ScheduleSubcontractorContent(ready().copy(month = null), ScheduleSubcontractorActions()) } }
         on("scheduleSubcontractor.calendar.retry").performClick()
         assertEquals(1, asks)
+    }
+
+    /** The list answers a moment after each letter: until then what was typed stays. */
+    @Test fun lettersTypedBeforeTheFirmsAnswerAreKept() {
+        val heard = mutableListOf<String>()
+        rule.setContent { ScheduleSubcontractorContent(ready(), ScheduleSubcontractorActions(onSearch = { heard += it })) }
+        on("scheduleSubcontractor.searchSubContractors").performTextInput("Vo")
+        on("scheduleSubcontractor.searchSubContractors").performTextInput("lt")
+        rule.waitForIdle()
+        assertEquals("Volt", heard.last())
     }
 }

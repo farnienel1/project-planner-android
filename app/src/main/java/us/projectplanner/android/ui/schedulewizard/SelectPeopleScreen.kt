@@ -103,9 +103,14 @@ internal fun SelectPeopleContent(
         },
     ) {
         item {
+            // The words being typed live here: the list answers a moment later, and must not take a letter back.
+            var typed by remember { mutableStateOf(picker.search) }
             OutlinedTextField(
-                value = picker.search,
-                onValueChange = onSearch,
+                value = typed,
+                onValueChange = {
+                    typed = it
+                    onSearch(it)
+                },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 placeholder = { Text(stringResource(R.string.select_people_search)) },
                 singleLine = true,

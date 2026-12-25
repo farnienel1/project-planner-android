@@ -320,6 +320,9 @@ private fun GridRow(row: GridRowUi, todayKey: String, onTile: (String, String) -
     }
 }
 
+/** The tiles' kinds in the order of the rulebook's legend words (`JOB_SCHEDULE_LEGEND`), for the colour beside each. */
+private val LEGEND_TONES = listOf("standard", "split", "otOnly", "leave", "halfDay")
+
 /** Colours by the rulebook's tone; every word on the tile is the rulebook's. */
 @Composable
 private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
@@ -351,8 +354,25 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
 @Composable
 private fun Legend(legend: List<String>) {
     FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).testTag("jobgrid.legend"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (label in legend) Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-        Text(stringResource(R.string.jobgrid_leave_requested), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
+        legend.forEachIndexed { i, label -> LegendItem(label, LEGEND_TONES.getOrNull(i)) }
+        // A requested day is drawn in the leave colour, with "AL?" on it.
+        LegendItem(stringResource(R.string.jobgrid_leave_requested), "leave", id = "requested")
+    }
+}
+
+/**
+ * iOS `SchedulingV2Legend`'s item: a 12-point square with corners of 3 in the colour of the tiles it stands for, then the
+ * word. The tiles' fills are pale here, so the square has a line in the colour of their words.
+ */
+@Composable
+private fun LegendItem(label: String, tone: String?, id: String? = tone) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        toneColours(tone)?.let { (fill, ink) ->
+            val shape = RoundedCornerShape(3.dp)
+            Box(Modifier.size(12.dp).clip(shape).background(fill).border(1.dp, ink, shape).testTag("jobgrid.legend.$id"))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
     }
 }
 
