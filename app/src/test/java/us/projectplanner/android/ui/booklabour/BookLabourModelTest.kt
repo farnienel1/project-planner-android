@@ -978,6 +978,47 @@ class BookLabourModelTest {
         }
     }
 
+    /** The page closed while Save was still getting ready: a refusal or a question nobody can see is said over the app, once. */
+    @Test
+    fun aBookingStoppedBeforeItsSaveOnceThePageHasClosedIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val block = MultiPersonBookingBlock(max.userId, max.name, listOf(DAY), "Already booked that day")
+        for (closes in listOf(true, false)) for (question in listOf(true, false)) {
+            val refusals = mutableListOf<LateReason>()
+            var open = true
+            val saver = Saver(
+                plan = { open = !closes; if (question) plan(listOf(clash(it))) else plan(blocks = listOf(block)) },
+                report = { BookingSaveReport(CONFIRMED) },
+            )
+            val h = backgroundScope.harness(Source(snapshot()), saver, pageOpen = { open }) { refusals += it }
+            bookMaxToTheOffice(h)
+            val case = "closed $closes, question $question"
+            assertTrue(case, saver.saved.isEmpty())
+            assertEquals(case, if (closes) listOf<LateReason>(LateReason.Booking) else emptyList(), refusals)
+            assertEquals(case, !closes && !question, h.model.alert.value != null)
+        }
+    }
+
+    /** "Another booking this day" asked once the page has closed: nobody can answer it. */
+    @Test
+    fun anotherBookingThisDayIsNotAskedOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
+        val refusals = mutableListOf<LateReason>()
+        var open = true
+        val saver = Saver(plan = { open = false; plan() }, report = { BookingSaveReport(CONFIRMED) })
+        val model = BookLabourModel(
+            Canned(prompt = ASK), Source(selfSnapshot()), saver, session, MutableStateFlow(true), backgroundScope, selfBooking = true,
+            refusedAfterLeaving = { refusals += it }, pageOpen = { open },
+        ) {}
+        model.start()
+        model.ready()
+        model.pickLocation("office")
+        advanceUntilIdle()
+        model.bookSlot("PM")
+        advanceUntilIdle()
+        assertNull(model.secondBooking.value)
+        assertTrue(saver.saved.isEmpty())
+        assertEquals(listOf<LateReason>(LateReason.Booking), refusals)
+    }
+
     /** Ann, whose day already holds a booking, on the clock page of the job, and Save tapped. */
     private suspend fun TestScope.bookAnnOnTheJob(h: Harness) {
         h.model.ready()

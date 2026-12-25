@@ -7,7 +7,10 @@ import android.os.Build
 import java.io.IOException
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -32,7 +35,7 @@ class PhoneAddressSearch(private val context: Context, private val timeoutMs: Lo
     override suspend fun find(address: String, countryCode: String): FoundPlace? {
         if (address.isBlank() || !Geocoder.isPresent()) return null
         val geocoder = Geocoder(context, Locale.Builder().setLanguage("en").setRegion(regionOrNone(countryCode)).build())
-        val found = withTimeoutOrNull(timeoutMs) { ask(geocoder, address) } ?: return null
+        val found = noLongerThan(timeoutMs) { ask(geocoder, address) } ?: return null
         return placeIn(countryCode, found.map { MapAnswer(it.countryCode, if (it.hasLatitude() && it.hasLongitude()) FoundPlace(it.latitude, it.longitude) else null) })
     }
 
@@ -59,6 +62,21 @@ class PhoneAddressSearch(private val context: Context, private val timeoutMs: Lo
         /** A save waits no longer than this for the map; then it is as if nothing was found. */
         const val TIMEOUT_MS = 8_000L
         const val MOST_ASKED = 5
+
+        private val asking = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * [work]'s answer, or null after [limitMs]. On Android 10 to 12 the phone's search holds its thread until it answers,
+         * and no time limit stops that: it runs on its own, and whoever waits goes on.
+         */
+        suspend fun <T : Any> noLongerThan(limitMs: Long, work: suspend () -> T): T? {
+            val answer = asking.async { work() }
+            return try {
+                withTimeoutOrNull(limitMs) { answer.await() }
+            } finally {
+                answer.cancel()
+            }
+        }
 
         /** The first of [found] in the country asked for, with a position. */
         fun placeIn(countryCode: String, found: List<MapAnswer>): FoundPlace? =

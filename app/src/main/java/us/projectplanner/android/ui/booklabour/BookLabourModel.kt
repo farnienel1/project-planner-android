@@ -1026,7 +1026,7 @@ class BookLabourModel(
         if (partyOf(snapshot ?: return, tapped).isEmpty()) return
         draft.update { it.copy(saving = true) }
         launchSave {
-            val stop = { alert: BookLabourAlert -> draft.update { it.copy(saving = false) }; post(alert) }
+            val stop = { alert: BookLabourAlert -> draft.update { it.copy(saving = false) }; if (pageOpen()) post(alert) else refusedAfterLeaving(LateReason.Booking) }
             // Another page's save may still be writing: the bookings are read once they hold what it kept, so none is made twice.
             val snap = storedHolding(saver.waitForEarlierSaves(session)) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             val party = partyOf(snap, tapped)
@@ -1070,6 +1070,8 @@ class BookLabourModel(
                         val add = engine.secondBookingAddLabel() ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
                         val cancel = engine.secondBookingCancelLabel() ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
                         draft.update { it.copy(saving = false) }
+                        // Nobody sees the question: nothing is saved, and the app says so.
+                        if (!pageOpen()) return@launchSave refusedAfterLeaving(LateReason.Booking)
                         secondHeld = Planned(snap, input) to asked
                         _second.value = SecondBookingAskUi(asking.title, asking.message, add, cancel)
                         return@launchSave
@@ -1102,6 +1104,7 @@ class BookLabourModel(
     private suspend fun proceed(planned: Planned, asked: Pending) {
         if (asked.plan?.unresolvedRequestIds?.isNotEmpty() == true) {
             draft.update { it.copy(saving = false) }
+            if (!pageOpen()) return refusedAfterLeaving(LateReason.Booking)
             pending.value = asked
             // Feedback guide §4 `warningShown` (iOS `BookingConflictGate.runChoices`): the list stops this save, one
             // haptic a save.

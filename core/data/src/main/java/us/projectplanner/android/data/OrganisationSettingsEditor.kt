@@ -636,7 +636,8 @@ interface OrgSettingsSaves {
      */
     suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = null
 
-    suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave
+    /** [beforeWrite] is called once the address has been looked up, just before the write goes to Firestore: until then a cancel writes nothing. */
+    suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit = {}): SettingsSave
 
     /**
      * Company details' logo as picked: `uploadAllowed('company_logo')` on its bytes (a photo also `photoPrepareRefusal`),
@@ -1037,13 +1038,14 @@ class OrganisationSettingsEditor(
      * partial update. [saved] is `parseCompanyDetails` of the live organisation (its country and region are the builder's
      * `previous`).
      */
-    override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave {
+    override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit): SettingsSave {
         refusal(session, OrgSettingsSave.Company)?.let { return it }
         val input = companyInput(draft, saved) ?: return SettingsSave.RulesUnavailable
         val error = engine.companyDetailsValidationError(input) ?: return SettingsSave.RulesUnavailable
         error.value?.let { return SettingsSave.Invalid(it) }
         val centre = mapCentre(input, saved) ?: return SettingsSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.companyDetailsWriteFields(JsonObject(input + centre))) ?: return SettingsSave.RulesUnavailable
+        beforeWrite()
         return write(session, write)
     }
 

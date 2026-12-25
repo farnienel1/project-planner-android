@@ -166,7 +166,11 @@ class OrgSettingsEditControllerTest {
             hold?.await()
             return answer
         }
-        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave {
+        /** The address being looked up, before anything is written. */
+        var lookup: CompletableDeferred<Unit>? = null
+        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit): SettingsSave {
+            lookup?.await()
+            beforeWrite()
             written[OrgSettingsSave.Company] = draft
             return saved("company")
         }
@@ -1018,6 +1022,28 @@ class OrgSettingsEditControllerTest {
         assertNull(c.state.value.cutOff)
         assertTrue(c.state.value.notes.isEmpty())
         assertEquals(true, c.state.value.mayEdit)
+    }
+
+    /** Discarded while the address is still looked up: never written. Once the write is with Firestore, it goes on. */
+    @Test fun discardWhileTheAddressIsLookedUpWritesNothing() = scope {
+        val saves = FakeSaves().apply { lookup = CompletableDeferred() }
+        val (c, _) = controller(saves)
+        c.company(base().company.copy(name = "Acme Ltd"))
+        c.save(OrgSettingsSave.Company)
+        c.discard()
+        assertNull(c.state.value.saving)
+        saves.lookup!!.complete(Unit)
+        assertTrue(saves.calls.isEmpty())
+        assertTrue(c.state.value.notes.isEmpty())
+
+        saves.hold = CompletableDeferred()
+        saves.answer = SettingsSave.Invalid("No")
+        c.company(base().company.copy(name = "Acme Two"))
+        c.save(OrgSettingsSave.Company)
+        c.discard()
+        saves.hold!!.complete(Unit)
+        assertEquals(listOf("company"), saves.calls)
+        assertNull(c.state.value.saving)
     }
 
     @Test fun aNonAdminNeverGetsAnEditor() = scope {

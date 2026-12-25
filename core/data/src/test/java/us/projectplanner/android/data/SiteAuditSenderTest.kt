@@ -720,7 +720,8 @@ class SiteAuditSenderTest {
         r.read = DocumentRead.Found(mapOf("items" to listOf(mapOf("imageURL" to newLink(2)))), fromCache = false)
         assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, form.copy(items = form.items + r.photographed("I3", "Stairs", 2))))
         assertEquals(2, r.sink.transactionRuns)
-        assertEquals(listOf("I1", "I2", "I3"), r.writtenItems().map { it["id"] })
+        // The rulebook answers the whole list each time: every write holds the photo once.
+        for (write in r.sink.committedUpdates) assertEquals(listOf("I1", "I2", "I3"), (write.second["items"] as List<*>).map { (it as Map<*, *>)["id"] })
         assertTrue(r.objects.deletes.isEmpty())
     }
 

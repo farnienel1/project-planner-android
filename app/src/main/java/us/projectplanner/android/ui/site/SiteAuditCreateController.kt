@@ -716,6 +716,7 @@ internal class SiteAuditCreateController(
         val about = _ui.value.draft?.customTitle
         return when (result) {
             SiteAuditSubmit.Kept, SiteAuditSubmit.Saved -> null
+            is SiteAuditSubmit.SavedExcept -> LateReason.Words(result.message, about)
             is SiteAuditSubmit.NotSaved -> result.message?.let { LateReason.Own(R.string.site_audit_last_error, about, it) } ?: LateReason.Own(R.string.personal_audit_failed, about)
             is SiteAuditSubmit.Refused -> LateReason.Words(result.message, about)
             SiteAuditSubmit.NotAllowed -> LateReason.Own(R.string.personal_audit_cannot_save, about)
