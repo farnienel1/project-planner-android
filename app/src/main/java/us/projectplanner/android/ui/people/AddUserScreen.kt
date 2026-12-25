@@ -87,6 +87,7 @@ import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
@@ -139,7 +140,7 @@ internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, o
             pickingLineManagers = false
         }
     }
-    if (ready != null && ready.form.sameName != null) {
+    if (ready != null && ready.form.sameName != null && !LocalAppLockCovering.current) {
         // RULEBOOK 1.36.0 §11 (owner decision 10 Nov): a warning only. Add anyway saves; Cancel returns to the form.
         AlertDialog(
             onDismissRequest = actions::dismissSameName,

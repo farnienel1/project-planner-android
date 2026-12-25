@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
 import androidx.compose.foundation.BorderStroke
@@ -173,6 +174,7 @@ internal fun CategoryChips(chips: List<String>, tag: String, modifier: Modifier 
 /** iOS "Could not save material" / "Could not delete material" (OK), or "Couldn't load the rules — try again". */
 @Composable
 internal fun CatalogueAlertDialog(alert: CatalogueAlert, onDismiss: () -> Unit, onRetry: () -> Unit, onAddAnyway: () -> Unit = {}) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         is CatalogueAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is CatalogueAlert.RulesUnavailable -> AlertDialog(

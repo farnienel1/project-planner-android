@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerInput
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -296,6 +297,7 @@ internal fun WholesalerDeleteConfirm(name: String, onDelete: () -> Unit, onCance
 /** "Could not save wholesaler" / "Could not delete wholesaler" (OK), or "Couldn't load the rules — try again". */
 @Composable
 internal fun WholesalerAlertDialog(alert: WholesalerAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         is WholesalerAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,

@@ -42,6 +42,7 @@ import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxRemindOutcome
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -220,6 +221,7 @@ private fun SignerRow(signer: HsSignerView, tag: String, onTakeOff: (() -> Unit)
  */
 @Composable
 internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val message = when (outcome) {
         IssueRemoveOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
         is IssueRemoveOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_change_failed, it) }
@@ -243,6 +245,7 @@ internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit
  */
 @Composable
 internal fun RemindOutcomeAlert(outcome: ToolboxRemindOutcome, onClose: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val message = when (outcome) {
         is ToolboxRemindOutcome.Sent -> when (outcome.notTold) {
             0 -> stringResource(R.string.tbs_reminder_sent)

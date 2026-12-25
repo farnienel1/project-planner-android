@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.PreviousRate
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RowDivider
@@ -220,6 +221,8 @@ private fun TypedField(
 /** iOS "Change Employment Type?", the "Employment type" start sheet, "Day rate change" and "PAYE day rate". */
 @Composable
 internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, tag: String) {
+    // What a save said waits for the app lock; the questions a tap opened keep what was chosen in them.
+    if ((question == PayQuestion.AlreadySaved || question is PayQuestion.NotKept) && LocalAppLockCovering.current) return
     val cancel: @Composable () -> Unit = {
         TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payQuestion.cancel")) { Text(stringResource(R.string.edit_user_cancel)) }
     }

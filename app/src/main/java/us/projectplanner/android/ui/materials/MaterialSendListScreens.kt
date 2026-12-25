@@ -107,6 +107,7 @@ import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -406,6 +407,8 @@ internal fun MaterialSendListContent(
             }
         }
     }
+    // The rest opens on an answer, so it waits for the app lock.
+    if (LocalAppLockCovering.current) return
     if (needsRecipient) {
         AlertDialog(
             onDismissRequest = onDismissNeedsRecipient,

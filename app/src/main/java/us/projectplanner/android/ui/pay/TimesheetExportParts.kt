@@ -63,6 +63,7 @@ import us.projectplanner.android.data.TimesheetExportReads
 import us.projectplanner.android.data.TimesheetExportSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
@@ -275,6 +276,7 @@ internal fun ExportedPdfButton(row: SheetRow, export: TimesheetExportActions, mo
 /** "Rebuild this PDF?" for an export from before signed copies were kept (`TIMESHEET_EXPORT_REBUILT_CONFIRM`). */
 @Composable
 internal fun TimesheetRebuildQuestion(export: TimesheetExportActions?) {
+    if (LocalAppLockCovering.current) return
     val (sheet, message) = export?.ui?.rebuild ?: return
     AlertDialog(
         onDismissRequest = export.onDismissRebuild,

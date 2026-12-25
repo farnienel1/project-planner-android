@@ -76,6 +76,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -601,6 +602,7 @@ private fun decodeSignature(base64: String) = try {
  */
 @Composable
 internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val message = when (outcome) {
         is ToolboxSignOutcome.Offline -> outcome.message
         is ToolboxSignOutcome.Failed -> stringResource(R.string.hs_sign_failed, outcome.message)

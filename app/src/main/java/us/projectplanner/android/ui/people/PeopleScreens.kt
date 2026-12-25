@@ -88,6 +88,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
@@ -432,6 +433,7 @@ internal data class RowResetBinding(val ui: RowResetUi, val online: Boolean, val
 /** iOS `ManageUserRowView`'s "Email" alert: what came of the password reset email. */
 @Composable
 private fun RowResetDialog(binding: RowResetBinding) {
+    if (LocalAppLockCovering.current) return
     val message = binding.ui.said ?: return
     AlertDialog(
         onDismissRequest = binding.onShown,
@@ -478,7 +480,7 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding) {
             modifier = Modifier.testTag("$tag.deleteDialog"),
         )
     }
-    binding.ui.error?.let { message ->
+    binding.ui.error?.takeUnless { LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
             onDismissRequest = binding.onErrorShown,
             title = { Text(stringResource(R.string.manage_users_delete_failed_title)) },
@@ -493,6 +495,7 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding) {
 /** iOS `ManageUsersView`'s alert for `userStore.deleteNotice` after a delete (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). */
 @Composable
 internal fun ManageUsersDeleteNotice(notice: String, onShown: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onShown,
         // iOS `.alert("Deleted", …)`.

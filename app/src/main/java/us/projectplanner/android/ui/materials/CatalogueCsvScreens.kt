@@ -67,6 +67,7 @@ import us.projectplanner.android.data.CatalogueUploadPhase
 import us.projectplanner.android.data.CatalogueUploadProgress
 import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.files.KeepFilledForm
@@ -426,6 +427,7 @@ private fun ProgressOverlay(progress: CatalogueUploadProgress, onLeave: () -> Un
 /** What a finished upload came to: iOS's summary overlay, or "Import error" with the reason. */
 @Composable
 private fun UploadResult(outcome: CatalogueUploadOutcome, onClose: () -> Unit, onRetry: () -> Unit, onDone: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     when (outcome) {
         is CatalogueUploadOutcome.Done -> Summary(outcome.counts, onDone)
         is CatalogueUploadOutcome.Stopped -> ImportError(
@@ -506,6 +508,7 @@ private fun CsvAlertDialog(
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         // iOS `MaterialCatalogueReplaceConfirm`: Continue (green) then the file picker; Cancel (red).
         CsvAlert.ReplaceConfirm -> AlertDialog(

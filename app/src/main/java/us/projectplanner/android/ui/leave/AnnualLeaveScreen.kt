@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.LeaveCalendarColour
 import us.projectplanner.android.rulebook.LeaveRowTone
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.PendingSyncBadge
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -282,7 +283,7 @@ internal fun AnnualLeaveContent(
         OwnLeaveChangeOverlays(changes, changeActions, Modifier.align(Alignment.BottomCenter))
     }
     tooltip?.let { DayTooltipSheet(it, onTooltipClosed) }
-    (message as? BookMessage.Error)?.let { error ->
+    (message as? BookMessage.Error)?.takeUnless { LocalAppLockCovering.current }?.let { error ->
         AlertDialog(
             onDismissRequest = onMessageShown,
             title = { Text(stringResource(R.string.leave_book_error_title)) },

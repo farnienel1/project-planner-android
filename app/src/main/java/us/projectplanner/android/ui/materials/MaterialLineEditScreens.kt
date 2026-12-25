@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -460,6 +461,7 @@ private fun Field(
 /** iOS "Could not save" / "Could Not Delete Material" (OK), or "Couldn't load the rules — try again". */
 @Composable
 internal fun MaterialLineAlertDialog(alert: MaterialLineAlert, onDismiss: () -> Unit, onRetry: () -> Unit, onAddAnyway: () -> Unit = {}) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         is MaterialLineAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is MaterialLineAlert.RulesUnavailable -> AlertDialog(

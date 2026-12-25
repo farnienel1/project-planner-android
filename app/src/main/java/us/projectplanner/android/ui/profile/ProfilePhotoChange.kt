@@ -47,6 +47,7 @@ import us.projectplanner.android.rulebook.profilePhotoProcessFailedMessage
 import us.projectplanner.android.rulebook.profilePhotoRedraw
 import us.projectplanner.android.rulebook.profilePhotoTooLargeMessage
 import us.projectplanner.android.rulebook.uploadMaxBytes
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.copyPicked
@@ -334,6 +335,7 @@ private fun PhotoSourceDialog(onTakePhoto: (() -> Unit)?, onPhotoLibrary: () -> 
 /** iOS `.alert("Profile photo")` with OK and the message. */
 @Composable
 private fun PhotoAlertDialog(alert: PhotoAlert, onDismiss: () -> Unit, tag: String) {
+    if (LocalAppLockCovering.current) return
     val message = when (alert) {
         PhotoAlert.Updated -> stringResource(R.string.profile_photo_updated)
         is PhotoAlert.Message -> alert.text

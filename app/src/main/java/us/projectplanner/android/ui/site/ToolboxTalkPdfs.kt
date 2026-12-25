@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.viewer.FileViewerContent
@@ -140,6 +141,7 @@ internal val LocalTalkPdfs = staticCompositionLocalOf<(ToolboxTalkDocument, Stri
 /** What the made PDF does: the system share sheet once, or the in-app viewer until it is closed; or why there is none. */
 @Composable
 internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
+    if (LocalAppLockCovering.current) return
     val state by pdfs.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     when (val pdf = state) {

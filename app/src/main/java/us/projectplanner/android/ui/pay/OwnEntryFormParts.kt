@@ -36,6 +36,7 @@ import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
@@ -118,21 +119,27 @@ internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, entries: Ow
 
 /** The form brought back has no words yet (no rulebook answer): what was typed waits for Try again, as a task's does (known issue #810). */
 @Composable
-internal fun EntryFormWaiting(onRetry: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
-    // Only Cancel gives up what was typed, never a tap beside it or Back.
-    onDismissRequest = {},
-    text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("pay.entry.reopen.rulesUnavailable")) },
-    confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("pay.entry.reopen.retry")) { Text(stringResource(R.string.try_again)) } },
-    dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.cancel")) { Text(stringResource(R.string.pay_claims_cancel)) } },
-)
+internal fun EntryFormWaiting(onRetry: () -> Unit, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    AlertDialog(
+        // Only Cancel gives up what was typed, never a tap beside it or Back.
+        onDismissRequest = {},
+        text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("pay.entry.reopen.rulesUnavailable")) },
+        confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("pay.entry.reopen.retry")) { Text(stringResource(R.string.try_again)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.cancel")) { Text(stringResource(R.string.pay_claims_cancel)) } },
+    )
+}
 
 /** The form was not brought back, as its entry has left the sheet: [words] are the rulebook's (`timesheetEntryGoneMessage`). */
 @Composable
-internal fun EntryFormGone(words: String, onDismiss: () -> Unit) = AlertDialog(
-    onDismissRequest = onDismiss,
-    text = { Text(words, modifier = Modifier.testTag("pay.entry.reopen.gone")) },
-    confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.gone.ok")) { Text(stringResource(R.string.ok)) } },
-)
+internal fun EntryFormGone(words: String, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { Text(words, modifier = Modifier.testTag("pay.entry.reopen.gone")) },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.gone.ok")) { Text(stringResource(R.string.ok)) } },
+    )
+}
 
 /**
  * The fields of a timesheet's price work or expense, in the iPhone's order: what it is, who agreed it, when. The words
