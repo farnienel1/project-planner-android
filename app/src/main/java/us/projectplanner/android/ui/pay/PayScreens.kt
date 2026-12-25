@@ -1058,10 +1058,10 @@ internal fun PageState<SheetDetail>.making(signedOff: String?): PageState<SheetD
     return PageState.Ready(ready.value.copy(manager = managed.making(signedOff)), ready.offline)
 }
 
-/** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
+/** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. [embedded]: inside [TimesheetTopCard]. */
 @Composable
-internal fun SheetNoticesCard(notices: List<SheetNotice>) {
-    PPCard(radius = 12.dp, tag = "pay.sheet.notices") {
+internal fun SheetNoticesCard(notices: List<SheetNotice>, embedded: Boolean = false) {
+    TimesheetPart(embedded, radius = 12.dp, tag = "pay.sheet.notices") {
         notices.forEachIndexed { i, notice ->
             if (i > 0) RowDivider()
             Row(Modifier.fillMaxWidth().background(if (notice.info) PPInk.BlueTint else PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {
