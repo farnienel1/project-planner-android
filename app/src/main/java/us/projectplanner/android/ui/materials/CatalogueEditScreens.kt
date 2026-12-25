@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Download
@@ -153,7 +152,7 @@ internal fun DuplicateMaterialDialog(message: String, onCancel: () -> Unit, onAd
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.material_duplicate_title)) },
-        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("material.duplicate.message")) },
+        text = { Text(message, modifier = Modifier.testTag("material.duplicate.message")) },
         confirmButton = { TextButton(onClick = onAddAnyway, modifier = Modifier.testTag("material.duplicate.addAnyway")) { Text(stringResource(R.string.material_duplicate_add_anyway)) } },
         dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("material.duplicate.cancel")) { Text(stringResource(R.string.catalogue_cancel)) } },
     )

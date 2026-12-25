@@ -4,12 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -179,6 +179,9 @@ class CatalogueCsvContentTest {
         assertEquals(listOf("importOther"), taps)
     }
 
+    /** What scrolls the words tagged [tag]: the box itself, with its title (`AlertDialogContentTest`). */
+    private fun scrolls(tag: String) = hasScrollAction() and hasAnyDescendant(hasTestTag(tag))
+
     /** At the largest text eight refused rows are longer than a small phone: the words scroll, the buttons stay. */
     @Test fun theLongMessagesScroll() {
         var alert by mutableStateOf<CsvAlert>(CsvAlert.RowErrors((1..10).map { "Row $it" }, importable = 2))
@@ -190,11 +193,11 @@ class CatalogueCsvContentTest {
                 onDismissAlert = {}, onRetry = {}, replaceShown = true,
             )
         }
-        rule.onNodeWithTag("catalogueCsv.rowErrors").assert(hasScrollAction())
+        rule.onNode(scrolls("catalogueCsv.rowErrors")).assertExists()
         rule.runOnIdle { alert = CsvAlert.ReplaceConfirm }
-        rule.onNodeWithTag("catalogueCsv.replaceConfirm").assert(hasScrollAction())
+        rule.onNode(scrolls("catalogueCsv.replaceConfirm")).assertExists()
         rule.runOnIdle { alert = CsvAlert.DownloadWarning(CsvDownload.Catalogue) }
-        rule.onNodeWithTag("catalogueCsv.warning").assert(hasScrollAction())
+        rule.onNode(scrolls("catalogueCsv.warning")).assertExists()
     }
 
     @Test fun withNoRowLeftOnlyCancelIsOffered() {

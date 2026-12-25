@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -761,7 +760,7 @@ internal fun MissingPhotosQuestion(message: String, onShareAnyway: () -> Unit, o
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.site_audit_photos_missing)) },
-        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("siteAuditMissingPhotos.message")) },
+        text = { Text(message, modifier = Modifier.testTag("siteAuditMissingPhotos.message")) },
         confirmButton = {
             TextButton(onClick = onShareAnyway, modifier = Modifier.testTag("siteAuditMissingPhotos.share")) { Text(stringResource(R.string.site_audit_share_anyway)) }
         },

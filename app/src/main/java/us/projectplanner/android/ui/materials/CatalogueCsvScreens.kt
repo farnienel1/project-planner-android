@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -521,7 +519,7 @@ private fun CsvAlertDialog(
             onDismissRequest = onDismiss,
             icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.Amber) },
             title = { Text(stringResource(R.string.catalogue_csv_replace_confirm_title)) },
-            text = { Text(stringResource(R.string.catalogue_csv_replace_confirm), modifier = Modifier.verticalScroll(rememberScrollState()).testTag("catalogueCsv.replaceConfirm")) },
+            text = { Text(stringResource(R.string.catalogue_csv_replace_confirm), modifier = Modifier.testTag("catalogueCsv.replaceConfirm")) },
             confirmButton = {
                 TextButton(onClick = onConfirmReplace, modifier = Modifier.testTag("catalogueCsv.replaceConfirm.continue")) {
                     Text(stringResource(R.string.catalogue_csv_continue), color = MaterialsTheme.Success, fontWeight = FontWeight.SemiBold)
@@ -541,7 +539,7 @@ private fun CsvAlertDialog(
                 val more = alert.errors.size - CatalogueCsvController.ERRORS_SHOWN
                 val shown = alert.errors.take(CatalogueCsvController.ERRORS_SHOWN).joinToString("\n") +
                     if (more > 0) "\n" + stringResource(R.string.catalogue_csv_more_errors, more) else ""
-                Text(shown, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("catalogueCsv.rowErrors"))
+                Text(shown, modifier = Modifier.testTag("catalogueCsv.rowErrors"))
             },
             confirmButton = {
                 if (alert.importable > 0) {
@@ -557,7 +555,7 @@ private fun CsvAlertDialog(
         is CsvAlert.DownloadWarning -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.catalogue_csv_warning_title)) },
-            text = { Text(stringResource(R.string.catalogue_csv_warning), modifier = Modifier.verticalScroll(rememberScrollState()).testTag("catalogueCsv.warning")) },
+            text = { Text(stringResource(R.string.catalogue_csv_warning), modifier = Modifier.testTag("catalogueCsv.warning")) },
             confirmButton = {
                 TextButton(onClick = { onConfirmDownload(alert.kind) }, modifier = Modifier.testTag("catalogueCsv.warning.download")) {
                     Text(stringResource(R.string.catalogue_csv_download_button))
@@ -594,7 +592,7 @@ private fun ImportError(message: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.catalogue_csv_import_error)) },
-        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("catalogueCsv.importError")) },
+        text = { Text(message, modifier = Modifier.testTag("catalogueCsv.importError")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("catalogueCsv.importError.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )
 }

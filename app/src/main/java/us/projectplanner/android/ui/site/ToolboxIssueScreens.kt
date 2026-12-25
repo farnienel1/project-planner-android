@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
@@ -283,7 +282,7 @@ private fun WhenCard(form: ToolboxIssueForm, page: ToolboxIssuePage, actions: To
         AlertDialog(
             onDismissRequest = { pickingTime = false },
             title = { Text(stringResource(R.string.tbi_time)) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { TimeInput(state, modifier = Modifier.testTag("toolboxIssue.time.input")) } },
+            text = { TimeInput(state, modifier = Modifier.testTag("toolboxIssue.time.input")) },
             confirmButton = {
                 TextButton(
                     onClick = {
