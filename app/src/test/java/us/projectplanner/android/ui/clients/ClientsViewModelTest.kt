@@ -1,10 +1,8 @@
 package us.projectplanner.android.ui.clients
 
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +47,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.endAll
 
 /**
  * The gates of Clients, a client's page, Delete Client and Job types ([ClientsViewModel]): each is its own rulebook
@@ -146,7 +145,7 @@ class ClientsViewModelTest {
 
     /** Ends each model even when a check fails: a gate still without an answer is asked for ever, and [runTest] would wait. */
     private fun pageTest(body: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) {
-        try { body() } finally { models.forEach { it.viewModelScope.cancel() } }
+        try { body() } finally { endAll(models) }
     }
 
     private fun answers(vararg may: Pair<String, Boolean>) = Engine(mutableMapOf(*may))

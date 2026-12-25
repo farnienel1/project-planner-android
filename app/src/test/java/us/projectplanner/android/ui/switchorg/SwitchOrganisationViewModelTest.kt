@@ -1,9 +1,7 @@
 package us.projectplanner.android.ui.switchorg
 
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -31,6 +29,7 @@ import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.endAll
 
 /** Switch organisation while the rulebook has no answer, and after Try again (known issue #792). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -85,7 +84,7 @@ class SwitchOrganisationViewModelTest {
             model.open("u1", "orgA", "Acme")
             check(model, engine)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }
