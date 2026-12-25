@@ -32,6 +32,14 @@ class SignaturePadStateTest {
 
     @Test fun anEmptyPadStaysEmpty() = assertFalse(keptAndBack(SignaturePadState()).hasDrawing)
 
+    /** Android stops an app that keeps too much: a drawing longer than any signature is not kept, and never in part. */
+    @Test fun aDrawingTooLongToKeepComesBackEmpty() {
+        val pad = SignaturePadState().apply { repeat(5) { stroke -> repeat(SignaturePadState.MAX_KEPT_POINTS / 5) { i -> Offset(i.toFloat(), stroke.toFloat()).let { if (i == 0) start(it) else extend(it) } } } }
+        assertEquals(SignaturePadState.MAX_KEPT_POINTS, keptAndBack(pad).strokes.sumOf { it.size })
+        pad.extend(Offset(1f, 1f))
+        assertFalse(keptAndBack(pad).hasDrawing)
+    }
+
     @Test fun aDrawingIsNotGivenBackForAnythingElse() {
         val pad = SignaturePadState().apply { start(Offset(1f, 2f)) }
         val kept = with(SignaturePadState.saver("talk 1")) { scope.save(pad) }

@@ -9,6 +9,7 @@ import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -264,7 +265,7 @@ class InsuranceAccreditationsContentTest {
         rule.waitForIdle()
         assertEquals(0, closed)
         // iOS: a spinner in Save's place.
-        rule.onNodeWithTag("orgCompliance.form.saving").assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.form.saving").assertIsDisplayed().assertContentDescriptionEquals("Saving")
         rule.onNodeWithTag("orgCompliance.form.save").assertDoesNotExist()
         form = form.copy(saving = false)
         rule.waitForIdle()

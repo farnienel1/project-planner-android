@@ -8,7 +8,7 @@ The coordinator runs the Android work: it starts builders, has every pull reques
 merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026"
 below still counts; everything after it is history.
 
-**Where it stands.** Before batch 23: 63 of the 82 screens ✅. With batch 23: **65 of 82** (79%; A1 and A70 are the two new ones). The other 17 are
+**Where it stands.** Before batch 23: 63 of the 82 screens ✅. With batch 23: 65 (A1 and A70). With batch 24: **66 of 82** (80%; A76). The other 16 are
 built apart from named parts, each written in its row of `ANDROID_PARITY_CHECKLIST.md`. Rulebook **1.178.0** has been on web's main since
 25 Dec, 07:59, and most of those parts need it: batch 24 builds them. **The owner has tried none of it on a real phone yet.** Launch stays
 1 January. What a user would miss is the newest `docs/reports/NOT_FINISHED_*.md`, the owner's own list; his morning page is
@@ -46,8 +46,8 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
   (P791, P154, P793, P796, P781, P782, issue 823).
 - **Branch `use-rulebook-1167`**: its "Generate Timesheet" part was built anew on 1.178.0. Never merge that branch.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
-- **After launch, by web's own list:** P709, P710, P350, P480, P481, P483, P590, P592 to P596, P700 to P702, P111 (e), P530,
-  P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
+- **After launch, by web's own list:** P709, P710, P592, P700 to P702, P111 (e), P530, P110, P780. (P350, P480, P481, P483, P590, P593 to P596
+  and most of P765 came with 1.178.0; P781 and P782 are due in 1.179.0.) Screens whose only open part is one of these stay 🟡 until then.
 - **#387** (sign-out clears the phone's saved copy) and the library updates #326 to #328: after launch.
 
 ### What the owner must do

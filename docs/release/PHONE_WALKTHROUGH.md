@@ -200,6 +200,6 @@ Tick an item on your checklist when all its steps are ticked here.
 | 7.4 | Health & Safety signing | 8, 27, 28 | Nothing |
 | 7.5 | Annual leave | 9, 10, 22 | Nothing |
 | 7.6 | Timesheets | 11, 12, 13, 23, 24, 35 | Nothing |
-| 7.7 | No dead buttons | 48 | Two things still show (`docs/reports/LAUNCH_AUDIT_24DEC.md`): Home's **Maintenance** card, which you decide on (known issue 798), and "Use the iPhone or web app for this." after a timesheet is signed off (known issue 699) |
+| 7.7 | No dead buttons | 48 | One thing still shows (`docs/reports/LAUNCH_AUDIT_24DEC.md`): Home's **Maintenance** card, which you decide on (known issue 798) |
 
 What isn't on Android yet is in [NOT_FINISHED_25DEC.md](../reports/NOT_FINISHED_25DEC.md). No step here asks for any of it.

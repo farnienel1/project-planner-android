@@ -247,15 +247,17 @@ internal fun NoticeCardView(card: NoticeCard, r: WarningsUi.Ready, actions: Warn
         val labels = r.cards.labels
         val leave = r.links.leave[card.key]
         val operative = r.links.operatives[card.key]
+        val opensDay = card.kind in OPENS_DAY && card.dayKey.isNotEmpty()
         CardFooter(
             r, tag, dismissible = card.dismiss != null, busy = card.key in r.dismissing, onDismiss = { actions.onDismiss(card.key) },
             book = card.bookLabel?.takeIf { r.links.canBook && card.dayKey.isNotEmpty() },
             onBook = { actions.open.bookLabour(card.dayKey, card.personIds) },
             links = listOfNotNull(
-                if (card.kind in OPENS_DAY) openDayButton(tag, card.dayKey, labels, actions) else null,
+                if (opensDay) openDayButton(tag, card.dayKey, labels, actions) else null,
                 if (labels != null && leave != null) FooterButton(labels.annualLeave, "$tag.annualLeave") { actions.open.annualLeave(leave) } else null,
                 if (labels != null && operative != null) FooterButton(labels.openOperative, "$tag.openOperative") { actions.open.operative(operative) } else null,
             ),
+            linksUnanswered = labels == null && (opensDay || leave != null || operative != null),
         )
     }
 }
@@ -320,7 +322,8 @@ private fun openDayButton(tag: String, dayKey: String, labels: WarningActionLabe
  * iOS's card footer: the blue [book] button, then [links] and Dismiss side by side. Dismiss only where the rulebook gives
  * one ([dismissible]) and its action is known; greyed with the rulebook's words offline, and "Couldn't load the rules —
  * try again" in its place when the rulebook had no answer for it. The reason is not said again when it is the
- * one just above ([reasonGiven], a clash's Approve). [busy]: "Dismissing…" (a qualification, which asks no question).
+ * one just above ([reasonGiven], a clash's Approve). [linksUnanswered]: the card has [links] but the rulebook gave no
+ * words for them, said once for the card. [busy]: "Dismissing…" (a qualification, which asks no question).
  */
 @Composable
 private fun CardFooter(
@@ -333,11 +336,12 @@ private fun CardFooter(
     book: String? = null,
     onBook: () -> Unit = {},
     reasonGiven: ActionGate? = null,
+    linksUnanswered: Boolean = false,
 ) {
     // Without the question's words there is nothing to ask with, as with no answer for the action itself.
     val gate = if (r.cards.copy == null) ActionGate.RulesUnavailable else r.dismissGate
     val copy = r.cards.copy?.takeIf { dismissible && gate !is ActionGate.RulesUnavailable }
-    if (book == null && links.isEmpty() && !dismissible) return
+    if (book == null && links.isEmpty() && !dismissible && !linksUnanswered) return
     val dismiss = copy?.let {
         FooterButton(if (busy) it.confirming else it.button, "$tag.dismiss", quiet = true, enabled = r.dismissGate == ActionGate.Enabled && !busy, onClick = onDismiss)
     }
@@ -345,7 +349,9 @@ private fun CardFooter(
     Column(Modifier.fillMaxWidth().background(WarningFooterFill).padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         book?.let { WarningFilledButton(it, Icons.Rounded.EditCalendar, WarningBookFill, "$tag.book", onClick = onBook) }
         WarningFooterButtons(links + listOfNotNull(dismiss))
-        if (dismissible && gate != reasonGiven) GateReason(gate, "$tag.dismiss")
+        val said = gate.takeIf { dismissible && it != reasonGiven }
+        said?.let { GateReason(it, "$tag.dismiss") }
+        if (linksUnanswered && said != ActionGate.RulesUnavailable) GateReason(ActionGate.RulesUnavailable, "$tag.links")
     }
 }
 

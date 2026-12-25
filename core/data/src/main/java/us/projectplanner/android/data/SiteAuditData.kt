@@ -344,7 +344,8 @@ class SiteAuditJobsData(
 
     private fun withTheirOwn(ids: List<String>): Flow<SiteState<SiteAuditBrowse>> {
         val written = listener.listen(session.organizationId, ids.chunked(IDS_IN_ONE_QUERY).map { PlannedQuery.Where("siteAudits", "createdByUserId", "in", it) })
-        return combine(list, org.jobs, written) { seen, jobs, written -> Triple(seen, jobs, written) }.mapLatest { (seen, jobs, written) ->
+        // Only once every job named has been read: a list half read would leave out jobs that [list] still holds.
+        return combine(list, org.jobs.everyJobNamed(), written) { seen, jobs, written -> Triple(seen, jobs, written) }.mapLatest { (seen, jobs, written) ->
             if (seen is WorksListState.RulesUnavailable || jobs is Live.RulesUnavailable) return@mapLatest SiteState.RulesUnavailable
             if (seen !is WorksListState.Ready || jobs !is Live.Rows) return@mapLatest SiteState.Loading
             val members = engine.worksListMembership(jobs.everyJob, kind) ?: return@mapLatest SiteState.RulesUnavailable

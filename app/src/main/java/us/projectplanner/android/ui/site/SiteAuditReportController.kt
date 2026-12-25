@@ -117,21 +117,26 @@ class SiteAuditReportController(
     private val _ui = MutableStateFlow(SiteAuditReportUi())
     val ui: StateFlow<SiteAuditReportUi> = _ui
 
-    /** Every photo is in [SiteAuditReportUi.made]. */
-    private var madeWhole = false
+    /** What is said of the grey boxes in [SiteAuditReportUi.made]; null when every photo is in it. */
+    private var madeMissing: String? = null
 
     fun share(audit: JsonObject, job: JsonObject?) = start(sharing = true) { SiteAuditReportAsk.Ready(audit, job) }
 
     /** Makes the PDF without sharing it (iOS: the PDF of an audit just submitted): [SiteAuditReportUi.made]. */
-    fun make(ask: suspend () -> SiteAuditReportAsk) = start(sharing = false, ask)
+    fun make(ask: suspend () -> SiteAuditReportAsk) = start(sharing = false, ask = ask)
 
-    /** Shares the PDF [make] made; makes it again when its file has been swept, or when photos are missing: they may load now, as iOS. */
+    /**
+     * Shares the PDF [make] made; makes it again when its file has been swept, or when photos are missing: they may load
+     * now, as iOS. When it cannot be made again (the audit has been saved and is off this phone), the one with grey boxes
+     * is asked about instead, while its file is there.
+     */
     fun shareMade(ask: suspend () -> SiteAuditReportAsk) {
         val file = _ui.value.made
-        if (file != null && madeWhole && file.exists()) _ui.update { it.copy(share = file) } else start(sharing = true, ask)
+        if (file != null && madeMissing == null && file.exists()) _ui.update { it.copy(share = file) } else start(sharing = true, orMade = true, ask = ask)
     }
 
-    private fun start(sharing: Boolean, ask: suspend () -> SiteAuditReportAsk) {
+    /** [orMade]: a PDF that cannot be made again leaves the one already made to be asked about. */
+    private fun start(sharing: Boolean, orMade: Boolean = false, ask: suspend () -> SiteAuditReportAsk) {
         if (_ui.value.preparing) return
         _ui.update { it.copy(preparing = true, share = null, notice = null, missingPhotos = null) }
         scope.launch {
@@ -140,15 +145,16 @@ class SiteAuditReportController(
                 SiteAuditReportAsk.RulesUnavailable -> Built.RulesUnavailable
                 SiteAuditReportAsk.Failed -> Built.Failed
             }
-            if (outcome is Built.Ready) madeWhole = outcome.missingPhotos == null
+            if (outcome is Built.Ready) madeMissing = outcome.missingPhotos
+            val stillMade = madeMissing.takeIf { orMade && _ui.value.made?.exists() == true }
             _ui.update {
                 when (outcome) {
                     is Built.Ready -> it.copy(
                         preparing = false, made = outcome.file, share = outcome.file.takeIf { sharing && outcome.missingPhotos == null },
                         missingPhotos = outcome.missingPhotos.takeIf { sharing },
                     )
-                    Built.RulesUnavailable -> it.copy(preparing = false, notice = SiteAuditReportNotice.RulesUnavailable { start(sharing, ask) })
-                    Built.Failed -> it.copy(preparing = false, notice = SiteAuditReportNotice.Failed)
+                    Built.RulesUnavailable -> it.copy(preparing = false, notice = SiteAuditReportNotice.RulesUnavailable { start(sharing, orMade, ask) })
+                    Built.Failed -> if (stillMade != null) it.copy(preparing = false, missingPhotos = stillMade) else it.copy(preparing = false, notice = SiteAuditReportNotice.Failed)
                 }
             }
         }
