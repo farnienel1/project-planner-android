@@ -8,8 +8,9 @@ button's own list of runs shows that; this chat could open neither.
 
 - **Indexes: none is missing. Nothing to deploy.** [Certain] for the website's file. Android has only two lists that need a made index and both are in it.
 - **Android changes needed: none.** [Certain] Every list Android asks for is one the rules allow that role, or one Android expects may be refused.
-- **Two deploys on the website's side are waiting for a yes.** The website's own handover (`docs/HANDOVER.md` there, written at 1.169.0) lists both as
-  still to do or not confirmed. Its three rules files have not changed since, so nothing newer is waiting. Steps are under the table. So 3.7 can be ticked once those two are done or confirmed.
+- **One deploy on the website's side is not confirmed:** the push function (row 3, steps B). Only the owner deploys functions. The Storage
+  rules of 1.168.0 are live, says the web chat (published 24 Dec, 22:46 UTC). So 3.7 can be ticked once the push function is done or confirmed,
+  and after rulebook 1.177.0's Firestore rules are published.
 
 ## The table (what needs something first)
 
@@ -18,7 +19,7 @@ button's own list of runs shows that; this chat could open neither.
 | # | What Android uses | Who | What the website's code has | Result |
 |---|---|---|---|---|
 | 1 | **Missing indexes** | - | - | **None: nothing to deploy** |
-| 2 | **Storage: a manager opening the timesheet PDF they have just exported** (`timesheetExports/`) | Managers | `storage.rules`, changed in 1.168.0 (24 Dec). Before it, a manager with every permission stored was refused | **DEPLOY OR CONFIRM: Storage rules** (steps A). Until then that manager's export email goes without the link to the PDF |
+| 2 | **Storage: a manager opening the timesheet PDF they have just exported** (`timesheetExports/`) | Managers | `storage.rules`, changed in 1.168.0 (24 Dec). Before it, a manager with every permission stored was refused | **Live**, says the web chat: published from main with the workflow on 24 Dec, 22:46 UTC (steps A show where to see it). Until then that manager's export email goes without the link to the PDF |
 | 3 | **Push "booking cancelled"** (function `sendDevicePushOnNotificationCreate`, us-central1) | Whoever booked it, the job's managers | The type was added to the push list in 1.138.1; the function carries its own copy of the list | **DEPLOY OR CONFIRM: one function** (steps B). Until then the notice is in the inbox, with no push |
 | 4 | Push: unread number on the app icon while the app is closed | Everyone | Not built: the function sends nothing special for Android | Known: waits on P5 (checklist row A14). When web builds it, the function in row 3 is deployed again |
 | 5 | `bookings`: `operativeId in` (up to 4) and `date >=` | Operatives, own bookings | Made index `bookings` (`operativeId` up, `date` up) | There. If it were not live, the phone asks again without the date |
@@ -55,7 +56,7 @@ button's own list of runs shows that; this chat could open neither.
 
 ## Steps for the owner
 
-**A. Storage rules (row 2)**
+**A. Storage rules (row 2): done.** The web chat published them on 24 Dec at 22:46 UTC. To see it:
 
 1. On GitHub open **project-planner-web**, then **Actions**, then **Firebase rules deploy**. This lists every publish.
 2. Look for a green run after 24 Dec 21:20 (UTC) whose target was `storage-rules` or `all-rules`. If there is one, it is done: stop here.
