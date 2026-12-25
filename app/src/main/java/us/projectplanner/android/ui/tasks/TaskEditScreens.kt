@@ -58,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -146,8 +147,14 @@ internal fun TaskFormContent(
     val list = rememberLazyListState()
     val creating = ui.editingId == null
     val clear = with(LocalDensity.current) { 48.dp.roundToPx() }
-    // When the first thing the save was refused for is out of sight, up or down the page, the page goes there.
-    LaunchedEffect(ui.errors) {
+    // When the first thing the save was refused for is out of sight, up or down the page, the page goes there: once for each
+    // refused save, also for the same words again, and not again when the phone is turned or the page is come back to.
+    var refusalShown by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(ui.refusals) {
+        val news = ui.refusals > refusalShown
+        // Also down again to a new form's none.
+        refusalShown = ui.refusals
+        if (!news) return@LaunchedEffect
         val section = TASK_FORM_SECTIONS.indexOfFirst { it in ui.errors }
         if (section < 0) return@LaunchedEffect
         // What comes after the section's words: past New task's bar and heading, and a title and a card for each section.

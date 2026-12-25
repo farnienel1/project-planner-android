@@ -209,6 +209,30 @@ class PayDataTest {
     private fun signedSheet(id: String, userId: String?, run: String, end: String, vararg more: Pair<String, Any?>) =
         doc(id, *listOfNotNull(userId?.let { "userId" to it }).toTypedArray(), "weekStartKey" to run, "weekEndKey" to end, "operativeSignedAt" to at("2026-12-07T08:00:00Z"), "operativeSignedByName" to "Ollie Op", *more)
 
+    /**
+     * Known issue #819, on the real rulebook (`ownTimesheetPerPeriod`): Ollie's login was replaced. Of two sheets of one pay
+     * run the one under his login now is listed, and opens from the card at the top for this run; the one under the old login
+     * is listed for a run with no other.
+     */
+    @Test fun ofTwoSheetsForOnePayRunOnlyTheOneUnderHisPresentLoginIsListed() = runTest(timeout = 120.seconds) {
+        suspend fun id(login: String, run: String) = engine.timesheetDocumentId(login, run, zone)!!
+        suspend fun draft(login: String, run: String, end: String) =
+            doc(id(login, run), "userId" to login, "weekStart" to at("${run}T00:00:00Z"), "weekStartKey" to run, "weekEndKey" to end)
+        suspend fun signed(login: String, run: String, end: String) = signedSheet(id(login, run), login, run, end, "weekStart" to at("${run}T00:00:00Z"))
+        val sheets = listOf(
+            signed("ollie-old", "2026-12-07", "2026-12-13"), draft("ollie", "2026-12-07", "2026-12-13"),
+            draft("ollie", "2026-11-30", "2026-12-06"), signed("ollie-old", "2026-11-30", "2026-12-06"),
+            signed("ollie-old", "2026-11-23", "2026-11-29"),
+        )
+        val people = users.map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + doc("x", "formerUserIds" to listOf("ollie-old")).data)) else it }
+        val mine = list(data("ollie", change = mapOf("settings" to sheets, "users" to people)))
+        assertEquals(id("ollie", "2026-12-07"), mine.currentDocumentId)
+        assertEquals("unsigned", mine.current?.bucket)
+        assertEquals(listOf(id("ollie", "2026-11-30") to "unsigned", id("ollie-old", "2026-11-23") to "awaiting"), mine.past.take(2).map { it.documentId to it.bucket })
+        assertEquals("one row for each pay run", mine.past.size, mine.past.distinctBy { it.startDayKey to it.endDayKey }.size)
+        assertEquals("nothing waits for a sheet that is not listed", listOf(id("ollie-old", "2026-11-23")), mine.pending.map { it.documentId })
+    }
+
     /** Web `loadRecentRunTimesheetsForIds`: a recent sheet under an oddly cased id, or under none, is still that person's to an admin. */
     @Test fun anAdminSeesASheetStoredUnderAnotherSpellingOfAnIdOrUnderNone() = runTest(timeout = 120.seconds) {
         val sheets = listOf(

@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.siteAuditFieldLabels
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
@@ -253,21 +254,41 @@ class PersonalAuditFormController(
     }
 
     /**
-     * Before copying a picked photo whose size the picker gave: false (with the rulebook's refusal shown) when
-     * `uploadAllowed` already refuses it, e.g. over 10 MB.
+     * Before copying a picked photo whose size the picker gave: false (with the rulebook's refusal said to [refused]) when
+     * `uploadAllowed` already refuses it, e.g. over 10 MB. [asked]: the form it was picked for; a later one hears nothing.
      */
-    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+    private suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long, asked: Int, refused: (String) -> Unit): Boolean =
         when (val checked = editor.checkPhotoBeforeCopy(fileName, declaredType, sizeBytes)) {
             null, is UploadCheckResult.Allowed -> true
             is UploadCheckResult.Refused -> {
-                _ui.update { it?.copy(photoError = checked.message) }
+                refused(checked.message)
                 false
             }
             UploadCheckResult.RulesUnavailable -> {
-                _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { dismissNotice() }) }
+                if (asked == generation) _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { dismissNotice() }) }
                 false
             }
         }
+
+    /**
+     * A photo picked from the library: [facts] is what the picker says of it, null when it cannot be read; one over the cap is
+     * refused before [copy] copies it by its name (never shrunk: P92, Q92). [unreadable] says it could not be read or copied.
+     * Here and not on the page, for the reasons of [cameraPhoto].
+     */
+    internal fun libraryPhoto(unreadable: String, facts: suspend () -> PickedFacts?, copy: suspend (name: String) -> File?) {
+        val asked = generation
+        addPhoto { refused ->
+            val picked = facts()
+            if (picked == null) {
+                refused(unreadable)
+                return@addPhoto null
+            }
+            if (picked.size != null && !mayCopy(picked.name, picked.type, picked.size, asked, refused)) return@addPhoto null
+            val copied = copy(picked.name)
+            if (copied == null) refused(unreadable)
+            copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
+        }
+    }
 
     /**
      * The camera's photo: [move] takes it out of the viewer's swept folder, null when there is none ([unreadable] says so).

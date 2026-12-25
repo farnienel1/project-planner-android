@@ -3,7 +3,9 @@ package us.projectplanner.android.ui.tasks
 import androidx.annotation.StringRes
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.projectplanner.android.R
+import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskFilterPanel
+import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.rulebook.TaskFilterChoice
 import us.projectplanner.android.rulebook.TaskFilterOptions
 import us.projectplanner.android.rulebook.TaskFilterSet
@@ -58,7 +60,7 @@ sealed interface RememberedTaskFilters {
 /**
  * One screen's filters and sort ([scope]: [TaskFilterPreference.MAIN] or [TaskFilterPreference.LOCATION]): read back
  * once per organisation, and kept on this phone at each change (iOS `loadRememberedFilters` and the `onChange`
- * handlers). The stored values go to the rulebook as they are: nothing is pruned in Kotlin (web proposal P154).
+ * handlers). What is no longer offered is the rulebook's to say ([keepOffered]).
  */
 class TaskFilterChoices(private val scope: String) {
     val state = MutableStateFlow<RememberedTaskFilters>(RememberedTaskFilters.Loading)
@@ -71,6 +73,20 @@ class TaskFilterChoices(private val scope: String) {
         val filters = preference.filters(scope, organizationId)
         val sort = preference.sort(scope, organizationId)
         state.value = if (filters == null || sort == null) RememberedTaskFilters.RulesUnavailable else RememberedTaskFilters.Ready(filters, sort)
+    }
+
+    /**
+     * [remembered] without what is no longer offered on [board] (`pruneTaskFilters`), kept on this phone when something went.
+     * Asked at every change, as the website does. As it is while the board is not read, and without an answer.
+     */
+    suspend fun keepOffered(board: TaskBoardState.Ready?, remembered: RememberedTaskFilters, filtering: TaskListFilters?): RememberedTaskFilters {
+        if (board == null || remembered !is RememberedTaskFilters.Ready || filtering == null) return remembered
+        val offered = filtering.offered(board, remembered.filters) ?: return remembered
+        if (offered == remembered.filters) return remembered
+        val kept = remembered.copy(filters = offered)
+        // Not over a filter picked meanwhile: that one is on its way here.
+        if (state.compareAndSet(remembered, kept)) preference?.saveFilters(scope, organizationId, offered)
+        return kept
     }
 
     fun setFilters(next: TaskFilterSet) {

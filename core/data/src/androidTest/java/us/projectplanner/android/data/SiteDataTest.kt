@@ -385,6 +385,21 @@ class SiteDataTest {
         assertEquals("the toggle off", SiteAuditJobChoice(), ready(hub(world(audits + cancelledOnOff + ("users" to off), uid = "op-uid")).create))
     }
 
+    /** Every list of Site audits shows a job's address with its postcode tidied, as its own page does: staff's, a new audit's, and an operative's with the job of an audit they wrote. */
+    @Test fun theHubsJobsShowTheirAddressTidied() = runTest(timeout = 120.seconds) {
+        val dates = arrayOf("startDate" to at("2026-12-01T09:00:00Z"), "endDate" to at("2026-12-20T09:00:00Z"))
+        val docs = audits + cancelledOnOff + ("projects" to listOf(
+            doc("p-now", "jobNumber" to "P1", "siteName" to "High Street", "siteAddress" to "1 High St, London sw1× 9hr", *dates),
+            doc("p-off", "jobNumber" to "P4", "siteName" to "Off", "siteAddress" to "4 High St, London sw1× 9hr", "isLive" to false, *dates),
+        ))
+        val tidied = "1 High St, London SW1X 9HR"
+        val staff = hub(world(docs))
+        assertEquals(tidied, ready(staff.browse).jobs.first { it.id == "p-now" }.address)
+        assertEquals(tidied, ready(staff.create).jobs.first { it.id == "p-now" }.address)
+        val own = ready(hub(world(docs, uid = "op-uid")).browse).jobs.associate { it.id to it.address }
+        assertEquals(mapOf("p-now" to tidied, "p-off" to "4 High St, London SW1X 9HR"), own)
+    }
+
     /** Known issue #696 (1): an audit still waiting to upload reads, for its PDF, as the audit's own page would read it saved. */
     @Test fun aWaitingAuditsPdfIsMadeOfThePhonesCopy() = runTest(timeout = 120.seconds) {
         val session = world(audits).session

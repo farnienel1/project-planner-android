@@ -274,6 +274,29 @@ suspend fun RulebookEngine.taskNoFilters(): TaskFilterSet? = TaskFilterSet.of(co
 suspend fun RulebookEngine.parseTaskFilters(raw: JsonElement?): TaskFilterSet? =
     TaskFilterSet.of(call("parseTaskFilters", args(raw ?: JsonNull), memo = true).valueOrNull())
 
+/**
+ * `pruneTaskFilters(filters, { loaded, locations, creators, personKeys })` (1.179.0, P154): [filters] without the jobs and the
+ * "Assigned by" that are no longer offered; priority and due stay. [loaded]: the tasks, the jobs, the Managers and Operatives
+ * rows and the roster have all come from the server; before that nothing is dropped. [locations] is every job, [creators]
+ * [taskFilterOptions]'s. With [personKeys] "Assigned to" is judged too, as on the iPhone; without, it stays, as on the
+ * website. iOS: `TaskViewingRulebook.pruned` (still in Swift). Null: no answer.
+ */
+suspend fun RulebookEngine.pruneTaskFilters(
+    filters: TaskFilterSet,
+    loaded: Boolean,
+    locations: List<JsonObject>,
+    creators: List<TaskFilterChoice>,
+    personKeys: Map<String, String>? = null,
+): TaskFilterSet? {
+    val offered = JsonObject(buildMap {
+        put("loaded", JsonPrimitive(loaded))
+        put("locations", JsonArray(locations))
+        put("creators", JsonArray(creators.map { JsonObject(mapOf("value" to JsonPrimitive(it.value), "label" to JsonPrimitive(it.label), "count" to JsonPrimitive(it.count))) }))
+        if (personKeys != null) put("personKeys", JsonObject(personKeys.mapValues { JsonPrimitive(it.value) }))
+    })
+    return TaskFilterSet.of(call("pruneTaskFilters", args(filters.json(), offered)).valueOrNull())
+}
+
 /** `parseTaskSort(raw)`: a `TASK_SORTS` key, else `TASK_DEFAULT_SORT`. iOS: `TaskViewingRulebook.parseSort`. */
 suspend fun RulebookEngine.parseTaskSort(raw: String?): String? =
     call("parseTaskSort", args(raw?.let(::JsonPrimitive) ?: JsonNull), memo = true).valueOrNull().asText()
