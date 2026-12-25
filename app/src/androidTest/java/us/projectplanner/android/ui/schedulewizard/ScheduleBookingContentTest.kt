@@ -17,7 +17,6 @@ import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.booking.Breakdown
 import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -47,6 +46,7 @@ import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.dates.PickerDay
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.dates.PickerWeekday
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.compose.ui.unit.sp
@@ -333,7 +333,7 @@ class ScheduleBookingContentTest {
         var picking by mutableStateOf(false)
         rule.setContent {
             Box(Modifier.height(500.dp)) {
-                PageUnderPicker(picking, picker = { Box(Modifier.fillMaxSize()) }) {
+                PageUnderSheet(covered = picking) {
                     ScheduleBookingContent(ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annRow, maxRow), blocked = ConfirmBlocked.ACKNOWLEDGE), ScheduleBookingActions())
                 }
             }
@@ -591,6 +591,26 @@ class ScheduleBookingContentTest {
         rule.runOnIdle { ui = people(loading = true) }
         rule.runOnIdle { ui = people(loading = false) }
         days().assertDoesNotExist()
+    }
+
+    /** A name typed in the search while the bookings download leaves out who is ticked: their days open once the list is whole again. */
+    @Test fun whoeverIsTickedAlreadyOpensAfterASearchTypedMeanwhile() {
+        val whole = picker(selectedAnn = true)
+        val searched = whole.copy(search = "max", rows = whole.rows.filter { it.person.key == max.key })
+        var ui by mutableStateOf(whole.copy(loading = true, rows = whole.rows.map { it.copy(rows = emptyList()) }))
+        rule.setContent {
+            SelectPeopleContent(
+                ui, check, "Remove",
+                onBack = {}, onSave = {}, onSearch = {}, onFilter = {}, onToggle = {}, onRemove = {}, onDecide = { _, _ -> },
+            )
+        }
+        fun days() = rule.onNodeWithTag("checkDays.row.${clashRow.requestId}", useUnmergedTree = true)
+        rule.runOnIdle { ui = searched.copy(loading = true) }
+        rule.runOnIdle { ui = searched }
+        rule.waitForIdle()
+        days().assertDoesNotExist()
+        rule.runOnIdle { ui = whole }
+        days().assertExists()
     }
 
     /** The iPhone's bar stays: somebody ticked at the end of a long list, and Save is still there. */
