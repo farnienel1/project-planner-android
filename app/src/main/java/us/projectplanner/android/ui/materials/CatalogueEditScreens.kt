@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Download
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
@@ -81,7 +84,7 @@ internal fun CatalogueActions(manage: CatalogueManage, loaded: Boolean, onUpload
                     onClick = onAdd,
                     enabled = manage.blocked == null && loaded,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialsTheme.Primary),
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill),
                     modifier = Modifier.weight(1f).testTag("catalogue.addItem"),
                 ) {
                     Icon(Icons.Rounded.AddCircle, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -113,7 +116,7 @@ internal fun RulesRetry(tag: String, onRetry: () -> Unit) {
 @Composable
 internal fun CatalogueRemoveButton(blocked: String?, busy: Boolean, onRemove: () -> Unit) {
     Column(Modifier.padding(vertical = 6.dp)) {
-        PPCard(tag = "catalogueItem.remove", onClick = if (blocked == null && !busy) onRemove else null) {
+        PPCard(radius = 20.dp, tag = "catalogueItem.remove", onClick = if (blocked == null && !busy) onRemove else null) {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 val tint = if (blocked == null && !busy) PPInk.Red else PPInk.Ink3
                 Icon(Icons.Rounded.Delete, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
@@ -150,7 +153,7 @@ internal fun DuplicateMaterialDialog(message: String, onCancel: () -> Unit, onAd
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.material_duplicate_title)) },
-        text = { Text(message, modifier = Modifier.testTag("material.duplicate.message")) },
+        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("material.duplicate.message")) },
         confirmButton = { TextButton(onClick = onAddAnyway, modifier = Modifier.testTag("material.duplicate.addAnyway")) { Text(stringResource(R.string.material_duplicate_add_anyway)) } },
         dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("material.duplicate.cancel")) { Text(stringResource(R.string.catalogue_cancel)) } },
     )
@@ -173,6 +176,7 @@ internal fun CategoryChips(chips: List<String>, tag: String, modifier: Modifier 
 /** iOS "Could not save material" / "Could not delete material" (OK), or "Couldn't load the rules — try again". */
 @Composable
 internal fun CatalogueAlertDialog(alert: CatalogueAlert, onDismiss: () -> Unit, onRetry: () -> Unit, onAddAnyway: () -> Unit = {}) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         is CatalogueAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is CatalogueAlert.RulesUnavailable -> AlertDialog(
@@ -230,8 +234,8 @@ internal fun CatalogueEditorContent(
             TextButton(onClick = onCancel, modifier = Modifier.testTag("catalogueEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
             }
-            TextButton(onClick = onSave, enabled = !ui.busy && ui.serverWait == null && input.name.isNotBlank() && ui.units != null, modifier = Modifier.testTag("catalogueEditor.save")) {
-                Text(stringResource(R.string.catalogue_save), color = if (!ui.busy && input.name.isNotBlank()) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = onSave, enabled = ui.saveEnabled, modifier = Modifier.testTag("catalogueEditor.save")) {
+                Text(stringResource(R.string.catalogue_save), color = if (ui.saveEnabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -338,6 +342,7 @@ private fun Field(label: String, value: String, required: Boolean = false, place
             onValueChange = onChange,
             placeholder = { Text(placeholder ?: label) },
             singleLine = true,
+            keyboardOptions = materialKeyboard(KeyboardType.Text),
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
             modifier = Modifier.fillMaxWidth().testTag(tag),

@@ -174,7 +174,7 @@ class ManagerTimesheetSaverTest {
     private val expenses = TimesheetAmountEditLists.EXPENSES
     private val late = TimesheetAmountEditLists.LATE_EXTRAS
     private val approve = ManagerAction.Decide(expenses, "e1", TimesheetEntryDecisions.APPROVED)
-    private val told = SignedTimesheet(person, "2026-11-16", 0, now, "Pat Lee", changedByReviewer = false, payChanged = false)
+    private val told = SignedTimesheet(person, "2026-11-16", "2026-11-30", 0, now, "Pat Lee", changedByReviewer = false, payChanged = false)
 
     @Test fun aSignOffIsWrittenAsThePlanSaysAndThePersonIsTold() = runTest {
         val r = rig()

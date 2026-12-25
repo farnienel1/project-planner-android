@@ -73,6 +73,10 @@ suspend fun RulebookEngine.orgComplianceTexts(): OrgComplianceTexts? {
     )
 }
 
+/** `ORG_COMPLIANCE_MESSAGES.missing`: "This document was removed on another device." */
+suspend fun RulebookEngine.orgComplianceMissingMessage(): String? =
+    (constant("ORG_COMPLIANCE_MESSAGES").valueOrNull() as? JsonObject)?.get("missing").asText()
+
 /** The rulebook's fixed insurance & accreditations texts ([orgComplianceTexts]). */
 data class OrgComplianceTexts(
     /** `ORG_COMPLIANCE_SECTIONS`: `{ key, title, helper, issuerLabel, referenceLabel, coverLabel, emptyTitle, emptyBody, documentTypes }`. */

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,6 +55,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import java.text.DateFormatSymbols
 import java.util.Locale
@@ -87,7 +89,6 @@ sealed interface LeaveRemaining {
     /** `leaveDaysText(remaining)`. */
     data class Days(val text: String) : LeaveRemaining
     data object AdjustmentsFailed : LeaveRemaining
-    data object PayRecordUnavailable : LeaveRemaining
     data object HolidaysMissing : LeaveRemaining
     data object RulesUnavailable : LeaveRemaining
 
@@ -102,7 +103,6 @@ sealed interface LeaveRemaining {
         suspend fun of(engine: RulebookEngine, balance: LeaveBalance): LeaveRemaining = when (balance) {
             LeaveBalance.Loading -> Counting
             LeaveBalance.AdjustmentsFailed -> AdjustmentsFailed
-            LeaveBalance.PayRecordUnavailable -> PayRecordUnavailable
             LeaveBalance.HolidaysMissing -> HolidaysMissing
             is LeaveBalance.Shown -> {
                 val has = (balance.balance["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
@@ -175,6 +175,7 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = PPInk.Ink),
+                    cursorBrush = SolidColor(PPInk.Blue),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag("$tag.leaveDays"),
                 )
             }
@@ -204,7 +205,10 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
         if (remaining != LeaveRemaining.None) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FieldTitle(stringResource(R.string.edit_user_leave_remaining))
-                Text(remainingText(remaining), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.remainingLeave"))
+                ReasonOrRetry(
+                    remainingText(remaining), "$tag.remainingLeave", color = PPInk.Ink,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                )
                 Text(stringResource(R.string.edit_user_leave_remaining_note), style = body, color = PPInk.Ink2)
             }
         }
@@ -237,7 +241,6 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
 private fun remainingText(remaining: LeaveRemaining): String = when (remaining) {
     is LeaveRemaining.Days -> remaining.text
     LeaveRemaining.AdjustmentsFailed -> stringResource(R.string.holidays_adjustments_failed)
-    LeaveRemaining.PayRecordUnavailable -> stringResource(R.string.person_leave_balance_pay_unavailable)
     LeaveRemaining.HolidaysMissing -> stringResource(R.string.person_leave_balance_holidays_hidden)
     LeaveRemaining.RulesUnavailable -> stringResource(R.string.engine_failed)
     LeaveRemaining.Counting, LeaveRemaining.None -> stringResource(R.string.edit_user_leave_counting)

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.people
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,12 +27,14 @@ import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserDeleting
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 
 /**
  * Manage users' row Delete (parity A55, known issue #250): the menu opens only when the rulebook's `userDeleteRefusal`
- * allows the delete ([EditUserState.Ready.deleteAllowed]), and only online; Delete asks first; the delete is the rulebook's ([UserDeleting]) and a refusal
+ * allows the delete ([EditUserState.Ready.deleteAllowed]), and only online; Delete asks first in the rulebook's
+ * words (`deleteUserQuestion`); the delete is the rulebook's ([UserDeleting]) and a refusal
  * shows its message.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -63,17 +67,20 @@ class ManageUsersDeleteControllerTest {
         }
     }
 
+    private fun question(id: String) = DeleteUserQuestion("TITLE", "DELETE $id?", "KEEP", "GO")
+
     private class Run(val controller: ManageUsersDeleteController, val deleting: FakeDeleting, val notices: UserDeleteNotices, val online: MutableStateFlow<Boolean>, val asked: MutableList<String>)
 
     private fun TestScope.start(
         state: (String) -> Flow<EditUserState> = { flowOf(ready()) },
         deleting: FakeDeleting = FakeDeleting(),
         online: Boolean = true,
+        words: suspend (JsonObject) -> DeleteUserQuestion? = { question(it.getValue("id").jsonPrimitive.content) },
     ): Run {
         val notices = UserDeleteNotices()
         val connection = MutableStateFlow(online)
         val asked = mutableListOf<String>()
-        val controller = ManageUsersDeleteController(backgroundScope, session, { id -> asked += id; state(id) }, deleting, notices, connection)
+        val controller = ManageUsersDeleteController(backgroundScope, session, { id -> asked += id; state(id) }, words, deleting, notices, connection)
         return Run(controller, deleting, notices, connection, asked)
     }
 
@@ -83,13 +90,51 @@ class ManageUsersDeleteControllerTest {
         run.controller.longPress("o1")
         runCurrent()
         assertEquals("o1", run.controller.ui.value.menuFor)
-        run.controller.chooseDelete("Olly Operative")
+        run.controller.chooseDelete()
+        runCurrent()
         assertNull(run.controller.ui.value.menuFor)
-        assertEquals(RowDeleteTarget("o1", "Olly Operative"), run.controller.ui.value.confirm)
+        assertEquals(RowDeleteTarget("o1", question("o1")), run.controller.ui.value.confirm)
         assertTrue(run.deleting.deleted.isEmpty())
         run.controller.confirm()
         runCurrent()
         assertEquals(listOf("o1"), run.deleting.deleted)
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
+    }
+
+    /** No words from the rulebook: there is nothing to press Delete on, and Try again asks once more. */
+    @Test
+    fun withoutTheRulebooksQuestionNobodyIsDeleted() = runTest {
+        var answers = false
+        val run = start(words = { if (answers) question("o1") else null })
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.chooseDelete()
+        runCurrent()
+        assertEquals(RowDeleteTarget("o1", null), run.controller.ui.value.confirm)
+        run.controller.confirm()
+        runCurrent()
+        assertTrue(run.deleting.deleted.isEmpty())
+        answers = true
+        run.controller.askAgain()
+        runCurrent()
+        assertEquals(RowDeleteTarget("o1", question("o1")), run.controller.ui.value.confirm)
+        run.controller.confirm()
+        runCurrent()
+        assertEquals(listOf("o1"), run.deleting.deleted)
+    }
+
+    /** The page closed while the words were on their way: they open nothing on the next visit. */
+    @Test
+    fun aQuestionThatComesAfterThePageClosedOpensNothing() = runTest {
+        val slow = CompletableDeferred<DeleteUserQuestion?>()
+        val run = start(words = { slow.await() })
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.chooseDelete()
+        runCurrent()
+        run.controller.close()
+        slow.complete(question("o1"))
+        runCurrent()
         assertEquals(RowDeleteUi(), run.controller.ui.value)
     }
 
@@ -143,7 +188,8 @@ class ManageUsersDeleteControllerTest {
         val run = start()
         run.controller.longPress("o1")
         runCurrent()
-        run.controller.chooseDelete("Olly Operative")
+        run.controller.chooseDelete()
+        runCurrent()
         run.online.value = false
         run.controller.confirm()
         runCurrent()
@@ -155,7 +201,8 @@ class ManageUsersDeleteControllerTest {
         val run = start()
         run.controller.longPress("o1")
         runCurrent()
-        run.controller.chooseDelete("Olly Operative")
+        run.controller.chooseDelete()
+        runCurrent()
         run.controller.cancel()
         run.controller.confirm()
         runCurrent()
@@ -174,7 +221,8 @@ class ManageUsersDeleteControllerTest {
             val run = start(deleting = FakeDeleting(answer))
             run.controller.longPress("o1")
             runCurrent()
-            run.controller.chooseDelete("Olly Operative")
+            run.controller.chooseDelete()
+            runCurrent()
             run.controller.confirm()
             runCurrent()
             assertEquals(message, run.controller.ui.value.error)
@@ -189,7 +237,8 @@ class ManageUsersDeleteControllerTest {
         val run = start(deleting = FakeDeleting(UserDeleteResult.Deleted(notice = "NOTICE")))
         run.controller.longPress("o1")
         runCurrent()
-        run.controller.chooseDelete("Olly Operative")
+        run.controller.chooseDelete()
+        runCurrent()
         run.controller.confirm()
         runCurrent()
         assertEquals("NOTICE", run.notices.noticeFor("org1").first())
@@ -211,7 +260,8 @@ class ManageUsersDeleteControllerTest {
         val run = start(state = { id -> flowOf(ready(id = id)) })
         run.controller.longPress("o1")
         runCurrent()
-        run.controller.chooseDelete("Olly Operative")
+        run.controller.chooseDelete()
+        runCurrent()
         run.controller.longPress("o2")
         runCurrent()
         run.controller.confirm()
@@ -229,10 +279,10 @@ class ManageUsersDeleteControllerTest {
         run.controller.longPress("o2")
         runCurrent()
         assertEquals("o2", run.controller.ui.value.menuFor)
-        run.controller.chooseDelete("Pat Person")
+        run.controller.chooseDelete()
         slow.value = ready(id = "o1")
         runCurrent()
-        assertEquals(RowDeleteTarget("o2", "Pat Person"), run.controller.ui.value.confirm)
+        assertEquals(RowDeleteTarget("o2", question("o2")), run.controller.ui.value.confirm)
         run.controller.confirm()
         runCurrent()
         assertEquals(listOf("o2"), run.deleting.deleted)
@@ -248,14 +298,16 @@ class ManageUsersDeleteControllerTest {
         assertEquals(RowDeleteUi(), run.controller.ui.value)
         run.controller.longPress("o1")
         runCurrent()
-        run.controller.chooseDelete("Olly Operative")
+        run.controller.chooseDelete()
+        runCurrent()
         run.controller.close()
         assertEquals(RowDeleteUi(), run.controller.ui.value)
         assertTrue(run.deleting.deleted.isEmpty())
         // Pressed, then the page closed before the answer.
         run.controller.longPress("o1")
         runCurrent()
-        run.controller.chooseDelete("Olly Operative")
+        run.controller.chooseDelete()
+        runCurrent()
         run.controller.confirm()
         run.controller.close()
         runCurrent()

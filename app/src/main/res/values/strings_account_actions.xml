@@ -3,6 +3,14 @@
     <!-- Edit user's Account actions (iOS ManageUsersView.swift EditUserView actionsChromeSection, giveAppAccessSheet). -->
     <string name="account_actions_password_reset">Send password reset</string>
     <string name="account_actions_password_reset_note">Email a password reset link to this user</string>
+    <!-- Somebody who has not set a password: iOS "Resend sign-up email" for a manager or an operative, the second title for an administrator. -->
+    <string name="account_actions_sign_up">Resend sign-up email (verification code)</string>
+    <string name="account_actions_sign_up_admin">Resend verification email</string>
+    <string name="account_actions_sign_up_note">They haven\'t finished setting a password yet.</string>
+    <string name="account_actions_sign_up_admin_sent">Verification email sent successfully to %1$s.</string>
+    <string name="account_actions_sign_up_not_sent">The sign-up email was not sent: %1$s. Please try again.</string>
+    <!-- Said by itself: the email may have gone, and sending again sends another. -->
+    <string name="account_actions_sign_up_unconfirmed">The email service did not confirm the send, so the email may be on its way. Ask them to check their inbox before you send it again.</string>
     <string name="account_actions_leave_report">Annual leave report</string>
     <string name="account_actions_email">Email</string>
     <string name="account_actions_email_hint">name@company.com</string>
@@ -11,6 +19,8 @@
     <string name="account_actions_reset_sent">Password reset email sent to %1$s. They should use the link in that email to choose a new password.</string>
     <string name="account_actions_reset_not_sent">The password reset email was not sent: %1$s</string>
     <string name="account_actions_invited">Invitation sent to %1$s. They stay bookable as they are until they accept.</string>
+    <!-- An alert's title once Edit user or Manage users has been left, before the person's name. -->
+    <string name="account_actions_late_title">Invitation</string>
     <string name="account_actions_email_not_sent">App access was given, but the set-up email was not sent: %1$s.</string>
     <!-- Change Super Admin (iOS changeSuperAdminPicker, pendingSuperAdminConfirmationMessage, transferSuperAdmin). -->
     <string name="super_admin_change">Change Super Admin</string>

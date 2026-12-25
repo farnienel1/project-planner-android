@@ -71,8 +71,23 @@ internal data class OwnEntriesActions(
 )
 
 /** What is running for the sheet [documentId] and the last answer's words. */
-data class OwnEntriesUi(val documentId: String? = null, val busy: Boolean = false, val message: String? = null) {
+data class OwnEntriesUi(
+    val documentId: String? = null,
+    val busy: Boolean = false,
+    val message: String? = null,
+    /** A form Android closed the app over ([OwnEntryForm.filled]) that is not open again yet: kept until it is, or is given up. */
+    val waiting: String? = null,
+    /** A form Android closed the app over was not opened again, as its entry has left the sheet: the rulebook's words, until they are read. */
+    val gone: String? = null,
+) {
     fun forSheet(sheetId: String): OwnEntriesUi = if (documentId == sheetId) this else OwnEntriesUi()
+
+    /** The words of the form asked for came ([answered]) or not: a form being brought back then waits for Try again, any other is tapped again. */
+    fun afterWords(answered: Boolean, noAnswer: String): OwnEntriesUi = when {
+        answered -> OwnEntriesUi(documentId)
+        waiting != null -> copy(busy = false)
+        else -> OwnEntriesUi(documentId, message = noAnswer)
+    }
 }
 
 /** The question on the screen before a change: what was pressed. */

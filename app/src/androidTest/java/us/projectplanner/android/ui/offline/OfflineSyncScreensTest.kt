@@ -102,11 +102,32 @@ class OfflineSyncScreensTest {
 
     @Test fun aRefusalIsToldOnce() {
         val entry = OutboxEntry("a", "profile.own_fields", "partialUpdate", "o", "u", "users/u", kotlinx.serialization.json.JsonObject(emptyMap()), 0L)
-        frame(OfflineSyncUi(refused = listOf(RefusedReplay(entry, "This was deleted on another device.", 0L))))
+        frame(OfflineSyncUi(refused = listOf(RefusedReplay(entry, "This was deleted on another device.", 0L)), refusedTitle = "Change not saved"))
         rule.onNodeWithText("Change not saved").assertIsDisplayed()
         rule.onNodeWithText("This was deleted on another device.").assertIsDisplayed()
         rule.onNodeWithTag("offlineBanner.refusedOK").performClick()
         assertEquals(listOf("a"), acknowledged)
+    }
+
+    /** No title from the rulebook (`LATE_REFUSAL_TITLE`): the reason is still told, under the usual line and not words of the app's own. */
+    @Test fun aRefusalWithoutTheRulebooksTitleIsStillTold() {
+        val entry = OutboxEntry("a", "profile.own_fields", "partialUpdate", "o", "u", "users/u", kotlinx.serialization.json.JsonObject(emptyMap()), 0L)
+        frame(OfflineSyncUi(refused = listOf(RefusedReplay(entry, "This was deleted on another device.", 0L))))
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithText("This was deleted on another device.").assertIsDisplayed()
+    }
+
+    /** The title is still on its way: no alert yet, and never "Couldn't load the rules" first. */
+    @Test fun aRefusalWaitsForItsTitle() {
+        val entry = OutboxEntry("a", "profile.own_fields", "partialUpdate", "o", "u", "users/u", kotlinx.serialization.json.JsonObject(emptyMap()), 0L)
+        val asked = OfflineSyncUi(refused = listOf(RefusedReplay(entry, "This was deleted on another device.", 0L)), refusedTitleAwaited = true)
+        var ui by mutableStateOf(asked)
+        rule.setContent { OfflineFrame(ui = ui, pendingSyncLabel = "Pending sync", onRetryNow = {}, onRetry = {}, onDiscard = {}, onAcknowledge = {}) {} }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertDoesNotExist()
+        rule.onNodeWithTag("offlineBanner.refusedOK").assertDoesNotExist()
+        ui = asked.copy(refusedTitle = "Change not saved", refusedTitleAwaited = false)
+        rule.onNodeWithText("Change not saved").assertIsDisplayed()
+        rule.onNodeWithText("This was deleted on another device.").assertIsDisplayed()
     }
 
     // MARK: - Bookings (wave 3 slice 2)

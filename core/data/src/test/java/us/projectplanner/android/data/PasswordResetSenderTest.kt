@@ -56,9 +56,56 @@ class PasswordResetSenderTest {
         assertEquals(notSent, send(404, "<html>"))
         assertEquals(notSent, send(301, ""))
         assertEquals("an answer that does not say it was sent", notSent, send(200, "<html>"))
-        assertEquals("the email may be on its way", notSent, sender(PasswordResetAnswer.Unclear).send("ollie@example.com"))
         assertEquals(AuthResult.Offline, sender(PasswordResetAnswer.NoConnection).send("ollie@example.com"))
         assertTrue(firebase.isEmpty())
+    }
+
+    /** No answer in time, or a broken one: it may have gone, so it is never called unsent, and Firebase sends no second one. */
+    @Test fun anEmailTheWebsiteDidNotConfirmIsNotCalledUnsent() = runTest {
+        val unconfirmed = AuthResult.Failed(PasswordResetSender.UNCONFIRMED, unconfirmed = true)
+        assertEquals(unconfirmed, sender(PasswordResetAnswer.Unclear).send("ollie@example.com"))
+        // The website's host gave up on the route: no words of the route's own.
+        for (status in listOf(500, 502, 503, 504)) for (page in listOf("", "<html>", """{"errorMessage":"Task timed out"}""")) assertEquals("$status $page", unconfirmed, send(status, page))
+        assertTrue(firebase.isEmpty())
+    }
+
+    private val tokens = mutableListOf<String>()
+
+    private suspend fun staffReset(answer: PasswordResetAnswer, idToken: suspend () -> String? = { "token-1" }) =
+        StaffPasswordResetSender(idToken) { body, token -> posted += body; tokens += token; answer }.send("org-1", "u-1")
+
+    /** Somebody else's password (Edit user, Manage users): the website is told who, never which address. */
+    @Test fun somebodyElsesResetIsAskedOfTheWebsiteByTheirId() = runTest {
+        assertEquals(AuthResult.Done, staffReset(PasswordResetAnswer.Response(200, """{"ok":true}""")))
+        assertEquals(listOf("""{"organizationId":"org-1","userId":"u-1"}""") to listOf("token-1"), posted to tokens)
+    }
+
+    @Test fun somebodyElsesResetSaysWhatTheWebsiteSaid() = runTest {
+        assertEquals(
+            AuthResult.Failed("You cannot send a password reset to this person."),
+            staffReset(PasswordResetAnswer.Response(403, """{"error":"You cannot send a password reset to this person."}""")),
+        )
+        assertEquals(
+            AuthResult.Failed("Could not send the password reset email. Try again."),
+            staffReset(PasswordResetAnswer.Response(502, """{"error":"Could not send the password reset email. Try again."}""")),
+        )
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(404, "<html>")))
+        assertEquals("an answer that does not say it was sent", notSent, staffReset(PasswordResetAnswer.Response(200, "<html>")))
+        assertEquals(AuthResult.Offline, staffReset(PasswordResetAnswer.NoConnection))
+    }
+
+    /** No answer in time, or a broken one: the email may have gone, so it is never called unsent. */
+    @Test fun aResetTheWebsiteDidNotConfirmIsNotCalledUnsent() = runTest {
+        val unconfirmed = AuthResult.Failed(StaffPasswordResetSender.UNCONFIRMED, unconfirmed = true)
+        assertEquals(unconfirmed, staffReset(PasswordResetAnswer.Unclear))
+        // The website's host gave up on the route: no words of the route's own.
+        for (status in listOf(500, 502, 503, 504)) assertEquals("$status", unconfirmed, staffReset(PasswordResetAnswer.Response(status, "<html>")))
+    }
+
+    @Test fun withoutASignInNothingIsAsked() = runTest {
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(200, """{"ok":true}""")) { null })
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(200, """{"ok":true}""")) { throw IllegalStateException("no user") })
+        assertTrue(posted.isEmpty())
     }
 
     /** The phone's HTTP client, faked: what was asked, and the answer or the failure it gives. */
@@ -66,6 +113,9 @@ class PasswordResetSenderTest {
         val sent = ByteArrayOutputStream()
         val headers = mutableMapOf<String, String>()
         var closed = false
+
+        /** The length the body is sent with, once: a body kept for a second try has none (-1). */
+        val fixedLength get() = fixedContentLength
 
         override fun setRequestProperty(key: String, value: String) { headers[key] = value }
         override fun getOutputStream() = sent
@@ -90,9 +140,20 @@ class PasswordResetSenderTest {
         assertEquals("https://projectplanner.us/api/auth/password-reset", asked.url.toString())
         assertEquals("POST", asked.requestMethod)
         assertEquals("""{"email":"a@example.com"}""", asked.sent.toString("UTF-8"))
+        assertEquals("never posted twice by the phone's own client", asked.sent.size(), asked.fixedLength)
         assertEquals("no sign-in token", mapOf("Content-Type" to "application/json"), asked.headers)
         assertFalse(asked.instanceFollowRedirects)
         assertTrue(asked.closed)
+    }
+
+    @Test fun aStaffResetGoesToItsOwnRouteWithTheSignInToken() = runBlocking {
+        lateinit var used: FakeConnection
+        val route = WebPasswordResetRoute(open = { url -> FakeConnection(url, 200, """{"ok":true}""").also { used = it } }, endpoint = StaffPasswordResetSender.ENDPOINT, timeoutMs = StaffPasswordResetSender.TIMEOUT_MS)
+        assertEquals(PasswordResetAnswer.Response(200, """{"ok":true}"""), route.post("""{"userId":"u-1"}""", "token-1"))
+        assertEquals("https://projectplanner.us/api/users/send-password-reset", used.url.toString())
+        assertEquals(mapOf("Content-Type" to "application/json", "Authorization" to "Bearer token-1"), used.headers)
+        assertFalse(used.instanceFollowRedirects)
+        assertEquals("the website gives its own email 20 s, then sends Firebase's", 45_000, used.readTimeout)
     }
 
     @Test fun aRequestThatNeverLeftIsOfflineAndOneThatBrokeIsUnclear() = runBlocking {

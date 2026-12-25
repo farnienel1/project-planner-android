@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -125,12 +126,7 @@ fun SignInContent(
     var showPassword by rememberSaveable { mutableStateOf(false) }
     val passwordFocus = remember { FocusRequester() }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(LoginBrand.bgDeep, LoginBrand.bgMid, LoginBrand.bgBottom))),
-    ) {
-        Backdrop()
+    SignInGround {
         Column(
             Modifier
                 .fillMaxSize()
@@ -264,6 +260,24 @@ fun SignInContent(
                 fontWeight = FontWeight.Medium,
             )
         }
+    }
+}
+
+/**
+ * The page's ground, always dark: the sign-in page's, and before it the start page's and "Opening your organisation…"
+ * (`StartupScreens.kt`). The launch window is its top colour (`Theme.ProjectPlanner.Start`), so the first change of colour
+ * is Home itself, or the page that stands in its place. Over such a page "Opening your organisation…" is pale (`OpeningAccount`).
+ */
+@Composable
+internal fun SignInGround(content: @Composable BoxScope.() -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(LoginBrand.bgDeep, LoginBrand.bgMid, LoginBrand.bgBottom)))
+            .testTag("signInGround"),
+    ) {
+        Backdrop()
+        content()
     }
 }
 

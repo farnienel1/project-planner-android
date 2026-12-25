@@ -161,16 +161,18 @@ object HolidayDecisionNoticeKind {
 }
 
 /**
- * `holidayDecisionNotice({ kind, holidayId, recipientUserId, decidedByName, startDayKey, endDayKey, timeSlot, reason })`:
+ * `holidayDecisionNotice({ kind, holidayId, recipientUserId, decidedBy, startDayKey, endDayKey, timeSlot, reason })`:
  * the requester's inbox row `{ id, type, title, message, userId, relatedId }` in web's words ("Pat Lee approved your
  * annual leave request for 8 Dec 2026 (FULL DAY)."), its id the rulebook's of `holidayDecision|{id}|{user}|…`.
+ * [decidedBy] is the decider's own record (P500): the rulebook names them (`noticePersonName`), "Manager" when it has
+ * neither a name nor an email.
  * `Answered(null)`: the rulebook refused the input (no record, no recipient or an unknown kind). Null without an answer.
  */
 suspend fun RulebookEngine.holidayDecisionNotice(
     kind: String,
     holidayId: String,
     recipientUserId: String,
-    decidedByName: String?,
+    decidedBy: JsonObject?,
     startDayKey: String?,
     endDayKey: String?,
     timeSlot: String?,
@@ -180,7 +182,7 @@ suspend fun RulebookEngine.holidayDecisionNotice(
         "kind" to JsonPrimitive(kind),
         "holidayId" to JsonPrimitive(holidayId),
         "recipientUserId" to JsonPrimitive(recipientUserId),
-        "decidedByName" to (decidedByName?.let(::JsonPrimitive) ?: JsonNull),
+        "decidedBy" to (decidedBy ?: JsonNull),
         "startDayKey" to (startDayKey?.let(::JsonPrimitive) ?: JsonNull),
         "endDayKey" to (endDayKey?.let(::JsonPrimitive) ?: JsonNull),
         "timeSlot" to (timeSlot?.let(::JsonPrimitive) ?: JsonNull),

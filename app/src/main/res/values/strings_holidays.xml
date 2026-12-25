@@ -4,7 +4,6 @@
     <string name="holidays_not_loaded">Bank holidays could not be loaded, so they are not shown. Check your connection and try again.</string>
     <string name="holidays_balance_hidden">Bank holidays could not be loaded, so your balance is not shown. Check your connection and try again.</string>
     <string name="holidays_adjustments_failed">Could not load the leave adjustments, so the balance is not shown. Try again.</string>
-    <string name="leave_balance_pay_unavailable">Your pay record could not be loaded, so your balance is not shown. Check your connection and try again.</string>
     <string name="leave_legend_bank_holiday">Bank holiday</string>
     <string name="leave_balance_days_left">days left</string>
     <string name="leave_balance_ring">%1$s days taken</string>
@@ -15,7 +14,6 @@
     <string name="leave_balance_allowance">Allowance</string>
     <string name="leave_balance_carried">Includes %1$s carried forward</string>
     <string name="leave_balance_adjusted">Includes %1$s adjusted this leave year</string>
-    <string name="holidays_not_counted">Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.</string>
     <string name="leave_sync_failed">Some annual leave data could not be synced.</string>
     <string name="leave_sync_failed_note">What this phone already has may still be shown.</string>
     <string name="leave_sync_failed_retry">Retry</string>

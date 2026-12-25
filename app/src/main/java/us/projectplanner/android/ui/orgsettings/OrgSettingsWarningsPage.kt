@@ -4,8 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +21,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -52,6 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ExcludablePerson
@@ -368,8 +375,10 @@ private fun ToggleRow(title: String, detail: String, footnote: String?, on: Bool
 
 /**
  * iOS `weekendCoverageRow`: the day's switch and, when on, its "Hours to cover" as two `HH:MM` fields. A field shows the
- * stored time, else the hours the day is checked against now (`resolveWeekendCoverageDay`).
+ * stored time, else the hours the day is checked against now (`resolveWeekendCoverageDay`). The fields go under their
+ * words where a small phone or large text has no room for both (they are wider here than iOS's 72 pt).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CoverageRow(
     day: String,
@@ -384,18 +393,24 @@ private fun CoverageRow(
         CardDivider(0.dp)
         ToggleRow(title, stringResource(R.string.org_warn_day_detail, title), null, stored.enabled, tag, enabled) { actions.coverDay(day, it) }
         if (stored.enabled) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.org_warnings_hours_to_cover), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-                TimeField(stringResource(R.string.org_warn_cover_start), stored.start ?: resolved.start.orEmpty(), "$tag.coverStart", enabled) { actions.coverTime(day, true, it) }
-                Text("–", color = PPInk.Ink2)
-                TimeField(stringResource(R.string.org_warn_cover_end), stored.end ?: resolved.end.orEmpty(), "$tag.coverEnd", enabled) { actions.coverTime(day, false, it) }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.org_warnings_hours_to_cover), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+                    modifier = Modifier.padding(end = 12.dp).testTag("$tag.coverHours"),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TimeField(stringResource(R.string.org_warn_cover_start), stored.start ?: resolved.start.orEmpty(), "$tag.coverStart", enabled) { actions.coverTime(day, true, it) }
+                    Text("–", color = PPInk.Ink2)
+                    TimeField(stringResource(R.string.org_warn_cover_end), stored.end ?: resolved.end.orEmpty(), "$tag.coverEnd", enabled) { actions.coverTime(day, false, it) }
+                }
             }
         }
     }
 }
 
 /**
- * iOS `WarningCoverageTimeField`: an `HH:MM` field. What is typed goes to the draft once it is a time, so Save has it
+ * iOS `WarningCoverageTimeField`: an `HH:MM` field, 72 wide with the time in its middle, so two of them stand beside "Hours to
+ * cover"; [label] ("From", "To") is TalkBack's only. What is typed goes to the draft once it is a time, so Save has it
  * whatever has the keyboard; leaving the field, or Done, writes it as "08:00", or puts the last time back when it is not one.
  */
 @Composable
@@ -404,24 +419,35 @@ private fun TimeField(label: String, value: String, tag: String, enabled: Boolea
     var focused by remember { mutableStateOf(false) }
     // Only while the field has the keyboard; else the field shows [value].
     var typed by remember { mutableStateOf<String?>(null) }
-    OutlinedTextField(
-        value = typed ?: value,
+    val shown = typed ?: value
+    val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = if (enabled) PPInk.Ink else PPInk.Ink2)
+    // 72 at the phone's normal text; larger text widens it with the time.
+    val width = with(LocalDensity.current) { 36.dp + 36.sp.toDp() }
+    BasicTextField(
+        value = shown,
         onValueChange = { text ->
             typed = text
             typedClock(text)?.takeIf { it != value }?.let(onChange)
         },
-        label = { Text(label) },
         enabled = enabled,
         singleLine = true,
-        placeholder = { Text("07:30") },
+        textStyle = style,
+        cursorBrush = SolidColor(PPInk.Blue),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { keyboard.clearFocus() }),
-        shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.width(96.dp).onFocusChanged {
+        modifier = Modifier.width(width).onFocusChanged {
             if (focused && !it.isFocused) typed = null
             focused = it.isFocused
-        }.testTag(tag),
+        }.semantics { contentDescription = label }.testTag(tag),
+        decorationBox = { inner ->
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.Page).padding(horizontal = 4.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (shown.isEmpty()) Text("07:30", style = style, color = PPInk.Ink2)
+                inner()
+            }
+        },
     )
 }
 

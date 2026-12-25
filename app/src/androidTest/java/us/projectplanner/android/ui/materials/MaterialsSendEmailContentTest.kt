@@ -2,8 +2,12 @@ package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -39,8 +43,8 @@ class MaterialsSendEmailContentTest {
     private val list = SendListUi(
         jobNumber = "P-104", siteName = "Acme House", siteAddress = "1 High Street, Leeds",
         lines = listOf(
-            SendListLineUi("m1", "Pipe", "2no lengths", "draft", null),
-            SendListLineUi("m2", "Back box", "10no", "ordered", "5 Dec 2026 at 09:00"),
+            SendListLineUi("m1", "Pipe", "2no lengths", "draft", "Draft", null),
+            SendListLineUi("m2", "Back box", "10no", "ordered", "Ordered", "5 Dec 2026 at 09:00"),
         ),
         wholesalers = listOf(
             WholesalerUi("w1", "TEST-Supplies", null, null, null, listOf(ContactUi("c1", "Sam", "sam@supplies.test", true), ContactUi("c2", "Jo", "jo@supplies.test", false))),
@@ -75,10 +79,10 @@ class MaterialsSendEmailContentTest {
     }
 
     @Composable
-    private fun Page(email: SendEmailUi, selection: SendListSelection, online: Boolean) = MaterialSendListContent(
+    private fun Page(email: SendEmailUi, selection: SendListSelection, online: Boolean, keyboardOpen: Boolean = false) = MaterialSendListContent(
         PageState.Ready(list), selection, needsRecipient = false,
         onBack = {}, onRetry = {}, onToggleLine = {}, onToggleContact = {}, onWhatsApp = {}, onDismissNeedsRecipient = {},
-        email = email, actions = actions, online = online,
+        email = email, actions = actions, online = online, keyboardOpen = keyboardOpen,
     )
 
     @Test fun theFooterShowsTheCountsTheCutOffAndSendsAQuoteOrAnOrder() {
@@ -174,6 +178,22 @@ class MaterialsSendEmailContentTest {
         assertEquals(1, adds)
     }
 
+    /**
+     * iOS: Quote and Order step aside while a one-off box is typed in, and are back with the keyboard's Done. Android's
+     * Back closes the keyboard and leaves the cursor in the box: the buttons came back only with the keyboard's own Done.
+     */
+    @Test fun quoteAndOrderAreBackOnceTheKeyboardIsClosed() {
+        var keyboard by mutableStateOf(true)
+        rule.setContent { Page(ready, ticked, online = true, keyboardOpen = keyboard) }
+        rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.email"))
+        rule.onNodeWithTag("materialsSendList.email").performClick().assertIsFocused()
+        rule.onNodeWithTag("materialsSendList.order").assertDoesNotExist()
+        rule.runOnIdle { keyboard = false }
+        rule.onNodeWithTag("materialsSendList.email").assertIsFocused()
+        rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(1, orders)
+    }
+
     @Test fun aFourthAddressShowsTheRulebooksWords() {
         val full = (1..3).map { OneOffRecipient("o$it", "P$it", "p$it@x.test") }
         show(ready.copy(added = full, oneOffs = full, name = "Four", email = "four@x.test", pending = OneOffRecipient("pending", "Four", "four@x.test"), tooMany = maxMessage))
@@ -190,8 +210,14 @@ class MaterialsSendEmailContentTest {
         assertEquals(1, dismissed)
     }
 
+    @Test fun anUnconfirmedSendIsInTheRulebooksWords() {
+        show(ready.copy(error = MaterialSendResult.Unconfirmed("It may already have been sent.")))
+        rule.onNodeWithTag("materialsSendList.sendError").assertTextEquals("It may already have been sent.")
+    }
+
     @Test fun anUnconfirmedSendSaysSendAgainIsSafe() {
-        show(ready.copy(error = MaterialSendResult.Unconfirmed))
+        // Also without the rulebook's words: the app's own say it may have gone.
+        show(ready.copy(error = MaterialSendResult.Unconfirmed(null)))
         rule.onNodeWithTag("materialsSendList.sendError").assertTextEquals(
             "The email service did not confirm this send, so it may already have been sent — check your sent items. " +
                 "Pressing Send again is safe: the same email is never sent twice.",

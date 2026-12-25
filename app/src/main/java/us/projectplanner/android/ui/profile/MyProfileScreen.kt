@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,7 +58,10 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.tabs.MainTab
@@ -199,22 +203,22 @@ class MyProfileViewModel @Inject constructor(
 
     fun mobileChanged(text: String) = editState.update { it.copy(mobile = text, mobileNote = null) }
 
-    /**
-     * The mobile number typed and not saved, for `KeepFilledForm`: Android may close the app behind the photo's camera (known
-     * issue #810). The VAT and UTR numbers are not kept: they are sensitive, and would be written to the phone with the page.
-     */
-    fun filled(): String? = editState.value.takeIf { !it.saving }?.mobile
+    /** What is typed and not saved, for `KeepFilledForm`; never the VAT and UTR numbers ([FilledProfile]). */
+    fun filled(): String? = editState.value.takeIf { !it.saving }?.filled()?.asFilled()
 
     /** [filled] back. A number typed since stays. */
-    fun reopen(filled: String) = editState.update { if (it.saving || it.mobile != null) it else it.copy(mobile = filled) }
+    fun reopen(filled: String) {
+        val before = readFilled<FilledProfile>(filled) ?: return
+        editState.update { if (it.saving) it else it.back(before) }
+    }
 
-    fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = null) }
+    fun vatChanged(text: String) = editState.update { it.withVat(it.typed(it.vat, text)) }
 
-    fun utrChanged(text: String) = editState.update { it.copy(utr = it.typed(it.utr, text), billingNote = null) }
+    fun utrChanged(text: String) = editState.update { it.withUtr(it.typed(it.utr, text)) }
 
-    fun vatRemoved(removed: Boolean) = editState.update { it.copy(vat = SensitiveDraft(removed = removed), billingNote = null) }
+    fun vatRemoved(removed: Boolean) = editState.update { it.withVat(SensitiveDraft(removed = removed)) }
 
-    fun utrRemoved(removed: Boolean) = editState.update { it.copy(utr = SensitiveDraft(removed = removed), billingNote = null) }
+    fun utrRemoved(removed: Boolean) = editState.update { it.withUtr(SensitiveDraft(removed = removed)) }
 
     /**
      * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
@@ -557,6 +561,7 @@ private fun ProfilePage(
                                 draft = edit.vat,
                                 enabled = !edit.saving,
                                 tag = "settingsProfileDetail.vatNumber",
+                                maxLength = edit.maxLength,
                                 onType = actions.onVat,
                                 onRemoved = actions.onVatRemoved,
                             )
@@ -569,10 +574,12 @@ private fun ProfilePage(
                                 draft = edit.utr,
                                 enabled = !edit.saving,
                                 tag = "settingsProfileDetail.utrNumber",
+                                maxLength = edit.maxLength,
                                 onType = actions.onUtr,
                                 onRemoved = actions.onUtrRemoved,
                             )
                         }
+                        edit.notKept?.let { NoteLine(it, mobile = false, tag = "settingsProfileDetail.billingNotKept") }
                         edit.billingNote?.let { NoteLine(it, mobile = false, tag = "settingsProfileDetail.billingMessage") }
                     }
                 }
@@ -599,6 +606,8 @@ private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Uni
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink2, textAlign = TextAlign.End),
+                // The field's own cursor is black, so it could not be seen on a dark card.
+                cursorBrush = SolidColor(PPInk.Blue),
                 modifier = Modifier.fillMaxWidth().testTag("settingsProfileDetail.mobileNumber"),
             )
         }
@@ -618,10 +627,13 @@ internal fun SensitiveEditor(
     draft: SensitiveDraft,
     enabled: Boolean,
     tag: String,
+    /** The most letters it takes; null: no limit known. */
+    maxLength: Int? = null,
     onType: (String) -> Unit,
     onRemoved: (Boolean) -> Unit,
 ) {
     var revealed by rememberSaveable(tag) { mutableStateOf(false) }
+    val typed = rememberTypedText(draft.typed)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = SettingsText.Caption2, color = PPInk.Ink2, modifier = Modifier.weight(1f))
@@ -642,19 +654,24 @@ internal fun SensitiveEditor(
             }
         }
         Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            if (draft.typed.isEmpty()) {
+            if (typed.text.isEmpty()) {
                 val hint = if (saved.isNotEmpty() && !draft.removed && masked.isNotEmpty()) {
                     stringResource(R.string.profile_sensitive_saved_hint, masked)
                 } else placeholder
                 Text(hint, style = SettingsText.Footnote, color = PPInk.Ink2)
             }
             BasicTextField(
-                value = draft.typed,
-                onValueChange = onType,
+                value = typed.text,
+                onValueChange = {
+                    val kept = maxLength?.let { max -> it.take(max) } ?: it
+                    typed.type(kept)
+                    onType(kept)
+                },
                 enabled = enabled,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                 textStyle = SettingsText.Footnote.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(PPInk.Blue),
                 modifier = Modifier.fillMaxWidth().testTag("sensitiveField.$tag.input"),
             )
         }
@@ -681,6 +698,11 @@ private fun NoteLine(note: ProfileNote, mobile: Boolean, tag: String) {
         ProfileNote.SavedOffline -> SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = tag)
         is ProfileNote.TooLong -> SaveNoteLine(stringResource(R.string.profile_billing_too_long, note.max), ok = false, tag = tag)
         ProfileNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
+        is ProfileNote.NotKept -> SaveNoteLine(
+            stringResource(if (note.vat && note.utr) R.string.profile_billing_not_kept_both else if (note.vat) R.string.profile_billing_not_kept_vat else R.string.profile_billing_not_kept_utr),
+            ok = false,
+            tag = tag,
+        )
         is ProfileNote.RowCopyFailed -> SaveNoteLine(
             stringResource(R.string.profile_row_copy_failed, note.reason ?: stringResource(R.string.profile_row_copy_no_rules)),
             ok = false,

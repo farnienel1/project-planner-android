@@ -53,7 +53,10 @@ suspend fun RulebookEngine.wholeHourLabels(): Map<Int, String>? {
 }
 
 /** `WARNING_CARD_ACTION_LABELS`: the words on a Warnings card's buttons. iOS: the same words in Swift. */
-data class WarningActionLabels(val annualLeave: String, val openOperative: String, val showTimeline: String, val hideTimeline: String)
+data class WarningActionLabels(
+    val annualLeave: String, val openOperative: String, val showTimeline: String, val hideTimeline: String,
+    val approveClash: String, val openDailyOverview: String,
+)
 
 suspend fun RulebookEngine.warningCardActionLabels(): WarningActionLabels? {
     val labels = constant("WARNING_CARD_ACTION_LABELS").valueOrNull() as? JsonObject ?: return null
@@ -62,6 +65,8 @@ suspend fun RulebookEngine.warningCardActionLabels(): WarningActionLabels? {
         openOperative = labels["openOperative"].words() ?: return null,
         showTimeline = labels["showTimeline"].words() ?: return null,
         hideTimeline = labels["hideTimeline"].words() ?: return null,
+        approveClash = labels["approveClash"].words() ?: return null,
+        openDailyOverview = labels["openDailyOverview"].words() ?: return null,
     )
 }
 

@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
@@ -107,6 +110,7 @@ import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -125,8 +129,8 @@ import javax.inject.Inject
 
 // MARK: - Send list (WhatsApp part)
 
-/** One line of "Materials in this send". */
-data class SendListLineUi(val id: String, val name: String, val quantity: String, val status: String, val sentAt: String?)
+/** One line of "Materials in this send"; [statusLabel] is what [status] is called (`MATERIAL_STATUS_LABELS`). */
+data class SendListLineUi(val id: String, val name: String, val quantity: String, val status: String, val statusLabel: String, val sentAt: String?)
 
 /** iOS `MaterialsSendListSheet`'s project card and wholesalers, for the WhatsApp part. */
 data class SendListUi(
@@ -149,6 +153,7 @@ internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = 
             name = row.text("material").orEmpty(),
             quantity = row.text("quantityText").orEmpty(),
             status = row.text("status").orEmpty(),
+            statusLabel = list.statusLabels[row.text("status")].orEmpty(),
             sentAt = MaterialsFormat.number(row, "lastSentAtMs")?.let { MaterialsFormat.moment(it, timeZone) }?.ifEmpty { null },
         )
     },
@@ -252,39 +257,40 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
             onOpen = { c.linkToOpen()?.let { link -> c.openResult(openWhatsAppLink(context, link)) } },
             onSaveMobile = c::saveMobile,
         )
-        return
     }
-    MaterialSendListContent(
-        ui, selection, needsRecipient,
-        onBack = onBack,
-        onRetry = viewModel::retry,
-        onToggleLine = c::toggleLine,
-        onToggleContact = c::toggleContact,
-        onWhatsApp = viewModel::beginWhatsApp,
-        onDismissNeedsRecipient = c::dismissNeedsRecipient,
-        email = email,
-        actions = SendEmailActions(
-            onName = c::setOneOffName,
-            onEmail = c::setOneOffEmail,
-            onAdd = c::addOneOff,
-            onRemove = c::removeOneOff,
-            onPlainText = c::setPlainText,
-            onQuote = { viewModel.beginSend(MaterialRequestType.Quote) },
-            onOrder = { viewModel.beginSend(MaterialRequestType.Order) },
-            onDismissError = c::dismissSendError,
-            onDone = onBack,
-            onRetryRules = c::loadEmailRules,
-            onDeliveryDay = c::setDeliveryDay,
-            onDeliveryTime = c::setDeliveryTime,
-            onRetryDelivery = c::retryDelivery,
-            onDismissOneWholesaler = c::dismissOneWholesaler,
-            onReviewToggle = c::toggleReviewLine,
-            onReviewCancel = c::cancelReview,
-            onReviewContinue = c::continueReview,
-        ),
-        online = online,
-        delivery = delivery,
-    )
+    PageUnderSheet(covered = open != null) {
+        MaterialSendListContent(
+            ui, selection, needsRecipient,
+            onBack = onBack,
+            onRetry = viewModel::retry,
+            onToggleLine = c::toggleLine,
+            onToggleContact = c::toggleContact,
+            onWhatsApp = viewModel::beginWhatsApp,
+            onDismissNeedsRecipient = c::dismissNeedsRecipient,
+            email = email,
+            actions = SendEmailActions(
+                onName = c::setOneOffName,
+                onEmail = c::setOneOffEmail,
+                onAdd = c::addOneOff,
+                onRemove = c::removeOneOff,
+                onPlainText = c::setPlainText,
+                onQuote = { viewModel.beginSend(MaterialRequestType.Quote) },
+                onOrder = { viewModel.beginSend(MaterialRequestType.Order) },
+                onDismissError = c::dismissSendError,
+                onDone = onBack,
+                onRetryRules = c::loadEmailRules,
+                onDeliveryDay = c::setDeliveryDay,
+                onDeliveryTime = c::setDeliveryTime,
+                onRetryDelivery = c::retryDelivery,
+                onDismissOneWholesaler = c::dismissOneWholesaler,
+                onReviewToggle = c::toggleReviewLine,
+                onReviewCancel = c::cancelReview,
+                onReviewContinue = c::continueReview,
+            ),
+            online = online,
+            delivery = delivery,
+        )
+    }
 }
 
 /**
@@ -333,6 +339,7 @@ internal data class SendEmailActions(
 )
 
 /** The Send list for one state, with no live data (tests). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MaterialSendListContent(
     ui: PageState<SendListUi>,
@@ -348,6 +355,8 @@ internal fun MaterialSendListContent(
     actions: SendEmailActions = SendEmailActions(),
     online: Boolean = true,
     delivery: DeliveryUi = DeliveryUi(),
+    /** The phone's keyboard is open (tests pass their own). */
+    keyboardOpen: Boolean = WindowInsets.isImeVisible,
 ) {
     val sent = email.sent
     if (sent != null) {
@@ -400,11 +409,15 @@ internal fun MaterialSendListContent(
             }
             val list = (ui as? PageState.Ready)?.value
             // iOS: the bar steps aside while a one-off field is being typed in, so the keyboard and the field share the screen.
-            if (list != null && !typing) {
+            // Closing Android's keyboard (Back) leaves the cursor in the field, so the keyboard is asked too: without it the
+            // bar stayed away and nothing could be sent.
+            if (list != null && !(typing && keyboardOpen)) {
                 SendFooter(list, selection, email, actions, online, onWhatsApp, Modifier.heightIn(max = footerMax))
             }
         }
     }
+    // The rest opens on an answer, so it waits for the app lock.
+    if (LocalAppLockCovering.current) return
     if (needsRecipient) {
         AlertDialog(
             onDismissRequest = onDismissNeedsRecipient,
@@ -453,7 +466,8 @@ internal fun sendErrorText(error: MaterialSendResult): String = when (error) {
     is MaterialSendResult.Refused -> error.message
     is MaterialSendResult.OnlineOnly -> error.message
     is MaterialSendResult.EmailRefused -> stringResource(R.string.materials_email_not_sent, error.reason)
-    MaterialSendResult.Unconfirmed -> stringResource(R.string.materials_email_unconfirmed)
+    // Without the rulebook's words the app still says it may have gone: never "try again" alone, which could send it twice.
+    is MaterialSendResult.Unconfirmed -> error.message ?: stringResource(R.string.materials_email_unconfirmed)
     MaterialSendResult.StillSending -> stringResource(R.string.materials_email_still_sending)
     MaterialSendResult.NotSignedIn -> stringResource(R.string.materials_email_not_signed_in)
     MaterialSendResult.NotConfigured -> stringResource(R.string.materials_email_not_configured)
@@ -497,7 +511,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     onValueChange = actions.onName,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_name_hint)) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.isFocused }.testTag("materialsSendList.nameForEmailGreeting"),
                 )
                 OutlinedTextField(
@@ -724,7 +738,7 @@ private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpe
                                 Text(line.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (selected) PPInk.Ink else PPInk.Ink2)
                                 Text(line.quantity, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.Primary)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    StatusPill(line.status, "materialsSendList.line.${line.id}.status")
+                                    StatusPill(line.status, line.statusLabel, "materialsSendList.line.${line.id}.status")
                                     line.sentAt?.let {
                                         Spacer(Modifier.width(6.dp))
                                         Text(it, fontSize = 10.sp, color = PPInk.Ink2)
@@ -912,8 +926,12 @@ private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { menu = true }.padding(vertical = 4.dp).testTag("materialsWhatsApp.contact"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(R.string.materials_whatsapp_contact), fontSize = 14.sp, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        Text(active?.let { contactLabel(it.name, it.wholesalerName) }.orEmpty(), fontSize = 14.sp, color = MaterialsTheme.Primary, modifier = Modifier.testTag("materialsWhatsApp.contact.value"))
+                        Text(stringResource(R.string.materials_whatsapp_contact), fontSize = 14.sp, color = PPInk.Ink)
+                        // The room that is left: a long name goes on to a second line and leaves "Contact" and the arrow whole.
+                        Text(
+                            active?.let { contactLabel(it.name, it.wholesalerName) }.orEmpty(), fontSize = 14.sp, color = MaterialsTheme.Primary, textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp).testTag("materialsWhatsApp.contact.value"),
+                        )
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

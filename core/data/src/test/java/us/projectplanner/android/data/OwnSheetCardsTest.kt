@@ -2,9 +2,11 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -21,6 +23,7 @@ import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.TimesheetEntryAdjustment
 
 /** The cards of the person's own sheet ([OwnSheetCardBuilder]), with stand-in rulebook answers; the real ones are `PayDataTest`'s. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,6 +63,7 @@ class OwnSheetCardsTest {
         "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,"priceWorkEntries":[],"expenseEntries":[]}"""),
         "timesheetBookingDocuments" to JsonArray(emptyList()),
         "timesheetReviewerChangesForPerson" to none,
+        "timesheetEntryAdjustmentRows" to JsonArray(emptyList()),
         "timesheetVersionsForPeriod" to Json.parseToJsonElement("[$chain]"),
         "timesheetRevisionDue" to json("""{"due":false,"label":""}"""),
         "timesheetEntryFingerprintMap" to json("""{"e1":"f1"}"""),
@@ -152,6 +156,57 @@ class OwnSheetCardsTest {
         assertNull(cards.changes)
         assertEquals(1, cards.leave.size)
         assertEquals(1, cards.byManager!!.rows.size)
+    }
+
+    // MARK: - "Line manager adjustments"
+
+    private val entries = """"priceWorkEntries":[{"id":"p1"}],"expenseEntries":[{"id":"e1"}],"managerSignedByName":"Pat Lee""""
+    private fun adjusted(vararg changed: Pair<String, JsonElement>) = answers(
+        "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,$entries}"""),
+        "timesheetEntryAdjustmentRows" to Json.parseToJsonElement("""[{"title":"Expense: Parking","decision":"declined","detail":null},{"title":"Price work: Extra","decision":"edited","detail":"£80.00 → £60.00"}]"""),
+        "parseTimesheetStatusFields" to json("""{"managerSignedAtMs":5}"""),
+        "isTimesheetManagerSigned" to JsonPrimitive(true),
+        "TIMESHEET_ADJUSTMENTS_HEADING" to JsonPrimitive("Line manager adjustments"),
+        "timesheetAdjustmentsSummary" to JsonPrimitive("Pat Lee reviewed your timesheet."),
+        "payrollLineReview" to json("""{"decision":"approved","revisedAmount":null}"""),
+        *changed,
+    )
+    /** The sheet with a stored decision on the day "l1". */
+    private val dayDecided = input().copy(data = json("""{"userId":"u1","payrollLineReviews":{"l1":{"decision":"declined","reviewedBookingFingerprint":"then"}}}"""))
+
+    @Test fun theAdjustmentsAreTheRulebooks() = runTest {
+        val card = OwnSheetAdjustments(
+            "Line manager adjustments", "Pat Lee reviewed your timesheet.",
+            listOf(TimesheetEntryAdjustment("Expense: Parking", "declined", null), TimesheetEntryAdjustment("Price work: Extra", "edited", "£80.00 → £60.00")),
+        )
+        assertEquals(card, build(adjusted())!!.adjustments)
+        assertEquals(
+            "the entries as the rulebook read them, never the stored rows",
+            json("""{"expenseEntries":[{"id":"e1"}],"priceWorkEntries":[{"id":"p1"}],"currency":"GBP"}"""), asked.getValue("timesheetEntryAdjustmentRows").single(),
+        )
+        assertEquals("the name they signed with", JsonPrimitive("Pat Lee"), asked.getValue("timesheetAdjustmentsSummary").single())
+        assertEquals("a day they approved changes nothing", card, build(adjusted(), dayDecided)!!.adjustments)
+        assertEquals("without the other versions too", card, build(adjusted(), reads = reads.copy(versions = null))!!.adjustments)
+    }
+
+    /** No card before the line manager signs, with nothing changed, or when they changed a day too: the list would leave it out. */
+    @Test fun nothingAdjustedIsNoCard() = runTest {
+        assertNull(build()!!.adjustments)
+        assertNull("not signed yet", build(adjusted("isTimesheetManagerSigned" to JsonPrimitive(false)))!!.adjustments)
+        for (decision in listOf("declined", "edited"))
+            assertNull(decision, build(adjusted("payrollLineReview" to json("""{"decision":"$decision","revisedAmount":null}""")), dayDecided)!!.adjustments)
+        for (name in listOf("timesheetEntryAdjustmentRows", "parseTimesheetStatusFields", "isTimesheetManagerSigned", "TIMESHEET_ADJUSTMENTS_HEADING", "timesheetAdjustmentsSummary"))
+            assertNull(name, build(adjusted() - name))
+        assertNull("payrollLineReview", build(adjusted() - "payrollLineReview", dayDecided))
+    }
+
+    /** A day declined before its booking changed no longer counts (`payrollLineReview` answers null): the card stays, as on the iPhone. */
+    @Test fun aDayDecisionThatNoLongerCountsHidesNothing() = runTest {
+        assertEquals(2, build(adjusted("payrollLineReview" to JsonNull), dayDecided)!!.adjustments!!.rows.size)
+        assertEquals(
+            "the stored decision against the line as it is now",
+            JsonArray(listOf(JsonObject(dayDecided.data - "userId"), JsonPrimitive("l1"), labour.payrollLines.single())), asked.getValue("payrollLineReview"),
+        )
     }
 
     @Test fun aMissingAnswerIsNeverGuessed() = runTest {
@@ -267,5 +322,98 @@ class OwnSheetCardsTest {
             val shown = reviewLeave(MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)), rules = answers() - name)
             assertEquals(name, ReviewLeave(rulesUnavailable = true), shown().reviewLeave)
         }
+    }
+
+    // MARK: Payment Runs and Payouts
+
+    private suspend fun runs(invoicing: String, vararg more: Pair<String, JsonElement>) = CannedEngine(
+        mapOf<String, (JsonArray) -> JsonElement>("capitalizeTimesheetWeekday" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.replaceFirstChar(Char::uppercase)) }) +
+            more.associate { (name, value) -> name to { _: JsonArray -> value } },
+    ).sheetPayRuns(json(invoicing))
+
+    /** iOS `paymentSummary`, web `PaymentRunsBox`: every run, each with its own payment date when one is set for it. */
+    @Test fun everyRunIsListedWithItsPayout() = runTest {
+        val ranges = """"paymentRunMode":"date_ranges","paymentRunDateRanges":[{"startDay":"1","endDay":"15"},{"startDay":"16","endDay":"31"}]"""
+        assertEquals(
+            listOf(SheetPayRun("1" to "15", payoutDay = "20"), SheetPayRun("16" to "31")),
+            runs("""{$ranges,"paymentDateMode":"specific_dates","paymentDates":["20",""]}"""),
+        )
+        assertEquals(
+            listOf(SheetPayRun("1" to "15", payoutWeekday = "Friday"), SheetPayRun("16" to "31", payoutWeekday = "Friday")),
+            runs("""{$ranges,"paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}"""),
+        )
+    }
+
+    /** A weekly run is `paymentRunScheduleRows`' sentence; without an answer nothing is guessed. */
+    @Test fun aWeeklyRunIsTheRulebooksSentence() = runTest {
+        val weekly = """{"paymentRunMode":"recurring_timeframe","paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}"""
+        val row = Json.parseToJsonElement("""[{"label":"Run","text":"In arrears: Monday to Sunday (of the previous week)"}]""")
+        assertEquals(listOf(SheetPayRun(week = "In arrears: Monday to Sunday (of the previous week)", payoutWeekday = "Friday")), runs(weekly, "paymentRunScheduleRows" to row))
+        assertNull(runs(weekly))
+    }
+
+    /** Known issue #792: a card with no answer is asked for again on a Try again; the sheet itself stays. */
+    @Test fun tryAgainAsksForTheCardsAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        val rules = answers()
+        val engine = CannedEngine(rules + ("timesheetLeaveLines" to { a: JsonArray -> if (answering) rules.getValue("timesheetLeaveLines")(a) else JsonNull }))
+        val session = Session("u1", "sam@example.test", "orgA", "Acme", "Europe/London", "operative", person, person)
+        var last: OwnSheetCards? = null
+        backgroundScope.launch {
+            OwnSheetCardReads(
+                engine, MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)), flowOf(PlannedRows(reads.versions!!, fromCache = false, failedSources = 0)),
+                session, null, offlineWaitMs = 1_000, asked = retries.asked,
+            ).with(flowOf(PayLoad.Ready(page, offline = false)), listOf("u1"), JsonObject(emptyMap()), listOf(person), emptyList()).collect { last = (it as PayLoad.Ready).value.cards }
+        }
+        assertEquals(true, last!!.rulesUnavailable)
+        answering = true
+        retries.askAndWait()
+        assertEquals(false to 1, last!!.rulesUnavailable to last!!.leave.size)
+    }
+
+    /** And the payment runs: only they are asked for again, on the tap and not before; the sheet is not read again. */
+    @Test fun tryAgainAsksForThePaymentRunsAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        var reads = 0
+        var asks = 0
+        val row = Json.parseToJsonElement("""[{"label":"Run","text":"Monday to Sunday"}]""")
+        val engine = CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
+            "capitalizeTimesheetWeekday" to { _ -> JsonPrimitive("Friday") },
+            "paymentRunScheduleRows" to { _ -> asks++; if (answering) row else JsonNull },
+        ))
+        val invoicing = json("""{"paymentRunMode":"recurring_timeframe","paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}""")
+        val sheet = flow<PayLoad<SheetDetail>> {
+            reads++
+            emit(PayLoad.Ready(page.copy(payRuns = SheetPayRuns(engine.sheetPayRuns(invoicing), "Paid by noon")), offline = false))
+        }
+        var last: SheetPayRuns? = null
+        backgroundScope.launch { engine.payRunsAgain(sheet, invoicing, retries.asked).collect { last = (it as PayLoad.Ready).value.payRuns } }
+        assertEquals(SheetPayRuns(null, "Paid by noon"), last)
+        assertEquals("the sheet waits for no second question", 1, asks)
+        retries.askAndWait()
+        assertEquals("still no answer: it stays askable", SheetPayRuns(null, "Paid by noon") to 2, last to asks)
+        answering = true
+        retries.askAndWait()
+        assertEquals(SheetPayRuns(listOf(SheetPayRun(week = "Monday to Sunday", payoutWeekday = "Friday")), "Paid by noon"), last)
+        assertEquals("the sheet is read once", 1, reads)
+    }
+
+    /** And the person's leave on their reviewer's page. */
+    @Test fun tryAgainAsksForTheReviewedPersonsLeaveAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        val rules = answers()
+        val engine = CannedEngine(rules + ("timesheetLeaveLines" to { a: JsonArray -> if (answering) rules.getValue("timesheetLeaveLines")(a) else JsonNull }))
+        var last: ReviewLeave? = null
+        backgroundScope.launch {
+            ReviewSheetLeaveReads(engine, MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)), flowOf(true), "Europe/London", null, offlineWaitMs = 1_000, asked = retries.asked)
+                .with(flowOf(PayLoad.Ready(reviewed, offline = false)), JsonObject(emptyMap()), emptyList()).collect { last = (it as PayLoad.Ready).value.reviewLeave }
+        }
+        assertEquals(true, last!!.rulesUnavailable)
+        answering = true
+        retries.askAndWait()
+        assertEquals(false to 1, last!!.rulesUnavailable to last!!.lines.size)
     }
 }

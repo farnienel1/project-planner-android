@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,9 +32,16 @@ object TimesheetExportFiles {
     /** Where an export writes a PDF while it uploads. */
     fun uploads(cache: File) = File(cache, "timesheet-export")
 
-    fun write(cache: File, fileName: String, bytes: ByteArray): File {
-        val dir = shared(cache).apply { mkdirs() }
-        return File(dir, File(fileName).name).apply { writeBytes(bytes) }
+    /** The PDF in the folder it is shared from, or null when the phone could not keep it (no space left): no half of it, with pay in it, stays behind. */
+    fun writeOrNull(cache: File, fileName: String, bytes: ByteArray, write: (File, ByteArray) -> Unit = File::writeBytes): File? {
+        val file = File(shared(cache).apply { mkdirs() }, File(fileName).name)
+        return try {
+            write(file, bytes)
+            file
+        } catch (_: IOException) {
+            file.delete()
+            null
+        }
     }
 
     /** Removes what is older than ten minutes: a share sheet or an upload may still be reading a newer one. */

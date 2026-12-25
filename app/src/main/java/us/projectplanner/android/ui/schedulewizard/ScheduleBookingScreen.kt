@@ -98,6 +98,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedPills
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StepTracker
 import us.projectplanner.android.ui.components.TrackerStep
@@ -410,7 +411,7 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
     PPCard(radius = BookingCardRadius, tag = "scheduleOperative.calendar") {
         val month = r.month
         if (month == null) {
-            Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp), color = PPInk.Ink2)
+            RulesUnavailableRow("scheduleOperative.calendar", modifier = Modifier.padding(16.dp))
             return@PPCard
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -531,12 +532,13 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
             // A selection with a Saturday or Sunday shows how the hours add up only, as iOS.
             r.firstDay?.takeIf { r.breakdowns.isEmpty() }?.let { day ->
                 // iOS `bulkHoursConfirmationText`: the hours, "9h on site" (`bookingOnSiteHours`, P211), then the break.
-                val onSite = r.firstDayOnSite ?: if (r.firstDayOnSiteUnavailable) stringResource(R.string.engine_failed) else null
+                val onSite = r.firstDayOnSite
                 val withOnSite = onSite?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
                 val withBreak = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, withOnSite, it) } ?: withOnSite
                 // Amber with the overtime's sum when the day has some, as iOS.
                 val line = day.overtimeText?.let { stringResource(R.string.schedule_booking_hours_line, withBreak, stringResource(R.string.schedule_booking_overtime, it)) } ?: withBreak
                 Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (day.overtimeText == null) PPInk.GreenText else PPInk.AmberText, modifier = Modifier.testTag("scheduleOperative.hoursLine"))
+                if (r.firstDayOnSiteUnavailable) RulesUnavailableRow("scheduleOperative.hoursLine", modifier = Modifier, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

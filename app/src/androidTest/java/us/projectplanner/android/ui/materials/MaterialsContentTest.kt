@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.materials
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,8 +37,10 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -46,6 +49,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
@@ -64,9 +68,9 @@ class MaterialsContentTest {
     }
     private val draft = MaterialLineUi(
         id = "m1", name = "Twin & Earth 2.5mm", brand = "Prysmian", code = "TE25", size = "", category = "", hasLink = false, fromCatalogue = true,
-        quantity = "2no 50m drums", status = "draft", who = "Ada Admin", sent = null,
+        quantity = "2no 50m drums", status = "draft", statusLabel = "Draft", who = "Ada Admin", sent = null,
     )
-    private val ordered = draft.copy(id = "m2", name = "Back box", brand = "", code = "", fromCatalogue = false, status = "ordered", sent = SentAgo.Days(5))
+    private val ordered = draft.copy(id = "m2", name = "Back box", brand = "", code = "", fromCatalogue = false, status = "ordered", statusLabel = "Ordered", sent = SentAgo.Days(5))
 
     private fun ready(lines: List<MaterialLineUi> = listOf(draft, ordered), operative: Boolean = false, history: Boolean = true) = PageState.Ready(
         JobMaterialsUi(
@@ -253,6 +257,19 @@ class MaterialsContentTest {
         rule.onNodeWithText("2no 50m drums", useUnmergedTree = true).assertExists()
     }
 
+    /** Long names on a closed card end in "…", as SwiftUI's `lineLimit(2)`: never cut with nothing to say so. */
+    @Test fun longNamesOnAClosedHistoryCardEndInDots() {
+        val long = "A very long name that goes on and on and does not fit on one line of any phone"
+        val send = MaterialSendUi(
+            id = "s1", isQuote = false, sentAt = "5 Dec 2026 at 09:00", itemCount = 2, sentBy = "Ada Admin",
+            recipients = listOf(RecipientUi(long, "sam@cef.test", long), RecipientUi(long, "tia@x.test", null)),
+            lines = listOf(SendLineUi(long, "2no 50m drums"), SendLineUi(long, "3no")), delivery = "",
+        )
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(true, listOf(send))), onBack = {}) }
+        rule.onNodeWithTag("materialsHistory.send.s1.to", useUnmergedTree = true).assertTextMatchesIosLimit(2, ellipsis = true)
+        rule.onNodeWithTag("materialsHistory.send.s1.names", useUnmergedTree = true).assertTextMatchesIosLimit(2, ellipsis = true)
+    }
+
     @Test fun aHistoryTheRoleMayNotSee() {
         rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(false, emptyList())), onBack = {}) }
         rule.onNodeWithTag("materialsHistory.notAvailable").assertTextEquals("Quote & order history isn't available for your role.")
@@ -293,6 +310,31 @@ class MaterialsContentTest {
         rule.onNodeWithTag("catalogue.row.c-twin.unit", useUnmergedTree = true).assertTextEquals("Drum · 50m in one")
         rule.onNodeWithTag("catalogue.row.c-twin").performClick()
         assertEquals(listOf("c-twin"), opened)
+    }
+
+    /** The page comes back as it was left after Cancel or Save, as it does from under the iPhone's sheet. */
+    @Test fun aPageUnderItsSheetComesBackAsItWasLeft() {
+        val ui = PageState.Ready(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin)), CatalogueGroupUi("Other", listOf(socket))), null))
+        var covered by mutableStateOf(false)
+        rule.setContent { PageUnderSheet(covered) { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) } }
+        rule.onNodeWithTag("catalogue.group.Electrical").performClick()
+        rule.onNodeWithTag("catalogue.row.c-twin").assertExists()
+        rule.runOnIdle { covered = true }
+        rule.onNodeWithTag("catalogue.page").assertDoesNotExist()
+        rule.runOnIdle { covered = false }
+        rule.onNodeWithTag("catalogue.row.c-twin").assertExists()
+        rule.onNodeWithTag("catalogue.row.c-socket").assertDoesNotExist()
+    }
+
+    /** iOS `emptyCatalogue` with a `store.errorMessage`: never "No catalogue items yet" after a read that failed. */
+    @Test fun aCatalogueThatCouldNotLoadSaysSo() {
+        var ui by mutableStateOf<PageState<CatalogueUi>>(PageState.Ready(CatalogueUi(0, emptyList(), null), offline = true))
+        rule.setContent { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) }
+        rule.onNodeWithText("Catalogue could not be loaded").assertExists()
+        rule.onNodeWithTag("catalogue.empty").assertDoesNotExist()
+        rule.runOnIdle { ui = PageState.Ready(CatalogueUi(0, emptyList(), null)) }
+        rule.onNodeWithTag("catalogue.failed").assertDoesNotExist()
+        rule.onNodeWithText("No catalogue items yet").assertExists()
     }
 
     /** iOS `heroCard`: Brands, Categories, Added today, of the whole catalogue whatever is searched. */
@@ -373,6 +415,21 @@ class MaterialsContentTest {
         rule.onNodeWithText("No email", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("wholesalers.row.w-acme").performClick()
         assertEquals(listOf("w-acme"), opened)
+    }
+
+    /** A long contact name goes on to a second line and leaves "PRIMARY" whole; a long email ends in "…". */
+    @Test fun aLongContactNameLeavesPrimaryWhole() {
+        val long = acme.copy(contacts = listOf(ContactUi("c1", "Alexandria Featherstonehaugh Cholmondeley of the Trade Counter", "alexandria.featherstonehaugh.cholmondeley@a-very-long-firm-name.test", true)))
+        var detail by mutableStateOf(false)
+        rule.setContent {
+            OnPhone(1f, dark = false, size = SmallPhoneSize) {
+                if (detail) WholesalerContent(PageState.Ready(long), onBack = {}) else WholesalersContent(PageState.Ready(listOf(long)), onBack = {}, onWholesaler = {})
+            }
+        }
+        rule.onNodeWithText("PRIMARY", useUnmergedTree = true).assertTextNotCut()
+        rule.onNodeWithTag("wholesalers.row.w-acme.email.c1", useUnmergedTree = true).assertTextMatchesIosLimit(1, ellipsis = true)
+        rule.runOnIdle { detail = true }
+        rule.onNodeWithText("PRIMARY", useUnmergedTree = true).assertTextNotCut()
     }
 
     @Test fun noWholesalersYet() {
@@ -471,5 +528,14 @@ class MaterialsContentTest {
             rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1.quantity"))
             rule.assertBeside(hasText("Twin & Earth 2.5mm grey PVC cable"), "materials.line.m1.quantity")
         }
+    }
+
+    /** Known issue #792: the catalogue's figures have a Try again under their words. */
+    @Test fun figuresWithNoAnswerHaveATryAgain() {
+        var asks = 0
+        val ui = PageState.Ready(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, Answered(null)))
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) } }
+        rule.onNodeWithTag("catalogue.stats.retry").assertIsDisplayed().performClick()
+        assertEquals(1, asks)
     }
 }

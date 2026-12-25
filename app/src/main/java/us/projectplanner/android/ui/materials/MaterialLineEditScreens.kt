@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -52,17 +55,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -120,7 +129,7 @@ internal fun MaterialLineEditorContent(
         }
         if (form.showsSuggestions) {
             if (ui.suggestionsUnavailable) {
-                item { Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("materialLine.suggestions.rulesUnavailable")) }
+                item { RulesUnavailableRow("materialLine.suggestions", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
             } else {
                 item { Suggestions(form.query, ui.suggestions, onPick, onUseCustom) }
             }
@@ -129,13 +138,14 @@ internal fun MaterialLineEditorContent(
         if (form.showsDetails) {
             item { Section(stringResource(R.string.material_line_section_details)) }
             item {
-                PPCard {
+                // iOS `customDetailsSection`: the boxes stand straight on the page, no card round them.
+                Column(Modifier.testTag("materialLine.details")) {
                     if (matched == null) {
                         Field(stringResource(R.string.material_line_item_name), form.name, required = true, placeholder = stringResource(R.string.material_line_item_name_placeholder), tag = "materialLine.itemName") { onChange(form.copy(name = it)) }
                     }
                     Field(stringResource(R.string.material_line_category), form.category, required = true, placeholder = stringResource(R.string.material_line_category_placeholder), tag = "materialLine.category") { onChange(form.copy(category = it)) }
                     if (ui.categoryChips.isNotEmpty()) {
-                        CategoryChips(ui.categoryChips, "materialLine.chips", Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { onChange(form.copy(category = it)) }
+                        CategoryChips(ui.categoryChips, "materialLine.chips", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { onChange(form.copy(category = it)) }
                     }
                     Field(null, form.brand, placeholder = stringResource(R.string.material_line_manufacturer), tag = "materialLine.manufacturer") { onChange(form.copy(brand = it)) }
                     Field(null, form.productCode, placeholder = stringResource(R.string.material_line_code_optional), tag = "materialLine.code") { onChange(form.copy(productCode = it)) }
@@ -152,7 +162,7 @@ internal fun MaterialLineEditorContent(
         }
         item { Section(stringResource(R.string.material_line_date_needed)) }
         item {
-            PPCard(tag = "materialLine.date", onClick = { picking = true }) {
+            PPCard(radius = 11.dp, tag = "materialLine.date", onClick = { picking = true }) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
@@ -162,20 +172,17 @@ internal fun MaterialLineEditorContent(
         }
         item { Section(stringResource(R.string.material_line_notes)) }
         item {
-            PPCard {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    OutlinedTextField(
-                        value = form.notes,
-                        onValueChange = { onChange(form.copy(notes = it)) },
-                        placeholder = { Text(stringResource(R.string.material_line_notes_placeholder)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        shape = RoundedCornerShape(11.dp),
-                        colors = fieldColors(),
-                        modifier = Modifier.fillMaxWidth().testTag("materialLine.notes"),
-                    )
-                }
-            }
+            OutlinedTextField(
+                value = form.notes,
+                onValueChange = { onChange(form.copy(notes = it)) },
+                placeholder = { Text(stringResource(R.string.material_line_notes_placeholder)) },
+                minLines = 2,
+                maxLines = 4,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = RoundedCornerShape(11.dp),
+                colors = fieldColors(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("materialLine.notes"),
+            )
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "materialLine", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         item { Spacer(Modifier.height(24.dp)) }
@@ -210,6 +217,8 @@ private fun SearchField(query: String, onSearch: (String) -> Unit) {
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialsTheme.Primary) },
         placeholder = { Text(stringResource(R.string.material_line_search), fontSize = 13.sp) },
         singleLine = true,
+        // What is typed here becomes a custom item's name ("Use “…” as custom item").
+        keyboardOptions = materialKeyboard(KeyboardType.Text),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card,
@@ -267,7 +276,10 @@ private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, on
             fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).testTag("materialLine.suggestions.count"),
         )
-        suggestions.forEach { s -> SuggestionRow(s, onPick) }
+        // iOS: the matches scroll in a list of 420 at most, so "Use “…” as custom item" and the boxes under it stay near.
+        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("materialLine.suggestions.list")) {
+            suggestions.forEach { s -> SuggestionRow(s, query, onPick) }
+        }
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onUseCustom).padding(9.dp).testTag("materialLine.useCustom"),
             verticalAlignment = Alignment.CenterVertically,
@@ -286,7 +298,7 @@ private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, on
 
 /** iOS `suggestionRow`: the box (catalogue) or clock (used before), the name, "Brand · Code · Unit · Size: x", and where it is from. */
 @Composable
-private fun SuggestionRow(s: MaterialSuggestion, onPick: (MaterialSuggestion) -> Unit) {
+private fun SuggestionRow(s: MaterialSuggestion, query: String, onPick: (MaterialSuggestion) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(s) }.background(MaterialsTheme.PrimaryTint.copy(alpha = 0.35f))
             .padding(9.dp).testTag("materialLine.suggestion.${s.id}"),
@@ -297,7 +309,7 @@ private fun SuggestionRow(s: MaterialSuggestion, onPick: (MaterialSuggestion) ->
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            Text(highlighted(s.name, query), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             Text(subtitle(s), fontSize = 11.sp, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materialLine.suggestion.${s.id}.subtitle"))
         }
         Spacer(Modifier.width(8.dp))
@@ -305,6 +317,18 @@ private fun SuggestionRow(s: MaterialSuggestion, onPick: (MaterialSuggestion) ->
             stringResource(if (s.fromCatalogue) R.string.material_line_in_catalogue else R.string.material_line_previously_used),
             fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary,
         )
+    }
+}
+
+/** iOS `highlighted`: the first place the typed words stand in the name, on pale amber. */
+@Composable
+private fun highlighted(name: String, query: String): AnnotatedString {
+    val typed = query.trim()
+    val at = if (typed.isEmpty()) -1 else name.indexOf(typed, ignoreCase = true)
+    val tint = PPInk.AmberTint
+    return buildAnnotatedString {
+        append(name)
+        if (at >= 0) addStyle(SpanStyle(background = tint), at, at + typed.length)
     }
 }
 
@@ -345,7 +369,8 @@ private fun QuantityRow(ui: MaterialLineEditorUi, units: List<UnitOption>, onCha
                     onValueChange = { onChange(form.copy(quantity = it)) },
                     placeholder = { Text(stringResource(R.string.material_line_quantity_placeholder)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    // iOS `.keyboardType(detail?.decimalQuantity == true ? .decimalPad : .numberPad)`.
+                    keyboardOptions = KeyboardOptions(keyboardType = if (unit?.decimalQuantity == true) KeyboardType.Decimal else KeyboardType.Number),
                     shape = RoundedCornerShape(11.dp),
                     colors = fieldColors(),
                     modifier = Modifier.fillMaxWidth().testTag("materialLine.quantity"),
@@ -428,6 +453,12 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line,
 )
 
+/** iOS's keyboard for words starts with a capital letter; one for an address, an email or a number does not. */
+internal fun materialKeyboard(type: KeyboardType) = KeyboardOptions(
+    capitalization = if (type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+    keyboardType = type,
+)
+
 /** A text field with iOS's small label (red * when required) over it; no label where iOS has none. */
 @Composable
 private fun Field(
@@ -439,7 +470,7 @@ private fun Field(
     tag: String,
     onChange: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
         if (label != null) {
             Row {
                 Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
@@ -451,7 +482,7 @@ private fun Field(
             onValueChange = onChange,
             placeholder = { Text(placeholder) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            keyboardOptions = materialKeyboard(keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = fieldColors(),
             modifier = Modifier.fillMaxWidth().testTag(tag),
@@ -462,6 +493,7 @@ private fun Field(
 /** iOS "Could not save" / "Could Not Delete Material" (OK), or "Couldn't load the rules — try again". */
 @Composable
 internal fun MaterialLineAlertDialog(alert: MaterialLineAlert, onDismiss: () -> Unit, onRetry: () -> Unit, onAddAnyway: () -> Unit = {}) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         is MaterialLineAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is MaterialLineAlert.RulesUnavailable -> AlertDialog(

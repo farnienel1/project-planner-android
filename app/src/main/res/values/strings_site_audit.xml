@@ -8,7 +8,6 @@
     <string name="site_audit_projects_subtitle">Browse audits by project</string>
     <string name="site_audit_small_works">Small works</string>
     <string name="site_audit_small_works_subtitle">Browse audits by small works job</string>
-    <string name="site_audit_personal">Personal</string>
     <string name="site_audit_personal_subtitle">Your own audits, not linked to a job — only you can see them</string>
     <!-- iOS SiteAuditProjectsBrowserView: the header, the filters and the empty list. -->
     <string name="site_audit_eyebrow">Site audit</string>
@@ -34,6 +33,7 @@
     <string name="site_audit_author">Author</string>
     <string name="site_audit_custom_title">Title</string>
     <string name="site_audit_date">Date</string>
+    <string name="site_audit_client">Client</string>
     <string name="site_audit_items">Items</string>
     <string name="site_audit_untitled">Untitled</string>
     <string name="site_audit_view_photo">View photo</string>
@@ -43,6 +43,8 @@
     <!-- The report PDF's button (iOS SiteAuditDetailView). -->
     <string name="site_audit_share">Share</string>
     <string name="site_audit_preparing">Preparing…</string>
+    <string name="site_audit_photos_missing">Some photos are missing</string>
+    <string name="site_audit_share_anyway">Share anyway</string>
     <!-- Create Personal Site Audit and Share PDF (wave 7 slice 1; iOS PersonalSiteAuditViews.swift). The title, the
          privacy note and the field labels are the rulebook's; these are iOS's Swift words (P130 (e), known issue #78). -->
     <string name="personal_audit_not_linked">Not linked to any job.</string>
@@ -106,6 +108,7 @@
     <string name="site_audit_photo_item">Photo item</string>
     <string name="site_audit_untitled_item">Untitled item</string>
     <string name="site_audit_item_number">#%1$d %2$s</string>
+    <string name="site_audit_preview_item_number">%1$d · %2$s</string>
     <string name="site_audit_delete_item">Delete item %1$d</string>
     <string name="site_audit_new_item">New item</string>
     <string name="site_audit_edit_item">Edit item</string>
@@ -119,7 +122,13 @@
     <string name="site_audit_save_item">Save</string>
     <string name="site_audit_report">Site audit report</string>
     <string name="site_audit_edit">Edit</string>
-    <string name="site_audit_submit">Submit</string>
+    <string name="site_audit_submit">Submit &amp; generate PDF</string>
+    <string name="site_audit_clear">Clear %1$s</string>
+    <string name="site_audit_started_by">Started today by %1$s</string>
+    <string name="site_audit_type_pre_start">Site state before work begins</string>
+    <string name="site_audit_type_general">Ad-hoc walkthrough</string>
+    <string name="site_audit_type_variations">Changes from spec</string>
+    <string name="site_audit_type_snags">Defects to fix</string>
     <string name="site_audit_working">Working…</string>
     <string name="site_audit_not_kept">Could not keep this audit on the phone. Nothing was sent; your work is still here.</string>
     <string name="site_audit_photo_not_kept">This photo could not be kept on the phone, so it was not added. Try again.</string>

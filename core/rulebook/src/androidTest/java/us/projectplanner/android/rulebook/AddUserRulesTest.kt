@@ -4,6 +4,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -87,5 +90,27 @@ class AddUserRulesTest {
         assertEquals(listOf("m1") to false, after)
         assertEquals(true, engine.defaultTimesheetsEnabled(operativeMode = true, employmentType = "paye"))
         assertEquals(JsonObject(mapOf("a" to JsonPrimitive(1))), engine.sharedDocumentPayWrite(objOf("""{"a":1,"dayRate":2,"payBasis":"day"}"""), privatePay = true))
+    }
+
+    /** `pickOpenInvitation` (1.178.0, P694): every contract case through the wrapper. */
+    @Test fun theInvitationSentAgainIsTheContracts() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("pickOpenInvitation") }
+        assertTrue(calls.isNotEmpty())
+        for (call in calls) {
+            val rows = call.getValue("input").jsonArray.map { it.jsonObject }.map { StoredDocument(it.getValue("id").jsonPrimitive.content, it.getValue("data").jsonObject) }
+            val expected = (call.getValue("expected") as? JsonObject)?.let { e ->
+                fun field(name: String) = e.getValue(name).jsonPrimitive.content
+                OpenInvitation(field("id"), field("role"), field("firstName"))
+            }
+            assertEquals("${call["name"]}", Answered(expected), engine.pickOpenInvitation(rows))
+        }
+    }
+
+    @Test fun noInvitationToSendAgainIsSaidInTheRulebooksWords() = runTest {
+        assertEquals(
+            "No open invitation was found for this email. Delete the pending user and add them again to send a new one.",
+            engine.resendNoOpenInvitationMessage(),
+        )
     }
 }

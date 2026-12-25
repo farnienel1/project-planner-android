@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.OutlinedTextField
@@ -18,11 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Dp
@@ -37,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.ui.SmallPhoneSize
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.qualifications.LibraryUi
@@ -44,6 +49,8 @@ import us.projectplanner.android.ui.qualifications.QualificationPickerContent
 import us.projectplanner.android.ui.qualifications.QualificationPickerUi
 import us.projectplanner.android.ui.settings.DeleteAccountForm
 import us.projectplanner.android.ui.settings.DeleteMyAccountContent
+import us.projectplanner.android.ui.settings.StickySaveBar
+import us.projectplanner.android.ui.settings.WithSaveBar
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
 
@@ -142,6 +149,34 @@ class KeyboardRoomTest {
             rule.onNodeWithTag("deleteMyAccount.page").performScrollToNode(hasTestTag(tag))
             assertTrue("$name ends at ${bottomOf(tag)}, the keyboard starts at $keyboardTop", bottomOf(tag) <= keyboardTop + 1.dp)
         }
+    }
+
+    /**
+     * Save's sentence steps aside while the keyboard is open: with the largest text on a small phone, offline, the page
+     * being typed in keeps its room, and the offline line and Save stay whole above the keyboard.
+     */
+    @Test fun theSaveBarLeavesThePageItsRoomAboveTheKeyboard() {
+        showWithTheKeyboardUp(Modifier.size(SmallPhoneSize)) {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) {
+                Box(Modifier.fillMaxSize().imePadding()) {
+                    WithSaveBar(
+                        bar = { StickySaveBar(dirty = true, saving = false, onSave = {}, tag = "bar.save", blockedMessage = "Connect to the internet to change this") },
+                    ) { Box(Modifier.fillMaxSize().testTag("bar.page")) }
+                }
+            }
+        }
+        rule.onNodeWithTag("bar.save.sentence").assertDoesNotExist()
+        rule.onNodeWithTag("bar.save.offline").assertIsDisplayed().assertTextNotCut()
+        assertTrue("Save ends at ${bottomOf("bar.save")}, the keyboard starts at $keyboardTop", bottomOf("bar.save") <= keyboardTop + 1.dp)
+        val page = rule.onNodeWithTag("bar.page").getUnclippedBoundsInRoot()
+        assertTrue("the page keeps ${page.bottom - page.top}", page.bottom - page.top >= 100.dp)
+    }
+
+    /** "Saving…" stays on the button while the keyboard is open. */
+    @Test fun theSaveBarStillSaysSavingAboveTheKeyboard() {
+        showWithTheKeyboardUp { StickySaveBar(dirty = true, saving = true, onSave = {}, tag = "bar.save") }
+        rule.onNodeWithTag("bar.save.sentence").assertDoesNotExist()
+        rule.onNodeWithText("Saving…", useUnmergedTree = true).assertExists()
     }
 
     /** The same page from Settings is inside [PageHost]: the keyboard's room is made once, not twice. */

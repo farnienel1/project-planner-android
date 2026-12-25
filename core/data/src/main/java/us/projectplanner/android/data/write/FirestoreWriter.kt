@@ -6,8 +6,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.util.concurrent.atomic.AtomicReference
 import us.projectplanner.android.rulebook.CreateDocument
+import us.projectplanner.android.rulebook.QualificationLibraryWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.isPushTokenPlaceholderUserId
@@ -501,6 +503,35 @@ class FirestoreWriter(
         }
         val path = "users/$uid"
         return runTransaction(uid) { DeviceOwnedWrites(this, path).body() }
+    }
+
+    /**
+     * Makes the entries of a company's ready-made qualification library that are missing (parity A59, P751), as one transaction.
+     * RULEBOOK §1 "Never re-save what you didn't change" names "seeding a starter library that is missing … creates only
+     * documents that do not exist" beside the device-owned fields ([deviceOwnedTransaction]): nobody pressed anything, so
+     * no trigger is asked. [writes] are `starterQualificationWrites`' answer, at most [MAX_BATCH_OPERATIONS] at a time.
+     *
+     * It can only create documents of `organizations/{organizationId}/qualifications` that the transaction's own read, always
+     * the server's, does not find: one that is there is left as it is, whatever it holds. Any other id is a caller's mistake
+     * ([TransactionResult.NotAllowed], nothing written), and so is an account that is not the one signed in ([deviceOwnedAccount]).
+     */
+    suspend fun createMissingQualifications(uid: String, organizationId: String, writes: List<QualificationLibraryWrite>): TransactionResult<Unit> {
+        fun isId(text: String) = text.isNotBlank() && '/' !in text
+        if (writes.size > MAX_BATCH_OPERATIONS || !isId(organizationId) || !writes.all { isId(it.documentId) }) return TransactionResult.NotAllowed
+        when (deviceOwnedAccount(uid)) {
+            null -> return TransactionResult.RulesUnavailable
+            false -> return TransactionResult.NotAllowed
+            true -> Unit
+        }
+        val folder = "organizations/$organizationId/qualifications"
+        return runTransaction(uid) {
+            // Every read before any write (Firestore's rule).
+            val missing = writes.filter { read("$folder/${it.documentId}") == null }
+            for (write in missing) {
+                val (fields, tokens) = libraryEntryFields(write)
+                create("$folder/${write.documentId}", fields, withMetadata = false, tokens = tokens)
+            }
+        }
     }
 
     /**
@@ -999,6 +1030,14 @@ class TransactionWriter internal constructor(
     /** [WriteSink.timestamp] of epoch milliseconds ([DeviceOwnedWrites.setMerge]). */
     internal fun timestampOf(epochMs: Long): Any = sink.timestamp(epochMs)
 
+    /** A library entry's `set` and the tokens that turn each of its `timestampFields` into the SDK Timestamp of its milliseconds. */
+    internal fun libraryEntryFields(write: QualificationLibraryWrite): Pair<JsonObject, Map<String, Any?>> {
+        val tokens = write.timestampFields.associate { field ->
+            "$LIBRARY_TOKEN$field" to timestampOf((write.set[field] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: noAnswer())
+        }
+        return JsonObject(write.set + write.timestampFields.associateWith { JsonPrimitive("$LIBRARY_TOKEN$it") }) to tokens
+    }
+
     /**
      * A new document at [path], written whole (never a merge). With [withMetadata], `writeMetadataFields(uid,
      * 'android')` and the server `updatedAt` are added; without, only [fields] and [serverTimeFields] are written (a
@@ -1133,4 +1172,8 @@ class TransactionWriter internal constructor(
     }
 
     private class StoppedTransaction(reason: String) : RuntimeException(reason)
+
+    private companion object {
+        const val LIBRARY_TOKEN = "\u0000libraryTimestamp:"
+    }
 }

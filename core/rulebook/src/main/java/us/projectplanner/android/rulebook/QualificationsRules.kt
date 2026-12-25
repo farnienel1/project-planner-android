@@ -50,6 +50,12 @@ suspend fun RulebookEngine.operativeRowsForPerson(person: JsonObject, operatives
         args(JsonObject(mapOf("person" to person, "operatives" to JsonArray(operatives), "roster" to JsonArray(roster)))),
     ).valueOrNull().objects()
 
+/** [operativeRowsForPerson] for each of [people], in order, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.operativeRowsForPeople(people: List<JsonObject>, operatives: List<JsonObject>, roster: List<JsonObject>): List<List<JsonObject>>? =
+    batchInTrips(people.map {
+        RuleCall("operativeRowsForPerson", args(JsonObject(mapOf("person" to it, "operatives" to JsonArray(operatives), "roster" to JsonArray(roster)))))
+    }).map { it.valueOrNull().objects() ?: return null }
+
 /**
  * `personQualifications({ rows, preferredRowId })`: one entry per qualification id (without case) across the person's
  * rows, `{ id, name, expiryIso, certificateUrl, operativeId }`. iOS: `CanonicalBusinessEngine.personQualifications`. The
@@ -60,6 +66,11 @@ suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferre
         "personQualifications",
         args(JsonObject(mapOf("rows" to JsonArray(rows), "preferredRowId" to (preferredRowId?.let(::JsonPrimitive) ?: JsonNull)))),
     ).valueOrNull().objects()
+
+/** [personQualifications] of each person's own rows ([rowsOf], in order) with no preferred row, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.peoplesQualifications(rowsOf: List<List<JsonObject>>): List<List<JsonObject>>? =
+    batchInTrips(rowsOf.map { RuleCall("personQualifications", args(JsonObject(mapOf("rows" to JsonArray(it), "preferredRowId" to JsonNull)))) })
+        .map { it.valueOrNull().objects() ?: return null }
 
 // MARK: - Changing a person's qualifications (parity A59)
 
@@ -254,12 +265,28 @@ suspend fun RulebookEngine.qualificationLibraryWrite(documentId: String, name: S
     val input = JsonObject(mapOf(
         "documentId" to JsonPrimitive(documentId), "name" to JsonPrimitive(name), "stored" to (stored ?: JsonNull), "nowMs" to JsonPrimitive(nowMs),
     ))
-    val answer = call("qualificationLibraryWrite", args(input)).valueOrNull() as? JsonObject ?: return null
+    return readLibraryWrite(call("qualificationLibraryWrite", args(input)).valueOrNull())
+}
+
+private fun readLibraryWrite(json: JsonElement?): QualificationLibraryWrite? {
+    val answer = json as? JsonObject ?: return null
     return QualificationLibraryWrite(
         documentId = answer["documentId"].textOrNull() ?: return null,
         set = answer["set"] as? JsonObject ?: return null,
         timestampFields = (answer["timestampFields"] as? JsonArray)?.map { it.textOrNull() ?: return null } ?: return null,
     )
+}
+
+/**
+ * `starterQualificationWrites({ existingDocumentIds, nowMs })` (1.178.0, P751): a new entry for each row of
+ * `STARTER_QUALIFICATION_LIBRARY` the company does not have, the row's code as its id. [existingDocumentIds] is every document
+ * of the library, so one the company renamed is left alone. Empty: nothing is missing. Null: no answer, or a row that cannot be
+ * read, so nothing is written. iOS: `FirebaseBackend.seedStarterQualificationLibraryIfEmpty` (`missingStarterQualificationCodes`).
+ */
+suspend fun RulebookEngine.starterQualificationWrites(existingDocumentIds: Set<String>, nowMs: Long): List<QualificationLibraryWrite>? {
+    val input = JsonObject(mapOf("existingDocumentIds" to JsonArray(existingDocumentIds.map(::JsonPrimitive)), "nowMs" to JsonPrimitive(nowMs)))
+    val rows = call("starterQualificationWrites", args(input)).valueOrNull() as? JsonArray ?: return null
+    return rows.map { readLibraryWrite(it) ?: return null }
 }
 
 // MARK: The `operatives` row a person's qualifications are kept on (1.169.0, P674; §11 "A person's qualifications row")

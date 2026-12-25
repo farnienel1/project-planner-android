@@ -53,6 +53,10 @@ data class WholesalerEditorUi(
     val opened: WholesalerOpened? = null,
     /** A delete is on its way: Cancel waits for it (a save's never does). */
     val deleting: Boolean = false,
+    /** What the sheet says while it has no contact (`WHOLESALER_CONTACT_REQUIRED_MESSAGE`); null until it answers. */
+    val needContact: String? = null,
+    /** No rulebook answer for [needContact]: "Couldn't load the rules — try again" with Try again. */
+    val needContactUnavailable: Boolean = false,
 ) {
     /** iOS `canSave` (`wholesalerFields`' form check, 1.128.0) with nothing on its way. */
     val saveEnabled: Boolean get() =
@@ -130,6 +134,7 @@ class WholesalerEditorController(
         watching?.cancel()
         // Whether a save may be made now, asked again when the connection changes.
         watching = scope.launch {
+            launch { askNeedContact() }
             editing.connection.collectLatest { refreshBlocked() }
         }
         if (id == null) recheck() else loadStored(id)
@@ -175,6 +180,11 @@ class WholesalerEditorController(
         }
     }
 
+    private suspend fun askNeedContact() {
+        val words = editing.contactRequiredMessage()
+        _editor.update { it?.copy(needContact = words, needContactUnavailable = words == null) }
+    }
+
     private suspend fun refreshBlocked() {
         val blocked = editing.blocked()
         _editor.update {
@@ -189,6 +199,7 @@ class WholesalerEditorController(
     fun retryBlocked() {
         scope.launch { refreshBlocked() }
         val ui = _editor.value ?: return
+        if (ui.needContactUnavailable) scope.launch { askNeedContact() }
         if (!ui.storedReady && ui.editingId != null) loadStored(ui.editingId) else recheck()
     }
 

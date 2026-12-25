@@ -11,7 +11,6 @@
     <string name="wholesaler_field_account">Account number · optional</string>
     <string name="wholesaler_required">Required</string>
     <string name="wholesaler_editor_contacts">STAFF / CONTACTS · %1$d</string>
-    <string name="wholesaler_editor_need_contact">Add at least one contact with name and email.</string>
     <string name="wholesaler_contact_name">Name</string>
     <string name="wholesaler_contact_email">Email</string>
     <string name="wholesaler_contact_mobile">Mobile · WhatsApp (optional)</string>

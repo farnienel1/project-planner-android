@@ -1,6 +1,6 @@
 # Release guide for the owner: Google Play, upload key, Firebase
 
-**Corrected:** 24 Dec 2026, against the app at batch 11 (9763be2c, rulebook 1.167.0). This page replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
+**Corrected:** 25 Dec 2026, against the app at batch 22 (0bb33936, rulebook 1.176.0) and Google's help pages of that day. **Short of time? [OWNER_MORNING.md](OWNER_MORNING.md) is the one-page version**, in the order that unblocks the most. This page has the reasons and what comes after. It replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
 
 **Who does what.** You do every step here, in your own accounts, when you choose to. Claude never opens Play Console, never changes Firebase or Google Cloud settings, and never uploads a build.
 
@@ -34,7 +34,7 @@
 
 | When | Steps |
 |---|---|
-| Now (nothing is uploaded) | O1, O2, O3 steps 1, 2 and 4, O4 steps 1 to 4, O5, O8 |
+| Now (nothing is uploaded) | O1, O2, O3 steps 1, 2 and 4, O4 steps 1 to 4, O5, O8 steps 1 to 4: all on one page in [OWNER_MORNING.md](OWNER_MORNING.md) |
 | Before the first test build | "Before the first internal build", below |
 | The first test build, when you say yes | O6 steps 1 to 5 |
 | Each later build | O6 step 6 |
@@ -43,16 +43,18 @@
 ## O1 — Play Console app (once; no upload yet)
 
 1. Open `https://play.google.com/console` and sign in with the Google account that will own the app. You should see the Play Console home, or "Create a developer account" if it isn't open yet: choose **An organisation**. That form asks for the company's D-U-N-S number.
-2. Click **Create app**. You should see a form asking for the app's name, language, type and price.
+2. Click **Create app**. You should see a form asking for the app's name, package name, language, type and price.
 3. Fill in the form, one box at a time:
    1. App name: type **Project Planner**.
-   2. Default language: choose **English (United Kingdom)**.
-   3. App or game: choose **App**.
-   4. Free or paid: choose **Free**. You should see all four filled in and the declarations below them.
+   2. Package name: type **us.projectplanner.android**, exactly like that. It can never be changed after the first upload. (If the form doesn't ask, go on: the first upload sets it.)
+   3. Default language: choose **English (United Kingdom)**.
+   4. App or game: choose **App**.
+   5. Free or paid: choose **Free**.
+   6. Contact email: type the address people may write to for support. It is shown in the store. You should see every box filled in and the declarations below them.
 4. Finish creating it:
-   1. Tick each declaration after reading it. You should see a tick beside each.
+   1. Tick each declaration after reading it (Google's programme policies, US export laws, Play App Signing). You should see a tick beside each.
    2. Click **Create app**. You should see the app's dashboard.
-5. Click **Policy and programs**, then **App content**. You should see a list of forms, each with a **Start** button. Do them one at a time. After each one, click **Save** and go back to the list: it should show the form as done.
+5. Click **Monitor and improve**, **Policy and programs**, then **App content**. You should see a list of forms, each with a **Start** (or **Start declaration**) button. Do them one at a time. After each one, click **Save** and go back to the list: it should show the form as done.
    1. **Privacy policy:** paste `https://projectplanner.us/privacy`.
    2. **Ads:** choose **No**.
    3. **App access** (Google also calls it "Sign-in details"): choose "All or some functionality is restricted", then type the reviewer account's email and password. The password goes into this form only. If the account doesn't exist yet, invite it to the test organisation as a manager first, on the website.
@@ -65,11 +67,14 @@
    10. **Health:** choose that the app has no health features. "Health & Safety" in our app is site paperwork.
    11. **Data safety:** do O5.
 6. Fill in the store page. Internal testing doesn't need it, so it can wait:
-   1. Click **Grow users**, **Store presence**, then **Main store listing**. You should see boxes for the name and two descriptions.
+   1. Click **Grow users**, **Store presence**, then **Store listings**, and open the main one. You should see boxes for the name and two descriptions.
    2. Copy each text from `docs/release/PLAY_STORE_LISTING.md` into its box, once you have approved the words. You should see each count stay under its limit.
    3. Drag `docs/release/play/icon-512.png` into the **App icon** box. You should see the iPhone app's icon.
    4. Drag `docs/release/play/feature-1024x500.png` into the **Feature graphic** box. You should see the banner. It is a draft: replace it if you want another.
-   5. Add at least two phone screenshots, once I give them to you [Likely: Google's smallest number]. You should see them in a row.
+   5. Drag the six pictures in `docs/release/play/screenshots/` into the **Phone screenshots** box. You should see them in a row, 1 to 6. (Google asks for 2 to 8.)
+   6. If a picture has an **Alt text** box, paste its line from `PLAY_STORE_LISTING.md`, "Alt text". It is read out to people who can't see the picture.
+   7. Click **Save**. You should see no red message.
+   8. In **Store settings** (it may be on the same page), choose the category **Business** and check the contact email. You should see both filled in.
 7. Stop here. Don't create a production, open or closed release.
 
 ## O2 — Upload key (on your Mac; never in the repo, chat, docs or commits)
@@ -77,12 +82,12 @@
 **Make this key only once.** Step 1 checks whether you already have it.
 
 1. In Terminal, run `ls ~/Keys/project-planner`. "No such file or directory" means there is no key yet: go on. If you see `upload.jks`, you have it already: skip to step 5.
-2. Make the key:
+2. Make the key. **Choose a password of 16 or more letters and numbers only**: no `£`, no `\`, no spaces, no accents. The build reads it from a plain text file, where those are misread and the build then says the password is wrong.
    1. In Terminal, run `mkdir -p ~/Keys/project-planner`. This makes a folder outside every repo. You see nothing.
    2. In Terminal, run `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -genkeypair -v -keystore ~/Keys/project-planner/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`. This makes the key. It asks for a new password twice, then your name and company, then "Is … correct?": type `yes`. You should see "Storing" and the file's name.
 3. Save the password in your password manager as "Project Planner Android upload key". You should see it listed there.
 4. Copy `upload.jks` to an encrypted USB stick. That is your offline copy. Don't put the file in the password manager: the key and its password stay apart. You should see the file on the stick.
-5. In Terminal, run `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -list -v -keystore ~/Keys/project-planner/upload.jks -alias upload`. This asks for the password and shows the key's fingerprints. You should see a line starting `SHA1:` and one starting `SHA256:`. Copy both into a note. They are not secret.
+5. Read the key's fingerprints. In Terminal, run `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -list -v -keystore ~/Keys/project-planner/upload.jks -alias upload`. This asks for the password and shows the key's fingerprints. You should see a line starting `SHA1:` and one starting `SHA256:`. Copy both into a note. They are not secret.
 6. In Terminal, run `mkdir -p ~/.gradle && touch ~/.gradle/gradle.properties`. This makes sure your own settings file exists. You see nothing.
 7. Tell the build where the key is:
    1. In Terminal, run `open -e ~/.gradle/gradle.properties`. This opens the file in TextEdit. You should see its text, or an empty page.
@@ -111,7 +116,7 @@
    1. Click **Add fingerprint**. You should see an empty box.
    2. Paste the fingerprint and click **Save**. You should see it in the list.
 3. **Wait: O6 step 5 sends you back here.** Phones that install from Google Play need Google's own key added too:
-   1. In Play Console, click **Test and release**, **App integrity**, then **App signing**. You should see "App signing key certificate" with a SHA-1 and a SHA-256.
+   1. In Play Console, open the app signing page: **Protected with Play**, **Play Store protection**, then **Manage Play app signing** (older menus: **Test and release**, **App integrity**, **App signing**). You should see "App signing key certificate" with a SHA-1 and a SHA-256.
    2. Copy the SHA-1 and add it in Firebase, as in step 2. You should see it in the list.
    3. Copy the SHA-256 and add it the same way. You should now see at least six fingerprints.
 4. If the page offers a new `google-services.json`, don't download it. Tell me, and I change it in its own pull request.
@@ -136,16 +141,17 @@
 You did part of this on 8 Dec, so some of it may be there already.
 
 1. Link Google Play to the project:
-   1. In Play Console, click **Test and release**, **App integrity**, then **Play Integrity API**. You should see "Link a Cloud project".
+   1. In Play Console, open **Play Integrity API**: it is under **Protected with Play** (older menus: **Test and release**, **App integrity**). You should see "Link Cloud project". It works only from the Google account that owns the Firebase project.
    2. Click it and choose `project-planner-f986c`. You should see it named as linked.
 2. Check App Check knows the app:
-   1. In the Firebase console, click **App Check**, then **Apps**. You should see the Android app.
-   2. Click the Android app. You should see **Play Integrity** as registered. If not, click it, then **Register** or **Save**.
+   1. In the Firebase console, click **Security**, **App Check**, then **Apps**. You should see the Android app.
+   2. Click the Android app. You should see **Play Integrity** as registered. If not, click it, then **Register** or **Save**. It needs a SHA-256 fingerprint, so do O3 step 2 first.
 3. Click the **APIs** tab. You should see "Monitoring" beside Firestore, Storage and Authentication. **Don't** click Enforce on any of them.
 4. For your emulator only, if you have not done it before:
    1. In **App Check**, **Apps**, click the three dots beside the Android app, then **Manage debug tokens**. You should see your emulator's token if it was added on 8 Dec. If so, stop here.
-   2. Click **Add debug token** and paste the token that Android Studio's Logcat prints when the debug app first opens. It is a secret: don't send it to me. You should see it listed by the name you gave it.
+   2. Click **Add debug token** and paste the token that Android Studio's Logcat prints when the debug app first opens: type `debug secret` in Logcat's search box, and it is the long code at the end of the line "Enter this debug secret into the allow list". It is a secret: don't send it to me. You should see it listed by the name you gave it.
 5. **A week after testers start:** in **App Check**, **APIs**, click **Cloud Firestore**. You should see how many requests are verified and unverified. Send me the two percentages.
+6. **When you no longer test on the emulator, and always before anybody clicks Enforce:** in **App Check**, **Apps**, three dots, **Manage debug tokens**, delete every token. You should see an empty list. Such a token lets any copy of the app in without a check.
 
 ## O5 — Data safety form
 
@@ -153,7 +159,7 @@ You did part of this on 8 Dec, so some of it may be there already.
 
 Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
 
-1. In Play Console, click **Policy and programs**, then **App content**. You should see **Data safety** in the list.
+1. In Play Console, click **Monitor and improve**, **Policy and programs**, then **App content**. You should see **Data safety** in the list.
 2. Click **Start** beside **Data safety**, then **Next**. You should see "Data collection and security".
 3. "Does your app collect or share any of the required user data types?": choose **Yes**. You should see more questions appear.
 4. "Is all of the user data encrypted in transit?": choose **Yes**.
@@ -163,7 +169,9 @@ Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
 8. Click **Next**. You should see the list of data types.
 9. Tick every type marked **Collected** in `PLAY_DATA_SAFETY.md` section 2. It is in the same order as the form. Tick nothing else. You should see these 15 ticked: Precise location, Name, Email address, User IDs, Phone number, Other info, Other financial info, Emails, Photos, Files and docs, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
 10. Click **Next**. You should see each type with a **Start** link.
-11. Click **Start** beside the first type and answer: **Collected** (not Shared); **No**, not processed ephemerally; required or optional as the page says; **App functionality** (and **Account management** for Name, Email address and User IDs, if it is offered). Click **Save**. You should see that type marked as done.
+11. Click **Start** beside the first type and answer: **Collected** (not Shared); **No**, not processed ephemerally; required or optional as listed below; **App functionality** (and **Account management** for Name, Email address and User IDs, if it is offered). Click **Save**. You should see that type marked as done.
+    - **Required:** Name, Email address, User IDs, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
+    - **Optional** ("users can choose"): Precise location, Phone number, Other info, Other financial info, Emails, Photos, Files and docs.
 12. Do step 11 for each of the others. You should see all of them marked as done.
 13. Click **Next**. You should see a preview. Compare it with `PLAY_DATA_SAFETY.md`.
 14. Click **Submit** (or **Save**). You should see the form as done in the App content list.
@@ -184,10 +192,10 @@ Still to do, in this order:
    5. Lock the phone.
    6. On the website, signed in to the test organisation as a manager, book that person for tomorrow. A notification should appear on the phone within a minute or so [Likely].
    7. Tap the notification. Project Planner should open on the page it is about, not just on Home.
-   8. Try each thing you would do in a normal week, and the app lock. The list is at the top of `docs/HANDOVER.md`, "What the owner must do". Tell me anything that looks wrong.
-4. Do the same on the oldest phone you can borrow with Android 10, and on a cheap one: neither has been tried (known issues #3 and #5). Home should open within a few seconds.
+   8. Try each thing you would do in a normal week, and the app lock. The list is `docs/release/PHONE_WALKTHROUGH.md` (60 steps; the three steps above are its steps 1, 4 and 5). Tell me anything that looks wrong.
+4. Do the walkthrough's steps 57 to 60 on the oldest phone you can borrow with Android 10, and on a cheap one: neither has been tried (known issues #3 and #5). Home should open within a few seconds.
 5. Look at the app's icon on the phone. It is the iPhone's icon now (known issue #6). Send me another only if you want to change it.
-6. Check that the reviewer account from O1 step 5 can sign in.
+6. Sign in once as the reviewer account from O1 step 5, on the phone, and accept anything it asks. You should see Home. Google's reviewer must land there too, with no other code or email to wait for.
 7. Tell me you are ready to upload. You do the upload yourself, in O6, and nothing goes to Google before that.
 
 ## O6 — Internal testing (only when you say so)
@@ -195,7 +203,7 @@ Still to do, in this order:
 1. Make the list of testers:
    1. In Play Console, click **Test and release**, **Testing**, then **Internal testing**. You should see three tabs.
    2. Click the **Testers** tab, then **Create email list**. You should see a box for a name and one for addresses.
-   3. Type a name for the list and the testers' Google account emails (at most 100), then click **Save changes**. You should see the list with the number of people in it.
+   3. Type a name for the list and the testers' Google account emails, with commas between them (at most 100), then click **Save changes** and **Create**. You should see the list with the number of people in it.
    4. Tick the list, then click **Save changes**. You should see it stay ticked.
 2. Build the app, in Terminal, in your Android project folder:
    1. Run `git switch main && git pull`. This fetches the newest app. You should see "Already up to date" or a list of files.
@@ -211,7 +219,8 @@ Still to do, in this order:
    6. Click **Save and publish** (it may say **Publish** or **Start rollout**). You should see the release as available to internal testers.
 4. Invite the testers:
    1. Click the **Testers** tab, then **Copy link**. If there is no link yet, wait until the release shows as published.
-   2. Send the link to the testers. On their Android phone they open it, tap **Accept**, then install from Google Play. They should see Project Planner on their phone.
+   2. **On any phone that got the app from your Mac, yours included, remove that copy first** (press on its icon, then **Uninstall**). It is signed with another key, so Google Play can't replace it and says the app can't be installed.
+   3. Send the link to the testers. On their Android phone they open it, tap **Accept**, then install from Google Play. They should see Project Planner on their phone.
 5. After the first upload only, in this order:
    1. Do O3 step 3 (Google's fingerprints).
    2. Ask one tester to sign in. They should see Home.
@@ -222,7 +231,7 @@ Still to do, in this order:
 
 ## O7 — Firebase steps that follow web changes
 
-1. **Nothing to do.** This was the rules change for Android's own error reports (P8). You chose Crashlytics instead, so it is no longer needed.
+1. **Nothing to do**, and nothing to deploy (checklist line 3.7 still names it). This was the rules change for Android's own error reports (P8). You chose Crashlytics instead, so it is no longer needed.
 2. To make testers update, **only after every step of "Before raising `minimumAndroidBuild`"**:
    1. In the Firebase console, click **Firestore Database**. You should see a list of collections.
    2. Click `platformConfig`, then `app`. You should see its fields.
@@ -234,7 +243,7 @@ Still to do, in this order:
 The fixed build must be on testers' phones **before** the number goes up.
 
 1. Release the fixed build (O6 steps 2 to 4). You should see it as the track's current release.
-2. In Play Console, click **Test and release**, then **App bundle explorer**. You should see the build's version code. Note that number.
+2. In Play Console, click **Test and release**, then **Latest releases and bundles** (it may say **App bundle explorer**). You should see the build's version code. Note that number.
 3. Ask one tester to update from Google Play and open the app. It should open as normal.
 4. Only then, do O7 step 2 with that number. Never use a number higher than a build that is live on Google Play: everyone would see "Update required" with nothing to update to.
 

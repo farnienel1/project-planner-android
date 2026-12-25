@@ -42,13 +42,18 @@ import us.projectplanner.android.rulebook.variationCostLineError
 import us.projectplanner.android.rulebook.variationCostLineFields
 import us.projectplanner.android.rulebook.variationEvidenceMaxFiles
 import us.projectplanner.android.rulebook.variationLabourLineFields
+import us.projectplanner.android.rulebook.variationLabourMergedLine
 import us.projectplanner.android.rulebook.variationLabourTextEach
+import us.projectplanner.android.rulebook.variationLabourTwin
 import us.projectplanner.android.rulebook.variationLineTotalEach
 import us.projectplanner.android.rulebook.variationMaterialLineFields
 import us.projectplanner.android.rulebook.variationMaterialQuantity
 import us.projectplanner.android.rulebook.variationMaterialQuantityError
+import us.projectplanner.android.rulebook.variationMaterialQuantityTyped
+import us.projectplanner.android.rulebook.variationMaterialUnitForEach
 import us.projectplanner.android.rulebook.variationMaterialUnits
 import us.projectplanner.android.rulebook.variationTotalsEach
+import us.projectplanner.android.rulebook.variationTradeOptions
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.FilledFile
@@ -68,6 +73,8 @@ data class LabourComposer(
     val operatives: String = "1",
     val hours: String = "",
     val editId: String? = null,
+    /** The line with this trade already (`variationLabourTwin`): the box asks "Add separate" or "Merge" until one is chosen. */
+    val duplicateOf: String? = null,
 ) {
     /** The people typed; null while the box is empty or holds no whole number of at least one. */
     val crew: Int? get() = operatives.trim().toIntOrNull()?.takeIf { it >= 1 }
@@ -80,6 +87,9 @@ data class LabourComposer(
 /** iOS `MaterialComposerState`. */
 @Serializable
 data class MaterialComposer(val name: String = "", val quantity: String = "", val unit: String = "", val editId: String? = null)
+
+/** A catalogue name to pick, with the unit it starts with (`variationMaterialUnitFor`); null without a rulebook answer. */
+data class VariationMaterialHit(val name: String, val unit: String?)
 
 /** One line as the editor's cards show it. */
 data class VariationEditLine(val id: String, val title: String, val detail: String, val figure: String)
@@ -127,6 +137,9 @@ sealed interface VariationEditorError {
 
     /** iOS "Could not remove this file.", and why. */
     data class FileNotRemoved(val why: VariationEditorError) : VariationEditorError
+
+    /** iOS "“X” was not saved to your trade list. … It is still used on this line.", and why. */
+    data class TradeNotSaved(val trade: String, val why: VariationEditorError) : VariationEditorError
 }
 
 /** The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed. */
@@ -139,12 +152,18 @@ sealed interface VariationToast {
     data class Removed(val name: String) : VariationToast
     data class Updated(val name: String) : VariationToast
 
+    /** "Merge": the line that was there, with both lines' [hours]. */
+    data class Merged(val trade: String, val hours: Double?) : VariationToast
+
     /** No room for another file. */
     data class EvidenceFull(val limit: Int) : VariationToast
 
     /** More files were picked than still fit. */
     data class EvidenceRoom(val room: Int) : VariationToast
 }
+
+/** The fields the form moves the keyboard to by itself (iOS `focusedField`). */
+enum class VariationEditorField { HOURS, MATERIAL_NAME, MATERIAL_QUANTITY }
 
 /** The form (iOS `VariationEditorSheet`): New variation, or Edit variation for [editingId]. */
 data class VariationEditorUi(
@@ -175,10 +194,13 @@ data class VariationEditorUi(
     val subcontractorComposer: VariationCostInput = VariationCostInput(),
     /** `VARIATION_MATERIAL_UNITS`. */
     val units: List<String> = emptyList(),
-    /** Trades typed on this form, then the organisation's own (`parseVariationTrades`). */
+    /** The [typedTrades] trades typed on this form, then the list to pick from (`variationTradeOptions`). */
     val trades: List<String> = emptyList(),
+    val typedTrades: Int = 0,
+    /** No rulebook answer for the trades: "Couldn't load the rules — try again" stands in their place. */
+    val tradesUnavailable: Boolean = false,
     /** Catalogue names for the material being typed, best first. */
-    val suggestions: List<String> = emptyList(),
+    val suggestions: List<VariationMaterialHit> = emptyList(),
     /** The organisation's subcontractors (id, name), A to Z. */
     val firms: List<Pair<String, String>> = emptyList(),
     val fullDayHours: Double? = null,
@@ -194,12 +216,17 @@ data class VariationEditorUi(
     val noName: Boolean = false,
     /** No rulebook answer for the form: "Couldn't load the rules — try again" with Try again. */
     val rulesUnavailable: Boolean = false,
+    /** The field the keyboard goes to next (iOS `focusedField`), until the form has put it there; never on opening the form. */
+    val focus: VariationEditorField? = null,
 ) {
     /** iOS `canSave` (a heading, nothing on its way), online, with a number and the person's name to save. */
     val canSave: Boolean get() = heading.isNotBlank() && !busy && !checkingFiles && blocked == null && !noName && !rulesUnavailable && number != null
 
-    /** iOS `tradeChips`: the first six. */
-    val tradeChips: List<String> get() = trades.take(6)
+    /** iOS `tradeChips`: the typed ones and the first five of the list, six at most. */
+    val tradeChips: List<String> get() = trades.take(minOf(typedTrades + 5, 6))
+
+    /** The line the labour box asks about ([LabourComposer.duplicateOf]). */
+    val sameTradeLine: JsonObject? get() = labour.firstOrNull { it.id == labourComposer.duplicateOf }
 
     val customRows: List<VariationEditLine> get() = customLines.map { VariationEditLine(it.id, it.text("name").orEmpty(), it.text("description").orEmpty(), figures.costTexts[it.id] ?: DASH) }
     val subcontractorRows: List<VariationEditLine> get() = subcontractorLines.map { VariationEditLine(it.id, it.text("name").orEmpty(), it.text("quoteNumber").orEmpty(), figures.costTexts[it.id] ?: DASH) }
@@ -447,7 +474,7 @@ class VariationEditorController(
         queued = files
         checking = 0
         _editor.value = ui.copy(
-            canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours, trades = shownTrades(),
+            canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours,
             labourComposer = before?.labourComposer ?: freshLabour(page.fullDayHours, open = false),
         )
         load()
@@ -473,11 +500,12 @@ class VariationEditorController(
                     materialComposer = if (ui.materialComposer.unit.isEmpty()) ui.materialComposer.copy(unit = units?.firstOrNull().orEmpty()) else ui.materialComposer,
                 )
             }
-            // Picker suggestions only: a list that could not be read leaves the trade to be typed.
+            showTrades()
+            // Picker suggestions only: a list that could not be read leaves the standard trades, and any other is typed.
             val trades = saving.savedTrades(session).orEmpty()
             if (sheet != mine) return@launch
             savedTrades = trades
-            _editor.update { it?.copy(trades = shownTrades()) }
+            showTrades()
         }
         refresh()
     }
@@ -598,18 +626,51 @@ class VariationEditorController(
 
     override fun cancelLabour() = change { it.copy(labourComposer = freshLabour(open = false)) }
 
-    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade)) }
+    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade, duplicateOf = null), focus = VariationEditorField.HOURS) }
+    override fun focused() = _editor.update { it?.copy(focus = null) }
 
-    /** "+ Custom trade": used on this form; the organisation's saved list is not changed (P590, known issue #512). */
+    /**
+     * "+ Custom trade" (iOS `commitCustomTrade`): used on this line at once, and saved to the organisation's list unless it
+     * is there already. A save that fails is said; the trade stays on the line.
+     */
     override fun addTrade(typed: String) {
         val name = typed.trim()
         if (name.isEmpty()) return
-        if ((extraTrades + savedTrades).none { it.equals(name, ignoreCase = true) }) extraTrades = listOf(name) + extraTrades
-        _editor.update { it?.copy(trades = shownTrades()) }
         chooseTrade(name)
+        val mine = sheet
+        scope.launch {
+            // To its end even when the form or the page is left, before the rulebook has answered too (iOS).
+            withContext(NonCancellable) {
+                // In the list already, whatever its capitals: the rulebook's list is no longer with it added.
+                val known = extraTrades + savedTrades
+                val before = engine.variationTradeOptions(known)
+                val withIt = engine.variationTradeOptions(known + name)
+                if (before == null || withIt == null) {
+                    if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, VariationEditorError.Rules))
+                    return@withContext
+                }
+                if (withIt.size == before.size) return@withContext
+                // Never on the form opened after this one.
+                if (sheet == mine) {
+                    extraTrades = (listOf(name) + extraTrades).distinct()
+                    showTrades()
+                }
+                val result = saving.saveTrade(session, name)
+                Feedback.saved(FeedbackOutcomes.variation(result))
+                error(result)?.let { why -> if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, why)) }
+            }
+        }
     }
 
-    private fun shownTrades() = (extraTrades + savedTrades).distinctBy { it.lowercase() }
+    /** iOS `filteredTrades`: the trades typed here first, then the rest of the list, each once (`variationTradeOptions`). */
+    private suspend fun showTrades() {
+        val mine = sheet
+        val typed = extraTrades
+        val options = engine.variationTradeOptions(typed + savedTrades)
+        if (sheet != mine) return
+        val first = typed.filter { it in options.orEmpty() }
+        _editor.update { it?.copy(trades = first + options.orEmpty().minus(first.toSet()), typedTrades = first.size, tradesUnavailable = options == null) }
+    }
 
     override fun setOperatives(text: String) = change { it.copy(labourComposer = it.labourComposer.copy(operatives = text)) }
 
@@ -628,23 +689,61 @@ class VariationEditorController(
     }
 
     /**
-     * "Add · 8 hrs" / "Update line item". Every add is a line of its own. iOS asks "Add separate" or "Merge" when the trade
-     * is already there: when two trades are the same, and what a merge makes, are not in the rulebook (P594, P596, known
-     * issue #517).
+     * "Add · 8 hrs" / "Update line item". A trade that is on the variation already (`variationLabourTwin`) adds nothing yet:
+     * the box asks "Add separate" ([addSeparateLabour]) or "Merge" ([mergeLabour]), as on iOS and web.
      */
     override fun commitLabour() {
-        val composer = _editor.value?.labourComposer ?: return
-        val crew = composer.crew
-        if (!composer.canCommit || crew == null) return
+        val ui = _editor.value ?: return
+        val composer = ui.labourComposer
+        if (!composer.canCommit || ui.sameTradeLine != null) return
         onSheet {
-            val editId = composer.editId
-            val line = engine.variationLabourLineFields(editId ?: newId(), composer.trade.trim(), crew, composer.hoursEach) ?: return@onSheet fail(VariationEditorError.Hours)
-            if (editId != null) {
-                change { ui -> ui.copy(labour = ui.labour.map { if (it.id == editId) line else it }, labourComposer = freshLabour(open = false), error = null) }
-                toast(VariationToast.Updated(composer.trade))
-            } else {
-                change { ui -> ui.copy(labour = ui.labour + line, labourComposer = freshLabour(open = true), error = null) }
+            if (composer.editId == null) {
+                val twin = engine.variationLabourTwin(_editor.value?.labour.orEmpty(), composer.trade.trim()) ?: return@onSheet fail(VariationEditorError.Rules)
+                if (twin.value != null) {
+                    _editor.update { ui ->
+                        // Another trade picked while the rulebook answered: nothing to ask about.
+                        if (ui == null || ui.labourComposer.editId != null || ui.labourComposer.trade != composer.trade) ui
+                        else ui.copy(labourComposer = ui.labourComposer.copy(duplicateOf = twin.value), error = null)
+                    }
+                    return@onSheet
+                }
             }
+            putLabour(composer)
+        }
+    }
+
+    /** "Add separate": a line of its own at the end, as typed. */
+    override fun addSeparateLabour() {
+        val ui = _editor.value ?: return
+        if (!ui.labourComposer.canCommit || ui.sameTradeLine == null) return
+        onSheet { putLabour(ui.labourComposer) }
+    }
+
+    /** "Merge": the line that is there takes both lines' hours, as one operative (`variationLabourMergedLine`). */
+    override fun mergeLabour() {
+        val ui = _editor.value ?: return
+        val composer = ui.labourComposer
+        val crew = composer.crew
+        val existing = ui.sameTradeLine
+        if (!composer.canCommit || crew == null || existing == null) return
+        onSheet {
+            val merged = engine.variationLabourMergedLine(existing, crew, composer.hoursEach) ?: return@onSheet fail(VariationEditorError.Rules)
+            // Removed while the rulebook answered: nothing to merge into, and what was typed stays.
+            if (_editor.value?.labour.orEmpty().none { it.id == existing.id }) return@onSheet
+            change { now -> now.copy(labour = now.labour.map { if (it.id == existing.id) merged else it }, labourComposer = freshLabour(open = false), error = null) }
+            toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")))
+        }
+    }
+
+    /** The typed line added at the end, or put in place of the one being edited. */
+    private suspend fun putLabour(composer: LabourComposer) {
+        val editId = composer.editId
+        val line = engine.variationLabourLineFields(editId ?: newId(), composer.trade.trim(), composer.crew ?: return, composer.hoursEach) ?: return fail(VariationEditorError.Hours)
+        if (editId != null) {
+            change { ui -> ui.copy(labour = ui.labour.map { if (it.id == editId) line else it }, labourComposer = freshLabour(open = false), error = null) }
+            toast(VariationToast.Updated(composer.trade))
+        } else {
+            change { ui -> ui.copy(labour = ui.labour + line, labourComposer = freshLabour(open = true), error = null) }
         }
     }
 
@@ -652,11 +751,16 @@ class VariationEditorController(
         val line = ui.labour.firstOrNull { it.id == id } ?: return@change ui
         // The crew from the reader; an old line is one person for its hours (iOS `LabourDraft`).
         val crew = line.number("operatives")?.toInt()?.coerceAtLeast(1) ?: 1
-        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id))
+        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id), focus = VariationEditorField.HOURS)
     }
 
     override fun removeLabour(id: String) = remove(id, { it.labour }, { ui, lines -> ui.copy(labour = lines) }, "trade") { ui ->
-        if (ui.labourComposer.editId == id) ui.copy(labourComposer = freshLabour(open = false)) else ui
+        when (id) {
+            ui.labourComposer.editId -> ui.copy(labourComposer = freshLabour(open = false))
+            // The line it asked about is gone: "Add" again.
+            ui.labourComposer.duplicateOf -> ui.copy(labourComposer = ui.labourComposer.copy(duplicateOf = null))
+            else -> ui
+        }
     }
 
     // MARK: - Materials
@@ -678,26 +782,36 @@ class VariationEditorController(
         val query = _editor.value?.materialComposer?.name ?: return
         searching?.cancel()
         searching = scope.launch {
-            val hits = pool?.let { suggestions.rank(query, it) }.orEmpty().map { it.name }.distinct()
+            val found = pool?.let { suggestions.rank(query, it) }.orEmpty().distinctBy { it.name }
+            val units = engine.variationMaterialUnitForEach(found.map { it.defaultUnit })
+            val hits = found.mapIndexed { index, hit -> VariationMaterialHit(hit.name, units?.get(index)) }
             if (sheet == mine) _editor.update { if (it?.materialComposer?.name == query) it.copy(suggestions = hits) else it }
         }
     }
 
-    /** A catalogue name picked. The unit stays as chosen (iOS sets it from the item's default unit in Swift: P593, known issue #514). */
-    override fun pickMaterial(name: String) {
+    /** A catalogue name picked, with its own unit. Without a rulebook answer the unit stays as chosen, and the form says so. */
+    override fun pickMaterial(hit: VariationMaterialHit) {
         searching?.cancel()
-        _editor.update { it?.copy(materialComposer = it.materialComposer.copy(name = name), suggestions = emptyList()) }
+        _editor.update {
+            it?.copy(
+                materialComposer = it.materialComposer.copy(name = hit.name, unit = hit.unit ?: it.materialComposer.unit), suggestions = emptyList(),
+                error = if (hit.unit == null) VariationEditorError.Rules else it.error, focus = VariationEditorField.MATERIAL_QUANTITY,
+            )
+        }
     }
 
     override fun commitMaterial() {
         val composer = _editor.value?.materialComposer ?: return
         val name = composer.name.trim()
         if (name.isEmpty()) return
-        // A blank quantity is the rulebook's to refuse; iOS makes it one in Swift (P595, known issue #518).
-        val amount = composer.quantity.trim()
         onSheet {
+            // A blank one is 1.
+            val amount = engine.variationMaterialQuantityTyped(composer.quantity) ?: return@onSheet fail(VariationEditorError.Rules)
             val refusal = engine.variationMaterialQuantityError(amount) ?: return@onSheet fail(VariationEditorError.Rules)
-            refusal.value?.let { return@onSheet fail(VariationEditorError.Words(it)) }
+            refusal.value?.let { words ->
+                _editor.update { it?.copy(error = VariationEditorError.Words(words), focus = VariationEditorField.MATERIAL_QUANTITY) }
+                return@onSheet
+            }
             val editId = composer.editId
             val line = engine.variationMaterialLineFields(editId ?: newId(), name, amount, composer.unit) ?: return@onSheet fail(VariationEditorError.Rules)
             searching?.cancel()
@@ -705,6 +819,7 @@ class VariationEditorController(
                 ui.copy(
                     materials = if (editId != null) ui.materials.map { if (it.id == editId) line else it } else ui.materials + line,
                     materialComposer = MaterialComposer(unit = composer.unit), suggestions = emptyList(), error = null,
+                    focus = VariationEditorField.MATERIAL_NAME,
                 )
             }
             if (editId != null) toast(VariationToast.Updated(name))
@@ -727,7 +842,7 @@ class VariationEditorController(
                         unit = read.text("unit").orEmpty().ifEmpty { ui.units.firstOrNull().orEmpty() },
                         editId = id,
                     ),
-                    suggestions = emptyList(),
+                    suggestions = emptyList(), focus = VariationEditorField.MATERIAL_NAME,
                 )
             }
         }

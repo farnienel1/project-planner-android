@@ -72,6 +72,7 @@ import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -593,6 +594,7 @@ internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> U
 /** The alert after a press that is not simply saved. What it came to and every refusal are the rulebook's own sentences. */
 @Composable
 internal fun ToolboxIssueOutcomeAlert(end: ToolboxIssueEnd, onClose: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val lines = when (val outcome = end.outcome) {
         is ToolboxIssueOutcome.Saved, is ToolboxIssueOutcome.AlreadySent, ToolboxIssueOutcome.NobodyNew, ToolboxIssueOutcome.Unconfirmed -> end.words
         is ToolboxIssueOutcome.Refused -> listOf(outcome.message)

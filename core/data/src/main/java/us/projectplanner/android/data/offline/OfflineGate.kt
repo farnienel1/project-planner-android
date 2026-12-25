@@ -1,5 +1,9 @@
 package us.projectplanner.android.data.offline
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.mapLatest
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlineAvailability
@@ -35,3 +39,8 @@ class OfflineGate(private val engine: RulebookEngine) {
         return ActionGate.Disabled(message)
     }
 }
+
+/** [OfflineGate.gate] for a button on screen: asked whenever [online] changes, and again on a Try again ([asked]) while the table had no answer. */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun OfflineGate.watch(actionId: String, online: Flow<Boolean>, asked: Flow<Unit>?): Flow<ActionGate> =
+    online.mapLatest { gate(actionId, it) }.startedAgain(asked) { it == ActionGate.RulesUnavailable }

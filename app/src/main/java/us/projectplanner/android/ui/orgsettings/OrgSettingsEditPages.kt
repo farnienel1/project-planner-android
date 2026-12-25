@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.SheetDeadlineRow
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.ServerWaitState
 import androidx.compose.foundation.layout.heightIn
@@ -37,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
@@ -65,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
@@ -152,6 +154,8 @@ data class OrgEditActions(
     val recurringPayDay: (String) -> Unit = {},
     /** "How you run pay" chose a mode (`date_ranges` / `recurring_timeframe`; 1.146.0, P116). */
     val payRunMode: (String) -> Unit = {},
+    /** Step 3 chose how the payment date is set (`specific_dates` / `recurring_date`). */
+    val payDateMode: (String) -> Unit = {},
     /** A choice on timesheet reminder row (index), and "Reset to payment-day defaults". */
     val deadline: (Int, SheetDeadlineEdit) -> Unit = { _, _ -> },
     val deadlineReset: (Int) -> Unit = {},
@@ -187,6 +191,8 @@ internal fun OrgSettingsEditContent(
     people: AccountLoad<List<ExcludablePerson>> = AccountLoad.Loading,
     /** Warnings' "Set up payment runs" opens Payment runs & timesheets. */
     onOpenSection: (OrgSection) -> Unit = {},
+    /** Warnings opened from the Warnings page: a save goes back to it (iOS `onSaved`). */
+    closesWhenSaved: Boolean = false,
 ) {
     val page = section.save
     val base = settings.edit ?: return
@@ -204,6 +210,19 @@ internal fun OrgSettingsEditContent(
     // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
     var picking by rememberSaveable { mutableStateOf(false) }
     var askItem by rememberSaveable { mutableStateOf(false) }
+    // iOS closes Currency and Company details once they are saved (`dismiss()`; Company details after 0.6 s of "Saved."),
+    // and Warnings when it was opened from the Warnings page ([closesWhenSaved], iOS `onSaved`).
+    // Only a Save pressed on this visit closes the page: a note left by an earlier one does not.
+    var closeWhenSaved by remember { mutableStateOf(false) }
+    val savedNow = edit.saving == null && edit.notes[page] == OrgNote.Saved && !dirty
+    LaunchedEffect(closeWhenSaved, savedNow) {
+        if (!closeWhenSaved || !savedNow) return@LaunchedEffect
+        if (section == OrgSection.Company) delay(COMPANY_SAVED_MILLIS)
+        onBack()
+    }
+    // iOS: Working hours saved or scheduled goes back to the page before. What was saved before this page opened doesn't count.
+    val hoursSavedBefore = remember { edit.hoursSaves }
+    LaunchedEffect(edit.hoursSaves) { if (section == OrgSection.Hours && edit.hoursSaves != hoursSavedBefore) onBack() }
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         if (section == OrgSection.Warnings && picking) {
             BackHandler { picking = false }
@@ -225,9 +244,14 @@ internal fun OrgSettingsEditContent(
                     // Working hours: off while the rulebook refuses the draft (iOS `isFormValid`); its sentence is on the page.
                     dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
                     saving = edit.saving == page && !waiting,
-                    onSave = { if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page) },
+                    onSave = {
+                        closeWhenSaved = section == OrgSection.Company || section == OrgSection.Currency || closesWhenSaved
+                        if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page)
+                    },
                     tag = "$tag.save",
                     blockedMessage = blocked,
+                    // iOS: Working hours and Currency have a Save of their own, without the bar's sentence.
+                    tellsWhatSaveDoes = !waiting && section != OrgSection.Hours && section != OrgSection.Currency,
                 )
             },
         ) {
@@ -345,7 +369,8 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         )
         OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
-        is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
+        // Schedule options: iOS "Not saved" alert's sentence, with the reason after it.
+        is OrgNote.Failed -> SaveNoteLine(if (page == OrgSettingsSave.Schedule) stringResource(R.string.org_schedule_not_saved, note.message) else note.message, ok = false, tag = tag)
         // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
         is OrgNote.LogoFailed -> {
             val fallback = stringResource(R.string.org_logo_failed)
@@ -378,6 +403,9 @@ private fun AbbreviationLimit(times: Int) {
 
 private const val ABBREVIATION_LIMIT_MILLIS = 1_400L
 
+/** iOS `CompanyDetailsEditView.save`: how long "Saved." is read before the page closes. */
+private const val COMPANY_SAVED_MILLIS = 600L
+
 private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String, logoUrl: String?) {
     val d = edit.company ?: base.company
     val enabled = edit.saving == null
@@ -389,7 +417,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
     item { GroupTitle(stringResource(R.string.company_details_abbreviation_title)) }
     item {
         // iOS `handleAbbreviationTyping`: the rulebook's `normalizeDocumentAbbreviation` while typing.
-        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.companyAbbreviation(it) } }
+        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled, capitals = true) { actions.companyAbbreviation(it) } }
     }
     item { SettingsFooter(stringResource(R.string.company_details_abbreviation_footer)) }
     item { GroupTitle(stringResource(R.string.company_details_office_title)) }
@@ -397,13 +425,17 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
         SettingsCard {
             SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
             CardDivider()
-            ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, onPick = actions.companyCountry)
+            ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, valueColor = MenuBlue, onPick = actions.companyCountry)
             CardDivider()
             val regions = choices?.regions
             if (regions != null && regions.isEmpty()) {
-                ValueRow(stringResource(R.string.org_company_region), stringResource(R.string.org_edit_no_regions), "$tag.region")
+                // iOS: this sentence alone, with no row to pick from.
+                Text(
+                    stringResource(R.string.org_edit_no_regions), style = SettingsText.Footnote, color = PPInk.Ink2,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.region"),
+                )
             } else {
-                ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled) { actions.company(d.copy(regionId = it)) }
+                ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled, valueColor = MenuBlue) { actions.company(d.copy(regionId = it)) }
             }
             choices?.regionPrompt?.let { SettingsFooter(it, "$tag.regionPrompt", if (choices.regionBlocksSave) PPInk.RedText else PPInk.Ink2) }
             if (d.hasOfficeAddress) {
@@ -413,7 +445,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 EditField(stringResource(R.string.org_edit_city), d.city, "$tag.city", enabled) { actions.company(d.copy(city = it)) }
                 EditField(stringResource(R.string.org_edit_county), d.county, "$tag.county", enabled) { actions.company(d.copy(county = it)) }
                 // iOS `UKPostcodeText.inputValue` while typing: the rulebook's `postcodeInputValue`.
-                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled) { actions.companyPostcode(it) }
+                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled, capitals = true) { actions.companyPostcode(it) }
             }
         }
     }
@@ -427,22 +459,17 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
 private fun LazyListScope.currencyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
     val chosen = edit.currency ?: base.currencyCode
     val options = edit.currencies ?: return
-    item { GroupTitle(stringResource(R.string.org_currency_section)) }
+    item { GroupTitle(stringResource(R.string.org_currency_organisation)) }
     item {
+        // iOS: one menu, "£ GBP — Pound sterling", with no name beside it (it is read out).
         SettingsCard {
-            options.forEachIndexed { index, option ->
-                if (index > 0) CardDivider()
-                Row(
-                    Modifier.fillMaxWidth().clickable(enabled = edit.saving == null) { actions.currency(option.code) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.option.${option.code}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("${option.symbol} ${option.code} — ${option.title}", style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                    if (option.code == chosen) Icon(Icons.Rounded.Check, contentDescription = null, tint = PPInk.Green)
-                }
-            }
+            ChoiceRow(
+                stringResource(R.string.org_currency_section), options.map { OrgChoice(it.code, "${it.symbol} ${it.code} — ${it.title}") }, chosen, "$tag.option",
+                enabled = edit.saving == null, valueColor = MenuBlue, titleShown = false, onPick = actions.currency,
+            )
         }
     }
+    item { SettingsFooter(stringResource(R.string.org_currency_footer), "$tag.footer") }
     options.firstOrNull { it.code == chosen }?.let { c ->
         item { GroupTitle(stringResource(R.string.org_currency_preview)) }
         item {
@@ -518,7 +545,7 @@ private fun LazyListScope.cutOffPage(settings: OrganisationSettings, edit: OrgEd
     item { GroupTitle(stringResource(R.string.org_cut_off_section)) }
     item {
         SettingsCard {
-            ChoiceRow(stringResource(R.string.org_cut_off_time), edit.cutOffTimes.orEmpty(), d.minutes?.toString().orEmpty(), "$tag.time", choosing, chosenTitle = time) {
+            ChoiceRow(stringResource(R.string.org_cut_off_time), edit.cutOffTimes.orEmpty(), d.minutes?.toString().orEmpty(), "$tag.time", choosing, chosenTitle = time, valueColor = MenuBlue) {
                 actions.cutOff(d.copy(minutes = it.toIntOrNull() ?: d.minutes))
             }
         }
@@ -544,16 +571,23 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
     item { SettingsFooter(stringResource(R.string.org_edit_leave_applies_detail)) }
     item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_allowance_help)) }
-    item { SettingsCard { EditField(stringResource(R.string.org_leave_days_per_year), d.days, "$tag.days", enabled, KeyboardType.Decimal) { actions.leave(d.copy(days = it)) } } }
+    item {
+        SettingsCard {
+            EditField(
+                stringResource(R.string.org_leave_days_per_year), d.days, "$tag.days", enabled, KeyboardType.Decimal,
+                example = stringResource(R.string.org_edit_leave_days_example), unit = stringResource(R.string.org_edit_leave_days_unit),
+            ) { actions.leave(d.copy(days = it)) }
+        }
+    }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_half_days)) }
     item { GroupTitle(stringResource(R.string.org_leave_year)) }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_year_help)) }
     item {
         SettingsCard {
             val months = (1..12).map { OrgChoice(it.toString(), monthLong(it)) }
-            ChoiceRow(stringResource(R.string.org_edit_leave_starts), months, d.startMonth.toString(), "$tag.start", enabled) { it.toIntOrNull()?.let(actions.leaveStart) }
+            ChoiceRow(stringResource(R.string.org_edit_leave_starts), months, d.startMonth.toString(), "$tag.start", enabled, valueColor = MenuBlue) { it.toIntOrNull()?.let(actions.leaveStart) }
             CardDivider()
-            ChoiceRow(stringResource(R.string.org_edit_leave_ends), months, d.endMonth.toString(), "$tag.end", enabled) { it.toIntOrNull()?.let(actions.leaveEnd) }
+            ChoiceRow(stringResource(R.string.org_edit_leave_ends), months, d.endMonth.toString(), "$tag.end", enabled, valueColor = MenuBlue) { it.toIntOrNull()?.let(actions.leaveEnd) }
             CardDivider()
             Text(
                 stringResource(R.string.org_leave_year_value, monthLong(d.startMonth), monthLong(d.endMonth)),
@@ -563,7 +597,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
             CardDivider()
             SwitchRow(stringResource(R.string.org_leave_carry), d.carriesOver, "$tag.carry", enabled, stringResource(R.string.org_edit_leave_carry_detail)) { actions.leave(d.copy(carriesOver = it)) }
             if (d.carriesOver) {
-                EditField(stringResource(R.string.org_leave_carry_max), d.maxCarry, "$tag.carryMax", enabled, KeyboardType.Decimal) { actions.leave(d.copy(maxCarry = it)) }
+                EditField(stringResource(R.string.org_leave_carry_max), d.maxCarry, "$tag.carryMax", enabled, KeyboardType.Decimal, example = stored.suggestedMaxCarry) { actions.leave(d.copy(maxCarry = it)) }
             }
         }
     }
@@ -583,7 +617,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.noRegions"),
                 )
             } else {
-                ChoiceRow(stringResource(R.string.org_edit_leave_region), stored.regions, d.regionId, "$tag.region", enabled, chosenTitle = title.ifEmpty { null }) { actions.leave(d.copy(regionId = it)) }
+                ChoiceRow(stringResource(R.string.org_edit_leave_region), stored.regions, d.regionId, "$tag.region", enabled, chosenTitle = title.ifEmpty { null }, valueColor = MenuBlue) { actions.leave(d.copy(regionId = it)) }
             }
             if (title.isNotEmpty()) {
                 Text(
@@ -638,13 +672,20 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
                     ChoiceRow(stringResource(R.string.org_pay_end_day), weekdays, d.recurringEnd, "$tag.end", enabled, valueColor = MenuBlue) { actions.payRuns(d.copy(recurringEnd = it)) }
                     edit.payRunWeek?.let { WeeklyRunNote(it, "$tag.week") }
                 }
-                else -> d.ranges.forEachIndexed { index, (start, end) ->
-                    if (index > 0) CardDivider()
-                    fun withRange(pair: Pair<String, String>) = d.copy(ranges = d.ranges.toMutableList().also { it[index] = pair })
-                    RunDaysRow(
-                        index, choices.monthDays, start, end, "$tag.run.$index", enabled,
-                        onStart = { actions.payRuns(withRange(it to end)) }, onEnd = { actions.payRuns(withRange(start to it)) },
-                    )
+                else -> {
+                    d.ranges.forEachIndexed { index, (start, end) ->
+                        if (index > 0) CardDivider()
+                        fun withRange(pair: Pair<String, String>) = d.copy(ranges = d.ranges.toMutableList().also { it[index] = pair })
+                        RunDaysRow(
+                            index, choices.monthDays, start, end, "$tag.run.$index", enabled,
+                            onStart = { actions.payRuns(withRange(it to end)) }, onEnd = { actions.payRuns(withRange(start to it)) },
+                        )
+                    }
+                    when (val strip = edit.payRunStrip) {
+                        is PayRunStrip.Days -> MonthStrip(strip.coverage, "$tag.strip")
+                        PayRunStrip.RulesUnavailable -> NoRulesLine("$tag.strip.noRules")
+                        null -> Unit
+                    }
                 }
             }
         }
@@ -652,10 +693,11 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { NumberedStep(3, stringResource(R.string.org_pay_day), stringResource(R.string.org_edit_pay_day_detail), step(3)) }
     item {
         SettingsCard {
-            // The payment date setting goes with the run mode (`paymentRunSettingsAfterModeChange`); shown by its rows.
+            // The payment date setting goes with the run mode (`paymentRunSettingsAfterModeChange`).
+            PayDateModePicker(d.payDateMode, weekly, "$tag.dateMode", enabled, actions.payDateMode)
             when {
                 choices == null -> NoRulesLine("$tag.payDay.noRules")
-                d.payDateMode == "specific_dates" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                d.payDateMode == PAY_SPECIFIC_DATES -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     repeat(maxOf(d.ranges.size, d.paymentDates.size)) { index ->
                         DayBox(
                             stringResource(R.string.org_pay_date_n, index + 1), choices.monthDays, d.paymentDates.getOrElse(index) { "" },
@@ -683,9 +725,9 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
             // A weekly run's rows are picked from the rulebook's weekdays.
             val rows = deadlines?.value.orEmpty().takeUnless { weekly && choices == null }.orEmpty()
             if (rows.isEmpty()) {
-                Text(
+                ReasonOrRetry(
                     stringResource(if ((deadlines != null && deadlines.value == null) || (weekly && choices == null)) R.string.engine_failed else R.string.org_edit_deadline_empty),
-                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.deadlines.empty"),
+                    "$tag.deadlines.empty", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
                 )
             }
             rows.forEachIndexed { index, row ->
@@ -767,16 +809,28 @@ private fun EditField(
     singleLine: Boolean = true,
     padded: Boolean = true,
     minLines: Int = 1,
+    /** iOS `.textInputAutocapitalization(.characters)` with no autocorrection; else a sentence's capitals, as its fields have. */
+    capitals: Boolean = false,
+    /** Grey example shown in the empty box while it is typed in (iOS: the field's prompt). */
+    example: String? = null,
+    /** The word after the number ("days"). */
+    unit: String? = null,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
+        placeholder = example?.let { { Text(it) } },
+        suffix = unit?.let { { Text(it) } },
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = keyboard,
+            capitalization = if (capitals) KeyboardCapitalization.Characters else KeyboardCapitalization.Sentences,
+            autoCorrectEnabled = if (capitals) false else null,
+        ),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = (if (padded) Modifier.padding(horizontal = 16.dp, vertical = 6.dp) else Modifier).fillMaxWidth().testTag(tag),
@@ -813,31 +867,34 @@ private fun ChoiceRow(
     selected: String,
     tag: String,
     enabled: Boolean,
+    /** iOS `dayMenuRow` and its like: the value in this colour, semibold, with the up and down arrows of a menu. */
+    valueColor: Color,
     /** What to show for a saved value that is not one of [choices]. */
     chosenTitle: String? = null,
-    /** iOS `dayMenuRow` and its like: the value in this colour, semibold, with the up and down arrows of a menu. */
-    valueColor: Color? = null,
+    /** False: only the value is drawn, and [title] is read out before it (iOS's `Picker(title)` as a menu on its own). */
+    titleShown: Boolean = true,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val value = choices.firstOrNull { it.id == selected }?.title ?: chosenTitle ?: stringResource(R.string.org_edit_choose)
-    // A long title and its value do not fit beside each other in large text: a menu row puts the value under it.
-    val stacked = valueColor != null && LocalDensity.current.fontScale > 1.3f
+    // A long title and its value do not fit beside each other in large text, nor a long value at any size: the value goes
+    // under it.
+    val stacked = !titleShown || LocalDensity.current.fontScale > 1.3f || value.length > LONG_MENU_VALUE
     Box {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled && choices.isNotEmpty()) { open = true }
+                .then(if (titleShown) Modifier else Modifier.semantics { contentDescription = "$title, $value" })
                 .padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A menu's value is a word or two and stays whole: on a small phone the title wraps beside it.
-            Column(if (valueColor != null) Modifier.weight(1f) else Modifier) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            Column(Modifier.weight(1f)) {
+                if (titleShown) Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                 if (stacked) MenuValue(value, valueColor, enabled)
             }
             if (!stacked) {
-                Spacer(if (valueColor != null) Modifier.width(12.dp) else Modifier.width(12.dp).weight(1f))
-                if (valueColor == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                else MenuValue(value, valueColor, enabled)
+                Spacer(Modifier.width(12.dp))
+                MenuValue(value, valueColor, enabled)
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -848,12 +905,15 @@ private fun ChoiceRow(
     }
 }
 
+/** More letters than this in a menu's value ("England and Wales" is 17) go under its title. */
+private const val LONG_MENU_VALUE = 20
+
 /** What a menu row has chosen, with the menu's up and down arrows: [color], or grey while it cannot be opened. */
 @Composable
-private fun MenuValue(value: String, color: Color?, enabled: Boolean) {
-    val shown = if (enabled && color != null) color else PPInk.Ink2
+private fun MenuValue(value: String, color: Color, enabled: Boolean) {
+    val shown = if (enabled) color else PPInk.Ink2
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown, modifier = Modifier.weight(1f, fill = false))
         Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = shown, modifier = Modifier.padding(start = 6.dp).size(18.dp))
     }
 }

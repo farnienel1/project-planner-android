@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -307,7 +306,8 @@ internal fun MyQualificationsContent(
                     Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White)
                 }
             }
-            if (form != null && (!mine || form.hasChanges)) {
+            // iOS shows Save from the start, greyed until something changes.
+            if (form != null) {
                 TextButton(onClick = actions::save, enabled = form.canSave, modifier = Modifier.testTag("$tag.save")) {
                     Text(
                         stringResource(if (form.saving && !form.waiting) R.string.qualifications_edit_saving else R.string.qualifications_edit_save),
@@ -353,7 +353,7 @@ internal fun QualificationsFilterContent(filter: String, tag: String, onFilter: 
         TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), fontWeight = FontWeight.SemiBold) }
     }
     GroupTitle(stringResource(R.string.qualifications_title))
-    SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onChange = onFilter)
+    SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", asTyped = true, onChange = onFilter)
 }
 
 /** iOS "Profile not linked", with the rulebook's reason; only the reason while the Operatives list is still coming. */
@@ -377,7 +377,7 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
     when (val gate = form.gate) {
         ActionGate.Enabled -> Unit
         is ActionGate.Disabled -> item { QualificationsNote(gate.message, "$tag.offline") }
-        ActionGate.RulesUnavailable -> item { QualificationsNote(stringResource(R.string.engine_failed), "$tag.gate") }
+        ActionGate.RulesUnavailable -> item { QualificationsReason(stringResource(R.string.engine_failed), "$tag.gate") }
     }
     item { GroupTitle(stringResource(if (mine) R.string.my_qualifications_section else R.string.person_qualifications_section)) }
     if (form.rows.isEmpty()) item {
@@ -515,7 +515,7 @@ internal fun QualificationPickerContent(
             },
         ) {
             stateItems(ui.library, tag) { lib ->
-                ui.keeper.message?.let { item { QualificationsNote(it, "$tag.message", PPInk.RedText) } }
+                ui.keeper.message?.let { item { QualificationsReason(it, "$tag.message", PPInk.RedText) } }
                 if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
                     val words = when {
                         lib.total > 0 -> R.string.qualifications_pick_all_held
@@ -525,8 +525,7 @@ internal fun QualificationPickerContent(
                     item { EmptyCard(stringResource(words), "$tag.empty") }
                     return@stateItems
                 }
-                item { QualificationsNote(stringResource(R.string.qualifications_pick_hint), "$tag.hint") }
-                libraryBrowser(lib, ui.query, tag, onSearch, onChip) { row ->
+                libraryBrowser(lib, ui.query, tag, onSearch, onChip, hint = { QualificationsNote(stringResource(R.string.qualifications_pick_hint), "$tag.hint") }) { row ->
                     val picked = row.key in ui.picked
                     PPCard(tag = "$tag.card.${row.key}") {
                         Row(
@@ -535,8 +534,8 @@ internal fun QualificationPickerContent(
                         ) {
                             LibraryRowText(row, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp))
                             Icon(
-                                if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline, null,
-                                tint = if (picked) PPColor.Brand else PPInk.Ink2, modifier = Modifier.padding(end = 14.dp),
+                                if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircle, null,
+                                tint = PPColor.Brand, modifier = Modifier.padding(end = 14.dp),
                             )
                         }
                     }

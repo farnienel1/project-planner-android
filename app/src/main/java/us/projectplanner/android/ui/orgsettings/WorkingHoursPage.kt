@@ -66,6 +66,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SaveNoteLine
@@ -114,7 +115,7 @@ internal fun LazyListScope.hoursPage(
             }
         }
     }
-    if (edit.hoursUnanswered) item { SettingsFooter(stringResource(R.string.engine_failed), "$tag.rulesUnavailable") }
+    if (edit.hoursUnanswered) item { RulesUnavailableRow(tag, style = MaterialTheme.typography.bodySmall) }
     workingHoursHistory(historyCard(edit.mayEdit, settings.hours.history), tag)
     workingHoursPictures(d.policy, preview?.glance, tag)
     item { GroupTitle(stringResource(R.string.hours_weekday_title)) }
@@ -221,7 +222,9 @@ private fun ColumnScope.Window(d: HoursDraft, day: String) {
     }
     val box = d.edit.hoursPreview?.countsAs?.get(day)
     // No answer for this one box (the whole page's is said at the top).
-    if (box == null && d.edit.hoursPreview != null) Block { Note(stringResource(R.string.engine_failed), "${d.tag}.$day.countsAs.unanswered") }
+    if (box == null && d.edit.hoursPreview != null) Block {
+        RulesUnavailableRow("${d.tag}.$day.countsAs", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "${d.tag}.$day.countsAs.unanswered")
+    }
     box?.let {
         SwitchRow(box.sameAsWeekdayLabel, box.sameAsWeekday, "${d.tag}.$day.sameAsWeekday", d.enabled) { d.actions.weekendSameAsWeekday(day, it) }
         if (!box.sameAsWeekday) CountsAsRow(d, day, box)

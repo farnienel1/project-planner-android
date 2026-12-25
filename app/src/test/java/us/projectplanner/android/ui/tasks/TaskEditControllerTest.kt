@@ -160,7 +160,7 @@ class TaskEditControllerTest {
         assertEquals(refs["today"]!!.jsonPrimitive.content, ui.draft.dueDayKey)
         assertEquals("2026-12-17", ui.draft.dueDayKey)
         assertEquals(refs["todayText"]!!.jsonPrimitive.content, ui.dueText)
-        assertEquals("P-104 · High Street", ui.jobLine)
+        assertEquals("P-104 High Street", ui.jobLine)
         assertEquals("New task", ui.copy["titleNew"])
         // `taskAssigneeCandidates`: the inactive operative is not offered.
         assertEquals(listOf(PersonChoice("m1", "Max Field")), ui.managers)
@@ -182,10 +182,10 @@ class TaskEditControllerTest {
             advanceUntilIdle()
             return c.form.value!!.jobLine
         }
-        assertEquals("S-104 · High Street", line("J1", "smallWorks"))
-        assertEquals("P-104 · High Street", line("J1", "projects"))
-        assertEquals("P-104 · High Street", line("J1", null))
-        assertEquals("an id the project has in other capitals", "S-105 · High Street", line("j1", "smallWorks"))
+        assertEquals("S-104 High Street", line("J1", "smallWorks"))
+        assertEquals("P-104 High Street", line("J1", "projects"))
+        assertEquals("P-104 High Street", line("J1", null))
+        assertEquals("an id the project has in other capitals", "S-105 High Street", line("j1", "smallWorks"))
     }
 
     /** iOS `TaskPeoplePickerSheet`: name, email or trade, together with the Trade filter; whoever is chosen stays. */
@@ -276,8 +276,8 @@ class TaskEditControllerTest {
     // MARK: - With files (parity A42)
 
     private val uploads = FakeTaskUploads()
-    private fun TestScope.withFiles(editing: FakeEditing) = TaskEditController(
-        TaskFilesEngine(engine()), editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
+    private fun TestScope.withFiles(editing: FakeEditing, rules: RulebookEngine = TaskFilesEngine(engine())) = TaskEditController(
+        rules, editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
         attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", null),
     )
     private fun TestScope.pick(c: TaskEditController, name: String) {
@@ -558,6 +558,132 @@ class TaskEditControllerTest {
         }
     }
 
+    /** Web `TaskForm`: the boxes on Edit start from the task's ticks, and Save changes sends what they say now. */
+    @Test fun theBoxesOnEditTickAndUntickThroughTheRulebook() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), JsonObject(task + ("completedItemIds" to JsonArray(listOf(JsonPrimitive("i1"))))))
+        advanceUntilIdle()
+        assertEquals(listOf("i1"), c.form.value!!.ticks)
+        assertEquals("`taskItemTicked` says which boxes are ticked", setOf("i1"), c.form.value!!.ticked)
+        assertFalse(c.form.value!!.changed)
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        // Two taps, one straight after the other: both count.
+        c.toggleFormTick("i1")
+        c.toggleFormTick("i2")
+        advanceUntilIdle()
+        assertEquals(listOf("i1", "i2"), c.form.value!!.ticks)
+        assertEquals(setOf("i1", "i2"), c.form.value!!.ticked)
+        assertTrue("Cancel asks first", c.form.value!!.changed)
+        // No answer: the boxes stay as they are.
+        c.toggleFormTick("i9")
+        advanceUntilIdle()
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        assertEquals(listOf("i1", "i2"), c.form.value!!.ticks)
+        c.dismissAlert()
+        editing.answers += TaskSave.Saved
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(task to listOf("i1", "i2"), editing.updated.single().let { (opened, draft) -> opened to draft.ticks })
+    }
+
+    /** A box tapped, then Save before the rulebook has answered: the tick is saved too, on Edit and on the complete step. */
+    @Test fun aTickStillWaitingWhenSaveIsPressedIsSaved() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        editing.answers += TaskSave.Saved
+        c.toggleFormTick("i1")
+        c.toggleFormTick("i2")
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(listOf("i1", "i2"), editing.updated.single().second.ticks)
+        assertNull(c.form.value)
+        c.openComplete(task, isAssignee = true)
+        advanceUntilIdle()
+        editing.answers += TaskSave.Saved
+        c.toggleTick("i1")
+        c.toggleTick("i2")
+        c.saveProgress()
+        advanceUntilIdle()
+        assertEquals(listOf("i1", "i2"), editing.completed.single().first)
+        assertNull(c.complete.value)
+    }
+
+    /** No answer for a box tapped just before Save: that is said, and nothing is saved without the tick. */
+    @Test fun aTickWithNoAnswerStopsTheSaveThatWaitedForIt() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        c.toggleFormTick("i9")
+        c.saveForm()
+        advanceUntilIdle()
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        assertTrue(editing.updated.isEmpty())
+        assertFalse(c.form.value!!.busy)
+        // Read and closed: the next Save goes.
+        c.dismissAlert()
+        editing.answers += TaskSave.Saved
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(1, editing.updated.size)
+    }
+
+    /** The Delete question goes with its form, on its way or already asked: the next task's form never opens with it. */
+    @Test fun theDeleteQuestionGoesWithItsForm() = runTest {
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
+        val mayDelete = board().copy(access = mapOf("canDelete" to true))
+        c.openEdit(mayDelete, task)
+        advanceUntilIdle()
+        c.askDelete("T1", "Fix gate")
+        c.cancelForm()
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertNull(c.deleteConfirm.value)
+        c.openEdit(mayDelete, task)
+        advanceUntilIdle()
+        c.askDelete("T1", "Fix gate")
+        advanceUntilIdle()
+        assertEquals("T1", c.deleteConfirm.value!!.taskId)
+        c.cancelForm()
+        assertNull(c.deleteConfirm.value)
+    }
+
+    @Test fun newTaskHasNoBoxes() = runTest {
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        c.toggleFormTick("i1")
+        advanceUntilIdle()
+        assertNull(c.form.value!!.draft.ticks)
+        assertNull(c.alert.value)
+    }
+
+    /** iOS `EditProjectTaskView`: Delete task on the form, where `taskAccess` says so; the form closes with its task. */
+    @Test fun editOffersDeleteTaskWhereTheRulebookLetsThem() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        assertNull(c.form.value!!.deleteLabel)
+        c.openEdit(board().copy(access = mapOf("canDelete" to true)), task)
+        advanceUntilIdle()
+        assertEquals("Delete task", c.form.value!!.deleteLabel)
+        editing.answers += TaskSave.Failed("Only an admin can delete a task.")
+        c.delete("T1")
+        advanceUntilIdle()
+        assertEquals("still there to edit", "T1", c.form.value!!.editingId)
+        c.dismissAlert()
+        editing.answers += TaskSave.Saved
+        c.delete("T1")
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertEquals("Task deleted", c.toast.value)
+    }
+
     @Test fun anEditWithNoRulebookAnswerStaysOpenAndOffersTryAgain() = runTest {
         val editing = FakeEditing()
         val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
@@ -582,6 +708,7 @@ class TaskEditControllerTest {
         advanceUntilIdle()
         assertFalse(c.complete.value!!.step.completeEnabled)
         assertEquals("Tick 2 more to complete", c.complete.value!!.step.hint)
+        assertEquals("Assignees tick every item before they can complete the task.", c.complete.value!!.copy[TaskEditController.CHECKLIST_HELPER])
         c.toggleTick("i1")
         advanceUntilIdle()
         c.toggleTick("i2")
@@ -620,6 +747,7 @@ class TaskEditControllerTest {
         assertFalse(ui.busy || ui.step.completeEnabled)
         assertEquals("Lock the gate", ui.items.last().title)
         assertEquals(listOf("i1", "i2"), ui.ticks)
+        assertEquals(setOf("i1", "i2"), ui.ticked)
         assertEquals("judged against the lines as they are stored now, and the rest of the task as the step opened it", JsonObject(task + now), ui.task)
     }
 
@@ -823,7 +951,7 @@ class TaskEditControllerTest {
     @Test fun tryAgainOnTheButtonsAsksTheRulesAgain() = runTest {
         val engine = engine()
         val retries = MutableStateFlow(0)
-        val ready = TaskDetailState.Ready(board(), task, createdDay = null, completedDay = null, ticked = emptyList(), reassignNote = "")
+        val ready = TaskDetailState.Ready(board(), task, createdDay = null, completedAt = null, ticked = emptyList(), reassignNote = "")
         val seen = mutableListOf<TaskActionsState>()
         val job = launch {
             TaskDetailViewModel.actionsOf(flowOf(ready), MutableStateFlow(engine), MutableStateFlow(true), retries) { null }.collect { seen += it }
@@ -873,6 +1001,173 @@ class TaskEditControllerTest {
         runCurrent()
         assertTrue(again.form.value!!.busy)
         assertNull(again.filled())
+    }
+
+    /** Known issue #810: only a form brought back waits behind "Couldn't load the rules", so only there is the other button "Cancel". */
+    @Test fun aFormBroughtBackWithoutTheRulesSaysItIsWaiting() = runTest {
+        val quiet = Quiet(engine())
+        val first = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
+        first.openNew(board(), "J1")
+        advanceUntilIdle()
+        first.change(first.form.value!!.draft.copy(title = "Fix gate"))
+        val filled = first.filled()!!
+
+        quiet.silent = true
+        val c = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertFalse((c.alert.value as TaskAlert.RulesUnavailable).broughtBack)
+        c.dismissAlert()
+        c.reopen(board(), null, filled)
+        advanceUntilIdle()
+        assertTrue((c.alert.value as TaskAlert.RulesUnavailable).broughtBack)
+        // Try again brings the same form back.
+        quiet.silent = false
+        c.retryAlert()
+        advanceUntilIdle()
+        assertEquals("Fix gate", c.form.value!!.draft.title)
+    }
+
+    /** Known issue #810: a phone short of memory closes the app again and again. What waits behind that box is kept each time. */
+    @Test fun aFormStillWaitingIsKeptWhenAndroidClosesTheAppAgain() = runTest {
+        val quiet = Quiet(engine())
+        fun app() = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
+        val new = app()
+        new.openNew(board(), "J1")
+        advanceUntilIdle()
+        new.change(new.form.value!!.draft.copy(title = "Fix gate"))
+        val completing = app()
+        completing.openComplete(task, isAssignee = true)
+        advanceUntilIdle()
+        completing.changeNotes("Lock fitted")
+
+        for ((on, filled) in listOf(null to new.filled()!!, task to completing.filled()!!)) {
+            quiet.silent = true
+            val second = app()
+            second.reopen(board(), on, filled)
+            assertEquals("while the rulebook is asked", filled, second.filled())
+            advanceUntilIdle()
+            assertEquals("behind the box", filled, second.filled())
+            second.retryAlert()
+            advanceUntilIdle()
+            assertEquals("Try again had no answer either", filled, second.filled())
+
+            // Closed again: the next one has it from there.
+            val third = app()
+            third.reopen(board(), on, second.filled()!!)
+            advanceUntilIdle()
+            quiet.silent = false
+            third.retryAlert()
+            advanceUntilIdle()
+            if (on == null) {
+                assertEquals("Fix gate", third.form.value!!.draft.title)
+                // Open: from here on what is typed is kept, not what it came back with, and nothing once it is closed.
+                third.change(third.form.value!!.draft.copy(title = "Fix rear gate"))
+                val fourth = app()
+                fourth.reopen(board(), null, third.filled()!!)
+                advanceUntilIdle()
+                assertEquals("Fix rear gate", fourth.form.value!!.draft.title)
+                third.discard()
+            } else {
+                assertEquals("Lock fitted", third.complete.value!!.notes)
+                third.closeComplete()
+            }
+            assertNull(third.filled())
+
+            // Cancel gives it up: it never comes back.
+            second.dismissAlert()
+            assertNull(second.filled())
+        }
+    }
+
+    /** New task with a title and "one.jpg", and the complete step of [task] with notes and "one.jpg", as the page keeps them: with the file. */
+    private fun TestScope.leftWithAFile(): List<Triple<JsonObject?, String, File>> = listOf(null, task).map { on ->
+        val c = withFiles(FakeEditing())
+        if (on == null) c.openNew(board(), "J1") else c.openComplete(on, isAssignee = true)
+        runCurrent()
+        if (on == null) c.change(c.form.value!!.draft.copy(title = "Fix gate")) else c.changeNotes("Lock fitted")
+        val file = File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }
+        c.files!!.pick(UploadSource(file, "one.jpg", null, photo = false))
+        runCurrent()
+        Triple(on, c.filled()!!, file)
+    }
+
+    /** Known issue #810: the files picked for a form wait with it, however often the app is closed, and go when Cancel gives it up. */
+    @Test fun aWaitingFormKeepsItsFilesUntilItIsGivenUp() = runTest {
+        for ((on, filled, file) in leftWithAFile()) {
+            val quiet = Quiet(TaskFilesEngine(engine())).apply { silent = true }
+            val second = withFiles(FakeEditing(), quiet)
+            second.reopen(board(), on, filled)
+            runCurrent()
+            val third = withFiles(FakeEditing(), quiet)
+            third.reopen(board(), on, second.filled()!!)
+            runCurrent()
+            assertTrue(file.exists())
+            quiet.silent = false
+            third.retryAlert()
+            runCurrent()
+            assertEquals(listOf("one.jpg"), third.files!!.ui.value!!.files.map { it.name })
+            assertNull("no file is missing", third.alert.value)
+
+            second.dismissAlert()
+            runCurrent()
+            assertNull(second.alert.value)
+            assertNull(second.filled())
+            assertFalse("Cancel: its file goes too", file.exists())
+        }
+    }
+
+    /** A push tap closes a page under its box: what waited there goes with it, and never opens by itself on the next visit. */
+    @Test fun aWaitingFormGoesWhenItsPageCloses() = runTest {
+        for (stillAsked in listOf(false, true)) for ((on, filled, file) in leftWithAFile()) {
+            val asked = CompletableDeferred<Unit>()
+            val quiet = Quiet(TaskFilesEngine(engine()))
+            if (stillAsked) quiet.held = asked else quiet.silent = true
+            val c = withFiles(FakeEditing(), quiet)
+            c.reopen(board(), on, filled)
+            runCurrent()
+            assertEquals("the box is up", !stillAsked, (c.alert.value as? TaskAlert.RulesUnavailable)?.broughtBack == true)
+            c.pageClosed()
+            assertNull(c.alert.value)
+            assertNull(c.filled())
+            asked.complete(Unit)
+            runCurrent()
+            assertNull(c.form.value)
+            assertNull(c.complete.value)
+            assertNull(c.files!!.ui.value)
+            assertNull("nothing is said on a page that has closed", c.alert.value)
+            assertFalse(file.exists())
+        }
+    }
+
+    /** Given up while the rulebook is asked, and then it has no answer: no box for a form that is not waiting. */
+    @Test fun noBoxForAFormGivenUpMeanwhile() = runTest {
+        for ((on, filled, _) in leftWithAFile()) {
+            val asked = CompletableDeferred<Unit>()
+            val quiet = Quiet(TaskFilesEngine(engine())).apply { held = asked }
+            val c = withFiles(FakeEditing(), quiet)
+            c.reopen(board(), on, filled)
+            runCurrent()
+            c.pageClosed()
+            quiet.silent = true
+            asked.complete(Unit)
+            runCurrent()
+            assertNull(c.alert.value)
+        }
+    }
+
+    /** [rules], once [held] is over; no answer to anything while [silent]. */
+    private class Quiet(private val rules: RulebookEngine) : RulebookEngine by rules {
+        var silent = false
+        var held: CompletableDeferred<Unit>? = null
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            held?.await()
+            return if (silent) RuleAnswer.NoAnswer("silent") else rules.call(function, args, memo)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            held?.await()
+            return if (silent) calls.map { RuleAnswer.NoAnswer("silent") } else rules.batch(calls)
+        }
     }
 
     @Test fun anEditAndTheCompleteStepComeBackOnTheirOwnTask() = runTest {

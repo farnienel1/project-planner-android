@@ -64,7 +64,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 
 /**
- * A plain gate: a message, optional Try again, and Sign Out. Used for "Organization not found" (iOS shows it as its
+ * A plain gate: a message, optional Try again, and Sign Out. Used for "Organisation not found" (iOS shows it as its
  * error line, with no gate view of its own). The iPhone's gate views are below.
  */
 @Composable
@@ -84,6 +84,11 @@ fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit,
     }
 }
 
+/** `SessionGate.OrganizationNotFound`: the person's organisation has no document. */
+@Composable
+fun OrganizationNotFoundScreen(onRetry: () -> Unit, onSignOut: () -> Unit) =
+    GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", onSignOut, onRetry)
+
 @Composable
 fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null, onSwitch: (() -> Unit)? = null) {
     Centered {
@@ -100,7 +105,10 @@ fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message:
     }
 }
 
-/** Opening the session; while switching organisation, iOS `AppLaunchSplashView` "Loading your jobs". */
+/**
+ * While somebody signs out, or their account is opened again over one of the app's pale pages (`OpeningAccount`); while switching
+ * organisation, iOS `AppLaunchSplashView` "Loading your jobs". Opening the app: `CheckingScreen`.
+ */
 @Composable
 fun OpeningScreen(switching: Boolean = false) {
     Centered {

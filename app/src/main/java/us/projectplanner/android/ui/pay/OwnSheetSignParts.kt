@@ -74,9 +74,11 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
+import us.projectplanner.android.ui.site.rememberSignaturePad
 import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
@@ -168,7 +170,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
     when (val offer = signing.offer) {
         is SignOffer.Held -> item {
             // The words over the sheet's Retry, when what holds the signature is that failed read.
-            val failure = if (offer.message == sheet.waitingLabour()?.message) sheetFailure(sheet)?.words(sheet) else null
+            val failure = failureBehind(sheet, offer.message)?.words(sheet)
             Text(
                 failure ?: offer.message, style = MaterialTheme.typography.bodyMedium, color = if (offer.failed || failure != null) PPInk.RedText else PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sheet.signHeld"),
@@ -184,7 +186,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
             ) {
                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(
-                    stringResource(if (offer.again) R.string.pay_sign_again else R.string.pay_sign_continue),
+                    offer.againLabel ?: stringResource(R.string.pay_sign_continue),
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp),
                 )
             }
@@ -280,14 +282,16 @@ internal fun SignTimesheetSheet(state: PageState<SheetDetail>, actions: SheetSig
 /**
  * iOS `SignTimesheetView`: "You're approving" with the period, the figures and the navy total, the line manager's changes
  * when there are any, the signature, the statement and the confirm button. A drawing belongs to the figures it was made
- * under: given others, the page clears it ([SignTimesheetSheet] keeps the figures it opened with).
+ * under: given others, the page clears it ([SignTimesheetSheet] keeps the figures it opened with). Under the same ones it stays
+ * when the phone turns ([rememberSignaturePad]), unless the sheet or a booking changed meanwhile, also under equal totals
+ * ([SignPage.shown]): the page is then made from the new ones, and the save would no longer see that anything moved.
  * [held]: why it cannot be signed just now; the drawing stays and the confirm button waits.
  */
 @Composable
 internal fun SignTimesheetContent(
     page: SignPage, period: String, counterSigned: Boolean, ui: SheetSignUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null,
 ) {
-    val pad = remember(period, page.labour, page.priceWork, page.expenses, page.total, page.changes) { SignaturePadState() }
+    val pad = rememberSignaturePad(page.request.documentId, period, page.labour, page.priceWork, page.expenses, page.total, page.changes, page.shown)
     val density = LocalDensity.current.density
     PPPage(title = stringResource(R.string.pay_sign_title), tag = "pay.sign", onBack = onBack, systemBar = true) {
         item {
@@ -328,7 +332,7 @@ internal fun SignTimesheetContent(
             item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sign.message")) }
         }
         held?.let { reason ->
-            item { Text(reason, color = PPInk.Ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sign.held")) }
+            item { ReasonOrRetry(reason, "pay.sign.held", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
         }
         item {
             Button(
@@ -420,7 +424,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInk(points: Lis
 @Composable
 internal fun SheetChangesCard(changes: SheetChanges, tag: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    PPCard(radius = 14.dp, tag = tag) {
+    SheetPartCard(radius = 14.dp, tag = tag) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(changes.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)

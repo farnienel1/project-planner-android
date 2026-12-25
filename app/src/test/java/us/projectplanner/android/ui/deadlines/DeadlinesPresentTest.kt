@@ -145,6 +145,13 @@ class DeadlinesPresentTest {
         assertTrue(card.hasFile)
     }
 
+    /** The badge beside PROGRESS is the stored status (iOS `live.status.label`), never the worked-out one. */
+    @Test fun theStoredStatusReachesTheCard() {
+        val card = DeadlineCardUi.from(row("status" to "inProgress").copy(storedStatusLabel = "In progress"))
+        assertEquals("inProgress" to "In progress", card.storedStatus to card.storedStatusLabel)
+        assertEquals("" to "", DeadlineCardUi.from(row()).let { it.storedStatus to it.storedStatusLabel })
+    }
+
     @Test fun noAttachment() {
         val card = DeadlineCardUi.from(row())
         assertNull(card.fileRef)

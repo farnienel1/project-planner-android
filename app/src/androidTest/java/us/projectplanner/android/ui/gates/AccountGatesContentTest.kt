@@ -19,7 +19,8 @@ import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.scrollIntoReach
 
 /**
- * The account gate GateScreensTest doesn't open: the account that can't be read (AppRoot's `SessionGate.Unreadable`).
+ * The account gates GateScreensTest doesn't open: the account that can't be read and the organisation that isn't there
+ * (AppRoot's `SessionGate.Unreadable` and `SessionGate.OrganizationNotFound`).
  */
 @RunWith(AndroidJUnit4::class)
 class AccountGatesContentTest {
@@ -39,6 +40,25 @@ class AccountGatesContentTest {
         rule.onNodeWithText("Are you sure you want to sign out?").assertIsDisplayed()
         rule.onNodeWithTag("accountUnreadable.signOutConfirm").performClick()
         assertEquals(1, signOuts)
+    }
+
+    @Test fun anOrganisationThatIsNotThereSaysSoWithTryAgainAndSignOut() {
+        rule.setContent { OrganizationNotFoundScreen(onRetry = { retries++ }, onSignOut = { signOuts++ }) }
+        rule.onNodeWithText("Organisation not found. Please contact support.").assertIsDisplayed()
+        rule.onNodeWithTag("organizationNotFound.tryAgain").assertIsDisplayed().assert(hasRole(Role.Button)).performClick()
+        assertEquals(1, retries)
+        rule.onNodeWithTag("organizationNotFound.signOut").assertIsDisplayed().assert(hasRole(Role.Button)).performClick()
+        assertEquals(0, signOuts)
+        rule.waitForSignOutQuestion("organizationNotFound")
+        rule.onNodeWithTag("organizationNotFound.signOutConfirm").performClick()
+        assertEquals(1, signOuts)
+    }
+
+    @Test fun atTwiceTheFontSizeTheMissingOrganisationsButtonsCanStillBeReached() {
+        rule.setContent { SmallPhoneLargeFont { OrganizationNotFoundScreen(onRetry = { retries++ }, onSignOut = {}) } }
+        rule.onNodeWithTag("organizationNotFound.tryAgain").scrollIntoReach().assertIsDisplayed().performClick()
+        assertEquals(1, retries)
+        rule.onNodeWithTag("organizationNotFound.signOut").scrollIntoReach().assertIsDisplayed()
     }
 
     @Test fun aRefusedCompanyShowsTheRulebooksWordsWithTryAgain() {

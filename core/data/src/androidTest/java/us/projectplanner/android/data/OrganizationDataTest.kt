@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -188,11 +189,34 @@ class OrganizationDataTest {
         val managerBookings = org.managerBookings.filterNotNull().first() as Live.Rows
         assertTrue("operatives never list manager bookings", managerBookings.items.isEmpty())
 
-        // The first answer is already right: jobs wait for the bookings, so there is no false "no jobs" first.
+        // The first answer is already right: jobs wait for the bookings, so there is no false "no jobs" first. (Their tasks
+        // and deadlines, which name none here, may still be to come.)
         val jobs = org.jobs.filterNotNull().first() as Live.Rows
         assertEquals(listOf("job-1"), jobs.items.map { it.text("id") })
         val jobQuery = listener.askedFor("projects").last().first.single() as PlannedQuery.Documents
         assertTrue("job-1" in jobQuery.ids)
+    }
+
+    /** Known issue #11: a job only a task names, and one only a deadline names (its key is the job's id in capitals). */
+    @Test fun anOperativeAlsoReadsTheJobsOfTheirTasksAndDeadlines() = runTest(timeout = 120.seconds) {
+        val listener = FakeListener(stored + mapOf(
+            "bookings" to emptyList(),
+            "projects" to listOf("job-1", "job-2", "job-3").map { doc(it, "jobNumber" to it, "siteName" to it) },
+            "smallWorks" to listOf(doc("sw-1", "jobNumber" to "S1", "siteName" to "Small")),
+            "tasks" to listOf(
+                doc("t1", "title" to "Paint", "projectId" to "job-2", "status" to "To Do", "assignedOperativeIds" to listOf("row-1")),
+                doc("t2", "title" to "Not theirs", "projectId" to "job-3", "status" to "To Do", "assignedOperativeIds" to listOf("row-9")),
+            ),
+            "organizations/orgA/settings/deadlineAssignments" to listOf(
+                doc("deadlineAssignments", "projects" to mapOf("SW-1" to listOf("op-uid"), "JOB-3" to listOf("someone-else"))),
+            ),
+        ))
+        val org = data(sessionFor("op-uid", raw("op-uid")), listener)
+        // The jobs named so far come first and say so; the first list called whole has the tasks' and the deadlines' too.
+        val jobs = org.jobs.first { it is Live.Rows && !it.fromCache && it.failedSources == 0 } as Live.Rows
+        assertEquals(listOf("job-2", "sw-1"), jobs.items.map { it.text("id") })
+        assertFalse("nothing more to come", jobs.moreToCome)
+        assertTrue("never the whole collection", listener.askedFor("projects").all { (queries, _) -> queries.all { it is PlannedQuery.Documents } })
     }
 
     @Test fun anOperativeReadsOnlyTheirOwnLeaveOnceTheSwitchIsOn() = runTest(timeout = 120.seconds) {

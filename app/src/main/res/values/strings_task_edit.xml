@@ -2,10 +2,10 @@
 <!-- The task writes (parity A42). The form, complete step and delete words are the rulebook's TASK_COPY; these are the
      iPhone's own words where TASK_COPY has none (iOS AddProjectTaskView / EditProjectTaskView / TaskCompletionPopupView). -->
 <resources>
-    <string name="task_edit_new_task">New task</string>
     <!-- TalkBack for the pencil on a job's task card (iOS ProjectTaskRow accessibilityLabel). -->
     <string name="task_card_edit">Edit task</string>
     <string name="task_edit_saving">Saving…</string>
+    <string name="task_edit_deleting">Deleting…</string>
     <string name="task_edit_managers">Managers</string>
     <string name="task_edit_operatives">Operatives</string>
     <string name="task_edit_search_people">Search name, email, or trade…</string>
@@ -20,5 +20,13 @@
     <string name="task_edit_add_item">Add checklist item</string>
     <string name="task_edit_item_placeholder">Checklist item</string>
     <string name="task_edit_remove_item">Remove</string>
-    <string name="task_edit_checklist_done">Checklist · %1$d of %2$d done</string>
+    <!-- The complete step's checklist: "CHECKLIST", REQUIRED, "1 of 2" (iOS checklistBlockContent) -->
+    <string name="task_edit_required">REQUIRED</string>
+    <string name="task_edit_checklist_count">%1$d of %2$d</string>
+    <!-- Edit: a checklist line's box, read by TalkBack (web TaskForm) -->
+    <string name="task_edit_item_ticked">%1$s ticked</string>
+    <string name="task_edit_item_unnamed">Item</string>
+    <!-- New task's heading card (iOS heroCard) -->
+    <string name="task_edit_new_heading">Create a new task</string>
+    <string name="task_edit_new_heading_note">Assign to a manager or operative</string>
 </resources>

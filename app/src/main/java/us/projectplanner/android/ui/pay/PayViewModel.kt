@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.BookingHours
 import us.projectplanner.android.data.BookingHoursAsked
@@ -160,7 +159,27 @@ class PayViewModel @Inject constructor(
         versionState.value = null
     }
 
-    private val entriesState = MutableStateFlow(OwnEntriesUi())
+    private val entryForms: OwnEntryForms = OwnEntryForms(
+        viewModelScope,
+        engine = { engine },
+        noAnswer = { context.getString(R.string.engine_failed) },
+        work = { entries, entry, start ->
+            val engine = engine
+            val session = session
+            if (engine == null || session == null) null
+            else OwnEntryFormWork(
+                engine, entriesSaver, session, entries.request, entry, start, entries.form,
+                unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
+                onSaved = { message -> entrySaved(entries.request.documentId, message) },
+            )
+        },
+        controller = ::claimFormController,
+    )
+    private val entriesState: MutableStateFlow<OwnEntriesUi> = entryForms.entries
+
+    private fun entrySaved(sheetId: String, message: String?) {
+        entriesState.value = OwnEntriesUi(sheetId, message = message)
+    }
 
     /** Changing the price work and expenses of your own timesheet: what is running and the last answer's words (A65). */
     val ownEntries: StateFlow<OwnEntriesUi> = entriesState.asStateFlow()
@@ -181,7 +200,7 @@ class PayViewModel @Inject constructor(
 
     fun noteDropMine(note: OwnNote) { session?.let { ownNotes.dropMine(it, note.request) } }
 
-    private val entryFormState = MutableStateFlow<OwnEntryForm?>(null)
+    private val entryFormState: MutableStateFlow<OwnEntryForm?> = entryForms.form
 
     /** The open Add / Edit form of the person's own timesheet; kept here so it outlives a rotation or the camera. */
     val entryForm: StateFlow<OwnEntryForm?> = entryFormState.asStateFlow()
@@ -613,36 +632,16 @@ class PayViewModel @Inject constructor(
      */
     fun openEntry(entries: OwnSheetEntries, kind: String, late: Boolean, edit: OwnEntryRef? = null) =
         // A new entry's id is made once, as iOS (`UUID().uuidString`; `NEW_DOCUMENT_ID_FORM`).
-        openEntryForm(entries, edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late), isNew = edit == null)
+        entryForms.open(entries, edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late), isNew = edit == null)
 
-    /** Opens the form again as [filled] ([OwnEntryForm.filled]) left it, with the same entry, so saving it again replaces it. */
-    fun reopenEntry(entries: OwnSheetEntries, filled: String) {
-        val before = OwnEntryForm.before(filled) ?: return
-        openEntryForm(entries, before.entry, before.isNew, before.form)
-    }
+    /** [OwnEntryForms.reopen]. */
+    fun reopenEntry(entries: OwnSheetEntries, filled: String) = entryForms.reopen(entries, filled)
 
-    private fun openEntryForm(entries: OwnSheetEntries, entry: OwnEntryRef, isNew: Boolean, filled: String? = null) {
-        val session = session ?: return
-        val engine = engine ?: return
-        if (entriesState.value.busy || entryFormState.value != null) return
-        val start = if (isNew) null else entries.starts[entry] ?: return
-        val sheetId = entries.request.documentId
-        entriesState.value = OwnEntriesUi(sheetId, busy = true)
-        viewModelScope.launch {
-            val look = OwnEntryFormLook.load(engine, entry.kind, editing = !isNew)
-            val words = look?.let { ClaimWords.load(engine, entry.kind) }
-            entriesState.value = OwnEntriesUi(sheetId, message = if (words == null) context.getString(R.string.engine_failed) else null)
-            if (look == null || words == null) return@launch
-            val work = OwnEntryFormWork(
-                engine, entriesSaver, session, entries.request, entry, start, entries.form,
-                unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
-                onSaved = { message -> entriesState.value = OwnEntriesUi(sheetId, message = message) },
-            )
-            val form = claimFormController(work)
-            if (filled == null || !form.reopen(filled)) form.open(if (isNew) null else JsonObject(emptyMap()))
-            entryFormState.value = OwnEntryForm(sheetId, entry, isNew, form, words, look)
-        }
-    }
+    /** [OwnEntryForms.giveUp]. */
+    fun dropWaitingEntry() = entryForms.giveUp()
+
+    /** [OwnEntryForms.goneRead]. */
+    fun entryGoneRead() = entryForms.goneRead()
 
     /**
      * Every timesheet and claims page has closed: the forms and the question left open on them go, as the iPhone's sheets do.
@@ -651,6 +650,7 @@ class PayViewModel @Inject constructor(
     override fun startAgain() {
         claimForms.values.forEach { (_, form) -> if (form.ui.value?.saving == null) form.close() }
         if (entryFormState.value?.form?.ui?.value?.saving == null) closeEntryForm()
+        dropWaitingEntry()
         if (hoursState.value?.sheet?.ui?.value?.review?.saving != true) hoursState.value = null
         // The question, not what an answer said: that is still to be read.
         if (reviewState.value.busy == null && removalState.value.notice == null) closeRemoval()

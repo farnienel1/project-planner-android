@@ -38,11 +38,12 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.site.HS
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
-import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.theme.PPFamily
@@ -55,6 +56,7 @@ class DeadlinesContentTest {
         id = "d1", title = "1st fix", statusLabel = "Behind pace", tone = "amber", group = "thisWeek", dueText = "Due in 2 days", pill = "2d",
         progressPercent = 20, paceText = "20% · expected 95%", dueDay = "Thu 10 Dec 2026", startDay = "Sun 1 Nov 2026", movedNote = "Moved 3 days from 7 Dec", critical = true,
         location = "Ground Floor", trade = "Electrical", responsible = listOf("Al Op"), company = null, reminderDays = 3, scope = "Sockets and lighting",
+        storedStatus = "inProgress", storedStatusLabel = "In progress",
     )
     private val handover = firstFix.copy(id = "d2", title = "Handover", movedNote = "")
     private val tabs = DeadlineSample.tabs
@@ -192,6 +194,7 @@ class DeadlinesContentTest {
         rule.setContent { DeadlinesContent(ready(emptyList(), nothing), {}, {}, {}) }
         rule.onNodeWithText("Nothing overdue").assertIsDisplayed()
         rule.onNodeWithText("Nothing matches this filter right now. Switch back to All to see the full programme.").assertIsDisplayed()
+        rule.onNodeWithTag("deadlines.empty.icon", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("deadlines.empty.action").assertDoesNotExist()
     }
 
@@ -200,9 +203,44 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadline.title").assertTextEquals("Deadline")
         rule.onNodeWithTag("deadline.name").assertTextEquals("1st fix")
         rule.onNodeWithTag("deadline.dueLine").assertTextEquals("Due in 2 days · Thu 10 Dec 2026")
+        // iOS `progressCard`: the badge is the stored status (`deadlineStatusLabel`), the lines under it say how it is going.
+        rule.onNodeWithTag("deadline.status", useUnmergedTree = true).assertTextEquals("In progress")
+        rule.onNodeWithTag("deadline.progress.line").assertTextEquals("20% · expected 95%")
         rule.onNodeWithTag("deadline.pace").assertTextEquals("Behind pace: 20% · expected 95% by today.")
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.fields"))
         rule.onNodeWithText("3 days before, and on the day").assertIsDisplayed()
         rule.onNodeWithText("Al Op").assertIsDisplayed()
+    }
+
+    /** iOS `badgeTone(for:)`: grey, teal, violet and green, by the stored status. */
+    @Test fun theStatusBadgeHasTheIPhonesColours() {
+        var status by mutableStateOf("notStarted")
+        rule.setContent { DeadlineDetailContent(inDetail(firstFix.copy(storedStatus = status)), "d1", onBack = {}) }
+        for ((key, ground) in listOf("notStarted" to PPInk.SlateTint, "inProgress" to HS.TealBg, "blocked" to PPInk.VioletTint, "complete" to PPInk.GreenTint)) {
+            rule.runOnIdle { status = key }
+            rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.status.badge"))
+            val badge = rule.onNodeWithTag("deadline.status.badge").captureToImage().toPixelMap()
+            val seen = badge[badge.width / 2, 2]
+            val off = maxOf(abs(seen.red - ground.red), abs(seen.green - ground.green), abs(seen.blue - ground.blue))
+            assertTrue("$key is drawn on $seen, not $ground", off < 0.02f)
+        }
+    }
+
+    /** iOS `detailsCard`: Location, Trade, Responsible and Reminder, each with its square; then web's two days. */
+    @Test fun theDetailsReadInTheIPhonesOrder() {
+        rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.fields"))
+        val tops = listOf("location", "trade", "responsible", "reminder", "starts", "due").map { rule.onNodeWithTag("deadline.$it").getUnclippedBoundsInRoot().top }
+        assertEquals("in this order", tops.sorted(), tops)
+        rule.onNodeWithTag("deadline.location").assert(hasText("LOCATION") and hasText("Ground Floor"))
+    }
+
+    /** iOS `progressCard` on one with nothing behind it: "20% complete", and no amber note. */
+    @Test fun aDeadlineOnPaceSaysHowMuchIsDone() {
+        rule.setContent { DeadlineDetailContent(inDetail(firstFix.copy(paceText = null, storedStatus = "blocked", storedStatusLabel = "Blocked")), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.status", useUnmergedTree = true).assertTextEquals("Blocked")
+        rule.onNodeWithTag("deadline.progress.line").assertTextEquals("20% complete")
+        rule.onNodeWithTag("deadline.pace").assertDoesNotExist()
     }
 
     @Test fun noRulesSaysSo() {

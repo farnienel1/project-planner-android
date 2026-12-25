@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.orgsettings
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.PaymentRunCoverage
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
@@ -146,6 +147,8 @@ data class OrgEditState(
     val payRunGlance: PayRunGlance? = null,
     /** The weekly run of the draft in words, under its days ("In arrears: Monday to Sunday (of the previous week)"); null until (or without) an answer. */
     val payRunWeek: String? = null,
+    /** The month strip under the draft's date ranges; null until it comes, and for a weekly run. */
+    val payRunStrip: PayRunStrip? = null,
     /** What stops the unsaved payment runs from being saved; null when nothing does, or only the PAYE payday was changed. */
     val payRunCheck: PayRunCheck? = null,
     /** The payment runs draft's "Timesheet reminders" rows; null until they come, `Answered(null)` when the rules gave none. */
@@ -155,6 +158,8 @@ data class OrgEditState(
     val warningsPreview: WarningsPreview? = null,
     val saving: OrgSettingsSave? = null,
     val notes: Map<OrgSettingsSave, OrgNote> = emptyMap(),
+    /** How many times Working hours were saved or scheduled since the app opened: the page goes back at each, as iOS `dismiss()`. */
+    val hoursSaves: Int = 0,
 ) {
     /** Whether [page]'s draft differs from the server's value in [base]. */
     fun dirty(page: OrgSettingsSave, base: OrgSettingsEditBase?): Boolean {
@@ -209,22 +214,33 @@ class OrgSettingsEditController(
     fun open(session: Session) {
         if (this.session != null) return
         this.session = session
+        askChoices(session)
+        // "At a glance" needs the organisation's zone: asked again once the session is known.
+        refreshReminder()
+        gateJob = scope.launch { saves.online.collect { online -> askGates(online) } }
+    }
+
+    /** Who may edit and the choices offered; an answer already here stays. */
+    private fun askChoices(session: Session) {
         scope.launch {
             val may = saves.mayEdit(session)
             val currencies = saves.currencyChoices()
             val payChoices = saves.payRunChoices()
             val logoHint = saves.logoHint()
             val cutOffTimes = saves.cutOffTimes()
-            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices, logoHint = logoHint, cutOffTimes = cutOffTimes) }
-        }
-        // "At a glance" needs the organisation's zone: asked again once the session is known.
-        refreshReminder()
-        gateJob = scope.launch {
-            saves.online.collect { online ->
-                val gates = OrgSettingsSave.entries.associateWith { saves.saveGate(it, online) }
-                mutable.update { it.copy(gates = gates) }
+            mutable.update {
+                it.copy(
+                    mayEdit = may ?: it.mayEdit, currencies = currencies ?: it.currencies, payChoices = payChoices ?: it.payChoices,
+                    logoHint = logoHint ?: it.logoHint, cutOffTimes = cutOffTimes ?: it.cutOffTimes,
+                )
             }
         }
+    }
+
+    private suspend fun askGates(online: Boolean) {
+        val gates = OrgSettingsSave.entries.associateWith { saves.saveGate(it, online) }
+        // The connection changed meanwhile: its own question answers.
+        if (saves.online.value == online) mutable.update { it.copy(gates = gates) }
     }
 
     /** The server's values changed ([OrganisationSettings.edit]). Clean pages follow them, and so does what a draft left as it was ([DraftFollower]). */
@@ -253,7 +269,7 @@ class OrgSettingsEditController(
             val waiting = it.notes.filterValues { note -> note is OrgNote.WaitingForServer }
             OrgEditState(
                 mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoHint = it.logoHint, cutOffTimes = it.cutOffTimes,
-                saving = if (waiting.isEmpty()) null else it.saving, notes = waiting,
+                saving = if (waiting.isEmpty()) null else it.saving, notes = waiting, hoursSaves = it.hoursSaves,
             )
         }
         followers.forEach { it.cleared(mutable.value, base) }
@@ -512,6 +528,17 @@ class OrgSettingsEditController(
 
     fun hoursFrom(text: String) = mutable.update { it.copy(hoursFrom = text, notes = it.notes - OrgSettingsSave.Hours) }
 
+    /** Try again: what had no answer on the page shown is asked again, and only that. */
+    fun askAgain() {
+        val s = session ?: return
+        val now = mutable.value
+        if (now.hoursUnanswered || now.hoursPreview?.let { it.countsAs.size < WEEKEND_DAYS } == true) refreshHoursPreview()
+        if (now.mayEdit == null || now.payChoices == null || now.currencies == null || now.cutOffTimes == null) askChoices(s)
+        if (now.payRunGlance == PayRunGlance.RulesUnavailable || now.payRunCheck == PayRunCheck.RulesUnavailable ||
+            now.payRunStrip == PayRunStrip.RulesUnavailable || now.deadlines?.let { it.value == null } == true) refreshReminder()
+        if (now.gates.values.any { it == ActionGate.RulesUnavailable }) scope.launch { askGates(saves.online.value) }
+    }
+
     private fun refreshHoursPreview() {
         val s = session ?: return
         val policy = currentHours() ?: return
@@ -612,7 +639,7 @@ class OrgSettingsEditController(
 
     /**
      * The payment runs draft changed. The run mode and its payment date setting stay as the draft has them: only
-     * [payRunMode] changes them, through the rulebook, so the pair never changes apart.
+     * [payRunMode] changes them together, through the rulebook, and [payDateMode] the second one, as the person picks it.
      */
     fun payRuns(draft: PayRunsDraft) {
         val current = currentPayRuns() ?: return
@@ -640,6 +667,15 @@ class OrgSettingsEditController(
             mutable.update { it.copy(payRuns = followPayRuns(switched, now, current), notes = it.notes - OrgSettingsSave.PayRuns) }
             refreshReminder()
         }
+    }
+
+    /** Step 3's two ways to set the payment date (iOS `dateModeButton`, web's `paymentDateMode` choice): [mode] as picked. */
+    fun payDateMode(mode: String) {
+        if (mutable.value.saving != null) return
+        val now = currentPayRuns() ?: return
+        if (mode == now.payDateMode) return
+        mutable.update { it.copy(payRuns = now.copy(payDateMode = mode), notes = it.notes - OrgSettingsSave.PayRuns) }
+        refreshReminder()
     }
 
     fun paymentDate(index: Int, text: String) {
@@ -684,7 +720,7 @@ class OrgSettingsEditController(
         }
     }
 
-    /** The payment runs page's answers for the draft: the reminder line, "At a glance" and what stops a save. */
+    /** The payment runs page's answers for the draft: the reminder line, the month strip, "At a glance" and what stops a save. */
     private fun refreshReminder() {
         val draft = currentPayRuns() ?: return
         val days = draft.reminderDays
@@ -705,6 +741,13 @@ class OrgSettingsEditController(
                 else -> answer.value?.let { PayRunCheck.Refused(it) }
             }
             if (currentPayRuns() == draft) mutable.update { it.copy(payRunCheck = check) }
+        }
+        scope.launch {
+            val strip = when (val answer = saves.payRunCoverage(draft)) {
+                null -> PayRunStrip.RulesUnavailable
+                else -> answer.value?.let { PayRunStrip.Days(it) }
+            }
+            if (currentPayRuns() == draft) mutable.update { it.copy(payRunStrip = strip) }
         }
         val zone = session?.timeZone ?: return
         scope.launch {
@@ -896,7 +939,7 @@ class OrgSettingsEditController(
         if (st.saving != null) return
         val (org, loaded) = hoursBase ?: (b.organization to b.policy)
         val policy = st.hours ?: b.policy
-        launchSave(OrgSettingsSave.Hours) { saves.scheduleHours(s, org, loaded, policy, st.hoursFrom.trim()) }
+        launchSave(OrgSettingsSave.Hours, quietOnceLeft = true) { saves.scheduleHours(s, org, loaded, policy, st.hoursFrom.trim()) }
     }
 
     fun cancelScheduledHours() {
@@ -907,7 +950,7 @@ class OrgSettingsEditController(
         launchSave(OrgSettingsSave.Hours, keepDraft = true) { saves.cancelScheduledHours(s, org) }
     }
 
-    private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, save: suspend () -> SettingsSave) {
+    private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, quietOnceLeft: Boolean = false, save: suspend () -> SettingsSave) {
         val generation = discards
         mutable.update { it.copy(saving = page, notes = it.notes - page) }
         scope.launch {
@@ -932,21 +975,31 @@ class OrgSettingsEditController(
                 }
             }
             Feedback.saved(FeedbackOutcomes.orgSettings(late))
-            settle(page, generation, keepDraft, late, lateAnswer = true)
+            settle(page, generation, keepDraft, late, lateAnswer = true, quietOnceLeft = quietOnceLeft)
         }
     }
 
     /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */
-    private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false) {
+    private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false, quietOnceLeft: Boolean = false) {
         mutable.update { now ->
-            // Discarded since Save: no draft comes back. A late answer still replaces its waiting note (a late refusal
-            // is shown, never only a haptic).
-            if (generation != discards) {
-                return@update if (lateAnswer) now.copy(saving = null, notes = now.notes + (page to note(r))) else now.copy(saving = null)
-            }
             val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
-            var next = now.copy(saving = null, notes = now.notes + (page to note(r)))
+            // iOS `cancelScheduledChange` ([keepDraft]) says nothing once it is cancelled: the planned change goes from the
+            // page. "Working hours saved…" would be untrue, as the hours in use did not change.
+            val notes = if (kept && keepDraft) now.notes - page else now.notes + (page to note(r))
+            // Discarded since Save: no draft comes back. A late answer still replaces its waiting note (a late refusal
+            // is shown, never only a haptic). Hours scheduled for a later date ([quietOnceLeft]) say nothing on the page
+            // opened again: "New bookings will use these rules" would be untrue until that day.
+            if (generation != discards) {
+                return@update when {
+                    !lateAnswer -> now.copy(saving = null)
+                    kept && quietOnceLeft -> now.copy(saving = null, notes = now.notes - page)
+                    else -> now.copy(saving = null, notes = notes)
+                }
+            }
+            var next = now.copy(saving = null, notes = notes)
             if (kept && !keepDraft) next = next.cleared(page)
+            // Not after "Cancel scheduled change", which keeps the page open (iOS `cancelScheduledChange`).
+            if (kept && !keepDraft && page == OrgSettingsSave.Hours) next = next.copy(hoursSaves = next.hoursSaves + 1)
             next
         }
         if (generation == discards && (r == SettingsSave.Saved || r == SettingsSave.NothingToSave) && !keepDraft) {
@@ -983,6 +1036,9 @@ class OrgSettingsEditController(
 
 /** iOS `daysStepperBox`: "Minimum 1 day · Maximum 365 days". */
 internal const val MIN_DAYS = 1
+
+/** Saturday and Sunday: each has its "counts as" box ([HoursPreview.countsAs]). */
+private const val WEEKEND_DAYS = 2
 internal const val MAX_DAYS = 365
 
 /** [this] with the value at [path] replaced (a nested map is copied, never merged with another). */
@@ -1001,6 +1057,14 @@ sealed interface PayRunGlance {
     data object NotConfigured : PayRunGlance
     /** No answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : PayRunGlance
+}
+
+/** The month strip under the two date ranges (iOS `PaymentRunMonthStrip`). */
+sealed interface PayRunStrip {
+    /** `paymentRunMonthCoverage` of the draft. */
+    data class Days(val coverage: PaymentRunCoverage) : PayRunStrip
+    /** No answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : PayRunStrip
 }
 
 /** What stops the unsaved payment runs from being saved (iOS `inlineValidationError`). */

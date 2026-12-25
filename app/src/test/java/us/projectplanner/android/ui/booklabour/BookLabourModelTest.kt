@@ -38,6 +38,7 @@ import us.projectplanner.android.data.BookLabourDraftSet
 import us.projectplanner.android.data.BookLabourLeaveCover
 import us.projectplanner.android.data.BookLabourLocation
 import us.projectplanner.android.data.BookLabourPlace
+import us.projectplanner.android.data.BookLabourPlaceSearch
 import us.projectplanner.android.data.BookLabourSnapshot
 import us.projectplanner.android.data.BookLabourSource
 import us.projectplanner.android.data.BookLabourState
@@ -105,6 +106,7 @@ class BookLabourModelTest {
             "WEEKEND_WEEKDAY_MIX_MESSAGE" to JsonPrimitive(MIX),
             "SECOND_BOOKING_ADD_LABEL" to JsonPrimitive("Add booking"),
             "SECOND_BOOKING_CANCEL_LABEL" to JsonPrimitive("Cancel"),
+            "SELF_BOOKING_SEARCH_PLACEHOLDER" to JsonPrimitive("Search office, project, small works..."),
             "bookingClashRowText" to JsonObject(mapOf(
                 "lines" to JsonArray(listOf(JsonPrimitive("AM · C1 One"))),
                 "detail" to JsonPrimitive("Already booked · AM · C1 One"),
@@ -244,6 +246,28 @@ class BookLabourModelTest {
         override suspend fun covered(snapshot: BookLabourSnapshot) = coverage
         override suspend fun blocks(snapshot: BookLabourSnapshot, people: List<BookLabourCandidate>) = if (people.size < 2) emptyList() else blocks(people)
         override suspend fun search(jobs: List<JsonObject>, query: String) = jobs.filter { (it["siteName"] as JsonPrimitive).content.contains(query, ignoreCase = true) }
+        /** What `selfBookingPlaceSearch` was asked: with the company's places or not, and the words typed; [placesAnswer] false: no answer. */
+        val placeAsks = mutableListOf<Pair<Boolean, String>>()
+        var placesAnswer = true
+        override suspend fun placeSearch(snapshot: BookLabourSnapshot, places: Boolean, query: String): BookLabourPlaceSearch? {
+            placeAsks += places to query
+            if (!placesAnswer) return null
+            fun JsonObject.has(field: String, text: String) = (getValue(field) as JsonPrimitive).content.contains(text, ignoreCase = true)
+            // The job number or the site name here (the real rule's own tests are BookLabourRulesTest): never the client.
+            fun kept(jobs: List<JsonObject>) = jobs.filter { it.has("siteName", query) || it.has("jobNumber", query) }
+            fun mine(collection: String, jobs: List<JsonObject>) = kept(jobs).filter { ManagedJob(collection, (it.getValue("id") as JsonPrimitive).content) in snapshot.managedJobs }
+            val own = mine("projects", snapshot.projects) to mine("smallWorks", snapshot.smallWorks)
+            return BookLabourPlaceSearch(
+                locations = if (places) snapshot.locations.filter { it.title.contains(query, ignoreCase = true) } else emptyList(),
+                ownProjects = own.first,
+                ownSmallWorks = own.second,
+                ownJobsMessage = if (own.first.isEmpty() && own.second.isEmpty()) NO_OWN_JOBS else null,
+                projects = kept(snapshot.projects),
+                smallWorks = kept(snapshot.smallWorks),
+                projectsCountText = "${kept(snapshot.projects).size} active",
+                smallWorksCountText = "${kept(snapshot.smallWorks).size} active",
+            )
+        }
         override suspend fun locality(job: JsonObject) = "Leeds"
         override suspend fun input(
             snapshot: BookLabourSnapshot,
@@ -303,7 +327,12 @@ class BookLabourModelTest {
 
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
-        override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
+        /** How long the rulebook takes to answer a plan (virtual time): a slow phone. */
+        var planTakes = 0L
+        override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? {
+            if (planTakes > 0) delay(planTakes)
+            return plan(input)
+        }
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
         override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
             saved += input
@@ -615,6 +644,48 @@ class BookLabourModelTest {
         assertNull(h.model.check.value)
         assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.single().decisions)
         assertEquals(listOf(true), h.closed)
+    }
+
+    /** "Check these days" open on Ann's clash, with a rulebook that now takes a second to answer. */
+    private suspend fun TestScope.slowCheck(): Harness {
+        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(CONFIRMED) })
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertNotNull(h.model.check.value)
+        saver.planTakes = 1_000
+        return h
+    }
+
+    @Test
+    fun twoQuickAnswersOnCheckTheseDaysAreBothKept() = runTest(UnconfinedTestDispatcher()) {
+        val h = slowCheck()
+        val id = BookLabourModel.requestId(ann.userId, DAY)
+        h.model.decide(id, BookingConflictDecision.CONFIRM)
+        h.model.decide("another-row", BookingConflictDecision.CONFIRM)
+        advanceTimeBy(2_000)
+        runCurrent()
+        val check = h.model.check.value
+        assertNotNull(check)
+        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM, "another-row" to BookingConflictDecision.CONFIRM), check!!.decisions)
+        assertTrue(check.canBook)
+    }
+
+    @Test
+    fun cancelRightAfterAnAnswerKeepsCheckTheseDaysClosed() = runTest(UnconfinedTestDispatcher()) {
+        val h = slowCheck()
+        h.model.decide(BookLabourModel.requestId(ann.userId, DAY), BookingConflictDecision.CONFIRM)
+        h.model.cancelCheck()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertNull(h.model.check.value)
     }
 
     /** The feedback played while [run] runs. */
@@ -1147,8 +1218,11 @@ class BookLabourModelTest {
         assertEquals(listOf("Sam Self"), ui.party.map { it.name })
         assertEquals(listOf(office), ui.locations)
         assertEquals(listOf(BookYourselfJobUi("job-1", "C1 One", null, smallWorks = false)), ui.managedJobs)
-        assertEquals(1, ui.projectsCount)
-        assertEquals(0, ui.smallWorksCount)
+        assertEquals("1 active", ui.projectsCountText)
+        assertEquals("0 active", ui.smallWorksCountText)
+        assertEquals("", ui.placeSearch)
+        assertEquals("Search office, project, small works...", ui.placeSearchPlaceholder)
+        assertNull(ui.ownJobsMessage)
         // Back on the first page closes it (nothing booked).
         h.model.back()
         assertEquals(listOf(false), h.closed)
@@ -1161,6 +1235,141 @@ class BookLabourModelTest {
         val ui = backgroundScope.selfHarness(source, noClash()).model.ready()
         assertTrue(ui.locations.isEmpty())
         assertTrue(ui.managedJobs.isEmpty())
+        assertEquals(NO_OWN_JOBS, ui.ownJobsMessage)
+        // Somebody who may book jobs only: the search is given no places.
+        assertEquals(listOf(false to ""), source.placeAsks.distinct())
+    }
+
+    // MARK: - The search on its first page (`selfBookingPlaceSearch`, 1.178.0, P774)
+
+    private val two = obj("id" to "job-2", "jobNumber" to "C2", "siteName" to "Two", "client" to obj("name" to "Acme Homes"))
+    private val small = obj("id" to "small-1", "jobNumber" to "S1", "siteName" to "Yard wall")
+    private val yard = BookLabourLocation("custom:Yard", "Yard", "custom", "Yard")
+
+    /** Office and Yard; projects One and Two and the small work Yard wall, of which One and Yard wall are mine. */
+    private fun searchable() = Source(
+        selfSnapshot(managed = setOf(ManagedJob("projects", "job-1"), ManagedJob("smallWorks", "small-1")))
+            .copy(locations = listOf(office, yard), projects = listOf(job, two), smallWorks = listOf(small)),
+    )
+
+    @Test
+    fun searchKeepsMatchingPlacesAndJobs() = runTest(UnconfinedTestDispatcher()) {
+        val source = searchable()
+        val h = backgroundScope.selfHarness(source, noClash())
+        assertEquals(listOf(office, yard), h.model.ready().locations)
+        assertEquals(listOf("job-1", "small-1"), h.model.ready().managedJobs.map { it.id })
+        h.model.placeSearch("yard")
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertEquals("yard", ui.placeSearch)
+        assertEquals(listOf(yard), ui.locations)
+        assertEquals(listOf(BookYourselfJobUi("small-1", "S1 Yard wall", null, smallWorks = true)), ui.managedJobs)
+        assertNull(ui.ownJobsMessage)
+        // The words go to the rulebook as they were typed.
+        h.model.placeSearch(" Yard ")
+        advanceUntilIdle()
+        assertEquals(true to " Yard ", source.placeAsks.last())
+    }
+
+    @Test
+    fun theCountsAreTheMatches() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(searchable(), noClash())
+        assertEquals("2 active" to "1 active", h.model.ready().let { it.projectsCountText to it.smallWorksCountText })
+        h.model.placeSearch("two")
+        advanceUntilIdle()
+        assertEquals("1 active" to "0 active", h.model.ready().let { it.projectsCountText to it.smallWorksCountText })
+    }
+
+    /** iOS opens the list on `filteredProjects`; typing on the list itself searches every job, as before. */
+    @Test
+    fun theJobListOpensWithTheSameText() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(searchable(), noClash())
+        h.model.ready()
+        // A job number, which only the first page's search finds here: the list holds what the count said.
+        h.model.placeSearch("c2")
+        advanceUntilIdle()
+        assertEquals("1 active", h.model.ready().projectsCountText)
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals("c2", ui.search)
+        assertEquals(listOf("job-2"), ui.jobs.map { it.id })
+        assertEquals(2, ui.jobsTotal)
+        h.model.search("one")
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals("one" to listOf("job-1"), ui.search to ui.jobs.map { it.id })
+        h.model.search("")
+        advanceUntilIdle()
+        assertEquals(listOf("job-1", "job-2"), h.model.ready().jobs.map { it.id })
+    }
+
+    @Test
+    fun backFromAListKeepsTheText() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(searchable(), noClash())
+        h.model.ready()
+        h.model.placeSearch("two")
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        // To the hours page and back: the list is as it was left.
+        h.model.pickJob("job-2")
+        advanceUntilIdle()
+        assertTrue(h.model.ready().step is BookLabourStep.Slot)
+        h.model.back()
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals("two" to listOf("job-2"), ui.search to ui.jobs.map { it.id })
+        // What is typed on the list stays there; the first page has its own words.
+        h.model.search("one")
+        h.model.back()
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(BookLabourStep.Destination, ui.step)
+        assertEquals("two", ui.placeSearch)
+        assertEquals("1 active", ui.projectsCountText)
+    }
+
+    /** Nothing found: the page stays with the rulebook's words, and the list behind it says "No matches", not "No live projects". */
+    @Test
+    fun noMatchIsNotNoJobs() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(searchable(), noClash())
+        h.model.ready()
+        h.model.placeSearch("acme homes")
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertTrue(ui.locations.isEmpty() && ui.managedJobs.isEmpty())
+        assertEquals(NO_OWN_JOBS, ui.ownJobsMessage)
+        assertEquals("0 active" to "0 active", ui.projectsCountText to ui.smallWorksCountText)
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertTrue(ui.jobs.isEmpty())
+        assertEquals(2, ui.jobsTotal)
+    }
+
+    @Test
+    fun noAnswerSaysTheRulesCouldNotBeLoaded() = runTest(UnconfinedTestDispatcher()) {
+        val source = searchable()
+        val h = backgroundScope.selfHarness(source, noClash())
+        h.model.ready()
+        source.placesAnswer = false
+        h.model.placeSearch("two")
+        advanceUntilIdle()
+        assertEquals(BookLabourUi.RulesUnavailable, h.model.ui.value)
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        assertEquals("never every job", BookLabourUi.RulesUnavailable, h.model.ui.value)
+    }
+
+    /** iOS `ManagerSelfBookingJobListView`: the client's name under a job, not its place; none for a job with no client. */
+    @Test
+    fun bookYourselfsJobListNamesTheClient() = runTest(UnconfinedTestDispatcher()) {
+        val withClient = obj("id" to "job-2", "jobNumber" to "C2", "siteName" to "Two", "client" to obj("name" to "Acme Homes"))
+        val h = backgroundScope.selfHarness(Source(selfSnapshot().copy(projects = listOf(job, withClient))), noClash())
+        h.model.ready()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        assertEquals(listOf(null to null, null to "Acme Homes"), h.model.ready().jobs.map { it.locality to it.client })
     }
 
     @Test
@@ -1219,7 +1428,8 @@ class BookLabourModelTest {
 
     @Test
     fun bookLabourIgnoresMyJobsAndKeepsItsOwnSteps() = runTest(UnconfinedTestDispatcher()) {
-        val h = backgroundScope.harness(Source(selfSnapshot()), noClash())
+        val source = Source(selfSnapshot())
+        val h = backgroundScope.harness(source, noClash())
         val ui = h.model.ready()
         assertFalse(ui.selfBooking)
         assertEquals(BookLabourStep.People, ui.step)
@@ -1227,6 +1437,11 @@ class BookLabourModelTest {
         h.model.pickManagedJob("job-1", smallWorks = false)
         advanceUntilIdle()
         assertEquals(BookLabourStep.People, h.model.ready().step)
+        h.model.tapPerson("u1")
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        assertEquals("", h.model.ready().search)
+        assertTrue("the first page's search is Book yourself in's", source.placeAsks.isEmpty())
     }
 
     // MARK: - Book yourself in's hours page (iOS `ManagerSelfBookingEntryView`)
@@ -1694,6 +1909,7 @@ class BookLabourModelTest {
     private companion object {
         const val DAY = "2026-12-16"
         const val NEXT_DAY = "2026-12-17"
+        const val NO_OWN_JOBS = "No projects or small works assigned to you."
         const val MIX = "Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."
 
         /**

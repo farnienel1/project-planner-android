@@ -23,6 +23,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.MaterialWhatsAppRow
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.SmallPhoneSize
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
 
 /**
@@ -37,8 +40,8 @@ class MaterialsWhatsAppContentTest {
     private val list = SendListUi(
         jobNumber = "P-104", siteName = "Acme House", siteAddress = "1 High Street, Leeds",
         lines = listOf(
-            SendListLineUi("m1", "Pipe", "2no lengths", "draft", null),
-            SendListLineUi("m2", "Back box", "10no", "ordered", "5 Dec 2026 at 09:00"),
+            SendListLineUi("m1", "Pipe", "2no lengths", "draft", "Draft", null),
+            SendListLineUi("m2", "Back box", "10no", "ordered", "Ordered", "5 Dec 2026 at 09:00"),
         ),
         wholesalers = listOf(
             WholesalerUi("w1", "TEST-Supplies", null, null, null, listOf(ContactUi("c1", "Sam", "sam@supplies.test", true), ContactUi("c2", "Jo", "jo@supplies.test", false))),
@@ -158,6 +161,21 @@ class MaterialsWhatsAppContentTest {
         rule.onNodeWithTag("materialsWhatsApp.open").assertIsNotEnabled()
     }
 
+    /** A contact and firm with long names leave the row's own word "Contact" whole beside them. */
+    @Test fun aLongContactLeavesTheRowsWordWhole() {
+        val long = MaterialWhatsAppRecipient("c1", "Alexandria Cholmondeley", "The Very Long Name Electrical Trade Supplies Company", "07700 900123")
+        rule.setContent {
+            OnPhone(1f, dark = false, size = SmallPhoneSize) {
+                MaterialsWhatsAppContent(
+                    WhatsAppUi(WhatsAppType.Order, listOf(long, jo), "c1", long.phone, WhatsAppRowState.Ready(okRow), hint = null),
+                    onBack = {}, onType = {}, onRecipient = {}, onPhone = {}, onRetry = {}, onCopy = {}, onOpen = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Contact", useUnmergedTree = true).assertTextNotCut()
+        rule.onNodeWithTag("materialsWhatsApp.contact.value", useUnmergedTree = true).assertTextNotCut()
+    }
+
     @Test fun theHintsUseTheIPhonesWords() {
         showWhatsApp(WhatsAppUi(WhatsAppType.Order, listOf(sam), "c1", sam.phone, WhatsAppRowState.Ready(okRow), hint = WhatsAppHint.Opened))
         rule.onNodeWithTag("materialsWhatsApp.page").performScrollToNode(hasTestTag("materialsWhatsApp.hint"))
@@ -230,7 +248,7 @@ class MaterialsWhatsAppContentTest {
 
     private val line = MaterialLineUi(
         id = "m1", name = "Pipe", brand = "", code = "", size = "", category = "", hasLink = false, fromCatalogue = false,
-        quantity = "2no lengths", status = "draft", who = "", sent = null,
+        quantity = "2no lengths", status = "draft", statusLabel = "Draft", who = "", sent = null,
     )
 
     @Test fun thePaperPlaneOpensTheDaysSendList() {

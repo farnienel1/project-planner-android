@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.schedulesub
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -25,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -309,5 +312,23 @@ class ScheduleSubcontractorContentTest {
             rule.assertTextsNotCut("scheduleSubcontractor.footer")
             if (condition.dark) rule.textOf("scheduleSubcontractor.summary").assertStandsOutInDark()
         }
+    }
+
+    /** Known issue #792: a month with no answer has a Try again. */
+    @Test fun aMonthWithNoAnswerHasATryAgain() {
+        var asks = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { ScheduleSubcontractorContent(ready().copy(month = null), ScheduleSubcontractorActions()) } }
+        on("scheduleSubcontractor.calendar.retry").performClick()
+        assertEquals(1, asks)
+    }
+
+    /** The list answers a moment after each letter: until then what was typed stays. */
+    @Test fun lettersTypedBeforeTheFirmsAnswerAreKept() {
+        val heard = mutableListOf<String>()
+        rule.setContent { ScheduleSubcontractorContent(ready(), ScheduleSubcontractorActions(onSearch = { heard += it })) }
+        on("scheduleSubcontractor.searchSubContractors").performTextInput("Vo")
+        on("scheduleSubcontractor.searchSubContractors").performTextInput("lt")
+        rule.waitForIdle()
+        assertEquals("Volt", heard.last())
     }
 }

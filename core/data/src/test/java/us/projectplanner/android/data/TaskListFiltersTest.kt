@@ -76,8 +76,12 @@ class TaskListFiltersTest {
                 s(if (key == "overdue_first" && tab == "completed") "Most recently completed" else if (key == "overdue_first") "Overdue first" else "Due date, latest first")
             }
             "TASK_COPY" -> JsonObject(mapOf(
-                "page" to row("searchPlaceholder" to "Search tasks, projects or people", "searchPlaceholderLocation" to "Search tasks or people"),
-                "empty" to JsonObject(mapOf("search" to row("title" to "No tasks match \"{query}\"", "body" to "Try a different word."))),
+                "page" to row("searchPlaceholder" to "Search tasks, projects or people", "searchPlaceholderLocation" to "Search tasks or people", "newTask" to "New task"),
+                "empty" to JsonObject(mapOf(
+                    "search" to row("title" to "No tasks match \"{query}\"", "body" to "Try a different word."),
+                    "active_mine" to row("title" to "Mine none", "body" to "Mine."), "active_everyone" to row("title" to "None active", "body" to "All."),
+                    "overdue" to row("title" to "None late", "body" to "Late."), "completed" to row("title" to "None done", "body" to "Done."),
+                )),
             ))
             "taskCopyText" -> s(args[0].jsonPrimitive.content.replace("{query}", args[1].jsonObject["query"]!!.jsonPrimitive.content))
             // The stand-in keeps a row whose title is the words typed; the real matching is checked on the emulator.
@@ -242,13 +246,33 @@ class TaskListFiltersTest {
         val listed = filters.apply(board, tasks, TaskFilterSet(), "overdue_first", location = false)!!
         val blank = filters.search(board, listed, "  ", location = false)!!
         assertEquals(listed.slice, blank.slice)
-        assertEquals(TaskSearchPanel("Search tasks, projects or people"), blank.search)
+        assertEquals(TaskSearchPanel("Search tasks, projects or people", empty = none, newTask = "New task"), blank.search)
         assertTrue(engine.argsOf("taskSearch").isEmpty())
         // A job's own tab has its own words, and what an empty tab says names what was typed.
         assertEquals(
-            TaskSearchPanel("Search tasks or people", TaskEmptyWords("No tasks match \"gate\"", "Try a different word.")),
+            TaskSearchPanel("Search tasks or people", TaskEmptyWords("No tasks match \"gate\"", "Try a different word."), none, "New task"),
             filters.search(board, listed, " gate ", location = true)!!.search,
         )
+    }
+
+    /** `TASK_COPY.empty` as canned. */
+    private val none = mapOf(
+        "active_mine" to TaskEmptyWords("Mine none", "Mine."), "active_everyone" to TaskEmptyWords("None active", "All."),
+        "overdue" to TaskEmptyWords("None late", "Late."), "completed" to TaskEmptyWords("None done", "Done."),
+    )
+
+    /** An empty tab in the rulebook's words, as web's `TaskList` picks them; what was typed comes first; nothing is made up. */
+    @Test fun anEmptyTabHasTheRulebooksWords() {
+        val panel = TaskSearchPanel("Search", empty = none)
+        assertEquals("Mine none", panel.emptyWords("active", mine = true)?.title)
+        assertEquals("the job's own pill", "Mine none", panel.emptyWords("mine", mine = true)?.title)
+        assertEquals("None active", panel.emptyWords("active", mine = false)?.title)
+        for (mine in listOf(true, false)) {
+            assertEquals("None late", panel.emptyWords("overdue", mine)?.title)
+            assertEquals("None done", panel.emptyWords("completed", mine)?.title)
+        }
+        assertEquals("No match", panel.copy(noMatch = TaskEmptyWords("No match", "")).emptyWords("overdue", mine = true)?.title)
+        assertNull(TaskSearchPanel("Search").emptyWords("active", mine = true))
     }
 
     @Test fun aSearchWithoutAnAnswerIsNoAnswer() = runTest {

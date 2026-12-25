@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -90,6 +91,7 @@ import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.OvertimeTile
@@ -256,15 +258,15 @@ internal fun PayeClaimsContent(
                 !claims.visible -> item { ClaimNote(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
                 payFailed != null -> item { ClaimNote(payFailedText(payFailed, claims.personName), "pay.claims.payFailed") }
                 !claims.paye -> {
-                    claims.timesheets?.let { timesheetClaimItems(it, { stringResource(emptyClaims(kind)) }, ready?.legacyReceiptNote, actions.onViewFile) }
-                    // Only the note on an old receipt needs the words.
-                    if (words == PageState.RulesUnavailable && claims.timesheets?.rows?.any { it.receiptOnlyNoted } == true) {
+                    claims.timesheets?.let { timesheetClaimItems(it, ready?.emptyMessage, ready?.legacyReceiptNote, actions.onViewFile) }
+                    // Only an empty page and the note on an old receipt need the words.
+                    if (words == PageState.RulesUnavailable && claims.timesheets?.let { t -> !t.failed && (t.rows.isEmpty() || t.rows.any { it.receiptOnlyNoted }) } == true) {
                         item { RulesUnavailableRow("pay.claims.words", actions.onRetryWords) }
                     }
                 }
                 else -> {
                     if (claims.rows.isEmpty()) {
-                        item { EmptyCard(stringResource(emptyClaims(kind)), "pay.claims.empty") }
+                        ready?.let { item { EmptyCard(it.emptyMessage, "pay.claims.empty") } }
                     } else {
                         claims.rows.forEach { row ->
                             item { ClaimRowCard(row, claims.reviewer && !ui.busy, ui.decisions[row.id], ui.outcomeLabels[row.id], actions) }
@@ -279,7 +281,7 @@ internal fun PayeClaimsContent(
                             )
                         }
                     }
-                    if (words == PageState.RulesUnavailable && (claims.writable || claims.reviewer)) {
+                    if (words == PageState.RulesUnavailable && (claims.writable || claims.reviewer || claims.rows.isEmpty())) {
                         item { RulesUnavailableRow("pay.claims.words", actions.onRetryWords) }
                     }
                     if (ready != null && claims.reviewer && claims.rows.isNotEmpty()) {
@@ -308,8 +310,6 @@ internal fun PayeClaimsContent(
         }
     }
 }
-
-private fun emptyClaims(kind: String): Int = if (kind == "expense") R.string.pay_claims_empty_expenses else R.string.pay_claims_empty_price_work
 
 /** iOS's Approve and Generate report: green with white words, grey while there is nothing to do. */
 @Composable
@@ -359,6 +359,12 @@ internal fun ClaimNote(text: String, tag: String, colour: Color = PPInk.Ink2) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.textFor(colour), modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
 }
 
+/** The picks a form came back without after Android closed the app (known issue #810). */
+@Composable
+internal fun PicksGone(count: Int, tag: String) {
+    if (count > 0) ClaimNote(pluralStringResource(R.plurals.files_picked_gone, count, count), tag, PPInk.Red)
+}
+
 @Composable
 private fun NoticeRow(notice: ClaimNotice, tag: String) {
     when (notice) {
@@ -374,9 +380,9 @@ private fun NoticeRow(notice: ClaimNotice, tag: String) {
 @Composable
 private fun ShareWhenReady(file: File?, mimeType: String?, onShared: () -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(file) {
-        if (file != null && mimeType != null) {
-            shareViewerFile(context, file, mimeType)
+    ShareOnceUnlocked(file) {
+        if (mimeType != null) {
+            shareViewerFile(context, it, mimeType)
             onShared()
         }
     }
@@ -515,6 +521,7 @@ internal fun ClaimFormRoute(
     if (pickingAudit) {
         AuditPickerDialog(vm, words, onClose = { pickingAudit = false }) { audit ->
             pickingAudit = false
+            form.pickerOpened()
             // The audit's frozen copy is made now (iOS makes it on Add) and checked like any other file.
             // Save waits while the copy is drawn and checked (#179 review).
             scope.launch {
@@ -642,9 +649,12 @@ internal fun ClaimFormDialog(
                 },
             ) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
-                    item { RulesUnavailableRow("pay.claims.form", onClose) }
+                    // Asked again with what was typed and picked still there: a form brought back must not lose it here.
+                    item { RulesUnavailableRow("pay.claims.form", form::startAgain) }
                     return@PPPage
                 }
+                // The Add / Save in the bar is in sight before anything below is: a receipt that is gone is said here first.
+                if (bar && ui.picksGone > 0) item { PicksGone(ui.picksGone, "pay.claims.form.goneTop") }
                 if (timesheet != null) ownEntryFields(ui, priceWork, words, form) else claimFields(ui, ui.approvers, priceWork, words, form)
                 item { FormCard(words.formEvidenceHeading, Icons.Rounded.AttachFile, PPFamily.Trade, "pay.claims.form.card.evidence") {
                     ui.kept.forEachIndexed { i, entry ->
@@ -675,6 +685,7 @@ internal fun ClaimFormDialog(
                                 // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
                                 val file = File(File(context.cacheDir, "viewer").apply { mkdirs() }, "claim-photo-${UUID.randomUUID()}.jpg")
                                 cameraPath = file.path
+                                form.pickerOpened()
                                 try {
                                     camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
                                 } catch (e: ActivityNotFoundException) {
@@ -682,17 +693,18 @@ internal fun ClaimFormDialog(
                                     form.evidenceRefused(noCamera)
                                 }
                             }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.takePhoto")) { Text(words.takePhoto) }
-                            OutlinedButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.choosePhoto")) { Text(words.choosePhoto) }
+                            OutlinedButton(onClick = { form.pickerOpened(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.choosePhoto")) { Text(words.choosePhoto) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = onPickAudit, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addSiteAudit")) { Text(words.addSiteAudit) }
-                            OutlinedButton(onClick = { files.launch(arrayOf("application/pdf", "image/*")) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addFile")) { Text(words.addFile) }
+                            OutlinedButton(onClick = { form.pickerOpened(); files.launch(arrayOf("application/pdf", "image/*")) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addFile")) { Text(words.addFile) }
                         }
                     }
                     // iOS's card: the fields, the note, then what is wrong.
                     ClaimNote(words.evidenceHelp, "pay.claims.form.evidenceHelp", PPInk.Ink2)
                     if (timesheet != null) FieldError(ui.check.errors.evidence?.takeIf { ui.started }, "pay.claims.form.evidence.missing")
                     ui.evidenceError?.let { ClaimNote(it, "pay.claims.form.evidenceError", PPInk.Red) }
+                    PicksGone(ui.picksGone, "pay.claims.form.evidence.gone")
                     // As iOS: a file that could not be added comes before the rulebook's own words about the evidence.
                     if (timesheet == null && ui.evidenceError == null) CardError(ui, words, ClaimCard.EVIDENCE)
                     // An evidence check with no rulebook answer stays on the Evidence card, never the form's notice (#179 review);
@@ -707,6 +719,8 @@ internal fun ClaimFormDialog(
                 if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check", onRetry = { form.edit { it } }) }
                 ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink2) } }
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
+                // Beside Save too: the Evidence card can be out of sight there.
+                if (ui.picksGone > 0) item { PicksGone(ui.picksGone, "pay.claims.form.gone") }
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!bar) OutlinedButton(onClick = onClose, enabled = mayLeave, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {

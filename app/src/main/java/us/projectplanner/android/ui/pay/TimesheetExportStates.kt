@@ -28,6 +28,11 @@ data class TimesheetExportUi(
     val showExported: Boolean = false,
 ) {
     val busy: Boolean get() = exporting || downloading != null
+
+    companion object {
+        /** Download PDF has made its file: [kept] goes to the share sheet, or [notKept] says that the phone could not keep it (null). */
+        fun downloaded(kept: File?, notKept: String) = if (kept == null) TimesheetExportUi(message = notKept, failed = true) else TimesheetExportUi(share = kept)
+    }
 }
 
 /**

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
@@ -48,12 +49,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -278,7 +282,6 @@ class SubcontractorsViewModel @Inject constructor(
         DocumentWords(
             notUploadedPrefix = context.getString(R.string.subdocs_not_uploaded_prefix),
             notSaved = context.getString(R.string.subdocs_not_saved),
-            documentGone = context.getString(R.string.subdocs_document_gone),
             rulesUnavailable = context.getString(R.string.engine_failed),
             locationNotRemoved = context.getString(R.string.subdocs_location_not_removed),
         ),
@@ -384,6 +387,8 @@ private fun FirmSearch(query: String, onSearch: (String) -> Unit, tag: String) {
         placeholder = { Text(stringResource(R.string.subcontractors_search)) },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PPColor.OnNavySecondary) },
         singleLine = true,
+        // iOS `.textInputAutocapitalization(.never)` and `.autocorrectionDisabled()`: a firm's name is searched as typed.
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
@@ -493,6 +498,12 @@ internal fun SubcontractorsContent(
     }
 }
 
+/** At most half of the room left in its row, so a long name leaves the email its place; a short one takes only what it needs. */
+private fun Modifier.atMostHalf(): Modifier = layout { measurable, constraints ->
+    val placed = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth / 2))
+    layout(placed.width, placed.height) { placed.placeRelative(0, 0) }
+}
+
 @Composable
 private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
     val colours = tradeColours(firm.trade)
@@ -504,7 +515,7 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1)
+                    Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(firm.trade, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colours.foreground, modifier = Modifier.clip(CircleShape).background(colours.background).padding(horizontal = 8.dp, vertical = 3.dp))
                         Spacer(Modifier.width(6.dp))
@@ -521,16 +532,21 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                                 Text(firmInitials(person.name), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1)
+                            Text(
+                                person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = if (person.email == null) Modifier else Modifier.atMostHalf(),
+                            )
                             person.email?.let {
                                 Spacer(Modifier.width(8.dp))
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1)
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             }
                         }
                     }
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.subcontractors_more), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
                         if (firm.people.size > 3) Text(" " + stringResource(R.string.subcontractors_more_count, firm.people.size - 3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+                        // iOS's small chevron at the end of "More".
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPColor.Brand, modifier = Modifier.size(14.dp))
                     }
                 }
             }

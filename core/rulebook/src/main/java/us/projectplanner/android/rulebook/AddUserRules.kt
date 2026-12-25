@@ -310,3 +310,27 @@ suspend fun RulebookEngine.emailHasValidShape(email: String): Boolean? =
         "selfEmailChangeAction",
         JsonObject(mapOf("storedEmail" to JsonPrimitive(""), "nextEmail" to JsonPrimitive(email))),
     ).asText()?.let { it != "invalid" && it != "unchanged" }
+
+// MARK: Sending the sign-up email again (§11, 1.178.0, P694)
+
+/** The invitation that goes out again: the level it gives ([role]: admin, manager or operative) and the first name on it. */
+data class OpenInvitation(val id: String, val role: String, val firstName: String)
+
+/**
+ * `pickOpenInvitation(rows)`: the newest of a person's [invitations] that is not used, or `Answered(null)` when there is none
+ * ([resendNoOpenInvitationMessage]). Each with `createdAt` in milliseconds. Null without an answer. iOS: none, it writes a
+ * new invitation each time (`ManageUsersView.sendSignUpEmail`).
+ */
+suspend fun RulebookEngine.pickOpenInvitation(invitations: List<StoredDocument>): Answered<OpenInvitation>? {
+    val rows = JsonArray(invitations.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    return when (val picked = answer("pickOpenInvitation", rows)) {
+        JsonNull -> Answered(null)
+        is JsonObject -> Answered(
+            OpenInvitation(picked["id"].asText() ?: return null, picked["role"].asText() ?: return null, picked["firstName"].asText() ?: return null),
+        )
+        else -> null
+    }
+}
+
+/** `RESEND_NO_OPEN_INVITATION_MESSAGE`: said when there is no invitation to send again. */
+suspend fun RulebookEngine.resendNoOpenInvitationMessage(): String? = text("RESEND_NO_OPEN_INVITATION_MESSAGE")

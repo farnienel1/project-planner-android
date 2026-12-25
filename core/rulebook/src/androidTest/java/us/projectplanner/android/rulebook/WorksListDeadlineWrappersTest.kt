@@ -79,6 +79,31 @@ class WorksListDeadlineWrappersTest {
         assertEquals(emptyList<JsonObject>(), engine.workDocuments(emptyList(), emptyList()))
     }
 
+    /**
+     * Known issue #11: the jobs an operative's documents are read by. Expected as web `worksLists.ts` `operativeJobIds` reads:
+     * their bookings that hold a day, then the tasks assigned to them (their row on the Operatives page counts), then the
+     * deadline jobs as given, each once without case.
+     */
+    @Test fun anOperativesJobsAreThoseOfTheirBookingsTasksAndDeadlines() = runTest {
+        val me = JsonObject(sam + ("email" to JsonPrimitive("sam@x.test")))
+        val on = JsonObject(context + objOf(
+            """{"operatives":[{"id":"row-sam","email":"Sam@x.test"},{"id":"row-kim","email":"kim@x.test"}],
+                "bookings":[{"operativeId":"SAM","projectId":"j-book","status":"Confirmed"},{"operativeId":"sam","projectId":"j-off","status":"Cancelled"},
+                            {"operativeId":"kim","projectId":"j-kim","status":"Confirmed"}],
+                "tasks":[{"projectId":"j-task","assignedOperativeIds":["row-sam"]},{"projectId":"J-BOOK","assignedOperativeIds":["sam"]},
+                         {"projectId":"j-kim","assignedOperativeIds":["row-kim"]}],
+                "deadlineJobIds":["J-DATED"]}""",
+        ))
+        assertEquals(listOf("j-book", "j-task", "J-DATED"), engine.operativeJobIds(me, on))
+        assertEquals("only a task", listOf("j-task"), engine.operativeJobIds(me, JsonObject(on + objOf("""{"bookings":[],"deadlineJobIds":[],"tasks":[{"projectId":"j-task","assignedOperativeIds":["sam"]}]}"""))))
+        assertEquals("only a deadline", listOf("J-DATED"), engine.operativeJobIds(me, JsonObject(context + objOf("""{"deadlineJobIds":["J-DATED"]}"""))))
+        assertEquals("nothing names them", emptyList<String>(), engine.operativeJobIds(me, context))
+        // What they read by: both spellings of an id in capitals, in both collections (`jobQueryPlan`).
+        val plan = answered(engine.jobQueryPlan(me, listOf("J-DATED"), enforced = true)).map { it as PlannedQuery.Documents }
+        assertEquals(setOf("projects", "smallWorks"), plan.map { it.collection }.toSet())
+        assertTrue("$plan", plan.all { it.ids.containsAll(listOf("J-DATED", "j-dated")) })
+    }
+
     @Test fun tabsFollowTheOrganisationDay() = runTest {
         assertEquals(listOf("p1", "P1", "s2", "p3"), ids(engine.worksInTab(listed, "active", noonIso, zone)))
         assertEquals(listOf("s1"), ids(engine.worksInTab(listed, "upcoming", noonIso, zone)))
@@ -209,6 +234,9 @@ class WorksListDeadlineWrappersTest {
         assertEquals(listOf("j2"), engine.deadlineAssignedProjectIds(data, listOf("boss"), listOf("j2")))
         assertEquals(emptyList<String>(), engine.deadlineAssignedProjectIds(data, listOf("SAM", "sam-old"), emptyList()))
         assertEquals(emptyList<String>(), engine.deadlineAssignedProjectIds(data, emptyList(), listOf("job-1")))
+        // Before any job is loaded: the document's own keys, which the job reads are planned from (known issue #11).
+        assertEquals(listOf("JOB-1", "OLD-9", "SW-3"), engine.deadlineAssignedProjectIds(data, listOf("sam"), null))
+        assertEquals(emptyList<String>(), engine.deadlineAssignedProjectIds(null, listOf("sam"), null))
         // No document is read as no assignments.
         assertEquals(emptyList<String>(), engine.deadlineAssignedProjectIds(null, listOf("sam"), listOf("job-1")))
     }

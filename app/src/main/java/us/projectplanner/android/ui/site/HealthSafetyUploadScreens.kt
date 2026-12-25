@@ -65,8 +65,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
@@ -121,16 +123,20 @@ internal fun UploadButton(label: Int, tag: String, onClick: () -> Unit) {
 
 /** iOS `managerLibrary`'s violet "Upload your own", under the trade chips. */
 @Composable
-internal fun UploadYourOwn(onClick: () -> Unit) {
+internal fun UploadYourOwn(modifier: Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(HS.VioletBg)
+        modifier.clip(RoundedCornerShape(14.dp)).background(HS.VioletBg)
             .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("healthSafety.library.upload"),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = HS.Violet)
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.hsu_upload_your_own), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Violet))
+        val style = MaterialTheme.typography.labelLarge
+        Text(
+            stringResource(R.string.hsu_upload_your_own), style = style, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Violet), textAlign = TextAlign.Center,
+            autoSize = WholeWordsAutoSize(style.fontSize, minScale = 0.7f, lines = 3),
+        )
     }
 }
 
@@ -394,6 +400,7 @@ private fun HsPickProblem.words(): String = when (this) {
  */
 @Composable
 internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, closed: Boolean = false, onClose: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val message = when (outcome) {
         HsUploadOutcome.Saved -> if (closed) stringResource(R.string.hsu_saved_after_cancel) else return
         HsUploadOutcome.AlreadySaved -> stringResource(R.string.hsu_already_saved)

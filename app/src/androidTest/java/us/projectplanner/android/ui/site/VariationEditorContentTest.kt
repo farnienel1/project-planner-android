@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertIsFocused
+import us.projectplanner.android.ui.assertTextsNotCut
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -242,6 +245,45 @@ class VariationEditorContentTest {
         assertEquals(listOf("openLabour()", "chooseTrade(Plumber)", "bumpOperatives(1)", "bumpHours(-0.5)", "setHours(8)", "commitLabour()"), calls)
     }
 
+    /** iOS `accessibilityLabel`: what the box is for, where its own words are short. */
+    @Test fun theBoxesSayWhatTheyAreFor() {
+        show(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
+        reach("variationEditor.labour.trade").assertContentDescriptionContains("Change Plumber")
+        reach("variationEditor.material.quantity").assertContentDescriptionContains("Quantity or length")
+    }
+
+    /** iOS `focusedField`: the keyboard goes to the field the form names, once. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test fun theFormPutsTheCursorWhereTheIphoneDoes() {
+        var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
+        val typing = object : VariationEditorActions by actions {
+            override fun focused() { calls += "focused"; ui = ui.copy(focus = null) }
+        }
+        rule.setContent { InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { VariationEditorContent(ui, typing) } }
+        for ((field, tag) in listOf(
+            VariationEditorField.HOURS to "variationEditor.labour.hours",
+            VariationEditorField.MATERIAL_QUANTITY to "variationEditor.material.quantity",
+            VariationEditorField.MATERIAL_NAME to "variationEditor.material.name",
+        )) {
+            reach(tag)
+            rule.runOnIdle { ui = ui.copy(focus = field) }
+            rule.onNodeWithTag(tag).assertIsFocused()
+        }
+        assertEquals(List(3) { "focused" }, calls)
+    }
+
+    /** "All trades" stands in for the form; coming back, "More detail" is still open. */
+    @Test fun theFormIsAsItWasAfterAllTrades() {
+        show(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
+        reach("variationEditor.more").performClick()
+        rule.onNodeWithText("Less").assertExists()
+        reach("variationEditor.labour.trade").performClick()
+        rule.onNodeWithTag("variationEditor.page").assertDoesNotExist()
+        rule.onNodeWithTag("variationTrades.back").performClick()
+        reach("variationEditor.more")
+        rule.onNodeWithText("Less").assertExists()
+    }
+
     @Test fun theOperativesBoxCanBeClearedAndTypedAgain() {
         var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
         val typing = object : VariationEditorActions by actions {
@@ -256,11 +298,44 @@ class VariationEditorContentTest {
         reach("variationEditor.labour.commit").assertIsEnabled()
     }
 
-    @Test fun aTradeAlreadyThereIsAddedLikeAnyOther() {
-        show(full.copy(labourComposer = LabourComposer(open = true, trade = "Electrician", hours = "8")))
+    private val sameTrade = full.copy(labourComposer = LabourComposer(open = true, trade = "Electrician", hours = "8", duplicateOf = "L1"))
+
+    /** iOS's amber box and its two buttons, in place of Cancel and Add. */
+    @Test fun aTradeAlreadyThereAsksToAddSeparateOrMerge() {
+        show(sameTrade)
+        reach("variationEditor.labour.sameTrade")
+        rule.onNodeWithText("Electrician is already on this variation at 4 hrs each. Merge them into one line, or add a second line if this was a separate visit.", substring = true).assertExists()
+        reach("variationEditor.labour.separate").performClick()
+        reach("variationEditor.labour.merge").performClick()
+        assertEquals(listOf("addSeparateLabour()", "mergeLabour()"), calls)
+        rule.onNodeWithTag("variationEditor.labour.commit").assertDoesNotExist()
+        rule.onNodeWithTag("variationEditor.labour.cancel").assertDoesNotExist()
+    }
+
+    /** The line it asked about was removed: Cancel and Add are back. */
+    @Test fun withNothingToAskAboutTheButtonsAreCancelAndAdd() {
+        show(sameTrade.copy(labour = full.labour.drop(1)))
         reach("variationEditor.labour.cancel").performClick()
         reach("variationEditor.labour.commit").performClick()
         assertEquals(listOf("cancelLabour()", "commitLabour()"), calls)
+        rule.onNodeWithTag("variationEditor.labour.sameTrade").assertDoesNotExist()
+    }
+
+    @Test fun aMergeAndATradeThatWasNotSavedAreSaid() {
+        var ui by mutableStateOf(full.copy(toast = VariationToast.Merged("Electrician", 16.0)))
+        rule.setContent { VariationEditorContent(ui, actions) }
+        rule.onNodeWithText("Electrician merged — 16 hrs").assertIsDisplayed()
+        ui = full.copy(error = VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Words("Connect to the internet to change this.")))
+        reach("variationEditor.error").assertTextEquals("“Glazier” was not saved to your trade list. Connect to the internet to change this. It is still used on this line.")
+        ui = full.copy(error = VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Rules))
+        reach("variationEditor.error").assertTextEquals("“Glazier” was not saved to your trade list. Couldn't load the rules — try again. It is still used on this line.")
+    }
+
+    @Test fun withoutTheTradesTheBoxSaysSoAndOffersTryAgain() {
+        show(empty.copy(trades = emptyList(), tradesUnavailable = true, labourComposer = LabourComposer(open = true, hours = "8")))
+        reach("variationEditor.trades.rulesUnavailable").assertIsDisplayed()
+        reach("variationEditor.trades.retry").performClick()
+        assertEquals(listOf("retry()"), calls)
     }
 
     @Test fun withoutANameSaveIsOffAndSaysWhy() {
@@ -272,14 +347,16 @@ class VariationEditorContentTest {
     }
 
     @Test fun aMaterialIsTypedOrPicked() {
-        show(empty.copy(materialComposer = MaterialComposer("Cab", "", "no"), suggestions = listOf("Cable", "Cabinet")))
+        show(empty.copy(materialComposer = MaterialComposer("Cab", "", "no"), suggestions = listOf(VariationMaterialHit("Cable", "m"), VariationMaterialHit("Cabinet", "box"))))
+        // Each with the unit it starts with.
+        reach("variationEditor.material.suggestion.0").assertTextEquals("Cable", "m")
         reach("variationEditor.material.unit.no").assertIsSelected()
         reach("variationEditor.material.unit.m").performClick()
         reach("variationEditor.material.quantity").performTextInput("2")
         reach("variationEditor.material.suggestion.1").performClick()
         reach("variationEditor.material.commit").performClick()
         assertEquals(
-            listOf("setMaterial(${MaterialComposer("Cab", "", "m")})", "setMaterial(${MaterialComposer("Cab", "2", "no")})", "pickMaterial(Cabinet)", "commitMaterial()"),
+            listOf("setMaterial(${MaterialComposer("Cab", "", "m")})", "setMaterial(${MaterialComposer("Cab", "2", "no")})", "pickMaterial(${VariationMaterialHit("Cabinet", "box")})", "commitMaterial()"),
             calls,
         )
     }
@@ -314,10 +391,22 @@ class VariationEditorContentTest {
         rule.onNodeWithText("Electrician").assertDoesNotExist()
         rule.onNodeWithTag("variationTrades.row.0").performClick()
         rule.onNodeWithTag("variationTrades.custom").performClick()
+        // iOS `focusedField = .customTrade` (VariationEditorSheet.swift:1490).
+        rule.onNodeWithTag("variationTrades.name").assertIsFocused()
         rule.onNodeWithTag("variationTrades.add").assertIsNotEnabled()
         rule.onNodeWithTag("variationTrades.name").performTextInput("Roofer")
         rule.onNodeWithTag("variationTrades.add").performClick()
         assertEquals(listOf("Plumber", "+Roofer"), picked)
+        rule.onNodeWithTag("variationTrades.note").assertTextEquals("Saved to your organisation’s trade list for next time.")
+    }
+
+    @Test fun withoutTheRulesAllTradesSaysSo() {
+        var retried = 0
+        rule.setContent { VariationTradesContent(emptyList(), onChoose = {}, onAdd = {}, onClose = {}, rulesUnavailable = true, onRetry = { retried++ }) }
+        rule.onNodeWithTag("variationTrades.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("variationTrades.retry").performClick()
+        assertEquals(1, retried)
+        rule.onNodeWithTag("variationTrades.custom").assertIsEnabled()
     }
 
     // MARK: - The list's Add and the detail page's Edit and status
@@ -413,6 +502,44 @@ class VariationEditorContentTest {
                 "variationEditor.material.unit.box", "variationEditor.custom.cost", "variationEditor.custom.commit", "variationEditor.subcontractor.pick", "variationEditor.subcontractor.commit",
                 "variationEditor.evidence.0.remove", "variationEditor.evidence.1.remove", "variationEditor.addMoreEvidence", "variationEditor.evidence.note",
             )) reach(tag).assertUsable()
+        }
+    }
+
+    @Test fun theSameTradeBoxFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationEditorContent(sameTrade, actions) }) {
+            reach("variationEditor.labour.sameTrade")
+            rule.assertTextsNotCut("variationEditor.labour.sameTrade")
+            for (tag in listOf("variationEditor.labour.separate", "variationEditor.labour.merge")) {
+                reach(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @Test fun suggestionsWithTheirUnitsFitUnderEachCondition() {
+        val hits = listOf(VariationMaterialHit("Galvanised steel cable tray, heavy duty, 300 mm wide", "box"))
+        rule.showUnderEachCondition(content = { VariationEditorContent(empty.copy(materialComposer = MaterialComposer("Ga", "", "no"), suggestions = hits), actions) }) {
+            reach("variationEditor.material.suggestion.0").assertUsable()
+            rule.assertTextsNotCut("variationEditor.material.suggestion.0")
+        }
+    }
+
+    @Test fun allTradesFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationTradesContent(listOf("Electrician", "Heating and ventilation engineer"), onChoose = {}, onAdd = {}, onClose = {}) }) {
+            for (tag in listOf("variationTrades.search", "variationTrades.custom", "variationTrades.row.0", "variationTrades.row.1")) {
+                rule.onNodeWithTag("variationTrades.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            rule.onNodeWithTag("variationTrades.row.1").assertTextNotCut()
+        }
+    }
+
+    /** iOS's dashed box for evidence before there is any. */
+    @Test fun noEvidenceFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationEditorContent(empty, actions, picker) }) {
+            reach("variationEditor.takePhotosOrChooseFiles").assertUsable()
+            rule.assertTextsNotCut("variationEditor.takePhotosOrChooseFiles")
+            reach("variationEditor.evidence.note").assertTextNotCut()
         }
     }
 

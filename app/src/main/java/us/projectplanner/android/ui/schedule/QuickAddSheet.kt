@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EventRepeat
@@ -33,6 +34,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -222,11 +225,19 @@ private fun ReadyPage(ui: QuickAddUi.Ready, actions: QuickAddActions) {
         }
     }
     if (ui.showNotes) {
+        // The words being typed live here: the sheet is worked out again after each letter and answers a moment later, and
+        // must not take a letter back.
+        var typed by remember { mutableStateOf(ui.notes) }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SectionLabel(stringResource(R.string.quick_add_notes))
             OutlinedTextField(
-                value = ui.notes,
-                onValueChange = actions.onNotes,
+                value = typed,
+                onValueChange = {
+                    typed = it
+                    actions.onNotes(it)
+                },
+                // A sentence starts with a capital, as on the iPhone's keyboard.
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 placeholder = { Text(stringResource(R.string.quick_add_notes_placeholder)) },
                 minLines = 2,
                 maxLines = 4,
@@ -312,13 +323,22 @@ private fun TimeMenu(title: String, id: String, value: QuickAddTime?, times: Lis
                         .testTag("scheduleQuickAdd.$id"),
                 )
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                times.forEach { time ->
-                    DropdownMenuItem(
-                        text = { Text(time.label) },
-                        onClick = { open = false; onPick(time.minutes) },
-                        modifier = Modifier.testTag("scheduleQuickAdd.$id.${time.minutes}"),
-                    )
+            // The list opens at the time chosen now, not at 00:00 every time (as the Working hours' lists, `HoursPickBox`): a
+            // menu row is 48 high. A new state each time it opens.
+            val chosen = times.indexOfLast { it.minutes <= (value?.minutes ?: 0) }.coerceAtLeast(0)
+            val top = with(LocalDensity.current) { (chosen * 48).dp.roundToPx() }
+            key(open) {
+                DropdownMenu(
+                    expanded = open, onDismissRequest = { open = false }, scrollState = rememberScrollState(top),
+                    modifier = Modifier.heightIn(max = 320.dp).testTag("scheduleQuickAdd.$id.menu"),
+                ) {
+                    times.forEach { time ->
+                        DropdownMenuItem(
+                            text = { Text(time.label, fontWeight = if (time.minutes == value?.minutes) FontWeight.Bold else FontWeight.Normal) },
+                            onClick = { open = false; onPick(time.minutes) },
+                            modifier = Modifier.testTag("scheduleQuickAdd.$id.${time.minutes}"),
+                        )
+                    }
                 }
             }
         }
@@ -379,7 +399,10 @@ private fun SlotChip(chip: QuickAddChip, selected: Boolean, modifier: Modifier, 
     }
 }
 
-/** iOS's Save (15 semibold, white on the blue fill, grey when off; "Saving…" while busy). */
+/**
+ * iOS's Save (15 semibold, white on the blue fill, grey when off; "Saving…" while busy). While the day's bookings are
+ * still coming it is off and says so, as Schedule booking's Confirm.
+ */
 @Composable
 private fun SaveButton(ui: QuickAddUi.Ready, onSave: () -> Unit) {
     IosFixed {
@@ -395,7 +418,13 @@ private fun SaveButton(ui: QuickAddUi.Ready, onSave: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                stringResource(if (ui.saving) R.string.quick_add_saving else R.string.quick_add_save),
+                stringResource(
+                    when {
+                        ui.saving -> R.string.quick_add_saving
+                        ui.loadingBookings -> R.string.schedule_booking_blocked_loading
+                        else -> R.string.quick_add_save
+                    },
+                ),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,

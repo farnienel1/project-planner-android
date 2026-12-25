@@ -16,12 +16,14 @@ import us.projectplanner.android.rulebook.QualificationNameCheck
 class LibraryEntryControllerTest {
     private val gold = LibraryRowUi("Q1", "ECS Gold Card", null)
     private val sent = mutableListOf<Pair<String?, String>>()
+    /** `LATE_REFUSAL_TITLE` as canned (null: no answer). */
+    private var title: String? = "Change not saved"
 
     private fun TestScope.controller(
         check: suspend (String, String?) -> QualificationNameCheck? = { name, _ -> QualificationNameCheck(name.isNotBlank(), null) },
         outcome: QualificationOutcome = QualificationOutcome.Saved,
         delete: suspend (String) -> QualificationOutcome = { sent += it to "deleted"; outcome },
-    ) = LibraryEntryController(this, LibraryEntryWords("no rules", "try again"), check, { id, name -> sent += id to name; outcome }, delete)
+    ) = LibraryEntryController(this, LibraryEntryWords("no rules", "try again"), check, { id, name -> sent += id to name; outcome }, delete, { title })
 
     @Test fun addingSavesTheTypedNameAndClosesTheForm() = runTest(StandardTestDispatcher()) {
         val c = controller()
@@ -127,10 +129,30 @@ class LibraryEntryControllerTest {
         c.edit(gold)
         advanceUntilIdle()
         assertEquals(listOf<Pair<String?, String>>(null to "IPAF"), sent)
-        assertEquals("A qualification with this name already exists.", c.notSaved.value)
+        assertEquals(LibraryEntryProblem("IPAF", "A qualification with this name already exists.", "Change not saved"), c.notSaved.value)
         assertEquals(LibraryEntryUi(entry = gold, name = "ECS Gold Card"), c.ui.value)
         c.dismissNotSaved()
         assertNull(c.notSaved.value)
+    }
+
+    /** The delete's own: it names the entry as it is stored, whatever was typed over it. */
+    @Test fun aDeleteThatFailsOnceItsFormClosedNamesTheEntry() = runTest(StandardTestDispatcher()) {
+        val c = controller(delete = { QualificationOutcome.Refused("In use") })
+        c.edit(gold)
+        c.type("ECS")
+        c.askDelete()
+        c.delete()
+        c.cancel()
+        advanceUntilIdle()
+        assertEquals(LibraryEntryProblem("ECS Gold Card", "In use", "Change not saved"), c.notSaved.value)
+        // No answer for the title: the rules line alone, no words of the app's own; the reason is still the rulebook's.
+        title = null
+        c.edit(gold)
+        c.askDelete()
+        c.delete()
+        c.cancel()
+        advanceUntilIdle()
+        assertEquals(LibraryEntryProblem("", "In use", "no rules"), c.notSaved.value)
     }
 
     /** "Add" on the library page and in the picker: on, or off with the rulebook's words or that there were none. */

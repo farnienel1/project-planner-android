@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.schedule
 
+import androidx.compose.ui.unit.DpSize
+import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
+import us.projectplanner.android.ui.OnPhone
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.activity.ComponentActivity
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.hasText
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.theme.PPFamily
@@ -75,6 +79,11 @@ class ScheduleContentTest {
 
     private fun show(ui: MyScheduleUi) = rule.setContent {
         MyScheduleContent(ui, onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = { warningsOpened++ })
+    }
+
+    /** Known issue #970, as iOS: without a connection the page says when its rows are from, complete or not. */
+    @Test fun offlineSaysWhenTheRowsAreFrom() = rule.assertSaysLastUpdatedOffline("schedule.lastUpdated") {
+        MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
     }
 
     @Test fun theManagerViewShowsTheDaysBookings() {
@@ -150,7 +159,128 @@ class ScheduleContentTest {
         rule.onNodeWithTag("schedule.nextWeek").performClick()
         assertEquals(listOf(7), shifts)
         rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
-        rule.onNodeWithText("Annual Leave - Full day").assertIsDisplayed()
+        // A full day: the words alone, as iOS `dayRow`.
+        rule.onNodeWithText("Annual Leave").assertIsDisplayed()
+        rule.onNodeWithText("Annual Leave - Full day").assertDoesNotExist()
+    }
+
+    private fun bookingPart(part: String) = rule.onNodeWithTag("schedule.booking.b1.$part", useUnmergedTree = true).fetchSemanticsNode()
+
+    /** iOS `MyScheduleBookingStripeRow`: the "OT …" label ends the row, after the clash marker, when the place has room for its words. */
+    @Test fun theOvertimeLabelEndsTheRow() {
+        rule.setContent {
+            OnPhone(fontScale = 1f, dark = false, size = DpSize(411.dp, 800.dp)) {
+                MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+            }
+        }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+        // Where each is laid out, seen or not (`boundsInRoot` is cut to the screen).
+        bookingPart("marker").let { assertTrue("after the clash marker", bookingPart("ot").positionInRoot.x >= it.positionInRoot.x + it.size.width) }
+        rule.textOf("schedule.booking.b1.ot").assertTextNotCut()
+    }
+
+    /** The rulebook's longest overtime words on an ordinary phone: beside the place, over more lines, and the place keeps half the row. */
+    @Test fun aLongOvertimeLabelLeavesThePlaceHalfTheRow() = thePlaceKeepsHalfTheRow(fontScale = 1f)
+
+    /** And at larger text, while the place's words still fit beside it. */
+    @Test fun aLongOvertimeLabelLeavesThePlaceHalfTheRowAtLargerText() = thePlaceKeepsHalfTheRow(fontScale = 1.3f)
+
+    private fun thePlaceKeepsHalfTheRow(fontScale: Float) {
+        val ui = ready(operative = false).let { r ->
+            r.copy(days = r.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(title = "1234 Sarah James Electrical", overtime = "6.5h × 2 − 0.5h break = 12.5h", marker = null) }) })
+        }
+        rule.setContent {
+            OnPhone(fontScale = fontScale, dark = false, size = DpSize(411.dp, 800.dp)) {
+                MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+            }
+        }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+        val label = bookingPart("ot")
+        assertTrue("beside the place, not under it", label.positionInRoot.y < bookingPart("subtitle").positionInRoot.y)
+        val start = bookingPart("title").positionInRoot.x
+        val row = label.positionInRoot.x + label.size.width - start
+        val place = label.positionInRoot.x - start
+        assertTrue("the place has $place px of $row", place >= row / 2)
+        for (part in listOf("title", "subtitle", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
+    }
+
+    /** The rulebook's longest overtime words never squeeze the place: at the largest text on a small phone they go under it, and no word is split. */
+    @Test fun aLongOvertimeLabelNeverSplitsThePlacesWords() {
+        val ui = ready(operative = false).let { r ->
+            r.copy(days = r.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(title = "1234 Sarah James Electrical", overtime = "6.5h × 2 − 0.5h break = 12.5h") }) })
+        }
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { condition ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+            if (condition.small && condition.fontScale > 1f) bookingPart("subtitle").let { assertTrue("under the times", bookingPart("ot").positionInRoot.y >= it.positionInRoot.y + it.size.height) }
+            for (part in listOf("title", "subtitle", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
+        }
+    }
+
+    /** RULEBOOK §9 `leaveHalfDayLabel`: a half day with nothing booked says which half and its hours; only a full day is "Annual Leave" alone. */
+    @Test fun aHalfDayOfLeaveSaysWhichHalf() {
+        fun week(slot: String, half: Boolean, pending: Boolean) = ready(operative = true).let { r ->
+            r.copy(days = r.days.map { if (it.dayKey == "2026-12-11") it.copy(leaveSlot = slot, leaveHalf = half, leavePending = pending) else it })
+        }
+        var ui by mutableStateOf(week("AM 07:30–11:45", half = true, pending = false))
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+        rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Annual Leave - AM 07:30–11:45")
+        rule.runOnIdle { ui = week("PM 11:45–16:00", half = true, pending = true) }
+        rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Pending Annual Leave - PM 11:45–16:00")
+        rule.runOnIdle { ui = week("Full day", half = false, pending = true) }
+        rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Pending Annual Leave")
+    }
+
+    /** A morning and an afternoon booked apart: the operative week names both, not the first alone. */
+    @Test fun twoHalfDaysOnOneDayAreBothNamedInTheOperativeWeek() {
+        val ui = ready(operative = true).let { r ->
+            r.copy(days = r.days.map {
+                if (it.dayKey == "2026-12-11") it.copy(leaveSlot = "PM 11:45–16:00", leaveHalf = true, leavePending = true, moreLeave = listOf(LeaveUi("AM 07:30–11:45", pending = false, half = true))) else it
+            })
+        }
+        rule.showUnderEachCondition(content = { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }) { _ ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+            rule.onNodeWithText("Pending Annual Leave - PM 11:45–16:00").assertExists()
+            rule.onNodeWithText("Annual Leave - AM 07:30–11:45").assertExists()
+            rule.assertTextsNotCut("schedule.leave.2026-12-11")
+        }
+    }
+
+    /** iOS `ForEach(holidayBookings)`: two leave bookings on one day are two rows, each opening Annual leave. */
+    @Test fun twoLeaveBookingsOnOneDayAreTwoRows() {
+        var opened = 0
+        val ui = ready(operative = false, selected = "2026-12-11").let { r ->
+            r.copy(days = r.days.map { if (it.dayKey == "2026-12-11") it.copy(leaveSlot = "AM 07:30–11:45", moreLeave = listOf(LeaveUi("PM 11:45–16:00", pending = true))) else it })
+        }
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onOpenLeave = { opened++ }) }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+        rule.onNodeWithText("AM 07:30–11:45", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("PM 11:45–16:00", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("schedule.leave.2026-12-11.open.2").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    /** iOS `.fixedSize(vertical: true)`: a long place is shown whole, not cut to one line. */
+    @Test fun aLongPlaceIsShownWholeOnItsRow() {
+        val ui = ready(operative = false)
+        val long = "C-2026-000123-EXT Riverside Walk Apartments, Block C, second floor and the plant room"
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ui.copy(days = ui.days.map { d -> d.copy(attendance = d.attendance.map { it.copy(title = long) }) }), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { _ ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
+            rule.textOf("schedule.booking.m1.title").assertTextNotCut()
+        }
+    }
+
+    /** iOS posts `openHoliday`: the manager view's leave row opens Annual leave. */
+    @Test fun theManagerViewsLeaveRowOpensAnnualLeave() {
+        var opened = 0
+        rule.setContent { MyScheduleContent(ready(operative = false, selected = "2026-12-11"), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onOpenLeave = { opened++ }) }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11.open"))
+        rule.onNodeWithTag("schedule.leave.2026-12-11.open").performClick()
+        assertEquals(1, opened)
     }
 
     @Test fun nobodyElseSeesALockedTile() {
@@ -188,18 +318,22 @@ class ScheduleContentTest {
         rule.onNodeWithTag("schedule.rulesUnavailable").assertIsDisplayed()
     }
 
-    /** Q149: bank holidays that could not be loaded show the notice, in both views; loaded, no notice. */
-    @Test fun missingBankHolidaysShowTheNotice() {
+    /** Q149, as the website and the iPhone: with bank holidays that could not be loaded the page works, and says nothing of it. */
+    @Test fun missingBankHolidaysLeaveThePageUsable() {
         var ui by mutableStateOf<MyScheduleUi>(ready(operative = false).copy(holidaysMissing = true))
-        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
-        rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()
-        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = {}) }
+        rule.onNodeWithTag("schedule.booking.m1").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.next").performClick()
+        assertEquals(listOf(1), shifts)
         ui = ready(operative = true).copy(holidaysMissing = true)
         rule.waitForIdle()
-        rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()
-        ui = ready(operative = true)
-        rule.waitForIdle()
-        rule.onNodeWithTag("schedule.holidaysMissing").assertDoesNotExist()
+        rule.onNodeWithTag("schedule.weekRange").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.nextWeek").performClick()
+        assertEquals(listOf(1, 7), shifts)
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+        rule.onNodeWithTag("schedule.leave.2026-12-11").assertIsDisplayed()
     }
 
     private fun tile(day: String, tone: String?, headline: String?) = GridTileUi(day, tone, headline, null, null, null, null, false)
@@ -223,6 +357,8 @@ class ScheduleContentTest {
         assertEquals(listOf(1), moved)
         rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.legend"))
         rule.onNodeWithText("Std + OT").assertIsDisplayed()
+        // iOS `SchedulingV2Legend`: each word has a square in the colour of the tiles it stands for.
+        for (tone in listOf("standard", "split", "otOnly", "leave", "halfDay", "requested")) rule.onNodeWithTag("jobgrid.legend.$tone").assertExists()
     }
 
     private fun fullGrid() = grid().let { g ->
@@ -252,14 +388,34 @@ class ScheduleContentTest {
     }
 
     @Test fun theJobGridUnderEachCondition() {
-        rule.showUnderEachCondition(content = { JobSchedulingContent(fullGrid(), onClose = {}, onShift = {}) }) {
+        rule.showUnderEachCondition(content = { JobSchedulingContent(fullGrid(), onClose = {}, onShift = {}) }) { condition ->
             for (tag in listOf("jobgrid.client", "jobgrid.type", "jobgrid.week", "jobgrid.stat.people")) {
                 rule.onNodeWithTag("jobgrid.page", useUnmergedTree = true).performScrollToNode(hasTestTag(tag))
                 rule.assertTextsNotCut(tag)
             }
             rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.mo"))
             rule.assertTextsNotCut("jobgrid.row.mo.role")
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.sub:1"))
+            rule.assertTextsNotCut("jobgrid.row.sub:1.role")
+            if (condition.dark) rule.onNodeWithText("Sparks Ltd", useUnmergedTree = true).assertStandsOutInDark()
         }
+    }
+
+    /** iOS `schedulingWeekOverviewSection`: one card of 18 round the days, everybody booked and the firms, none for each. */
+    @Test fun theJobGridIsOneCardRoundEverybody() {
+        var ui by mutableStateOf(grid())
+        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}) }
+        rule.assertCornerRadius("jobgrid.grid", 18.dp)
+        ui = fullGrid()
+        rule.waitForIdle()
+        for (tag in listOf("jobgrid.day.2026-12-08", "jobgrid.row.ollie", "jobgrid.row.mo", "jobgrid.row.sub:1")) {
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag(tag))
+            rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertExists()
+        }
+        ui = grid().copy(people = emptyList())
+        rule.waitForIdle()
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.empty"))
+        rule.onNode(hasTestTag("jobgrid.empty") and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertTextEquals("No operatives or managers booked this week")
     }
 
     /** Known issue #797: a booking this person may not make has no card, where iOS fades it with no word of why. */
@@ -299,6 +455,18 @@ class ScheduleContentTest {
     @Test fun theJobGridIsForSchedulers() {
         rule.setContent { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }
         rule.onNodeWithText("You can't open scheduling").assertIsDisplayed()
+    }
+
+    /** The notice has no card, as iOS's `ContentUnavailableView`: whole and readable on the page itself. */
+    @Test fun theJobGridsNoticeUnderEachCondition() {
+        rule.showUnderEachCondition(content = { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }) { condition ->
+            for (tag in listOf("jobgrid.locked.title", "jobgrid.locked.detail")) {
+                rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+        }
     }
 
     /**

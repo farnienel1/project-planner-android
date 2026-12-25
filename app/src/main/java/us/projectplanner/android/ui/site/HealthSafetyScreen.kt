@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,18 +19,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,11 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -391,6 +403,8 @@ internal object HS {
      * [PPInk.GreenTint]; dark mode is iOS's own dark teal.
      */
     val TealText: Color get() = ppDynamic(Color(0xFF0B7A70), Color(0xFF2BD3C1))
+    /** iOS `HS.tealBg`, under a `.brand` badge ("In progress" on a deadline). */
+    val TealBg: Color get() = ppDynamic(Color(0xFFE2F6F4), Color(0xFF0E3230))
     /** A filled teal button behind white text (iOS `HSFilledButton(tone: .teal)`), darkened to 4.5:1 for its label. */
     val TealButton: Color get() = Color(0xFF0B7A70)
     /** A filled blue button behind white text (iOS `HSFilledButton(tone: .blue)`), darkened to 4.5:1 in both modes. */
@@ -404,6 +418,8 @@ internal object HS {
     val VioletBg: Color get() = ppDynamic(Color(0xFFEFE8FC), Color(0xFF241F45))
     val Blue: Color get() = ppDynamic(Color(0xFF2F6BFF), Color(0xFF6B95FF))
     val BlueBg: Color get() = ppDynamic(Color(0xFFE9F0FF), Color(0xFF16244A))
+    /** iOS `HS.inkSoft`. */
+    val InkSoft: Color get() = ppDynamic(Color(0xFF2A3646), Color(0xFFD6DEE9))
     /**
      * iOS `HS.navy` as an icon colour: its dark value (`#0D1622`) would vanish on the dark tile, so dark mode uses iOS
      * `HS.ink`'s dark value instead.
@@ -621,7 +637,7 @@ internal fun HealthSafetyContent(
             }
             if (page != null) {
                 // iOS `HSSegmented` scrolls sideways: four manager tabs do not fit a small phone at the largest text.
-                Row(Modifier.padding(top = 14.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(top = 14.dp).fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tabs.forEach { key ->
                         val label = stringResource(
                             when (key) {
@@ -635,20 +651,22 @@ internal fun HealthSafetyContent(
                         )
                         val count = when (key) {
                             "toolbox" -> page.pendingMine
-                            "tracking" -> page.pendingSignatures
+                            "tracking" -> page.stats.awaitingSignatures
                             "rams" -> page.rams.size
                             "other" -> page.others.size
                             else -> null
                         }
                         val selected = key == shown
-                        Text(
-                            if (count != null) "$label ($count)" else label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) PPInkLight.Ink else Color.White,
-                            modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
-                                .clickable(role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
-                        )
+                        val ink = if (selected) PPInkLight.Ink else Color.White
+                        Row(
+                            Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
+                                .selectable(selected, role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(tabIcon(key), contentDescription = null, tint = ink, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (count != null) "$label ($count)" else label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ink)
+                        }
                     }
                 }
             }
@@ -674,15 +692,15 @@ internal fun HealthSafetyContent(
                         )
                     }
                     if (mine.isEmpty()) {
-                        item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty", stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
+                        item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty", Icons.Rounded.Verified, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     } else {
                         itemsIndexed(assignedShown(mine, showAllAssignedInHub), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
-                                issue,
+                                issue, ready.signerCopy,
                                 onSign = { onSign(issue) },
                                 onViewSigned = { onViewSigned(issue) },
                                 tagPrefix = "healthSafety.hubMine",
-                                signLabel = R.string.hs_sign_now,
+                                signLabel = ready.signerCopy.signNow,
                                 showProgress = true,
                                 onDetails = { onTrack(issue) },
                             )
@@ -694,7 +712,7 @@ internal fun HealthSafetyContent(
                             tag = "healthSafety.hub.figures",
                         )
                     }
-                    item { HubStatGrid(hubStats(ready), onOpen = { if (it.opens == OPENS_SCHEDULED) onScheduled() else onTab(it.opens) }) }
+                    item { HubStatGrid(hubStats(ready.stats), onOpen = { if (it.opens == OPENS_SCHEDULED) onScheduled() else onTab(it.opens) }) }
                     item { HsSectionHeader(stringResource(R.string.tbi_quick_actions), tag = "healthSafety.hub.actions") }
                     item {
                         HsActionRow(
@@ -720,9 +738,17 @@ internal fun HealthSafetyContent(
                         belowChips = {
                             val pdfs = LocalTalkPdfs.current
                             val words = LocalContext.current.resources
-                            Column {
-                                BlueGhostButton(stringResource(R.string.hsp_blank_template), Icons.Rounded.Download, "healthSafety.library.blank") { pdfs(ToolboxTalkDocument.blank(words), null) }
-                                UploadYourOwn { onUpload(HsUploadKind.Talk) }
+                            val blank: @Composable (Modifier) -> Unit = { width ->
+                                BlueGhostButton(stringResource(R.string.hsp_blank_template), Icons.Rounded.Download, "healthSafety.library.blank", width) { pdfs(ToolboxTalkDocument.blank(words), null) }
+                            }
+                            val own: @Composable (Modifier) -> Unit = { width -> UploadYourOwn(width) { onUpload(HsUploadKind.Talk) } }
+                            // Side by side as the iPhone's; one under the other when the phone's text is large.
+                            if (LocalDensity.current.fontScale > 1.3f) Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                blank(Modifier.fillMaxWidth())
+                                own(Modifier.fillMaxWidth())
+                            } else Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                blank(Modifier.weight(1f).fillMaxHeight())
+                                own(Modifier.weight(1f).fillMaxHeight())
                             }
                         },
                     ) { talk ->
@@ -736,21 +762,21 @@ internal fun HealthSafetyContent(
                     val issueById = ready.issues.associateBy { it.id }
                     val mine = talks.issueIds(week).mapNotNull { issueById[it] }
                     item { SectionTitle(talks.title, rounded = false) }
-                    if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty") }
+                    if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty", Icons.Rounded.Verified) }
                     else itemsIndexed(mine, key = { index, issue -> "mine-$index-${issue.id}" }) { _, issue ->
-                        MyTalkCard(issue, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
+                        MyTalkCard(issue, ready.signerCopy, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
                     }
                 }
                 "tracking" -> {
                     // iOS `managerTracking`: the sign-off of everything sent, then the talks issued to this person.
                     item {
-                        SignOffHero(stringResource(R.string.hs_all_sent), ready.signOffSigned, ready.signOffTotal, "healthSafety.tracking.hero")
+                        SignOffHero(stringResource(R.string.hs_all_sent), ready.stats.signedCount, ready.stats.signatureCount, "healthSafety.tracking.hero")
                     }
                     val mine = assignedTalks(ready)
                     if (mine.isNotEmpty()) {
                         item {
                             HsSectionHeader(
-                                stringResource(R.string.hs_assigned_to_me),
+                                ready.signerCopy.assignedTitle,
                                 tag = "healthSafety.assigned.header",
                                 trailing = if (mine.size > ASSIGNED_PREVIEW) stringResource(if (showAllAssignedInTracking) R.string.hs_show_less else R.string.hs_see_all) else null,
                                 onTrailing = { showAllAssignedInTracking = !showAllAssignedInTracking },
@@ -759,18 +785,18 @@ internal fun HealthSafetyContent(
                         val visible = assignedShown(mine, showAllAssignedInTracking)
                         itemsIndexed(visible, key = { index, issue -> "assigned-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
-                                issue,
+                                issue, ready.signerCopy,
                                 onSign = { onSign(issue) },
                                 onViewSigned = { onViewSigned(issue) },
                                 tagPrefix = "healthSafety.assigned",
-                                signLabel = R.string.hs_sign_now,
+                                signLabel = ready.signerCopy.signNow,
                                 showProgress = true,
                                 onDetails = { onTrack(issue) },
                             )
                         }
                     }
                     item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
-                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
+                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", Icons.AutoMirrored.Rounded.Send, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue, onOpen = { onTrack(issue) }) }
                 }
                 "rams" -> {
@@ -782,7 +808,7 @@ internal fun HealthSafetyContent(
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_quick_rams, "healthSafety.rams.upload", upload) }
                     if (ready.rams.isEmpty()) item {
                         Empty(
-                            stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty",
+                            stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty", Icons.Rounded.Description,
                             if (ready.operativeMode) null else stringResource(R.string.hsu_quick_rams), upload,
                         )
                     }
@@ -813,7 +839,7 @@ internal fun HealthSafetyContent(
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_add_trade_doc, "healthSafety.other.upload", upload) }
                     if (ready.others.isEmpty()) item {
                         Empty(
-                            stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty",
+                            stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty", Icons.Rounded.Folder,
                             if (ready.operativeMode) null else stringResource(R.string.hsu_add_document), upload,
                         )
                     }
@@ -842,6 +868,15 @@ internal fun HealthSafetyContent(
     }
 }
 
+/** iOS `HSManagerTab.icon` / `HSOperativeTab.icon`. Drawing only. */
+private fun tabIcon(key: String): ImageVector = when (key) {
+    "hub" -> Icons.Rounded.GridView
+    "library" -> Icons.AutoMirrored.Rounded.LibraryBooks
+    "tracking", "toolbox" -> Icons.Rounded.Verified
+    "rams" -> Icons.Rounded.Description
+    else -> Icons.Rounded.Folder
+}
+
 /** iOS `assignedTalkCard` lists: three talks until "See all". */
 internal const val ASSIGNED_PREVIEW = 3
 
@@ -858,12 +893,14 @@ internal fun categoryText(category: String): String =
 /** iOS `status.capitalized` ("live" → "Live"). Display only. */
 internal fun statusText(status: String): String = status.replaceFirstChar { it.titlecase(Locale.UK) }
 
+/** iOS `HSEmptyState` (HSComponents.swift:945): a grey 54 tile with [icon], the words under it, all in the middle. */
 @Composable
-internal fun Empty(title: String, message: String, tag: String, action: String? = null, onAction: () -> Unit = {}) {
+internal fun Empty(title: String, message: String, tag: String, icon: ImageVector, action: String? = null, onAction: () -> Unit = {}) {
     PPCard(radius = HS.CardRadius, tag = tag) {
-        Column(Modifier.padding(18.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.testTag("$tag.icon")) { IconTile(icon, PPInk.Slate, PPInk.SlateTint, size = 54.dp) }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
             // iOS `HSEmptyState`'s button ("Issue a talk").
             action?.let {
                 Text(

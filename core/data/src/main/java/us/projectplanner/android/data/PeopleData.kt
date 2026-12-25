@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -29,17 +30,18 @@ import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.ghostBadgeLabel
 import us.projectplanner.android.rulebook.ghostBadgeLabels
 import us.projectplanner.android.rulebook.lineManagerSummaryLabel
+import us.projectplanner.android.rulebook.mayEditUsers
 import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.operativeRowsForPerson
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.payEditorStartingValues
 import us.projectplanner.android.rulebook.payProfilePath
+import us.projectplanner.android.rulebook.peopleFilterSheet
 import us.projectplanner.android.rulebook.personQualifications
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.rosterListFor
-import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.rosterSegment
 import us.projectplanner.android.rulebook.rosterSegments
 import us.projectplanner.android.rulebook.safeExternalUrl
@@ -186,8 +188,8 @@ sealed interface PersonState {
  * ([RosterPayOverlay]: `securitySwitchOn`, `payProfileReadPlan`, `parsePayProfileDocument`, `overlayPayProfile`).
  * Kotlin decides nothing.
  *
- * Not here: the operative search and the Managers / Operatives filters (Swift-only on iPhone, proposal P21); every
- * write (add, delete, resend invite, password reset, edit).
+ * The search box and the filter sheets are [PeopleFinder]'s. Not here: every write (add, delete, resend invite, password
+ * reset, edit).
  *
  * @param platformConfig `platformConfig/app` with where each answer came from ([PlatformConfigRepository.configSnapshots]),
  *   for the `privatePay` switch (`securitySwitchOn`).
@@ -279,6 +281,62 @@ class PeopleData(
      */
     val rosterLists: Flow<PeopleState> = lists
 
+    private val finder = PeopleFinder(engine, session.organizationId, session.user)
+
+    /** What the Operatives or Managers page shows for the newest of [asks]: the search box, then the filter sheet ([PeopleFinder]). */
+    fun roster(asks: Flow<PeopleAsk>): Flow<PeopleAnswer> = find(rosterLists, asks, manageUsers = false)
+
+    /** What Manage Users shows for the newest of [asks]: its search box. Whoever is not an administrator is on Operatives there, whatever tab is asked for. */
+    fun manageUsers(asks: Flow<PeopleAsk>): Flow<PeopleAnswer> = find(people, asks, manageUsers = true)
+
+    private data class Listed(val people: PeopleState, val ask: PeopleAsk, val kind: String, val rows: List<RosterRow>) {
+        val needed: FactsNeeded get() = FactsNeeded.of(ask, rows)
+    }
+
+    private fun find(source: Flow<PeopleState>, asks: Flow<PeopleAsk>, manageUsers: Boolean): Flow<PeopleAnswer> {
+        val listed = combine(source, asks) { state, ask ->
+            val ready = state as? PeopleState.Ready
+            val kind = if (manageUsers && ready?.viewerIsAdmin == false) OPERATIVES else ask.kind
+            Listed(state, ask, kind, ready?.lists?.get(kind).orEmpty().filter { it.segment == ask.segment })
+        }
+        // What the filter looks at is read once for the tab's people, not again for each letter typed.
+        val facts = listed.map { it.needed }.distinctUntilChanged().flatMapLatest { needed -> factsFor(needed).map { needed to it } }
+        return combine(listed, facts) { l, f -> l to f }
+            .mapLatestAgain(org.asked, { it.unanswered(manageUsers) }) { (l, read) ->
+                if (l.people !is PeopleState.Ready) return@mapLatestAgain PeopleAnswer(l.people, l.ask, l.kind, FoundPeople.Loading, null)
+                val sheet = if (manageUsers) null else engine.peopleFilterSheet(l.kind)
+                // Facts about other people, or for another field, are on their way out.
+                PeopleAnswer(l.people, l.ask, l.kind, finder.find(l.rows, l.ask, sheet, if (read.first == l.needed) read.second else FilterFacts.Loading), sheet)
+            }
+            .distinctUntilChanged()
+    }
+
+    private fun PeopleAnswer.unanswered(manageUsers: Boolean): Boolean =
+        people is PeopleState.Ready && (found == FoundPeople.RulesUnavailable || (!manageUsers && sheet == null))
+
+    private fun factsFor(needed: FactsNeeded): Flow<FilterFacts> = when (needed.kind) {
+        FactsNeeded.Kind.None -> flowOf(FilterFacts.NotNeeded)
+        FactsNeeded.Kind.StaffRecords -> combine(org.users, org.operatives) { users, operatives -> users to operatives }
+            .mapLatestAgain(org.asked, { it == FilterFacts.RulesUnavailable }) { (users, operatives) -> finder.staffRecords(needed.people, users, operatives) }
+            .onStart { emit(FilterFacts.Loading) }
+            .distinctUntilChanged()
+        FactsNeeded.Kind.Rates -> combine(org.users, organizationDocument, storedDocuments) { users, live, stored -> Triple(users, live, stored) }
+            .distinctUntilChanged()
+            .flatMapLatest { (users, live, stored) -> rates(needed.people, users, live, stored) }
+            .startedAgain(org.asked) { it == FilterFacts.RulesUnavailable }
+            .onStart { emit(FilterFacts.Loading) }
+            .distinctUntilChanged()
+    }
+
+    /** The rates of those of [people] whose pay the viewer may see here. With nobody left no pay is read at all. */
+    private fun rates(people: List<JsonObject>, users: Live, live: Live, stored: List<StoredDocument>): Flow<FilterFacts> = flow {
+        val roster = (users as? Live.Rows)?.items ?: run { emit(FilterFacts.RulesUnavailable); return@flow }
+        val shown = finder.payShown(people, roster) ?: run { emit(FilterFacts.RulesUnavailable); return@flow }
+        if (shown.isEmpty()) { emit(FilterFacts.Read(emptyMap())); return@flow }
+        val organization = (live as? Live.Rows)?.items?.firstOrNull() ?: JsonObject(emptyMap())
+        emitAll(overlay.profiles(roster, organization, only = shown.mapNotNull { it.text("id") }.toSet()).mapLatest { finder.rates(shown, stored, it) })
+    }
+
     /** The open organisation's `members` map for the partly saved user type notice ([membersReads]). */
     private val members: Flow<MembersRead> = membersReads(organizationDocument)
     private val accountTypeSyncNotice = AccountTypeSyncNoticeBuilder(engine, session.organizationId)
@@ -330,11 +388,57 @@ class PeopleData(
     }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, null)) }
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
-        .mapLatest { (state, n) ->
+        .mapLatestAgain(org.asked, ::noticeMissing) { (state, n) ->
             if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSyncNotice.notice(state, n.members, n.roster), payRate = payRate(state, n)) else state
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
+
+    /** The Manage users notices say "Couldn't load the rules — try again" by themselves, over lists that stand. */
+    private fun noticeMissing(state: PeopleState): Boolean =
+        state is PeopleState.Ready && (state.accountTypeSync == AccountTypeSyncNotice.RulesUnavailable || state.payRate == PayRateNotice.RulesUnavailable)
+
+    /**
+     * Whose password reset email the viewer may send from their row on Manage Users (iOS `ManageUserRowView.keyActionButton`),
+     * by users id: somebody on the lists with a login who has set a password, whom `editUserAccess(...).canEdit` lets the
+     * viewer edit, as Edit user's "Send password reset". Nobody before the organisation is read or without a rulebook
+     * answer, which is asked for again as [lists] is.
+     */
+    val passwordResettable: Flow<Set<String>> = mayEmail { ready ->
+        KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.ghostBadge.isEmpty() && it.passwordSet }
+    }
+
+    /**
+     * Whose sign-up email the viewer may send again from their row (iOS `ManageUserRowView.signUpActionButton`), by users id:
+     * for an administrator, a manager or an operative who has not set a password, whom `editUserAccess(...).canEdit` lets them
+     * edit. Somebody given app access has no login until they accept, but an email and an invitation ("No app login · Invited",
+     * `isGhostInvited`): they have it too, as on the iPhone, and nowhere else, since Edit user has no such row for them there
+     * either (known issue #886 (6)). Edit user offers it to whoever may edit the person, an Operatives manager too. Asked as
+     * [passwordResettable] is.
+     */
+    val signUpResendable: Flow<Set<String>> = mayEmail { ready ->
+        if (!ready.viewerIsAdmin) emptyList() else listOf(MANAGERS, OPERATIVES).flatMap { ready.lists[it].orEmpty() }.filterNot { it.passwordSet }
+    }
+
+    private val RosterRow.passwordSet: Boolean get() = (person["passwordSet"] as? JsonPrimitive)?.content == "true"
+
+    /** Those of [chosen] with an email whom the viewer may edit; nobody until it is known. */
+    private fun mayEmail(chosen: (PeopleState.Ready) -> List<RosterRow>): Flow<Set<String>> =
+        combine(lists, storedDocuments, organizationDocument) { state, stored, live -> Triple(state, stored, live) }
+            .mapLatestAgain(org.asked, { it == null }) { (state, stored, live) -> mayEmail(state, stored, live, chosen) }
+            .map { it.orEmpty() }
+            .distinctUntilChanged()
+
+    /** Null: the rulebook gave no answer. */
+    private suspend fun mayEmail(state: PeopleState, stored: List<StoredDocument>, organization: Live, chosen: (PeopleState.Ready) -> List<RosterRow>): Set<String>? {
+        val ready = state as? PeopleState.Ready ?: return emptySet()
+        val company = (organization as? Live.Rows)?.items?.firstOrNull() ?: return emptySet()
+        val withEmail = chosen(ready).filterNot { it.person.text("email").isNullOrBlank() }.mapNotNull { it.person.text("id") }.toSet()
+        val people = stored.filter { it.id in withEmail }.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val may = engine.mayEditUsers(viewer, people, company.text("creatorUserId"), session.organizationId) ?: return null
+        return people.filterIndexed { index, _ -> may[index] }.mapNotNull { it.text("id") }.toSet()
+    }
 
     /** The active people on the lists, in list order (as iOS `rosterListed(organizationUsers, segment: .active)`). */
     private fun activePeople(ready: PeopleState.Ready): List<JsonObject> =
@@ -531,29 +635,8 @@ class PeopleData(
 
     /** iOS `PersonQualifications.rows`: the person's rows, their qualifications, and the Warnings expiry rule's tone. */
     private suspend fun qualifications(person: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>, zone: String): List<ProfileQualification>? {
-        val folded = engine.rosterPeople(users)?.people ?: return null
-        val sameEmail = folded.associate { it.text("id") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
-        fun rosterRow(row: JsonObject) = JsonObject(mapOf(
-            "id" to (row["id"] ?: JsonNull),
-            "email" to (row["email"] ?: JsonPrimitive("")),
-            "formerUserIds" to (row["formerUserIds"] ?: JsonArray(emptyList())),
-            "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
-            "ghost" to (row["ghost"] ?: JsonPrimitive(false)),
-        ))
-        val input = JsonObject(mapOf(
-            "person" to JsonObject(mapOf("id" to (person["id"] ?: JsonNull), "email" to (person["email"] ?: JsonPrimitive("")))),
-            "operatives" to JsonArray(operatives.map { row ->
-                JsonObject(buildMap {
-                    put("id", row["id"] ?: JsonNull)
-                    put("email", row["email"] ?: JsonPrimitive(""))
-                    put("firstName", row["firstName"] ?: JsonPrimitive(""))
-                    put("lastName", row["lastName"] ?: JsonPrimitive(""))
-                    row.text("linkedUserId")?.takeIf { it.isNotEmpty() }?.let { put("linkedUserId", JsonPrimitive(it)) }
-                })
-            }),
-            "roster" to JsonArray(users.map(::rosterRow)),
-        ))
-        val ids = engine.operativeRowsForPerson(input["person"] as JsonObject, (input["operatives"] as JsonArray).map { it as JsonObject }, (input["roster"] as JsonArray).map { it as JsonObject })?.mapNotNull { it.text("id") }?.toSet() ?: return null
+        val input = StaffRecordInput.of(engine, users, operatives) ?: return null
+        val ids = engine.operativeRowsForPerson(StaffRecordInput.person(person), input.operatives, input.roster)?.mapNotNull { it.text("id") }?.toSet() ?: return null
         val own = operatives.filter { it.text("id") in ids }
         if (own.isEmpty()) return emptyList()
         val chosen = engine.personQualifications(own, null) ?: return null
@@ -592,7 +675,9 @@ class PeopleData(
     }
 
     private companion object {
-        val KINDS = listOf("admins", "managers", "operatives")
+        const val MANAGERS = "managers"
+        const val OPERATIVES = "operatives"
+        val KINDS = listOf("admins", MANAGERS, OPERATIVES)
 
         /** The `rosterSegment` answer for the Active segment (iOS `UserRosterSegment.active.canonicalSegment`). */
         const val SEGMENT_ACTIVE = "active"

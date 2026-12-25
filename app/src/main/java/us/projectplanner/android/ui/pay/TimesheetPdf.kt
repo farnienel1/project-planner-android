@@ -133,16 +133,19 @@ object TimesheetPdf {
     /** The PDF's bytes. */
     fun bytes(page: TimesheetPdfPage): ByteArray = draw(page).bytes
 
-    /** The PDF and every text drawn on it. */
-    fun draw(page: TimesheetPdfPage): TimesheetPdfDrawn {
+    /** The PDF and every text drawn on it. [after] puts more pages behind it (the document, and how many it has). */
+    fun draw(page: TimesheetPdfPage, after: (PdfDocument, Int) -> Unit = { _, _ -> }): TimesheetPdfDrawn {
         val document = PdfDocument()
         try {
             var current: PdfDocument.Page? = null
+            var pages = 0
             val texts = drawPages(page) { number ->
                 current?.let(document::finishPage)
+                pages = number
                 document.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, number).create()).also { current = it }.canvas
             }
             current?.let(document::finishPage)
+            after(document, pages)
             return TimesheetPdfDrawn(ByteArrayOutputStream().also(document::writeTo).toByteArray(), texts)
         } finally {
             // A failure to close never hides the error that stopped the drawing.

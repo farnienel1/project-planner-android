@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.AlertDialog
@@ -50,12 +51,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -66,6 +69,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -243,7 +247,6 @@ internal fun PersonLeaveContent(
                             }
                         }
                     }
-                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     // iOS `futureApprovedList`, under the calendar.
                     leaveList(page.upcoming, "personLeave.upcoming", remove = page.remove { removing = it })
                     leaveList(LeaveListUi(recordsTitle, recordsEmpty, page.records), "personLeave.record", emptyTag = "personLeave.records.empty")
@@ -309,7 +312,7 @@ private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: St
     } else {
         items(list.rows, key = { "$tag.${it.id}" }) { row ->
             LeaveListCard(
-                row, "$tag.${row.id}", ownPage = false, actionEnabled = remove?.enabled == true,
+                row, "$tag.${row.id}", actionEnabled = remove?.enabled == true,
                 onRemove = remove?.takeIf { row.id in it.ids }?.let { { it.onRemove(row.id) } },
             )
         }
@@ -323,6 +326,7 @@ private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: St
  */
 @Composable
 private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val words = when (done) {
         is AdjustDone.Adjusted -> done.message ?: stringResource(R.string.engine_failed)
         is AdjustDone.PendingSync -> done.message ?: stringResource(R.string.engine_failed)
@@ -351,7 +355,7 @@ private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
 private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustActions) {
     val canSave = form.maySave == true
     // No answer for whether it may be saved, or for the form's words: the rules' failure, never a silent disabled button.
-    val availabilityProblem = if (form.availabilityMissing || form.wordsMissing) stringResource(R.string.engine_failed) else null
+    val rulesMissing = form.availabilityMissing || form.wordsMissing
     // The rulebook's words (P281); while they are asked, nothing is drawn but the problem line.
     val copy = form.copy
     if (!form.open || copy == null) {
@@ -369,8 +373,8 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             form.onlineOnlyMessage?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personLeave.adjust.offline"))
             }
-            availabilityProblem?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.rulesMissing"))
+            if (rulesMissing) {
+                RulesUnavailableRow("personLeave.adjust", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.rulesMissing")
             }
         }
         return
@@ -414,13 +418,15 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             value = reason,
             onValueChange = actions.onReason,
             placeholder = { Text(copy.reasonLabel) },
+            // A sentence starts with a capital, as on the iPhone's keyboard.
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             minLines = 2,
             maxLines = 4,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.reason"),
         )
         if (form.previewMissing) {
-            Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.previewMissing"))
+            RulesUnavailableRow("personLeave.adjust.preview", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.previewMissing")
         }
         form.remaining?.let { line ->
             Text(
@@ -434,9 +440,13 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
         val error = when {
             form.notSaved -> copy.failed
             form.rulesUnavailable -> stringResource(R.string.engine_failed)
-            else -> form.error ?: availabilityProblem
+            else -> form.error
         }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error")) }
+        if (error != null) {
+            Text(error, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error"))
+        } else if (rulesMissing) {
+            RulesUnavailableRow("personLeave.adjust", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.error")
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = actions.onCancel, modifier = Modifier.testTag("personLeave.adjust.cancel")) {
                 Text(stringResource(R.string.cancel))
@@ -495,7 +505,6 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                 LeaveReportPage.NotOnTeam -> item { EmptyCard(stringResource(R.string.leave_report_not_on_team), "leaveReport.notOnTeam") }
                 is LeaveReportPage.Shown -> {
                     val yearTitle = page.selected?.title
-                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "leaveReport.holidaysMissing") }
                     item { GroupTitle(stringResource(R.string.leave_report_summary)) }
                     item {
                         PPCard(tag = "leaveReport.summary") {

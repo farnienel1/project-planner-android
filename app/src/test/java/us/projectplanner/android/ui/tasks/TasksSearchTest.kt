@@ -78,8 +78,12 @@ class TasksSearchTest {
             "TASK_SORTS" -> JsonArray(listOf(words("key" to "overdue_first", "label" to "Overdue first")))
             "taskSortLabel" -> JsonPrimitive("Overdue first")
             "TASK_COPY" -> JsonObject(mapOf(
-                "page" to words("searchPlaceholder" to "Search the hub", "searchPlaceholderLocation" to "Search the job"),
-                "empty" to JsonObject(mapOf("search" to words("title" to "Nothing for {query}", "body" to "Try again."))),
+                "page" to words("searchPlaceholder" to "Search the hub", "searchPlaceholderLocation" to "Search the job", "newTask" to "New task"),
+                "empty" to JsonObject(mapOf(
+                    "search" to words("title" to "Nothing for {query}", "body" to "Try again."),
+                    "active_mine" to words("title" to "Mine none", "body" to "Mine."), "active_everyone" to words("title" to "None active", "body" to "All."),
+                    "overdue" to words("title" to "None late", "body" to "Late."), "completed" to words("title" to "None done", "body" to "Done."),
+                )),
             ))
             "taskCopyText" -> JsonPrimitive(args[0].jsonPrimitive.content.replace("{query}", args[1].jsonObject["query"]!!.jsonPrimitive.content))
             "taskSearch" -> if (searchAnswers) JsonArray(args[0].jsonArray.filter { it.jsonObject["title"] == args[1] }) else null

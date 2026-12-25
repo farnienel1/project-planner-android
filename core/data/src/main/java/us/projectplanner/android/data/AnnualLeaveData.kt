@@ -31,15 +31,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.rulebook.LeavePhoneLists
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.rulebook.LeaveDayColourInput
-import us.projectplanner.android.rulebook.LeavePersonRows
 import us.projectplanner.android.rulebook.leaveCalendarDayColours
+import us.projectplanner.android.rulebook.leavePhoneLists
 import us.projectplanner.android.rulebook.leaveRowsForPerson
 import us.projectplanner.android.rulebook.englishDayKeyTexts
 import us.projectplanner.android.rulebook.parseHolidays
-import us.projectplanner.android.rulebook.parseHolidayDecisionNote
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.text
 import java.time.LocalDate
@@ -51,8 +51,6 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
-import us.projectplanner.android.rulebook.leaveDecisionNoteText
-import us.projectplanner.android.rulebook.ownLeaveRowAction
 import us.projectplanner.android.rulebook.leaveRecordsForAccounts
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveYearBounds
@@ -110,23 +108,12 @@ internal suspend fun RulebookEngine.leaveRecordWords(records: List<JsonObject>, 
     return words.takeIf { records.all { it.text("id") in words } }
 }
 
-/**
- * One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days) and, on My
- * leave, the manager's decision note in the rulebook's words (`leaveDecisionNoteText`, 1.133.0 P159: "Manager note: …";
- * iOS `HolidayRowView`), null when none.
- */
+/** One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days). */
 data class LeaveRecordRow(
     val record: JsonObject,
     val days: Double,
-    val note: String? = null,
     /** A request made offline and still queued on this phone (iOS `isPendingSync`: "Pending sync"). */
     val pendingSync: Boolean = false,
-    /**
-     * What the row offers its owner on My leave: `ownLeaveRowAction(record, { selfBooks })` (rulebook 1.131.0, P272) —
-     * `remove`, `requestCancellation` or `none` ([us.projectplanner.android.rulebook.OwnLeaveRowAction]). Null on other
-     * pages, which ask nothing.
-     */
-    val action: String? = null,
 )
 
 /**
@@ -174,12 +161,6 @@ sealed interface LeaveBalance {
 
     /** Still waiting for the switches, the pay record, the adjustments or the bank holidays (at most a few seconds). */
     data object Loading : LeaveBalance
-
-    /**
-     * The `privatePay` switch or the pay record could not be had (offline with nothing saved, or the read was refused):
-     * the employment type is unknown, so no figure.
-     */
-    data object PayRecordUnavailable : LeaveBalance
 
     /** The bank holidays did not load: the days taken can't be counted, so no balance (and a notice). */
     data object HolidaysMissing : LeaveBalance
@@ -263,11 +244,11 @@ sealed interface AnnualLeaveState {
         /** The month's days in words for TalkBack (`englishDayKeyText` `dayMonthYear`, "14 December 2026"); empty without an answer. */
         val spokenDays: Map<String, String> = emptyMap(),
         /**
-         * My leave's lists (`leaveRowsForPerson` over [mine]'s records, 1.144.0 P20): "Upcoming leave", and "Your requests"
-         * from what is waiting and what was declined, in the rulebook's words and order. Each row's note, "Pending sync"
-         * and action are [mine]'s, by record id.
+         * My leave's lists (`leavePhoneLists` over [mine]'s records, 1.152.0 P20): "Upcoming leave" and "Your requests",
+         * with every heading, row, order, word, note and button the rulebook's. Each row's "Pending sync" is [mine]'s, by
+         * record id.
          */
-        val lists: LeavePersonRows,
+        val lists: LeavePhoneLists,
         /** What each day of [monthKey] is coloured ([LeaveDayColours]). */
         val dayColours: Map<String, LeaveDayColours>,
         /** What the Team page's own figures and list are worked out from ([AnnualLeaveData.teamFigures]). Null in tests with no Team. */
@@ -344,6 +325,16 @@ private const val SPOKEN_DAY_STYLE = "dayMonthYear"
 /** `englishDayKeyText`'s style for the Team calendar's opened day: "Mon 8 Dec" (iOS `AnnualLeaveDateFormat.singleDay`). */
 private const val TEAM_DAY_STYLE = "shortWeekdayDayShortMonth"
 
+/** What the Annual leave screen's model reads: [AnnualLeaveData], or a stand-in in its tests. */
+interface AnnualLeaveReads {
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the screen itself asks the rulebook. */
+    val asked: Flow<Unit>?
+    fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState>
+    suspend fun teamListing(people: List<TeamListPerson>, query: TeamListQuery): TeamListing?
+    fun teamFigures(basis: Flow<TeamLeaveBasis?>): Flow<TeamFigures>
+    fun askBankHolidaysAgain()
+}
+
 /**
  * Annual leave (RULEBOOK §9), read only: the person's own leave, a month of the leave calendar, and the Team list.
  * iOS: `HolidayView` through `CanonicalBusinessEngine.leaveDayAnswer`, `leaveRecordsForAccount`, `annualLeaveTeamPeople`,
@@ -354,7 +345,7 @@ private const val TEAM_DAY_STYLE = "shortWeekdayDayShortMonth"
  * employment type from the pay record (`annualLeaveEmploymentInput`, iOS `AnnualLeaveEmploymentModel`) and this
  * person's adjustments (`parseAnnualLeaveAdjustmentDocument`, iOS `AnnualLeaveAdjustmentsModel`).
  *
- * My leave's "Upcoming leave" and "Your requests" are `leaveRowsForPerson`'s lists (1.144.0, P20), where iOS filters,
+ * My leave's "Upcoming leave" and "Your requests" are `leavePhoneLists`' (1.152.0, P20), where iOS filters,
  * joins and orders the records in Swift.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -379,7 +370,7 @@ class AnnualLeaveData(
      * offline show as "Pending sync" until they are sent (iOS `HolidayStore.queueCreate` keeps them on screen).
      */
     private val queue: Flow<List<OutboxEntry>> = flowOf(emptyList()),
-) {
+) : AnnualLeaveReads {
     private val queueJson = Json { ignoreUnknownKeys = true }
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -419,7 +410,7 @@ class AnnualLeaveData(
      * Pull to refresh (iOS `HolidayView` `.refreshable`: `reloadBankHolidays(forceRefresh: true)`): the bank holiday
      * years that could not be had are asked for again. Loaded years and the live leave listeners are kept.
      */
-    fun askBankHolidaysAgain() {
+    override fun askBankHolidaysAgain() {
         holidayAsks.update { it + 1 }
     }
 
@@ -434,14 +425,16 @@ class AnnualLeaveData(
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
+    override val asked: Flow<Unit>? get() = org.asked
+
     /** The screen, with the month [monthOffset] months from the organisation's today answered by `leaveDayKind`. */
-    fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState> {
+    override fun state(monthOffset: Int, teamMonthOffset: Int): Flow<AnnualLeaveState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.leave, payRecord, adjustments, midnight, holidays,
             queue.map { entries -> entries.filter { it.operation == OutboxOperation.LEAVE_CREATE } }.distinctUntilChanged(),
         )
         return combine(sources) { it.toList() }
-            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable }) { values -> build(monthOffset, teamMonthOffset, values) }
+            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable || (it is AnnualLeaveState.Ready && it.request == null) }) { values -> build(monthOffset, teamMonthOffset, values) }
             .distinctUntilChanged()
     }
 
@@ -478,7 +471,8 @@ class AnnualLeaveData(
         // The balance's inputs, as iOS `HolidayView.annualLeaveSummary` passes them: the person read with the
         // organisation's leave defaults, the employment type from the pay record, the organisation's defaults.
         val person = engine.parseUserDocument(session.uid, session.userDocument, defaultsData, zone) ?: return unavailable
-        // Null while the pay record is not known: the balance waits (or says it can't be had); the rest of the page shows.
+        // Null while the pay record is not known: the balance waits; the rest of the page shows. One that could not be read
+        // is the rulebook's to answer (the whole year counts, known issue #30).
         val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(person))) {
             LeaveBalanceInputs.Employment.NoAnswer -> return unavailable
             LeaveBalanceInputs.Employment.Waiting -> null
@@ -508,24 +502,18 @@ class AnnualLeaveData(
         val queued = queuedRecords(queuedEntries)?.filter { q -> storedMine.none { it.text("id").equals(q.text("id"), ignoreCase = true) } } ?: return unavailable
         val queuedIds = queued.mapNotNull { it.text("id") }.toSet()
         val mineRecords = storedMine + queued
-        // What each of your rows offers you (`ownLeaveRowAction`, P272, P300): whether your leave saves approved decides it,
-        // and for a self-booker the organisation's today (Remove only on leave that has not ended).
         val selfBooks = engine.canSelfBookAnnualLeave(person, users.items) ?: return unavailable
         val mine = mineRecords.map { record ->
             val start = record.text("startDayKey") ?: return unavailable
             val end = record.text("endDayKey") ?: return unavailable
-            // The manager's note as the rulebook reads and words it (iOS `HolidayRowView`, 1.133.0 P159:
-            // `leaveDecisionNoteText(parseHolidayDecisionNote(booking.decisionNote))`, "Manager note: …"; "" is none).
-            val parsedNote = engine.parseHolidayDecisionNote(record["decisionNote"]) ?: return unavailable
-            val note = parsedNote.value?.let { engine.leaveDecisionNoteText(it) ?: return unavailable }?.ifEmpty { null }
-            val action = engine.ownLeaveRowAction(record, selfBooks, today) ?: return unavailable
-            LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable, note, record.text("id") in queuedIds, action)
+            LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable, record.text("id") in queuedIds)
         }
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { mineRecords to it }, zone, nonWorking) ?: return unavailable).toMap()
-        // My leave's lists: the rulebook's rows, one per record, from the organisation's today.
-        val myLists = engine.leaveRowsForPerson(mineRecords, today, zone, nonWorking) ?: return unavailable
+        // My leave's lists: the rulebook's rows, one per record, from the organisation's today, each with its manager's note
+        // and what it offers its owner (whether their leave saves approved decides it).
+        val myLists = engine.leavePhoneLists(mineRecords, today, zone, nonWorking, selfBooks) ?: return unavailable
         // Each day as TalkBack says it ("14 December 2026", iOS `date.formatted(date: .long)`); without an answer the
         // cells keep their plain label.
         val spokenDays = engine.englishDayKeyTexts(dayKeys, SPOKEN_DAY_STYLE)?.let { dayKeys.zip(it).toMap() }.orEmpty()
@@ -590,10 +578,10 @@ class AnnualLeaveData(
             heroCounts = counts,
         )
 
-        // The balance (known issue #15): never shown without the pay record, the bank holidays of its own leave years (a
-        // month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
+        // The balance (known issue #15): never shown before the pay record has answered or could not be read, nor without the
+        // bank holidays of its own leave years (a month browsed elsewhere does not count) or the adjustments (iOS r306 #9).
         val rangeStatus = rangeYears?.let { holidays.status(it) }
-        val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
+        val balance = LeaveBalanceInputs.decide(balanceBase, rangeStatus, adjustments) { adjustmentRows ->
             // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true). Their
             // adjustments card lists the ones read under their id, kept by every id they go by (`personIdSet`, iOS
             // `rows(for: ownerIds)`), without who made them (iOS `HolidayView` `AnnualLeaveAdjustmentsCard(showAuthor: false)`).
@@ -666,7 +654,7 @@ class AnnualLeaveData(
     }
 
     /** The Team list for what was typed and chosen. Null when the engine had no answer. */
-    suspend fun teamListing(people: List<TeamListPerson>, query: TeamListQuery): TeamListing? {
+    override suspend fun teamListing(people: List<TeamListPerson>, query: TeamListQuery): TeamListing? {
         val rows = people.map { it.row.asInput(it.id) }
         val listed = engine.annualLeaveTeamFilter(rows, query.search, query.trade, query.sort) ?: return null
         return TeamListing(listed.map { it.text("id") ?: return null }, engine.annualLeaveTeamTrades(rows) ?: return null)
@@ -677,7 +665,7 @@ class AnnualLeaveData(
      * `remainingAfterNote`), for the page [basis] gives. Reads everybody's pay record and adjustments only while it is
      * collected (the Team page is open), in two listeners. The page itself never waits for it.
      */
-    fun teamFigures(basis: Flow<TeamLeaveBasis?>): Flow<TeamFigures> {
+    override fun teamFigures(basis: Flow<TeamLeaveBasis?>): Flow<TeamFigures> {
         // Whose figures: asked again only when the list or the roster changes, so the listeners are kept.
         val subjects: Flow<List<TeamBalanceSubject>?> = basis.filterNotNull()
             .map { b -> TeamAsk(b.viewer, b.people.map { it.id }, b.users) }
@@ -717,7 +705,7 @@ class AnnualLeaveData(
         val years = TeamLeave.years(engine, bases) ?: return unavailable
         holidayYears.update { it + years.filterNotNull().flatten() }
         val status = years.map { own -> own?.let { holidays.status(it) } }
-        val balances = TeamLeave.balances(engine, read.people, read.pay, read.adjustments, bases, status, basis.records, holidays.dayKeys) ?: return unavailable
+        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, status, basis.records, holidays.dayKeys) ?: return unavailable
         val hero = engine.teamLeaveHero(basis.heroCounts, basis.people.map { balances.byPerson[it.id]?.taken }) ?: return unavailable
         val after = basis.waiting.mapNotNull { (recordId, words) ->
             val balance = basis.personOf(recordId)?.let { balances.byPerson[it.id] } ?: return@mapNotNull null

@@ -14,6 +14,7 @@ import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.PasswordResetSender
+import us.projectplanner.android.data.StaffPasswordResetSender
 import us.projectplanner.android.data.WebPasswordResetRoute
 import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
@@ -66,6 +67,8 @@ import us.projectplanner.android.ui.feedback.SharedPreferencesFeedbackSettings
 import us.projectplanner.android.ui.feedback.SoundPoolFeedbackOutput
 import us.projectplanner.android.ui.feedback.ViewHapticOutput
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
+import us.projectplanner.android.data.offline.LastSynced
+import us.projectplanner.android.ui.offline.SharedPreferencesLastSyncedStore
 import us.projectplanner.android.ui.tabs.SharedPreferencesTabOrderStore
 import us.projectplanner.android.ui.tabs.TabOrderPreference
 import us.projectplanner.android.ui.tasks.SharedPreferencesTaskFilterStore
@@ -107,6 +110,7 @@ import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.FirestoreCatalogueReads
 import us.projectplanner.android.data.ManagerRemovedNotices
+import us.projectplanner.android.data.OperativeDeletedNotifier
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
@@ -184,6 +188,7 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.data.SignUpEmailResender
 import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.rulebook.lastSeenTimings
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
@@ -217,6 +222,10 @@ object DataModule {
     @Provides @Singleton
     fun providePasswordResetSender(auth: AuthRepository): PasswordResetSender =
         PasswordResetSender(WebPasswordResetRoute(), auth::sendPasswordReset)
+
+    /** "Send password reset" on Edit user and on a row of Manage users: the website's route for somebody else's password. */
+    @Provides @Singleton
+    fun provideStaffPasswordResetSender(): StaffPasswordResetSender = StaffPasswordResetSender.of(Firebase.auth)
 
     /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
     @Provides @Singleton
@@ -327,6 +336,10 @@ object DataModule {
     @Provides @Singleton
     fun provideConnectivity(@ApplicationContext context: Context): Connectivity =
         AndroidConnectivity(context, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** When the server last answered with an organisation's bookings: "Last updated …" offline (RULEBOOK §2). */
+    @Provides @Singleton
+    fun provideLastSynced(@ApplicationContext context: Context): LastSynced = LastSynced(SharedPreferencesLastSyncedStore(context))
 
     /** The queue of changes made offline (parity A81), kept in the app's private files across restarts. */
     @Provides @Singleton
@@ -821,7 +834,7 @@ object DataModule {
         writer: FirestoreWriter,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
-    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, notices)
+    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, signedInUid = { Firebase.auth.currentUser?.uid }, notices)
 
     /**
      * Booking or changing a Team person's leave from their calendar (parity A63; iOS `bookSelectedDay`,
@@ -868,7 +881,8 @@ object DataModule {
     /**
      * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS
      * `UserStore.deleteUser` makes, `formerPersonRecordNeeded` / `formerPersonRecordFields`, then `userDeleteWrites` step
-     * by step, and the person's jobs through [UserEditor] (`jobManagerRemovalWrites`). Online only.
+     * by step, and the person's jobs through [UserEditor] (`jobManagerRemovalWrites`), then the admins' "Operative deleted"
+     * (`operativeDeletedNotice`) from the app's scope. Online only.
      */
     @Provides @Singleton
     fun provideUserDeleter(
@@ -877,7 +891,24 @@ object DataModule {
         editor: UserEditor,
         connectivity: Connectivity,
         reads: UserDeleteReads,
-    ): UserDeleter = UserDeleter(engine, writer, reads, editor, connectivity.isOnline)
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): UserDeleter = UserDeleter(
+        engine, writer, reads, editor, connectivity.isOnline,
+        deletedNotices = OperativeDeletedNotifier(
+            engine,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            notices = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        ),
+    )
+
+    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
+    @Provides @Singleton
+    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
+        SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline)
 
     /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
     @Provides @Singleton
@@ -886,7 +917,7 @@ object DataModule {
 
     /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
     @Provides @Singleton
-    fun provideServerReads(): UserDeleteReads = FirestoreUserDeleteReads(Firebase.firestore)
+    fun provideServerReads(engine: RulebookEngine): UserDeleteReads = FirestoreUserDeleteReads(engine, Firebase.firestore)
 
     /**
      * The Add user writes (parity A57): the invitation, the placeholder (`invitePlaceholderUserCreateFields`, 1.128.0
@@ -1136,7 +1167,13 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideAccountDeleter(engine: RulebookEngine): AccountDeleter =
-        AccountDeleter(engine, FirebaseAccountDeletionBackend(Firebase.auth))
+        AccountDeleter(
+            engine,
+            FirebaseAccountDeletionBackend(
+                Firebase.auth,
+                appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+            ),
+        )
 
     /**
      * Sends Delete my account one press at a time, in a scope that lives as long as the app, so leaving the page cannot
@@ -1376,7 +1413,7 @@ object DataModule {
         connectivity: Connectivity,
     ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
 
-    /** A person's qualifications, expiry dates and certificates, and deleting from the company's library (parity A59): online only. */
+    /** A person's qualifications, expiry dates and certificates, and the company's library (parity A59): online only. */
     @Provides @Singleton
     fun provideQualificationsEditor(
         engine: RulebookEngine,

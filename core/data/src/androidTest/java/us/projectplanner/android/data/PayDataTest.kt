@@ -372,13 +372,31 @@ class PayDataTest {
         assertEquals(false, cards.rulesUnavailable)
         assertNull(cards.changes)
         assertEquals(emptyList<EarlierVersion>(), cards.earlier)
-        assertEquals("Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec", sheet.payRuns!!.label)
+        assertEquals(listOf(SheetPayRun(week = "In arrears: Monday to Sunday (of the previous week)", payoutWeekday = "Friday")), sheet.payRuns!!.runs)
 
         val unsigned = doc(id, "userId" to "ollie", "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06")
         assertEquals(OwnSheetStatus("Your turn: sign your timesheet", "action"), opened(mapOf("settings" to listOf(unsigned))).cards!!.status)
         val theirs = opened(emptyMap(), person = "mia")
         assertNull("a reviewer's page has its own cards", theirs.cards)
         assertNull(theirs.payRuns)
+    }
+
+    /** Runs on fixed days of the month, through the real rulebook: each run's days, and its own payment date when one is set. */
+    @Test fun theirSheetListsTheRunsOfFixedDaysWithTheirPayouts() = runBlocking<Unit> {
+        val id = engine.timesheetDocumentId("ollie", "2026-12-01", zone)!!
+        val fixedDays = doc(
+            "orgA", "name" to "Acme Build", "countryCode" to "GB", "currencyCode" to "GBP",
+            "invoicing" to mapOf(
+                "paymentRunMode" to "date_ranges", "paymentDateMode" to "specific_dates",
+                "paymentRunDateRanges" to listOf(mapOf("startDay" to 1, "endDay" to 15), mapOf("startDay" to 16, "endDay" to 31)),
+                "paymentDates" to listOf("20", ""), "noteToUsers" to "Send price work by Thursday.",
+            ),
+        )
+        val unsigned = doc(id, "userId" to "ollie", "weekStartKey" to "2026-12-01", "weekEndKey" to "2026-12-15")
+        val runs = data("ollie", change = mapOf("organization" to listOf(fixedDays), "settings" to listOf(unsigned))).sheet(id, "ollie", null, null)
+            .first { it is PayLoad.RulesUnavailable || (it as? PayLoad.Ready)?.value?.payRuns != null }.let { (it as PayLoad.Ready).value.payRuns!! }
+        assertEquals(listOf(SheetPayRun(days = "1" to "15", payoutDay = "20"), SheetPayRun(days = "16" to "31")), runs.runs)
+        assertEquals("Send price work by Thursday.", runs.note)
     }
 
     /** Known issue #575: My Timesheets opens a sheet kept under an older login as the person's own, so it can be signed. */

@@ -21,25 +21,47 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
-import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.SentInvitations
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignUpEmailResender
+import us.projectplanner.android.data.StaffPasswordResetSender
 import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.PhotoTarget
 import us.projectplanner.android.ui.profile.ProfilePhotoChange
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
+
+/**
+ * What Edit user kept when Android closed the app (known issue #810). The page gives it back as soon as it is drawn, which can be
+ * before the person is opened: it then waits for the [controller] to be made.
+ */
+internal class EditUserKept(private val controller: () -> EditUserController?) {
+    private var waiting: String? = null
+
+    fun filled(): String? = controller().let { if (it == null) waiting else it.filled() }
+
+    fun reopen(filled: String) {
+        val open = controller()
+        if (open == null) waiting = filled else open.reopen(filled)
+    }
+
+    fun made(controller: EditUserController) {
+        waiting?.let(controller::reopen)
+        waiting = null
+    }
+}
 
 /** Edit user for one person, live. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,11 +72,13 @@ class EditUserViewModel @Inject constructor(
     private val deleter: UserDeleter,
     private val deleteNotices: UserDeleteNotices,
     private val adder: UserAdder,
-    private val auth: AuthRepository,
+    private val passwordResets: StaffPasswordResetSender,
     private val connectivity: Connectivity,
     photos: ProfilePhotoSaver,
     private val serverReads: UserDeleteReads,
     private val superAdmins: SuperAdminTransfer,
+    private val lateInvitations: LateInvitations,
+    private val signUpEmails: SignUpEmailResender,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -78,6 +102,13 @@ class EditUserViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveRemaining.Counting)
 
     val actions: EditUserController? get() = controller.value
+
+    private val kept = EditUserKept { controller.value }
+
+    /** [EditUserController.filled], for `KeepFilledForm`. */
+    fun filled(): String? = kept.filled()
+
+    fun reopen(filled: String) = kept.reopen(filled)
 
     private val accountController = MutableStateFlow<AccountActionsController?>(null)
 
@@ -108,12 +139,16 @@ class EditUserViewModel @Inject constructor(
             invitations = SentInvitations(shared.engine, serverReads),
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks)
+            .also(kept::made)
+        val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         accountController.value = AccountActionsController(
-            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
+            viewModelScope, session, shared.engine, state, adder, { passwordResets.send(session.organizationId, it) }, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
+            pageOpen = { stillOpen.value }, late = { person, why, unsent -> lateInvitations.failed(session, person, why, unsent) },
+            signUp = signUpEmails,
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,
-        ).state(id, monthOffset = 0).mapLatest { LeaveRemaining.of(shared.engine, it) }
+        ).state(id, monthOffset = 0).mapLatest { LeaveRemaining.of(shared.engine, it) }.startedAgain(shared.listener.retryAsks) { it == LeaveRemaining.RulesUnavailable }
     }
 }

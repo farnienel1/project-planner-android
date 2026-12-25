@@ -18,27 +18,40 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessTime
-import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.CurrencyPound
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Hardware
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
@@ -51,9 +64,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +80,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +94,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -85,8 +106,10 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.RemotePhoto
@@ -104,6 +127,8 @@ internal object PeopleColors {
     val Sites = listOf(Color(0xFF22C55E), Color(0xFF15803D))
     val Plan = listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8))
     val System = listOf(Color(0xFF94A3B8), Color(0xFF64748B))
+    /** iOS `ManageUserProfilePalette.avatarGradientTop` / `avatarGradientBottom`: a person's own page and Edit user. */
+    val Profile = listOf(Color(0xFF7F77DD), Color(0xFF534AB7))
     val Orange = Color(0xFFE08600)
     val OrangeTint = Color(0xFFFFF5E6)
     val Green = Color(0xFF15A34A)
@@ -144,11 +169,23 @@ fun RosterScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     // "+" only when the rulebook says this viewer can add here (`addEntryAvailable`).
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
+    val rowDelete by viewModel.deleteUi.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    val deleteNotice by viewModel.deleteNotice.collectAsStateWithLifecycle()
     RosterContent(
         ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() },
-        onAdd = onAdd?.takeIf { canAdd },
+        onAdd = onAdd?.takeIf { canAdd }, find = viewModel.find, rowDelete = viewModel.deleteActions?.binding(rowDelete, online),
     )
+    deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
 }
+
+/** The controller's answers and actions for a page's rows; no menu while offline (iOS `smartCache.isOnline`). */
+private fun ManageUsersDeleteController.binding(ui: RowDeleteUi, online: Boolean) = RowDeleteBinding(
+    ui = ui.copy(menuFor = ui.menuFor?.takeIf { online }),
+    online = online,
+    onLongPress = this::longPress, onDismissMenu = this::dismissMenu, onChoose = this::chooseDelete,
+    onCancel = this::cancel, onConfirm = this::confirm, onErrorShown = this::errorShown, onAskAgain = this::askAgain,
+)
 
 /** A Managers or Operatives page for one state, with no live data (tests). */
 @Composable
@@ -161,10 +198,23 @@ internal fun RosterContent(
     refresh: PageRefresh? = null,
     /** iOS `OperativesView` "+" (`canViewOperatives`, the same gate as the page): Add user for an operative. */
     onAdd: (() -> Unit)? = null,
+    /** What the search box and the filter sheet hold; null: neither is drawn. */
+    find: PeopleFindState? = null,
+    /** iOS `OperativesView` row `.swipeActions` "Delete" (a long press here, as on Manage users); null: no row Delete. */
+    rowDelete: RowDeleteBinding? = null,
 ) {
     val managers = kind == "managers"
     val tag = if (managers) "managers" else "operatives"
     val ready = (ui as? PageState.Ready)?.value
+    rowDelete?.let { RowDeleteDialogs(it, tag) }
+    // The tab pressed is the white one at once; its rows come with the rules' answer.
+    val pressed = find?.ask?.collectAsStateWithLifecycle()?.value
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    // Back on the page with the sheet open: not before the list, which brings its fields, or it would say the rules gave no answer.
+    if (filtering && find != null && ready != null) {
+        PeopleFilterOptions(ready.find.sheet, managers, find.field, find.text, find::filterField, find::filterText) { filtering = false }
+    }
+    val loading = stringResource(if (managers) R.string.people_managers_loading else R.string.people_operatives_loading)
     PPPage(
         title = stringResource(if (managers) R.string.people_managers_title else R.string.people_operatives_title),
         tag = tag,
@@ -179,26 +229,53 @@ internal fun RosterContent(
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_user_add_operative), tint = Color.White)
                 }
             }
+            // Not before the page has loaded: its fields come with the list.
+            if (find != null && ready != null) FilterButton(managers, tag) { filtering = true }
         },
         header = {
             if (ready != null) {
                 StatsRow(ready.counts, Modifier.padding(top = if (managers) 18.dp else 14.dp), tag)
-                SegmentCapsule(ready.segment, onSegment, Modifier.padding(top = 20.dp), tag)
+                SegmentCapsule(pressed?.let { segmentOf(it.segment) } ?: ready.segment, onSegment, Modifier.padding(top = 20.dp), tag)
+                if (find != null && !managers) {
+                    PeopleSearchBox(
+                        find.search, stringResource(R.string.people_search_operatives), find::searchFor, "$tag.searchOperativesByName", "$tag.clearSearch",
+                        Modifier.padding(top = 12.dp),
+                    )
+                }
             }
         },
     ) {
-        stateItems(ui, tag) { value ->
-            if (value.rows.isEmpty()) {
-                item { RosterEmpty(rosterEmptyTitle(managers, value), tag) }
-            } else {
-                items(value.rows, key = { it.id }) { row -> RosterRowCard(row, tag, managers) { onPerson(row.id) } }
+        stateItems(ui, tag, loadingText = loading) { value ->
+            value.find.filterLine?.let { line -> item(key = "filterLine") { PeopleFilterLine(line, tag) { find?.filterText("") } } }
+            foundItems(value.find, value.rows, tag, empty = { RosterEmpty(rosterEmptyTitle(managers, value), tag) }) { row ->
+                // iOS: the Active and Inactive rows swipe, a pending invite's does not.
+                RosterRowCard(row, tag, managers, rowDelete?.takeIf { !managers && value.segment != RosterSegment.Pending }) { onPerson(row.id) }
             }
         }
     }
 }
 
+/** iOS `line.3.horizontal.decrease` at the end of the bar: opens the filter sheet. On Managers a round button like its back button. */
 @Composable
-private fun rosterEmptyTitle(managers: Boolean, ui: RosterUi): String = stringResource(
+private fun FilterButton(managers: Boolean, tag: String, onClick: () -> Unit) {
+    if (managers) OnNavyCircleButton(36.dp, "$tag.filter", onClick, stringResource(R.string.people_filter), Icons.Rounded.FilterList, 20.dp)
+    else IconButton(onClick = onClick, modifier = Modifier.testTag("$tag.filter")) {
+        Icon(Icons.Rounded.FilterList, contentDescription = stringResource(R.string.people_filter), tint = Color.White)
+    }
+}
+
+/** The people found, or why there are none: still being found, no answer from the rules (never the whole list), or [empty]. */
+private fun LazyListScope.foundItems(find: PeopleFindUi, rows: List<PersonRowUi>, tag: String, empty: @Composable () -> Unit, row: @Composable (PersonRowUi) -> Unit) {
+    when {
+        find.list == PeopleListState.Loading -> item { LoadingRow("$tag.list") }
+        find.list == PeopleListState.RulesUnavailable -> item { RulesUnavailableRow("$tag.list") }
+        rows.isEmpty() -> item { empty() }
+        else -> items(rows, key = { it.id }) { row(it) }
+    }
+}
+
+@Composable
+private fun rosterEmptyTitle(managers: Boolean, ui: RosterUi): String = if (ui.find.searched.isNotEmpty()) stringResource(R.string.people_no_matches, ui.find.searched) else stringResource(
     when {
         managers && ui.listEmpty -> R.string.people_managers_none_yet
         managers && ui.segment == RosterSegment.Active -> R.string.people_managers_none_active
@@ -260,7 +337,7 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
                 // iOS `OperativeTabButton` (OperativesView.swift:1327–1331): `lineLimit(1)` in a third of the capsule, then "…".
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
+                    .selectable(on, role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
             )
         }
     }
@@ -276,10 +353,15 @@ private fun RosterEmpty(title: String, tag: String) {
     }
 }
 
-/** iOS's people avatars: initials rounded bold at 36 % of the circle (`ManagersView.swift:297`, `OperativesView.swift:597`, `ManageUsersView.swift:1087`). */
+/**
+ * iOS's people avatars: initials rounded bold at 36 % of the circle, with a 0.5 ring of white at 22 % (`ManagersView.swift:297`,
+ * `OperativesView.swift:591–603`, `ManageUsersView.swift:1087`).
+ */
 @Composable
-internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 46.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(Brush.verticalGradient(colours)), contentAlignment = Alignment.Center) {
+internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 46.dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(Brush.verticalGradient(colours)).border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+        contentAlignment = Alignment.Center) {
         Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, fontSize = (size.value * 0.36f).sp)
     }
 }
@@ -314,31 +396,40 @@ internal fun segmentColour(segment: RosterSegment): Color = when (segment) {
     RosterSegment.Inactive -> PPInk.Red
 }
 
-/** iOS `ManagerUserRowView`: avatar, name, email, trade, phone, segment pill, chevron. */
+/**
+ * iOS `ManagerUserRowView` (ManagersView.swift:322–391): avatar, name, email, trade, phone, segment pill, chevron; and
+ * `OperativeUserRowView` (OperativesView.swift:625–672): avatar, name, email, the ghost badge, and a pill only for a
+ * pending or inactive person. On both the avatar is purple, grey for somebody not active.
+ */
 @Composable
-private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onClick: () -> Unit) {
-    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp) {
+private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, rowDelete: RowDeleteBinding?, onClick: () -> Unit) = Box {
+    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp, onLongClick = rowDelete?.let { binding -> { binding.onLongPress(row.id) } }) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            val colours = if (row.segment != RosterSegment.Inactive) (if (managers) PeopleColors.People else PeopleColors.Sites) else PeopleColors.System
-            GradientAvatar(row.initials, colours)
+            GradientAvatar(row.initials, if (row.isActive) PeopleColors.People else PeopleColors.System, modifier = Modifier.testTag("$tag.row.${row.id}.avatar"))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
-                else if (row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
-                row.mobile?.let {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Phone, null, tint = PPInk.Ink3, modifier = Modifier.size(12.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                if (row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                if (managers) {
+                    row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+                    row.mobile?.let {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Phone, null, tint = PPInk.Ink2, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                        }
                     }
+                } else if (row.ghostBadge.isNotEmpty()) {
+                    Pill(row.ghostBadge, PPInk.Slate, modifier = Modifier.padding(top = 2.dp).testTag("$tag.row.${row.id}.ghostBadge"), shape = CircleShape)
                 }
-                Pill(segmentTitle(row.segment), segmentColour(row.segment), modifier = Modifier.padding(top = 2.dp).testTag("$tag.row.${row.id}.segment"))
+                if (managers || row.segment != RosterSegment.Active) {
+                    Pill(segmentTitle(row.segment), segmentColour(row.segment), modifier = Modifier.padding(top = 2.dp).testTag("$tag.row.${row.id}.segment"), shape = CircleShape)
+                }
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
         }
     }
+    if (rowDelete != null) RowDeleteMenu(row, tag, rowDelete)
 }
 
 // MARK: Manage Users (iOS ManageUsersView), read only
@@ -354,29 +445,28 @@ fun ManageUsersScreen(
     /** A notice's name opens Edit user for that person (iOS `directEditUser`). */
     onEditPerson: (String) -> Unit = {},
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "manageUsers.refresh"),
+    page: Page? = null,
 ) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
+    LaunchedEffect(session) { viewModel.open(session, shared, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): the live reads that failed are
     // asked for again and what is waiting is sent (online only); the ones that work are kept (known issue #85).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
+    val offlineMessage by viewModel.offlineMessage.collectAsStateWithLifecycle()
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
     val deleteNotice by viewModel.deleteNotice.collectAsStateWithLifecycle()
     val rowDelete by viewModel.deleteUi.collectAsStateWithLifecycle()
     val deleteActions = viewModel.deleteActions
+    val rowReset by viewModel.resetUi.collectAsStateWithLifecycle()
+    val resetActions = viewModel.resetActions
     ManageUsersContent(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
-        onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson,
-        rowDelete = deleteActions?.let { actions ->
-            RowDeleteBinding(
-                ui = rowDelete.copy(menuFor = rowDelete.menuFor?.takeIf { online }),
-                online = online,
-                onLongPress = actions::longPress, onDismissMenu = actions::dismissMenu, onChoose = actions::chooseDelete,
-                onCancel = actions::cancel, onConfirm = actions::confirm, onErrorShown = actions::errorShown,
-            )
-        },
+        onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson, offlineMessage = offlineMessage,
+        rowDelete = deleteActions?.binding(rowDelete, online),
+        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = { row -> it.send(row.id, row.email, row.name) }, onSignUp = { row -> it.resendSignUp(row.id, row.email, row.name) }, onShown = it::saidShown) },
+        find = viewModel.find,
     )
     deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
 }
@@ -387,31 +477,77 @@ internal data class RowDeleteBinding(
     val online: Boolean,
     val onLongPress: (String) -> Unit,
     val onDismissMenu: () -> Unit,
-    val onChoose: (String) -> Unit,
+    val onChoose: () -> Unit,
     val onCancel: () -> Unit,
     val onConfirm: () -> Unit,
     val onErrorShown: () -> Unit,
+    /** The question again, where the rulebook gave no words for it. */
+    val onAskAgain: () -> Unit,
 )
 
-/** iOS `ManageUsersView` "Delete User" (its plain sentence; known issue #460) and "Could not delete" alerts. */
+/** The key and the envelope on Manage users' rows, from [ManageUsersResetController] (tests pass their own). */
+internal data class RowResetBinding(
+    val ui: RowResetUi,
+    val online: Boolean,
+    val onSend: (PersonRowUi) -> Unit,
+    val onSignUp: (PersonRowUi) -> Unit,
+    val onShown: () -> Unit,
+)
+
+/** iOS `ManageUserRowView`'s "Email" alert: what came of the password reset or the sign-up email. */
 @Composable
-private fun RowDeleteDialogs(binding: RowDeleteBinding) {
-    val tag = "manageUsers"
+private fun RowResetDialog(binding: RowResetBinding) {
+    if (LocalAppLockCovering.current) return
+    val message = binding.ui.said ?: return
+    AlertDialog(
+        onDismissRequest = binding.onShown,
+        title = { Text(stringResource(R.string.manage_users_reset_title)) },
+        text = { Text(message, modifier = Modifier.testTag("manageUsers.resetSaid")) },
+        confirmButton = {
+            TextButton(onClick = binding.onShown, modifier = Modifier.testTag("manageUsers.resetSaidOk")) { Text(stringResource(R.string.edit_user_ok)) }
+        },
+    )
+}
+
+/** iOS `keyActionButton`: a purple key, for somebody who has set a password. */
+@Composable
+private fun ResetKey(row: PersonRowUi, binding: RowResetBinding, tag: String) =
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset") { binding.onSend(row) }
+
+/** iOS `signUpActionButton`: a blue envelope, for a manager or an operative who has not. */
+@Composable
+private fun SignUpEnvelope(row: PersonRowUi, binding: RowResetBinding, tag: String) =
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_sign_up_label), Icons.Rounded.MarkEmailUnread, PPInk.Blue, PPInk.Blue, PPInk.BlueTint, "$tag.row.${row.id}.resendSignUp") { binding.onSignUp(row) }
+
+/** Both of them: a 30-point chip, a wheel while its email is on its way; off offline or while one is sent. */
+@Composable
+private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: String, icon: ImageVector, wheel: Color, ink: Color, tint: Color, tag: String, onSend: () -> Unit) {
+    val enabled = binding.online && binding.ui.sending == null
+    Box(
+        Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onSend)
+            .semantics { contentDescription = label }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(30.dp).alpha(if (enabled) 1f else 0.55f).clip(RoundedCornerShape(9.dp)).background(tint), contentAlignment = Alignment.Center) {
+            if (binding.ui.sending == row.id) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = wheel)
+            else Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
+/**
+ * The question before a delete, in the rulebook's words (iOS `ManageUsersView` and `OperativesView` ask in their own), and
+ * iOS's "Could not delete".
+ */
+@Composable
+private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
     binding.ui.confirm?.let { target ->
-        AlertDialog(
-            onDismissRequest = binding.onCancel,
-            title = { Text(stringResource(R.string.manage_users_delete_title)) },
-            text = { Text(stringResource(R.string.manage_users_delete_message, target.name), modifier = Modifier.testTag("$tag.deleteMessage")) },
-            confirmButton = {
-                TextButton(onClick = binding.onConfirm, enabled = binding.online && !binding.ui.busy, modifier = Modifier.testTag("$tag.deleteConfirm")) {
-                    Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText)
-                }
-            },
-            dismissButton = { TextButton(onClick = binding.onCancel, modifier = Modifier.testTag("$tag.deleteCancel")) { Text(stringResource(R.string.edit_user_cancel)) } },
-            modifier = Modifier.testTag("$tag.deleteDialog"),
+        DeleteQuestionDialog(
+            target.question, enabled = binding.online && !binding.ui.busy, onConfirm = binding.onConfirm, onCancel = binding.onCancel,
+            onRetry = binding.onAskAgain, tag = tag,
         )
     }
-    binding.ui.error?.let { message ->
+    binding.ui.error?.takeUnless { LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
             onDismissRequest = binding.onErrorShown,
             title = { Text(stringResource(R.string.manage_users_delete_failed_title)) },
@@ -426,6 +562,7 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding) {
 /** iOS `ManageUsersView`'s alert for `userStore.deleteNotice` after a delete (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). */
 @Composable
 internal fun ManageUsersDeleteNotice(notice: String, onShown: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onShown,
         // iOS `.alert("Deleted", …)`.
@@ -462,10 +599,18 @@ internal fun ManageUsersContent(
     onEditPerson: (String) -> Unit = {},
     /** iOS row `.contextMenu` "Delete" (`userStore.canDeleteUser(user) && smartCache.isOnline`); null: no row Delete. */
     rowDelete: RowDeleteBinding? = null,
+    /** The rows' password key (iOS `keyActionButton`); null: no key. */
+    rowReset: RowResetBinding? = null,
+    /** The online-only line at the top of the list while offline ([ManageUsersViewModel.offlineMessage]); null hides it. */
+    offlineMessage: String? = null,
+    /** What the search box holds; null: no box. */
+    find: PeopleFindState? = null,
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
-    rowDelete?.let { RowDeleteDialogs(it) }
+    val pressed = find?.ask?.collectAsStateWithLifecycle()?.value
+    rowDelete?.let { RowDeleteDialogs(it, tag) }
+    rowReset?.let { RowResetDialog(it) }
     val title = stringResource(if (ready != null && !ready.admin) R.string.people_manage_operatives_title else R.string.people_manage_users_title)
     PPPage(
         title = title,
@@ -482,50 +627,83 @@ internal fun ManageUsersContent(
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
-                OverviewTitle(roleTitle(ready.tab), "${ready.rows.size}", segmentTitle(ready.segment).lowercase(), tag, Modifier.padding(top = 14.dp, bottom = 18.dp))
-                if (ready.admin) RoleCapsule(ready.tab, onTab, tag)
-                StatusChips(ready, onSegment, tag)
+                // While the people are being found, or the rules gave no answer, there is no count to show.
+                val count = if (ready.find.list == PeopleListState.Shown) "${ready.rows.size}" else "\u2014"
+                OverviewTitle(roleTitle(ready.tab), count, segmentTitle(ready.segment).lowercase(), tag, Modifier.padding(top = 14.dp, bottom = 18.dp))
+                // The tabs pressed are the white ones at once; the count and the rows come with the rules' answer.
+                val tab = pressed?.takeIf { ready.admin }?.let { ask -> RoleTab.entries.firstOrNull { it.kind == ask.kind } } ?: ready.tab
+                if (ready.admin) RoleCapsule(tab, onTab, tag)
+                // iOS: under the chips for an administrator, over them in Manage Operatives mode.
+                if (find != null && !ready.admin) ManageUsersSearch(tab, find, tag, Modifier.padding(bottom = 14.dp))
+                StatusChips(ready, pressed?.let { segmentOf(it.segment) } ?: ready.segment, onSegment, tag)
+                if (find != null && ready.admin) ManageUsersSearch(tab, find, tag, Modifier.padding(top = 14.dp))
             }
         },
     ) {
         stateItems(ui, tag) { value ->
             when (value) {
                 ManageUsersUi.AccessDenied -> item { AccessDenied(tag) }
-                ManageUsersUi.NoUsers -> item { RosterEmpty(stringResource(R.string.people_no_users_title), tag) }
+                ManageUsersUi.NoUsers -> item { NoUsersYet(onAdd, addEnabled, tag) }
                 is ManageUsersUi.Ready -> {
+                    offlineMessage?.let { message -> item { OnlineOnlyLine(message) } }
                     if (value.missingLineManager.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager", onOpen = onEditPerson)
+                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager", Icons.Rounded.AccountCircle, onEditPerson, iconBadge = Icons.Rounded.PriorityHigh)
                     }
                     // iOS order: line manager, pay rate, partly saved user type, no user level.
                     payRateItem(value.payRate, tag, onEditPerson)
                     accountTypeSyncItem(value.accountTypeSync, tag, onEditPerson)
                     if (value.missingLevel.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel", onOpen = onEditPerson)
+                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel", Icons.Rounded.AccountCircle, onEditPerson, iconBadge = Icons.Rounded.QuestionMark)
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {
-                            Text(roleTitle(value.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+                            // iOS: `.footnote.weight(.semibold)` with `tracking(0.8)`, the count beside it `.footnote`.
+                            Text(roleTitle(value.tab).uppercase(), style = MaterialTheme.typography.bodySmall, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                             Spacer(Modifier.weight(1f))
-                            if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.listCount"))
+                            if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.listCount"))
                         }
                     }
-                    if (value.rows.isEmpty()) item {
-                        val seg = segmentTitle(value.segment).lowercase()
-                        val role = roleTitle(value.tab).lowercase()
-                        PPCard(tag = "$tag.empty") {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 58.dp, lifted = true)
-                                Spacer(Modifier.height(14.dp))
-                                Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-                                Text(
-                                    stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role),
-                                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
-                                )
-                            }
-                        }
-                    } else items(value.rows, key = { it.id }) { row -> ManageUserRow(row, value.tab, tag, rowDelete) { onPerson(row.id) } }
+                    foundItems(value.find, value.rows, tag, empty = { ManageUsersEmpty(value, tag) }) { row -> ManageUserRow(row, value.tab, tag, rowDelete, rowReset) { onPerson(row.id) } }
                 }
             }
+        }
+    }
+}
+
+/** iOS `manageUsersSearchField`: "Search managers by name", for the tab that is open. */
+@Composable
+private fun ManageUsersSearch(tab: RoleTab, find: PeopleFindState, tag: String, modifier: Modifier) = PeopleSearchBox(
+    find.search,
+    stringResource(
+        when (tab) {
+            RoleTab.Admins -> R.string.people_search_admins
+            RoleTab.Managers -> R.string.people_search_managers
+            RoleTab.Operatives -> R.string.people_search_operatives
+        },
+    ),
+    find::searchFor, "$tag.search", "$tag.clearSearch", modifier,
+)
+
+/** iOS `manageUsersEmptyCard`: nobody in this tab, or nobody the search found. */
+@Composable
+private fun ManageUsersEmpty(value: ManageUsersUi.Ready, tag: String) {
+    val seg = segmentTitle(value.segment).lowercase()
+    val role = roleTitle(value.tab).lowercase()
+    val searched = value.find.searched
+    val title = if (searched.isEmpty()) stringResource(R.string.people_empty_title, seg, role) else stringResource(R.string.people_no_matches, searched)
+    val detail = if (searched.isEmpty()) stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role)
+    else stringResource(R.string.people_no_matches_detail)
+    PPCard(tag = "$tag.empty") {
+        Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconTile(if (searched.isEmpty()) Icons.Rounded.Groups else Icons.Rounded.Search, PPFamily.People, size = 58.dp, lifted = true)
+            Spacer(Modifier.height(14.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
+                // iOS `manageUsersEmptyCard`: `VStack(spacing: 14)`, the words in at most 260.
+                modifier = Modifier.padding(top = 14.dp).widthIn(max = 260.dp),
+            )
         }
     }
 }
@@ -552,7 +730,7 @@ private fun RoleCapsule(selected: RoleTab, onSelect: (RoleTab) -> Unit, tag: Str
                 textAlign = TextAlign.Center,
                 color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelect(tab) }.padding(vertical = 9.dp).testTag("$tag.tab.${tab.kind}"),
+                    .selectable(on, role = Role.Tab) { onSelect(tab) }.padding(vertical = 9.dp).testTag("$tag.tab.${tab.kind}"),
             )
         }
     }
@@ -560,15 +738,15 @@ private fun RoleCapsule(selected: RoleTab, onSelect: (RoleTab) -> Unit, tag: Str
 
 /** iOS status chips: each segment with its count badge, radius 12, the selected one white. */
 @Composable
-private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Unit, tag: String) {
+private fun StatusChips(ui: ManageUsersUi.Ready, selected: RosterSegment, onSelect: (RosterSegment) -> Unit, tag: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RosterSegment.entries.forEach { segment ->
-            val on = segment == ui.segment
+            val on = segment == selected
             val shape = RoundedCornerShape(12.dp)
             Row(
                 Modifier.weight(1f).clip(shape).background(if (on) Color.White else PPColor.OnNavyFill)
                     .border(0.5.dp, if (on) Color.Transparent else PPColor.OnNavyStroke, shape)
-                    .clickable(role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
+                    .selectable(on, role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -605,6 +783,43 @@ private fun AccessDenied(tag: String) {
     }
 }
 
+/** iOS `ManageUsersView.emptyStateView`: an organisation with nobody in it, and "Add First User" for whoever may add (greyed out offline). */
+@Composable
+private fun NoUsersYet(onAdd: (() -> Unit)?, addEnabled: Boolean, tag: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 60.dp, bottom = 20.dp).testTag("$tag.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconTile(Icons.Rounded.Groups, PPFamily.People, size = 58.dp, lifted = true)
+        Spacer(Modifier.height(24.dp))
+        Text(stringResource(R.string.people_no_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.people_no_users_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+        if (onAdd != null) {
+            Spacer(Modifier.height(24.dp))
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(CircleShape).background(PPInk.Blue).alpha(if (addEnabled) 1f else 0.55f)
+                    .clickable(enabled = addEnabled, role = Role.Button, onClick = onAdd).padding(horizontal = 22.dp, vertical = 12.dp).testTag("$tag.addFirstUser"),
+                contentAlignment = Alignment.Center,
+            ) { Text(stringResource(R.string.people_add_first_user), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center) }
+        }
+    }
+}
+
+/** iOS `Label(OfflinePolicy.onlineOnlyMessage, systemImage: "wifi.slash")` in `.caption`; [message] empty: the rules gave no answer. */
+@Composable
+internal fun OnlineOnlyLine(message: String) {
+    if (message.isEmpty()) {
+        RulesUnavailableRow(
+            "offlinePolicy", modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium,
+            wordsTag = "offlinePolicy.onlineOnlyMessage",
+        )
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).testTag("offlinePolicy.onlineOnlyMessage"), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.WifiOff, null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(message, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
+    }
+}
+
 /**
  * iOS `accountTypeOutOfSyncNotice`: the rulebook's `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE` with a warning triangle, then the
  * names. Nothing while the `members` map loads or when nobody is out of sync (as iOS); "Couldn't load the rules — try
@@ -614,7 +829,7 @@ private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: Stri
     when (sync) {
         is AccountTypeSyncUi.Shown -> item { Notice(sync.message, null, sync.people, "$tag.accountTypeOutOfSync", Icons.Rounded.Warning, onOpen) }
         AccountTypeSyncUi.RulesUnavailable -> item {
-            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.accountTypeOutOfSync.rulesUnavailable", Icons.Rounded.Warning)
+            NoRulesNotice("$tag.accountTypeOutOfSync", Icons.Rounded.Warning)
         }
         AccountTypeSyncUi.Loading, AccountTypeSyncUi.Hidden -> Unit
     }
@@ -632,7 +847,7 @@ private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String, onOpen: (Stri
             Notice(pluralStringResource(R.plurals.people_missing_pay_rate, pay.people.size, pay.people.size), pay.message, pay.people, "$tag.usersMissingPayRate", Icons.Rounded.Payments, onOpen)
         }
         PayRateUi.RulesUnavailable -> item {
-            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.usersMissingPayRate.rulesUnavailable", Icons.Rounded.Payments)
+            NoRulesNotice("$tag.usersMissingPayRate", Icons.Rounded.Payments)
         }
         PayRateUi.Loading, PayRateUi.Hidden -> Unit
     }
@@ -643,21 +858,34 @@ private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String, onOpen: (Stri
  * `Button { directEditUser = person }`, footnote, full width); a person with no stored id is listed, not opened.
  */
 @Composable
-private fun Notice(title: String, message: String?, people: List<NoticePerson>, tag: String, icon: ImageVector? = null, onOpen: (String) -> Unit = {}) {
+private fun Notice(
+    title: String,
+    message: String?,
+    people: List<NoticePerson>,
+    tag: String,
+    icon: ImageVector,
+    onOpen: (String) -> Unit = {},
+    /** The small sign on the icon's corner (iOS `person.crop.circle.badge.exclamationmark` / `.badge.questionmark`). */
+    iconBadge: ImageVector? = null,
+) {
     Column(
         Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PeopleColors.NoticeTint).padding(12.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (icon == null) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-        } else {
-            // iOS `Label(…, systemImage:)`: the icon before the title.
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(icon, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.padding(top = 1.dp, end = 8.dp).size(18.dp))
-                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        // iOS `Label(…, systemImage:)`: the icon before the title.
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.padding(top = 1.dp, end = 8.dp).size(18.dp)) {
+                Icon(icon, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.size(18.dp))
+                if (iconBadge != null) {
+                    Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 2.dp).size(10.dp).clip(CircleShape).background(PPInk.Card), contentAlignment = Alignment.Center) {
+                        Icon(iconBadge, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.size(8.dp))
+                    }
+                }
             }
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+        // iOS: `.caption`.
+        message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
         people.forEach { person ->
             Text(
                 person.name,
@@ -672,10 +900,25 @@ private fun Notice(title: String, message: String?, people: List<NoticePerson>, 
     }
 }
 
-/** iOS `ManageUserRowView` without its write buttons: avatar, name, email or ghost badge, role and status badges. */
+/** A notice the rulebook had no answer for: its icon, "Couldn't load the rules — try again" and the Try again. */
+@Composable
+private fun NoRulesNotice(tag: String, icon: ImageVector) {
+    Row(
+        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PeopleColors.NoticeTint).padding(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(icon, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.padding(top = 1.dp, end = 8.dp).size(18.dp))
+        RulesUnavailableRow(tag, modifier = Modifier, color = PPInk.Ink, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+/**
+ * iOS `ManageUserRowView` (ManageUsersView.swift:996–1050): avatar, name over the email (or the ghost badge when there is
+ * none), the password key or the sign-up envelope, chevron, and under them the role, trade, ghost and status badges.
+ */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete: RowDeleteBinding?, onClick: () -> Unit) {
+private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete: RowDeleteBinding?, rowReset: RowResetBinding?, onClick: () -> Unit) {
     Box {
         // The long press only asks the rulebook; "Delete" is named (and offered) once it allows it, so the press itself
         // carries no "Delete" label.
@@ -683,51 +926,75 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete
             tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp,
             onLongClick = rowDelete?.let { binding -> { binding.onLongPress(row.id) } },
         ) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                val colours = when (tab) {
-                    RoleTab.Operatives -> PeopleColors.Sites
-                    RoleTab.Admins -> PeopleColors.People
-                    RoleTab.Managers -> PeopleColors.Plan
-                }
-                GradientAvatar(row.initials, colours)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        // Badge text has no line limit on iOS (ManageUsersView.swift:938–940).
-                        val any = Int.MAX_VALUE
-                        when (tab) {
-                            RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint, maxLines = any)
-                            RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint, maxLines = any)
-                            RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint, maxLines = any)
-                        }
-                        row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint, maxLines = any) }
-                        if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate, maxLines = any)
-                        when (row.segment) {
-                            RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint, maxLines = any)
-                            RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint, maxLines = any)
-                            RosterSegment.Active -> Unit
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val colours = when (tab) {
+                        RoleTab.Operatives -> PeopleColors.Sites
+                        RoleTab.Admins -> PeopleColors.People
+                        RoleTab.Managers -> PeopleColors.Plan
+                    }
+                    GradientAvatar(row.initials, colours)
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // iOS: a ghost has no email; its row says "No app login" instead.
+                        row.email.ifEmpty { row.ghostBadge }.takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.row.${row.id}.detail"))
                         }
                     }
+                    if (rowReset != null && row.id in rowReset.ui.offered) ResetKey(row, rowReset, tag)
+                    else if (rowReset != null && row.id in rowReset.ui.signUpOffered) SignUpEnvelope(row, rowReset, tag)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
                 }
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+                // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
+                FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when (tab) {
+                        RoleTab.Admins -> RowBadge(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, PeopleColors.RoseTint)
+                        RoleTab.Managers -> RowBadge(stringResource(R.string.people_badge_manager), PPInk.Blue, PPInk.BlueTint)
+                        RoleTab.Operatives -> RowBadge(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, PeopleColors.GreenTint)
+                    }
+                    row.trade?.takeIf { it != "Other" }?.let { RowBadge(it, PPInk.Ink2, PPInk.SlateTint, outlined = true) }
+                    if (row.ghostBadge.isNotEmpty()) RowBadge(row.ghostBadge, PPInk.Ink2, PPInk.SlateTint, outlined = true)
+                    when (row.segment) {
+                        RosterSegment.Inactive -> RowBadge(stringResource(R.string.people_segment_inactive), PPInk.Ink2, PPInk.SlateTint)
+                        RosterSegment.Pending -> RowBadge(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, PeopleColors.OrangeTint)
+                        RosterSegment.Active -> if (row.passwordSet && row.ghostBadge.isEmpty()) RowBadge(stringResource(R.string.person_verified), PPInkLight.GreenText, PeopleColors.GreenTint)
+                    }
+                }
             }
         }
-        if (rowDelete != null) {
-            // iOS `.contextMenu { if userStore.canDeleteUser(user) && smartCache.isOnline { Button(role: .destructive) { … }
-            // label: { Label("Delete", systemImage: "trash") } } }`.
-            DropdownMenu(expanded = rowDelete.ui.menuFor == row.id, onDismissRequest = rowDelete.onDismissMenu) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText) },
-                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.RedText) },
-                    onClick = { rowDelete.onChoose(row.name) },
-                    modifier = Modifier.testTag("$tag.row.${row.id}.delete"),
-                )
-            }
-        }
+        if (rowDelete != null) RowDeleteMenu(row, tag, rowDelete)
     }
+}
+
+/**
+ * The long press's menu. iOS `.contextMenu { if userStore.canDeleteUser(user) && smartCache.isOnline { Button(role: .destructive) { … }
+ * label: { Label("Delete", systemImage: "trash") } } }`.
+ */
+@Composable
+private fun RowDeleteMenu(row: PersonRowUi, tag: String, rowDelete: RowDeleteBinding) {
+    DropdownMenu(expanded = rowDelete.ui.menuFor == row.id, onDismissRequest = rowDelete.onDismissMenu) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText) },
+            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.RedText) },
+            onClick = rowDelete.onChoose,
+            modifier = Modifier.testTag("$tag.row.${row.id}.delete"),
+        )
+    }
+}
+
+/** iOS `ManageUserBadgeFlow.Badge`: 11.5 semibold with no line limit, 10 either side and 4 above and below, corners 8; a grey one has a line round it. */
+@Composable
+private fun RowBadge(text: String, colour: Color, background: Color, outlined: Boolean = false) {
+    val shape = RoundedCornerShape(8.dp)
+    Text(
+        text,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PPInk.textFor(colour),
+        modifier = Modifier.clip(shape).background(background).then(if (outlined) Modifier.border(1.dp, PPInk.Line, shape) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }
 
 // MARK: User profile summary (iOS UserProfileSummaryView), read only
@@ -788,7 +1055,7 @@ internal fun PersonContent(
 private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         // iOS `ProfilePhotoAvatar` over the initials (UserProfileSummaryView.swift header): the initials until it loads.
-        RemotePhoto(p.photoUrl, 64.dp, Modifier.testTag("$tag.avatar")) { GradientAvatar(p.initials, PeopleColors.Plan, size = 64.dp) }
+        RemotePhoto(p.photoUrl, 64.dp, Modifier.testTag("$tag.avatar")) { ProfileInitials(p.initials) }
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(p.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, modifier = Modifier.testTag("$tag.name"))
@@ -807,6 +1074,14 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                 }
             }
         }
+    }
+}
+
+/** iOS `UserProfileSummaryView.initialsCircle`: 20 semibold on `avatarGradientTop` → `avatarGradientBottom`, top to bottom. */
+@Composable
+private fun ProfileInitials(initials: String) {
+    Box(Modifier.size(64.dp).clip(CircleShape).background(Brush.verticalGradient(PeopleColors.Profile)), contentAlignment = Alignment.Center) {
+        Text(initials, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
 
@@ -865,7 +1140,7 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
             add(Detail(Icons.Rounded.Phone, stringResource(R.string.person_mobile), p.mobile.ifEmpty { "—" }, "mobile"))
             add(Detail(Icons.Rounded.AccessTime, stringResource(R.string.person_last_active), p.lastActive ?: "—", "lastActive"))
         }
-        add(Detail(Icons.Rounded.Build, stringResource(R.string.person_trade), p.trade ?: "—", "trade"))
+        add(Detail(Icons.Rounded.Hardware, stringResource(R.string.person_trade), p.trade ?: "—", "trade"))
         when (val pay = p.pay) {
             ProfilePay.Hidden -> Unit
             ProfilePay.Loading -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.loading), "pay"))
@@ -879,8 +1154,8 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
                 }
                 add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment), employment, "employment"))
                 pay.rate?.let { rate ->
-                    if (pay.basis == "hourly") add(Detail(Icons.Rounded.Payments, stringResource(R.string.person_hourly_rate), stringResource(R.string.person_rate_per_hour, rate), "rate"))
-                    else add(Detail(Icons.Rounded.Payments, stringResource(R.string.person_day_rate), stringResource(R.string.person_rate_per_day, rate), "rate"))
+                    if (pay.basis == "hourly") add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_hourly_rate), stringResource(R.string.person_rate_per_hour, rate), "rate"))
+                    else add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_day_rate), stringResource(R.string.person_rate_per_day, rate), "rate"))
                 }
             }
         }
@@ -888,13 +1163,15 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
     }
     ProfileCard {
         rows.forEachIndexed { index, row ->
-            if (index > 0) RowDivider(start = 62.dp)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.detail.${row.key}"), verticalAlignment = Alignment.CenterVertically) {
+            if (index > 0) RowDivider(start = 58.dp)
+            // iOS: `ManageUserDetailStaticRow`'s own 14 and 12, inside the row's 14 and 10 (UserProfileSummaryView.swift:111–119).
+            Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 22.dp).testTag("$tag.detail.${row.key}"), verticalAlignment = Alignment.CenterVertically) {
                 IconChip(row.icon, PPInk.Blue, PPInk.BlueTint)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
-                    Text(row.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    // iOS `ManageUserDetailStaticRow`: 13 medium, at most two lines.
+                    Text(row.value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -912,7 +1189,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                 modifier = Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.noQualifications"),
             )
         } else rows.forEachIndexed { index, row ->
-            if (index > 0) RowDivider(start = 62.dp)
+            if (index > 0) RowDivider(start = 58.dp)
             // iOS `qualificationRow` draws its words at fixed sizes (13, 11 and 12 pt, UserProfileSummaryView.swift:232,
             // 236, 248) that do not grow with the phone's text size.
             IosFixedTextSize { Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.qualification.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -930,7 +1207,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                         "expiringSoon" -> PPInk.Amber to PPInk.AmberTint
                         else -> PPInk.Ink2 to PPInk.SlateTint
                     }
-                    Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg, maxLines = Int.MAX_VALUE) // no line limit (UserProfileSummaryView.swift:235–240)
+                    Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg, maxLines = Int.MAX_VALUE, shape = CircleShape) // no line limit (UserProfileSummaryView.swift:235–240)
                 }
                 // iOS `qualificationRow` (UserProfileSummaryView.swift:223–257): "View certificate" beside the name and
                 // expiry, the name at most two lines (`lineLimit(2)`, :234).

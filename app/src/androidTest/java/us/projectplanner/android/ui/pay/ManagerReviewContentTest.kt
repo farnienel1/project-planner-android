@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -70,6 +71,7 @@ import us.projectplanner.android.rulebook.ReviewedBooking
 import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -288,6 +290,9 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.line.op-b1-normal")
         for (button in listOf("approve", "remove", "edit")) rule.onNodeWithTag("pay.manager.line.op-b1-normal.$button").assertDoesNotExist()
         rule.onNodeWithTag("pay.review.expenses.e1.edit").assertDoesNotExist()
+        // While it can be corrected, "Signed off. Once exported…" is not said, as on the iPhone.
+        onSheet("pay.review.signedOff")
+        rule.onNodeWithTag("pay.review.signedOffNote").assertDoesNotExist()
         onSheet("pay.manager.correct.help").assertTextContains("sign it off again", substring = true)
         onSheet("pay.manager.correct.button").assertTextContains("Correct this timesheet").performClick()
         assertEquals("2026-12-08T09:00:00.000Z", making)
@@ -310,6 +315,21 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.correct.label").assertTextEquals("Correct this timesheet")
         onSheet("pay.manager.correct.help").assertTextEquals("This timesheet was signed before 14 Nov.")
         rule.onNodeWithTag("pay.manager.correct.button").assertDoesNotExist()
+        onSheet("pay.review.signedOff")
+        rule.onNodeWithTag("pay.review.signedOffNote").assertDoesNotExist()
+    }
+
+    /** iOS and web: a person who signs for themselves has no line manager's signature part; everybody else has. */
+    @Test fun aSelfSignedPersonsSheetHasNoLineManagersSignature() {
+        var self by mutableStateOf(true)
+        rule.setContent {
+            val page = sheet(managed.copy(signOff = ManagerSignOff.None))
+            SheetContent(PageState.Ready(page.copy(review = page.review!!.copy(who = who.copy(subjectSelfSigned = self)))), onBack = {})
+        }
+        onSheet("pay.review.signatures")
+        rule.onNodeWithTag("pay.review.managerSignatureBox").assertDoesNotExist()
+        rule.runOnIdle { self = false }
+        onSheet("pay.review.managerSignatureBox").assertExists()
     }
 
     private val cancelling = managed.copy(cancelChanges = ManagerCancelChanges("Cancel changes", "Cancel the 2 changes you made? Bookings go back to how they were."))
@@ -363,10 +383,11 @@ class ManagerReviewContentTest {
     }
 
     @Test fun theCorrectionCardHoldsUnderEachPhoneCondition() {
-        val shown = signedOff.copy(cancelChanges = cancelling.cancelChanges)
+        val shown = signedOff.copy(cancelChanges = cancelling.cancelChanges, cards = cards)
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(shown.making(shown.correction!!.signedOff), managerSigned = true)), onBack = {}) }) { condition ->
             onSheet("pay.manager.line.op-b1-normal.edit").assertUsable()
             onSheet("pay.manager.correct.active")
+            rule.onNode(hasTestTag("pay.manager.correct") and hasAnyAncestor(hasTestTag("pay.sheet.topCard")), useUnmergedTree = true).assertExists()
             rule.assertTextsNotCut("pay.manager.correct")
             onSheet("pay.manager.correct.stop").assertUsable()
             onSheet("pay.manager.cancelChanges").assertUsable()
@@ -483,11 +504,23 @@ class ManagerReviewContentTest {
         words("pay.sheet.earlier", "Original")
     }
 
+    /** iOS `TimesheetTopCard` on Review Timesheet: whose turn it is, its buttons, what changed and the notices; the earlier versions under it. */
+    @Test fun theTopOfTheReviewIsOneCard() {
+        show(sheet(drafted.copy(cards = cards, notices = listOf(SheetNotice("change", "Bookings changed since it was signed.")))))
+        val inTop = hasAnyAncestor(hasTestTag("pay.sheet.topCard"))
+        for (tag in listOf("pay.sheet.statusCard", "pay.manager.revision", "pay.manager.revision.send", "pay.sheet.changes", "pay.sheet.notices")) {
+            rule.onNode(hasTestTag(tag) and inTop, useUnmergedTree = true).assertExists()
+        }
+        onSheet("pay.sheet.earlier")
+        rule.onNode(hasTestTag("pay.sheet.earlier") and inTop, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun theDraftRevisionHoldsUnderEachPhoneCondition() {
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(drafted.copy(cards = cards))), onBack = {}) }) { condition ->
             onSheet("pay.manager.revision.send").assertUsable()
             onSheet("pay.manager.revision.cancel").assertUsable()
             rule.assertTextsNotCut("pay.manager.revision")
+            rule.assertTextsNotCut("pay.sheet.topCard")
             if (condition.dark) rule.onNode(hasText("Cancel revision"), useUnmergedTree = true).assertStandsOutInDark()
         }
     }
@@ -519,6 +552,53 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.manager.total").assertDoesNotExist()
         rule.onNodeWithTag("pay.review.help").assertDoesNotExist()
         onSheet("pay.manager.signOff").assertTextContains("Sign off & finalise").assertIsNotEnabled()
+        // The card can be off a small screen: what it waits for is said under the grey button too.
+        onSheet("pay.manager.signOff.waiting").assertTextEquals("Loading bookings…")
+    }
+
+    @Test fun aButtonThatMayBePressedSaysNothingUnderIt() {
+        show(sheet())
+        onSheet("pay.manager.signOff").assertIsEnabled()
+        rule.onNodeWithTag("pay.manager.signOff.waiting").assertDoesNotExist()
+    }
+
+    /** iOS `operativeHasSigned`: before the person has signed, the button stays grey whatever is read. */
+    @Test fun aSheetThePersonHasNotSignedWaitsForNothingUnderTheButton() {
+        val waiting = managed.copy(
+            wait = ManagerWait("Loading bookings…", failed = false), lines = emptyList(), totals = null, notices = emptyList(), canReview = false,
+            signOff = ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false),
+        )
+        show(sheet(waiting).copy(operativeSigned = false))
+        onSheet("pay.manager.signOff").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.manager.signOff.waiting").assertDoesNotExist()
+    }
+
+    @Test fun whatTheButtonWaitsForHoldsUnderEachPhoneCondition() {
+        val waiting = managed.copy(
+            wait = ManagerWait("Loading bookings…", failed = false), lines = emptyList(), totals = null, notices = emptyList(), canReview = false,
+            signOff = ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false),
+        )
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(waiting)), onBack = {}) }) { condition ->
+            onSheet("pay.manager.signOff.waiting").assertIsDisplayed()
+            rule.assertTextsNotCut("pay.manager.signOff.waiting")
+            if (condition.dark) rule.onNodeWithTag("pay.manager.signOff.waiting").assertStandsOutInDark()
+        }
+    }
+
+    /** iOS `OperativeTimesheetReviewView`'s title: somebody else's sheet never opens as "Timesheet" first. */
+    @Test fun somebodyElsesSheetIsReviewTimesheetBeforeItIsRead() {
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Loading)
+        var others by mutableStateOf(true)
+        rule.setContent { SheetContent(state, onBack = {}, someoneElses = others) }
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        state = PageState.Ready(sheet())
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        // Their own, opened as an older login id of theirs.
+        state = PageState.Ready(sheet().copy(review = null, manager = null, signElsewhere = true))
+        rule.onNodeWithText("Timesheet").assertIsDisplayed()
+        others = false
+        state = PageState.Loading
+        rule.onNodeWithText("Timesheet").assertIsDisplayed()
     }
 
     private val halfDay = SheetLeaveLine("h1", "2026-12-02", "Annual leave (PM) · 11:45–16:00")
@@ -575,6 +655,8 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.waiting").assertTextEquals("Pay details for Ollie Op could not be loaded, so their pay cannot be worked out. Check your connection and try again.")
         onSheet("pay.sheet.retry").assertIsEnabled()
         onSheet("pay.manager.signOff").assertIsNotEnabled()
+        // Nothing is being read any more: no spinner under the button.
+        rule.onNodeWithTag("pay.manager.signOff.waiting").assertDoesNotExist()
     }
 
     @Test fun aLateExtraIsApprovedDeclinedOrGivenAnotherAmount() {
@@ -879,14 +961,52 @@ class ManagerReviewContentTest {
         }
     }
 
+    /** Turning the phone: the signature stays, for the same person's sheet, total and signature only. */
+    @Test fun theSignatureStaysWhenThePhoneTurnsUnlessTheSheetMoved() {
+        var shown = managed
+        val tester = StateRestorationTester(rule)
+        tester.setContent { ManagerSignContent(shown, SheetReviewUi(), onBack = {}, onSign = {}) }
+        draw()
+        tester.emulateSavedInstanceStateRestore()
+        onSign("pay.managerSign.confirm").assertIsEnabled()
+        val signedAgain = JsonObject(request.shown + ("operativeSignedAt" to JsonPrimitive("2026-12-09T08:30:00.000Z")))
+        for (other in listOf(
+            managed.copy(totals = managed.totals!!.copy(total = "£1,600.00")),
+            managed.copy(request = request.copy(shown = signedAgain)),
+            managed.copy(request = request.copy(documentId = "timesheet_nia_1")),
+        )) {
+            shown = other
+            tester.emulateSavedInstanceStateRestore()
+            onSign("pay.managerSign.confirm").assertIsNotEnabled()
+            shown = managed
+            tester.emulateSavedInstanceStateRestore()
+            onSign("pay.managerSign.confirm").assertIsNotEnabled()
+            draw()
+            onSign("pay.managerSign.confirm").assertIsEnabled()
+        }
+    }
+
+    /** iOS `ManagerTimesheetSignOffView`: the heading and who signs on the page, a card of 12 round the signature alone. */
+    @Test fun theSignOffPagesCardIsRoundTheSignatureOnly() {
+        rule.setContent { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }
+        rule.assertCornerRadius("pay.managerSign.card", 12.dp)
+        val inTheCard = hasAnyAncestor(hasTestTag("pay.managerSign.card"))
+        rule.onNode(hasTestTag("pay.sign.pad") and inTheCard, useUnmergedTree = true).assertExists()
+        words("pay.managerSign.words", "Manager sign-off")
+        rule.onNode(hasText("Manager sign-off") and inTheCard, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNode(hasTestTag("pay.managerSign.as") and inTheCard, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun theSignOffPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }) { condition ->
             onSign("pay.managerSign.as")
+            rule.assertTextsNotCut("pay.managerSign.words")
+            onSign("pay.managerSign.card").assertUsable()
             rule.assertTextsNotCut("pay.managerSign.card")
             onSign("pay.managerSign.confirm").assertUsable()
             rule.assertTextsNotCut("pay.managerSign.confirm")
             if (condition.dark) {
-                onSign("pay.managerSign.as")
+                onSign("pay.managerSign.words")
                 rule.onNode(hasText("Manager sign-off"), useUnmergedTree = true).assertStandsOutInDark()
             }
         }

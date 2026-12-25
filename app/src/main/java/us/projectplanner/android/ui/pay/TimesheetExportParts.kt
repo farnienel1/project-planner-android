@@ -63,9 +63,12 @@ import us.projectplanner.android.data.TimesheetExportReads
 import us.projectplanner.android.data.TimesheetExportSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
 /**
@@ -141,8 +144,9 @@ internal fun rememberTimesheetExport(session: Session, shared: SessionDataViewMo
     var includeTaxIds by rememberSaveable { mutableStateOf(false) }
     val ui = runs[vm.owner] ?: TimesheetExportUi()
     val context = LocalContext.current
-    LaunchedEffect(ui.share) {
-        ui.share?.let { file -> vm.taken(); TimesheetExportFiles.share(context, file) }
+    ShareOnceUnlocked(ui.share) { file ->
+        vm.taken()
+        TimesheetExportFiles.share(context, file)
     }
     LaunchedEffect(ui.showExported) {
         if (ui.showExported) { vm.exportedShown(); onExported() }
@@ -162,9 +166,19 @@ internal fun rememberTimesheetExport(session: Session, shared: SessionDataViewMo
     )
 }
 
-/** The last run's words, above the lists (iOS `exportMessage`), with who was left out and why. */
-internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions?) {
+/**
+ * The last run's words, above the lists (iOS `exportMessage`), with who was left out and why; while one is sending, that it
+ * is. A sheet leaves Signed off the moment it is exported and takes the button with it, before its PDF and email are out.
+ * Not while [buttonSaysSo]: the button is on the page and says the same.
+ */
+internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions?, buttonSaysSo: Boolean) {
     val ui = export?.ui ?: return
+    if (ui.exporting && !buttonSaysSo) item {
+        Text(
+            stringResource(R.string.timesheet_export_sending), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.users.export.sending"),
+        )
+    }
     ui.message?.let { message ->
         item {
             Text(
@@ -192,9 +206,9 @@ internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions
 internal fun LazyListScope.exportHeld(gate: ActionGate) {
     if (gate == ActionGate.Enabled) return
     item(key = "export.held") {
-        Text(
-            (gate as? ActionGate.Disabled)?.message ?: stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("pay.users.export.held"),
+        ReasonOrRetry(
+            (gate as? ActionGate.Disabled)?.message ?: stringResource(R.string.engine_failed), "pay.users.export.held",
+            Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -274,6 +288,7 @@ internal fun ExportedPdfButton(row: SheetRow, export: TimesheetExportActions, mo
 /** "Rebuild this PDF?" for an export from before signed copies were kept (`TIMESHEET_EXPORT_REBUILT_CONFIRM`). */
 @Composable
 internal fun TimesheetRebuildQuestion(export: TimesheetExportActions?) {
+    if (LocalAppLockCovering.current) return
     val (sheet, message) = export?.ui?.rebuild ?: return
     AlertDialog(
         onDismissRequest = export.onDismissRebuild,

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
@@ -31,6 +32,7 @@ import us.projectplanner.android.data.MyScheduleData
 import us.projectplanner.android.data.MyScheduleState
 import us.projectplanner.android.data.MyScheduleWeeks
 import us.projectplanner.android.data.PricedBooking
+import us.projectplanner.android.data.ScheduleLeave
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
@@ -99,6 +101,15 @@ data class ScheduleBookingUi(
     val pendingChange: PendingChangeUi? = null,
 )
 
+/**
+ * One leave booking of a day: "Full day" / "AM 07:30–11:45" (`leaveHalfDayLabel`), whether it is still pending, and
+ * whether it is a morning or an afternoon ([ScheduleLeave.isHalf]).
+ */
+data class LeaveUi(val slot: String, val pending: Boolean, val half: Boolean = false)
+
+/** A morning or an afternoon (`normalizeHolidayTimeSlot`), not the full day. */
+private val ScheduleLeave.isHalf: Boolean get() = slot == "AM" || slot == "PM"
+
 data class ScheduleDayUi(
     val dayKey: String,
     val isToday: Boolean,
@@ -109,6 +120,10 @@ data class ScheduleDayUi(
     val onSite: List<ScheduleBookingUi>,
     /** The "Total hours" card; null when there is nothing to show it from (tests). */
     val hours: ScheduleHoursUi? = null,
+    /** The day's other leave bookings, each a row of its own (iOS `ForEach(holidayBookings)`, in the manager view only). */
+    val moreLeave: List<LeaveUi> = emptyList(),
+    /** [leaveSlot] is a morning or an afternoon (`normalizeHolidayTimeSlot`), not the full day. */
+    val leaveHalf: Boolean = false,
 ) {
     val hasBookings: Boolean get() = attendance.isNotEmpty() || onSite.isNotEmpty()
     val bookingCount: Int get() = attendance.size + onSite.size
@@ -133,9 +148,8 @@ sealed interface MyScheduleUi {
         /** `OFFLINE_PENDING_SYNC_LABEL` when a row is pending; null otherwise, or with no rulebook answer (no mark then). */
         val pendingLabel: String? = null,
         /**
-         * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them, and the
-         * page shows `holidays_not_counted` (built on owner question Q149's recommended answer, as the person calendar and the
-         * leave report; iOS shows none).
+         * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them. The page says
+         * nothing of it, as the website and the iPhone (Q149, known issue #23).
          */
         val holidaysMissing: Boolean = false,
         /**
@@ -186,6 +200,8 @@ class MyScheduleViewModel @Inject constructor(
     private val selected = MutableStateFlow<String?>(null)
     private var session: Session? = null
     private var need: ((List<String>) -> Unit)? = null
+    /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), for the Edit booking sheet. */
+    private var retryAsks: Flow<Unit>? = null
     private val neededDays = MutableStateFlow<List<String>>(emptyList())
     private val visits = PageVisit(viewModelScope)
 
@@ -211,6 +227,8 @@ class MyScheduleViewModel @Inject constructor(
                     Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
                     Mode.Locked -> flowOf(MyScheduleUi.Locked)
                     else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s, connectivity.isOnline), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
+                        // The words on "Add to Calendar", while the rest of the page stands.
+                        .startedAgain(retryAsks) { it is MyScheduleUi.Ready && it.calendarButton == null }
                 }
             }
             .combine(multiDays) { page, picked -> if (page is MyScheduleUi.Ready && !page.operative) page.copy(multiDays = picked) else page },
@@ -246,6 +264,7 @@ class MyScheduleViewModel @Inject constructor(
         }
         if (!started) return
         this.session = session
+        retryAsks = asked
         val scope = visits.scope
         if (multiDayPicker.value == null) {
             multiDayPicker.value = MultiDayPicker(engine, session.timeZone, viewModelScope) {
@@ -349,6 +368,8 @@ class MyScheduleViewModel @Inject constructor(
                     attendance = day.attendance.map { row(it, it.booking.text("locationType") ?: "custom", state, allowed[false to idOf(it)], queued) },
                     onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued) },
                     hours = day.hours?.let { ScheduleHoursUi.of(it, day.attendance + day.onSite, day.leave?.slot) },
+                    moreLeave = day.moreLeave.map { LeaveUi(it.slotLabel, it.pending, it.isHalf) },
+                    leaveHalf = day.leave?.isHalf == true,
                 )
             }
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
@@ -539,7 +560,7 @@ class MyScheduleViewModel @Inject constructor(
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
         lateinit var controller: BookingEditorController
-        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request) }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, asked = retryAsks) { request -> finishEdit(controller, session, target, request) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {

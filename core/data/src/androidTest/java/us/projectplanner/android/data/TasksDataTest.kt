@@ -4,15 +4,18 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,12 +95,19 @@ class TasksDataTest {
         "organizations/orgA/settings/deadlineAssignments" to listOf(doc("deadlineAssignments", "projects" to mapOf("P-DEADLINE" to listOf("op-uid")))),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    /**
+     * [tasksSilent]: the tasks and the jobs' deadlines have said nothing yet, as online on a phone that has never read them.
+     * [deadlinesSilent]: the deadlines only.
+     */
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>, private val tasksSilent: Boolean, private val deadlinesSilent: Boolean,
+    ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+            if (tasksSilent && queries.any { it.collection == "tasks" }) flow { awaitCancellation() } else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
-        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            if (deadlinesSilent && path.endsWith("/deadlineAssignments")) flow { awaitCancellation() } else flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
     private suspend fun session(uid: String, level: String, stored: Map<String, List<StoredDocument>>): Session {
@@ -110,8 +120,10 @@ class TasksDataTest {
 
     private class World(val session: Session, val listener: PlannedListener, val org: OrganizationData, val scope: CoroutineScope)
 
-    private suspend fun world(uid: String, level: String, stored: Map<String, List<StoredDocument>> = this.stored): World {
-        val listener = Listener(stored)
+    private suspend fun world(
+        uid: String, level: String, stored: Map<String, List<StoredDocument>> = this.stored, tasksSilent: Boolean = false, deadlinesSilent: Boolean = tasksSilent,
+    ): World {
+        val listener = Listener(stored, tasksSilent, deadlinesSilent)
         val scope = CoroutineScope(Dispatchers.Default)
         val session = session(uid, level, stored)
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
@@ -188,6 +200,11 @@ class TasksDataTest {
         val task = tasks(world("admin-uid", "admin")).task("t-late").first { it !is TaskDetailState.Loading }
         task as TaskDetailState.Ready
         assertEquals("20 Nov", task.createdDay)
+        assertEquals("20 Nov 2026, 10:00", task.createdAt)
+        assertEquals("not completed", null, task.completedAt)
+        val done = tasks(world("admin-uid", "admin")).task("t-done").first { it !is TaskDetailState.Loading } as TaskDetailState.Ready
+        assertEquals("on the organisation's clock", "5 Dec 2026, 10:00", done.completedAt)
+        assertEquals("no date stored", null, done.createdAt)
         assertEquals(listOf(true, false), task.ticked)
         assertEquals(TaskDetailState.NotFound, tasks(world("op-uid", "operative")).task("t-soon").first { it !is TaskDetailState.Loading })
     }
@@ -231,6 +248,31 @@ class TasksDataTest {
         val deadlines = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "smallWorks", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
         assertEquals("S9", (deadlines as DeadlinesState.Ready).job.text("jobNumber"))
         assertTrue("the project's deadlines are not the small work's", deadlines.rows.isEmpty())
+    }
+
+    /** A job an operative's deadlines may still name is loading, not "unavailable"; one that nothing names is not theirs. */
+    @Test fun anOperativesJobTasksPageWaitsWhileTheJobMayStillCome() = runTest(timeout = 120.seconds) {
+        suspend fun page(deadlinesSilent: Boolean): JobTasksState {
+            val data = tasks(world("op-uid", "operative", deadlinesSilent = deadlinesSilent))
+            data.board.first { it is TaskBoardState.Ready && it.moreJobsToCome == deadlinesSilent }
+            return data.job("p-gone").first()
+        }
+        assertEquals(JobTasksState.Loading, page(deadlinesSilent = true))
+        assertEquals(JobTasksState.NotFound, page(deadlinesSilent = false))
+    }
+
+    /** Up next needs the jobs of the bookings only: it never waits for the tasks or the deadlines (known issue #11). */
+    @Test fun anOperativesUpNextShowsWhileTheirTasksAreSilent() = runTest(timeout = 120.seconds) {
+        val booked = doc("b1", "operativeId" to "op-row", "projectId" to "p-booked", "date" to day("2026-12-09T09:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")
+        val w = world("op-uid", "operative", stored + ("bookings" to listOf(booked)), tasksSilent = true)
+        val home = HomeOverviewData(
+            engine, w.org, w.listener, w.session, w.scope, nowMs = now, watchHolidays = { _, _ -> flowOf(BankHolidayYears()) }, online = flowOf(true),
+        )
+        val state = home.state.first { it !is HomeOverviewState.Loading }
+        assertTrue("got $state", state is HomeOverviewState.Ready)
+        state as HomeOverviewState.Ready
+        assertEquals(listOf("b1" to "Booked"), state.upNext.flatMap { it.rows }.map { it.id to it.title })
+        assertNull("the count waits for the tasks", state.activeProjects)
     }
 
     @Test fun anOperativesJobPageHasTheirTiles() = runTest(timeout = 120.seconds) {

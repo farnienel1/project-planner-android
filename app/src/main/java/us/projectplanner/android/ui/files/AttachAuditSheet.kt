@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.files
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,9 +34,11 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AttachableAudit
 import us.projectplanner.android.data.AttachableAudits
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 
 /** "Attach site audit" (iOS `DLSiteAuditAttachSheet`): the job's site audits, one of them chosen. [note]: "One per deadline". */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,9 +60,11 @@ internal fun AttachAuditContent(audits: AttachableAudits, chosen: String?, note:
             when (audits) {
                 AttachableAudits.Loading -> LoadingRow("attachAudit")
                 AttachableAudits.NotLoaded -> Text(stringResource(R.string.attach_audit_not_loaded), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("attachAudit.notLoaded"))
-                AttachableAudits.RulesUnavailable -> Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("attachAudit.rulesUnavailable"))
+                AttachableAudits.RulesUnavailable -> RulesUnavailableRow("attachAudit", modifier = Modifier.padding(24.dp))
                 is AttachableAudits.Ready -> if (audits.audits.isEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(24.dp).testTag("attachAudit.empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // iOS `HSEmptyState(icon: "clipboard")`.
+                        Box(Modifier.padding(bottom = 6.dp).testTag("attachAudit.empty.icon")) { IconTile(Icons.Rounded.ContentPaste, PPInk.Slate, PPInk.SlateTint, size = 54.dp) }
                         Text(stringResource(R.string.attach_audit_empty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                         Text(stringResource(R.string.attach_audit_empty_why), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }

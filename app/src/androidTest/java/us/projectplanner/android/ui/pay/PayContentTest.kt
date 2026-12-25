@@ -60,6 +60,7 @@ import us.projectplanner.android.data.TimesheetClaims
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
 import us.projectplanner.android.rulebook.PayePagesCopy
+import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -234,7 +235,8 @@ class PayContentTest {
                 tab, "Europe/London", onTab = { tab = it }, onBack = {}, onOpen = { opened += it },
             )
         }
-        rule.onNodeWithText("Operative Timesheets").assertIsDisplayed()
+        // The iPhone's title for a line manager too.
+        rule.onNodeWithText("User Timesheets").assertIsDisplayed()
         rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${ollie.key}"))
         rule.onNodeWithText("Ollie Op").assertIsDisplayed()
         rule.onNodeWithText("30 Nov – 6 Dec 2026").assertIsDisplayed()
@@ -292,10 +294,12 @@ class PayContentTest {
             exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
             managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
             expenses = listOf(SheetEntry("e1", "Fuel", "", "2026-12-02", "£20.00", "approved")),
-            labourTotal = null, extrasTotal = null, total = null, managerNote = null,
+            labourTotal = null, extrasTotal = null, total = null, managerNote = null, listTitles = TimesheetEntryListTitles("Price Work", "Expenses (after review)"),
         )
         rule.setContent { SheetContent(PageState.Ready(sheet), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.operativeSigned").assertIsDisplayed()
+        // The headings are the rulebook's (`timesheetEntryListTitles`), as on the person's own sheet.
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasText("Expenses (after review)", ignoreCase = true))
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.expenses.e1"))
         rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
@@ -385,6 +389,15 @@ class PayContentTest {
         rule.onNodeWithTag("pay.review.managerSignatureBox").assertIsDisplayed()
     }
 
+    /** iOS `RulebookDates.dateTime`: each signature says the day and the time, in the organisation's zone (July: 08:00 UTC is 09:00 in London). */
+    @Test fun aSignatureSaysWhenItWasSigned() {
+        val signed = reviewSheet(canDecide = false, managerSigned = true).copy(operativeSignedAtMs = 1_783_411_200_000.0, managerSignedAtMs = 1_783_497_600_000.0, timeZone = "Europe/London")
+        rule.setContent { SheetContent(PageState.Ready(signed), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.managerSigned"))
+        rule.onNodeWithTag("pay.review.operativeSigned").assertTextContains("Ollie Op · 7 Jul 2026, 09:00", substring = true)
+        rule.onNodeWithTag("pay.review.managerSigned").assertTextEquals("Manager approved: Mia Manager · 8 Jul 2026, 09:00")
+    }
+
     @Test fun aSignedOffSheetOffersNoDecisions() {
         rule.setContent { SheetContent(PageState.Ready(reviewSheet(canDecide = false, managerSigned = true)), onBack = {}) }
         rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
@@ -393,6 +406,16 @@ class PayContentTest {
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signedOffNote"))
         rule.onNodeWithText("Signed off. Once exported it never changes; a later correction is made as a revision.").assertIsDisplayed()
         rule.onNodeWithText("Manager approved: Mia Manager · 8 Dec 2026").assertIsDisplayed()
+    }
+
+    /** "Signed off" and its note stand on the page with no card round them, as on the iPhone: whole and readable on every phone. */
+    @Test fun signedOffHoldsUnderEachPhoneCondition() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(reviewSheet(canDecide = false, managerSigned = true)), onBack = {}) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signedOffNote"))
+            rule.onNodeWithTag("pay.review.signedOff").assertUsable()
+            rule.assertTextsNotCut("pay.review.signedOff")
+            if (condition.dark) rule.onNodeWithTag("pay.review.signedOffNote").assertStandsOutInDark()
+        }
     }
 
     @Test fun aSaveRefusalIsShownInTheRulebooksWords() {
@@ -417,7 +440,7 @@ class PayContentTest {
         "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
         "Saving changes sends it back to Needs review.", "They are not notified.", "Job number", "Evidence", "Photos and PDFs.",
         "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted", "No evidence", "Up to 20.",
-        "Not drawn", "Unreadable", emptyMap(),
+        "Not drawn", "Unreadable", emptyMap(), emptyMessage = "No price work in this range.",
     )
 
     @Test fun offlineClaimActionsAreGreyedOutWithTheRulebooksMessage() {
@@ -509,9 +532,31 @@ class PayContentTest {
         listOf("payeClaims.list.add", "payeClaims.list.generate", "payeClaims.list.approve").forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
         shown = claims.copy(timesheets = TimesheetClaims(emptyList(), "£0.00"))
         rule.onNodeWithTag("pay.claims.timesheets.empty").assertIsDisplayed()
+        rule.onNodeWithText("No price work in this range.").assertIsDisplayed()
         shown = claims.copy(timesheets = TimesheetClaims(emptyList(), null, failed = true))
         rule.onNodeWithTag("pay.claims.timesheets.failed").assertIsDisplayed()
         rule.onNodeWithTag("pay.claims.timesheets.empty").assertDoesNotExist()
+    }
+
+    /** With nothing on the page and no words for it, it says the rules did not load and asks again: never a blank page. */
+    @Test fun anEmptyClaimsPageWithoutItsWordsAsksAgain() {
+        var asked = 0
+        val paye = PayeClaims("Pat Paye", true, true, emptyList(), null, "26 Nov – 25 Dec")
+        var shown by mutableStateOf(paye)
+        rule.setContent {
+            PayeClaimsContent(PageState.Ready(shown), "priceWork", onBack = {}, words = PageState.RulesUnavailable, actions = ClaimActions(onRetryWords = { asked++ }))
+        }
+        rule.onNodeWithTag("pay.claims.words.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.empty").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.words.retry").performClick()
+        assertEquals(1, asked)
+        // A self-employed person's page, from their timesheets.
+        shown = PayeClaims("Sam Self", true, false, emptyList(), null, "1 Nov – 30 Nov", timesheets = TimesheetClaims(emptyList(), "£0.00"))
+        rule.onNodeWithText("Sam Self", substring = true).assertExists()
+        rule.onNodeWithTag("pay.claims.words.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.timesheets.empty").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.words.retry").performClick()
+        assertEquals(2, asked)
     }
 
     /** iOS `PayeClaimsSectionView`: the note is on the ranges page, not on Past payruns or Custom date range. */
@@ -797,6 +842,7 @@ class PayContentTest {
             managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
             expenses = listOf(SheetEntry("e1", "Fuel", "Van to site", "2026-12-02", "£20.00", "approved")),
             labourTotal = "£1,250.00", extrasTotal = "£20.00", total = "£1,270.00", managerNote = null,
+            listTitles = TimesheetEntryListTitles("Price Work", "Expenses"), extrasLabel = "Approved extras",
         )
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) { condition ->
             rule.onNodeWithTag("pay.sheet.back").assertUsable()

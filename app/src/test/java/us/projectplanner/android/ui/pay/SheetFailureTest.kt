@@ -32,12 +32,24 @@ class SheetFailureTest {
             sheetFailure(sheet(labour, signed).copy(noSignal = what))
         assertEquals("the iPhone's words: you may be offline", SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS))
         assertEquals(SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS, signed = true))
-        assertEquals("the bookings are here, the pay is not", SheetFailure.Said("Words"), offline(SheetNoSignal.PAY))
+        assertEquals("the bookings are here, the pay is not: never its loading words", SheetFailure.Pay(PayInputFailed.PROFILE), offline(SheetNoSignal.PAY))
         val shown = SheetLabour.Ready(
             emptyList(), SheetLabourTotals("£255.00", null, "£255.00", extrasLabel = "Extras", priceWork = "£0.00", expenses = "£0.00"), emptyList(), mustSignAgain = false,
         )
         assertEquals("over the last bookings the phone has", SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS, shown.copy(held = SheetLabour.Waiting("Words", failed = false))))
         assertNull("nothing is waited for", offline(SheetNoSignal.BOOKINGS, shown))
+    }
+
+    /** What stands where they sign and under a grey "Generate Timesheet": the failure in the place of the words it is behind, never of others. */
+    @Test fun theFailureStandsInThePlaceOfTheWordsItIsBehind() {
+        val signed = sheet(SheetLabour.Waiting("Loading bookings…", failed = false), signed = true)
+        assertNull("still loading", failureBehind(signed, "Loading bookings…"))
+        val offline = signed.copy(noSignal = SheetNoSignal.BOOKINGS)
+        assertEquals(SheetFailure.BookingCheck, failureBehind(offline, "Loading bookings…"))
+        assertNull("other words stay", failureBehind(offline, "This revision is still being prepared."))
+        assertNull("the lines could not be worked out", failureBehind(sheet(SheetLabour.Failed("Not worked out")), "Not worked out"))
+        val pay = sheet(SheetLabour.Waiting("Loading pay…", failed = false, payFailed = PayInputFailed.PROFILE), signed = true)
+        assertEquals(SheetFailure.Pay(PayInputFailed.PROFILE), failureBehind(pay, "Loading pay…"))
     }
 
     @Test fun aSignedSheetsBookingCheckComesFirstThenThePayThenTheBookings() {

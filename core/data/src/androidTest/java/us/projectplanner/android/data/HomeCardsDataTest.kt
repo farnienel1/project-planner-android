@@ -222,7 +222,8 @@ class HomeCardsDataTest {
             val listener = Listener(docs)
             val session = session("ada", docs)
             val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
-            val data = HomeCardsData(engine, org, listener, session, now)
+            val hides = OnboardingHides()
+            val data = HomeCardsData(engine, org, listener, session, now, hides)
             val shown = withTimeoutOrNull(30_000) { data.state.first(::hasCard) } as HomeCardsState.Ready?
             assertNotNull("the card shows first", shown)
             assertEquals("Hide", shown!!.hideLabel)
@@ -231,6 +232,11 @@ class HomeCardsDataTest {
             val hidden = withTimeoutOrNull(30_000) { data.state.first { it is HomeCardsState.Ready && it.gettingStarted == null } }
             assertNotNull("hidden on the phone while the stored document still has no time", hidden)
             assertNotNull("the insurance reminder stays", (hidden as HomeCardsState.Ready).insuranceReminder)
+            // Home built again before the server answers (offline, say): still hidden (known issue #35).
+            val again = HomeCardsData(engine, org, listener, session, now, hides)
+            val rebuilt = withTimeoutOrNull(30_000) { again.state.first { it is HomeCardsState.Ready && it.insuranceReminder != null } }
+            assertNull("still hidden on the page built again", (rebuilt as HomeCardsState.Ready).gettingStarted)
+            assertNull("and it does not come back", withTimeoutOrNull(3_000) { again.state.first(::hasCard) })
             data.undoHide()
             assertNotNull("back after a refusal", withTimeoutOrNull(30_000) { data.state.first(::hasCard) })
         }

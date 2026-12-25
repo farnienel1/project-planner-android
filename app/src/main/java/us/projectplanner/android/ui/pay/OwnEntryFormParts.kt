@@ -12,8 +12,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,15 +27,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.R
 import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnSheetEntries
+import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.files.rememberFilledForm
@@ -53,7 +59,10 @@ class OwnEntryForm(val documentId: String, val entry: OwnEntryRef, val isNew: Bo
     fun filled(): String? = form.filled()?.let { Filled(entry.kind, entry.id, entry.late, isNew, it).asFilled() }
 
     /** What [filled] kept. */
-    class Before(val entry: OwnEntryRef, val isNew: Boolean, val form: String)
+    class Before(val entry: OwnEntryRef, val isNew: Boolean, val form: String) {
+        /** The picked files it kept ([ClaimFormController.picksIn]). */
+        val picks: List<File> get() = ClaimFormController.picksIn(form)
+    }
 
     companion object {
         fun before(filled: String): Before? = readFilled<Filled>(filled)?.let { Before(OwnEntryRef(it.kind, it.id, it.late), it.isNew, it.form) }
@@ -79,18 +88,59 @@ data class OwnEntryFormLook(val title: String, val saveChanges: String) {
     }
 }
 
-/** The open form over the sheet [documentId], if there is one. [entries]: what the person may change on it, once it is loaded. */
+/**
+ * What the person may change on the sheet, once it is read. A sheet nobody could read ([SheetDetail.unread]) has no entries to look
+ * in: a form brought back would find its entry gone and be dropped, so it waits until the sheet is read.
+ */
+internal fun PageState<SheetDetail>.entriesRead(): OwnSheetEntries? = (this as? PageState.Ready)?.value?.takeUnless { it.unread }?.ownEntries
+
+/** Android closed the app with the form open (behind the camera, say): [reopen] has it, once, as soon as [sheet]'s entries are read ([entriesRead]). */
 @Composable
-internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, entries: OwnSheetEntries?) {
+internal fun KeptEntryForm(documentId: String, sheet: PageState<SheetDetail>, now: () -> String?, reopen: (OwnSheetEntries, String) -> Unit) {
+    val entries = sheet.entriesRead()
+    val filled = rememberFilledForm(documentId, now = now)
+    LaunchedEffect(entries != null) { if (entries != null) filled.take()?.let { reopen(entries, it) } }
+}
+
+/** The open form over the sheet [documentId], if there is one. [sheet]: that sheet as its page has it. */
+@Composable
+internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, sheet: PageState<SheetDetail>) {
     val open by vm.entryForm.collectAsStateWithLifecycle()
     val entry = open?.takeIf { it.documentId == documentId }
-    // Android closed the app with the form open (behind the camera, say): it opens again as it was.
-    val filled = rememberFilledForm(documentId) { entry?.filled() }
-    LaunchedEffect(entries != null) { if (entries != null) filled.take()?.let { vm.reopenEntry(entries, it) } }
+    val opening by vm.ownEntries.collectAsStateWithLifecycle()
+    val waiting = opening.forSheet(documentId).waiting
+    KeptEntryForm(documentId, sheet, now = { entry?.filled() ?: waiting }, reopen = vm::reopenEntry)
+    val entries = sheet.entriesRead()
+    if (waiting != null && entries != null && !opening.busy) EntryFormWaiting(onRetry = { vm.reopenEntry(entries, waiting) }, onDismiss = vm::dropWaitingEntry)
+    opening.forSheet(documentId).gone?.let { EntryFormGone(it, onDismiss = vm::entryGoneRead) }
     if (entry == null) return
     val online by vm.online.collectAsStateWithLifecycle()
     LaunchedEffect(online, entry) { entry.form.refreshGate() }
     ClaimFormRoute(vm, entry.form, entry.kind, entry.words, onClose = vm::closeEntryForm, timesheet = entry.look)
+}
+
+/** The form brought back has no words yet (no rulebook answer): what was typed waits for Try again, as a task's does (known issue #810). */
+@Composable
+internal fun EntryFormWaiting(onRetry: () -> Unit, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    AlertDialog(
+        // Only Cancel gives up what was typed, never a tap beside it or Back.
+        onDismissRequest = {},
+        text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("pay.entry.reopen.rulesUnavailable")) },
+        confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("pay.entry.reopen.retry")) { Text(stringResource(R.string.try_again)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.cancel")) { Text(stringResource(R.string.pay_claims_cancel)) } },
+    )
+}
+
+/** The form was not brought back, as its entry has left the sheet: [words] are the rulebook's (`timesheetEntryGoneMessage`). */
+@Composable
+internal fun EntryFormGone(words: String, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { Text(words, modifier = Modifier.testTag("pay.entry.reopen.gone")) },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("pay.entry.reopen.gone.ok")) { Text(stringResource(R.string.ok)) } },
+    )
 }
 
 /**

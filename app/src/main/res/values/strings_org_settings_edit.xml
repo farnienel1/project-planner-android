@@ -38,6 +38,8 @@
     <string name="org_schedule_intro">My Schedule: Add or remove admin/manager additional options within My Schedule. Office, Working From Home and Site Survey have been included as standard.</string>
     <string name="org_schedule_additional">Additional Options</string>
     <string name="org_schedule_custom">Custom Items</string>
+    <!-- iOS MyScheduleGeneralOptionsView's "Not saved" alert; %1$s is why. -->
+    <string name="org_schedule_not_saved">Schedule options were not saved. %1$s</string>
     <string name="org_edit_add_item_title">Add My Schedule Item</string>
     <string name="org_edit_add_item_message">Create an extra booking option for admin/manager My Schedule.</string>
     <string name="org_edit_new_item">Item name</string>
@@ -50,6 +52,7 @@
     <string name="org_edit_pay_periods_detail_ranges">Both runs together must cover days 1–31 with no gaps or overlaps, e.g. run 1: 1–15, run 2: 16–31.</string>
     <string name="org_edit_pay_periods_detail_recurring">The working week each payment covers.</string>
     <string name="org_edit_pay_day_detail">When operatives are paid for each run.</string>
+    <string name="org_edit_pay_day_specific">Set payment date/s</string>
     <string name="org_edit_pay_day_recurring">Recurring payment date</string>
     <string name="org_edit_pay_note_detail">Shown on operative timesheet pages. Add anything specific, e.g. submit price work by Thursday.</string>
     <string name="org_edit_pay_select">Select</string>
@@ -60,6 +63,8 @@
     </plurals>
     <string name="org_edit_paye_day">Day %1$s</string>
     <string name="org_edit_paye_not_set">Not set</string>
+    <!-- iOS payePaydaySection's own sentence (the website's is "Changes to the 25th from 26 Nov."): the day, then the day it starts. -->
+    <string name="org_edit_paye_pending">Changes to day %1$s from %2$s.</string>
     <string name="org_edit_paye_keep">Keep Day %1$s</string>
     <string name="org_edit_paye_clear">Clear — leave Not set</string>
     <string name="org_edit_paye_next">Press Save to apply it from the next PAYE payrun.</string>
@@ -122,6 +127,8 @@
     <!-- Annual leave (iOS OrganisationAnnualLeaveDefaultsView) -->
     <string name="org_edit_leave_applies_detail">These settings apply only when adding new manager/operative users. Existing users keep their current annual leave values unless an admin/manager edits their profile.</string>
     <string name="org_edit_leave_allowance_help">Applied when adding new manager / operative users.</string>
+    <string name="org_edit_leave_days_example">e.g. 25</string>
+    <string name="org_edit_leave_days_unit">days</string>
     <string name="org_edit_leave_half_days">Half days are allowed, e.g. 25.5</string>
     <string name="org_edit_leave_year_help">Runs from the first day of the start month through the last day of the end month (e.g. April → March).</string>
     <string name="org_edit_leave_starts">Starts</string>

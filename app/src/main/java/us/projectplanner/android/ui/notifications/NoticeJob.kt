@@ -15,7 +15,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +25,7 @@ import us.projectplanner.android.data.FirestoreJson
 import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.everyJobNamed
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.HealthSafetyJobDocuments
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -150,7 +150,7 @@ class NoticeJobViewModel @Inject constructor(private val engine: RulebookEngine,
     fun open(page: Page, session: Session, shared: SessionDataViewModel) {
         if (asking != null) return
         val org = shared.organization(session)
-        val finder = NoticeJobFinder(engine, reader) { (org.jobs.filterNotNull().first() as? Live.Rows)?.everyJob }
+        val finder = NoticeJobFinder(engine, reader) { (org.jobs.everyJobNamed().first() as? Live.Rows)?.everyJob }
         val section = page.arg("section")
         asking = viewModelScope.launch {
             result.value = finder.find(

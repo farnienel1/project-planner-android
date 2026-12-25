@@ -150,6 +150,8 @@ class OrganisationSettingsWriteRulesTest {
             engine.formatMaterialCutOffClocks(listOf(json("""{"materialCutOffHour":0,"materialCutOffMinute":0}"""), json("""{"materialCutOffHour":23,"materialCutOffMinute":30}"""))),
         )
         assertEquals(emptyList<String>(), engine.formatMaterialCutOffClocks(emptyList()))
+        // P677: every half hour, 00:00 to 23:30.
+        assertEquals((0..1410 step 30).toList(), engine.settingsClockOptions())
     }
 
     /** Every contract case (1.154.0, P111 (a)): the fields to save, or the sentence that refuses them. */

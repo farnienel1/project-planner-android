@@ -5,10 +5,15 @@ import com.google.firebase.Timestamp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,10 +28,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -68,12 +76,13 @@ class PeopleDataTest {
 
     /**
      * [failing] collections and document paths whose reads fail (a refused or offline read: no documents, one failed
-     * source); [held] single documents that answer only once their gate opens.
+     * source); [held] single documents that answer only once their gate opens; [retryAsks] says when somebody asks again.
      */
     private class Listener(
         private val stored: Map<String, List<StoredDocument>>,
         private val failing: Set<String> = emptySet(),
         private val held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
+        override val retryAsks: Flow<Unit>? = null,
     ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
@@ -97,6 +106,8 @@ class PeopleDataTest {
         failing: Set<String> = emptySet(),
         held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
         otherCompany: OrganizationSessionInputs? = null,
+        rules: RulebookEngine = engine,
+        asks: Flow<Unit>? = null,
     ): Pair<PeopleData, EditUserData> {
         val account = (docs.getValue("users") + docs["users/$uid"].orEmpty()).first { it.id == uid }.data
         // In a second company the session has the rulebook's copy of them, as the app's own.
@@ -108,11 +119,11 @@ class PeopleDataTest {
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw, otherCompany = otherCompany)
-        val listener = Listener(docs, failing, held)
+        val listener = Listener(docs, failing, held, asks)
         val scope = CoroutineScope(Dispatchers.Default)
-        val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
-        val people = PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
-        return people to EditUserData(engine, listener, session, people, org)
+        val org = OrganizationData(rules, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
+        val people = PeopleData(rules, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
+        return people to EditUserData(rules, listener, session, people, org)
     }
 
     private suspend fun people(uid: String, docs: Map<String, List<StoredDocument>> = stored()): PeopleState.Ready {
@@ -319,6 +330,102 @@ class PeopleDataTest {
             withTimeoutOrNull(3_000) { pay("ada", docs, failing = setOf("operativeDayRateHistory")) { it.history != null } }
         }
         assertNull("a refused read is never an empty history", refused)
+    }
+
+    /** The people of [stored] and Bo, the Super Admin, each with an email but Gus and Pat. */
+    private fun withEmails(): List<StoredDocument> {
+        val boss = doc("boss", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "isSuperAdmin" to true, "firstName" to "Bo", "surname" to "Boss", "passwordSet" to true, "isActive" to true)
+        return (stored().getValue("users") + boss).map { user ->
+            if (user.id == "gus" || user.id == "pat") user else StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("${user.id}@example.test"))))
+        }
+    }
+
+    /**
+     * Manage Users' password key (`passwordResettable`): the people with a login who have set a password whom Edit user lets
+     * the viewer edit, so the list and the page never disagree. Pat has set none, Gus has no login.
+     */
+    @Test fun thePasswordKeyIsForWhomEditUserLetsTheViewerEdit() = runTest(timeout = 120.seconds) {
+        val users = withEmails()
+        for (viewer in listOf("ada", "mia")) {
+            val (people, edit) = pages(viewer, stored() + ("users" to users))
+            val editable = listOf("ada", "boss", "mia", "ollie").filter { id ->
+                (edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready).canEdit
+            }.toSet()
+            val offered = people.passwordResettable.first { it.isNotEmpty() }
+            assertEquals(viewer, editable, offered)
+            assertTrue("$viewer: the operative", "ollie" in offered)
+            assertFalse("$viewer: never the Super Admin", "boss" in offered)
+        }
+    }
+
+    /** The rulebook's first answer to who has the password key is missing: nobody has it until somebody asks again. */
+    @Test fun aMissingAnswerToThePasswordKeyIsAskedForAgain() = runTest(timeout = 120.seconds) {
+        val docs = stored() + ("users" to withEmails())
+        val silent = AtomicBoolean(false)
+        // Whom the question was last put for: the people on the lists with a login who have set a password.
+        val put = MutableStateFlow<Set<String>>(emptySet())
+        val rules = object : RulebookEngine by engine {
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+                val about = calls.filter { it.function == "editUserAccess" }.mapNotNull { (it.args[1] as? JsonObject)?.text("id") }.toSet()
+                if (about.isEmpty()) return engine.batch(calls)
+                put.value = about
+                return if (silent.get()) calls.map { RuleAnswer.NoAnswer("no answer yet") } else engine.batch(calls)
+            }
+        }
+        val whole = pages("ada", docs, rules = rules).first.passwordResettable.first { it.isNotEmpty() }
+        val everybody = put.value
+        assertTrue("$whole of $everybody", everybody.containsAll(whole))
+        silent.set(true)
+        put.value = emptySet()
+        val asks = MutableSharedFlow<Unit>()
+        val people = pages("ada", docs, rules = rules, asks = asks).first
+        val offered = MutableStateFlow<Set<String>?>(null)
+        val reading = CoroutineScope(Dispatchers.Default)
+        reading.launch { people.passwordResettable.collect { offered.value = it } }
+        // The lists have arrived once the question is about everybody on them.
+        put.first { it.containsAll(everybody) }
+        assertEquals("no answer: nobody has the key", emptySet<String>(), offered.first { it != null })
+        silent.set(false)
+        // An ask before the page listens for one is lost, so somebody asks until the answer is there.
+        val asking = reading.launch { while (true) { asks.emit(Unit); delay(100) } }
+        assertEquals(whole, offered.first { !it.isNullOrEmpty() })
+        asking.cancel()
+        reading.cancel()
+    }
+
+    /**
+     * Manage Users' envelope (`signUpResendable`, known issue #685): an administrator's, for a manager or an operative with a
+     * login who has set no password. Gus has no login; an Operatives manager has it on Edit user only, as iOS.
+     */
+    @Test fun theEnvelopeIsForWhoHasNotSetAPassword() = runTest(timeout = 120.seconds) {
+        val may = doc("may", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "firstName" to "May", "surname" to "Boss", "email" to "may@example.test", "passwordSet" to false)
+        val docs = stored() + ("users" to stored().getValue("users") + may)
+        val (people, edit) = pages("ada", docs)
+        assertEquals("May's is on Edit user only", setOf("pat"), people.signUpResendable.first { it.isNotEmpty() })
+        assertTrue((edit.state("may").first { it is EditUserState.Ready } as EditUserState.Ready).canEdit)
+        val (others, theirs) = pages("mia", docs)
+        assertTrue("she may edit him", (theirs.state("pat").first { it is EditUserState.Ready } as EditUserState.Ready).canEdit)
+        assertNull(withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { others.signUpResendable.first { it.isNotEmpty() } } })
+    }
+
+    /**
+     * Gus was given app access (`ghostUpgradeWrites`: his email, and still a person without a login until he accepts, with
+     * `passwordSet` false as `ghostCreateWrites` stores it; a record with none reads as true): his row
+     * has the envelope, as on the iPhone (`ManageUserRowView.signUpActionButton`), and never the key (known issue #886 (6)).
+     * Before that he has no email, so nothing (`theEnvelopeIsForWhoHasNotSetAPassword`).
+     */
+    @Test fun theEnvelopeIsForSomebodyGivenAppAccessToo() = runTest(timeout = 120.seconds) {
+        val invited = stored().getValue("users").map { user ->
+            if (user.id == "gus") StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("gus@example.test")) + ("passwordSet" to JsonPrimitive(false)))) else user
+        }
+        val docs = stored() + mapOf("users" to invited, "userEmails" to listOf(doc(patMail), doc("gus@example.test")))
+        val people = pages("ada", docs).first
+        val listed = people.people.first { it is PeopleState.Ready && "gus" in it.ids("operatives") } as PeopleState.Ready
+        assertEquals("No app login · Invited", listed.lists.getValue("operatives").single { it.person.text("id") == "gus" }.ghostBadge)
+        assertEquals(setOf("gus", "pat"), people.signUpResendable.first { it.size > 1 })
+        // A password on a record without a login gives no key: there is no account to reset.
+        val keys = withEmails().filterNot { it.id == "gus" } + invited.filter { it.id == "gus" }.map { StoredDocument(it.id, JsonObject(it.data + ("passwordSet" to JsonPrimitive(true)))) }
+        assertFalse("gus" in pages("ada", docs + ("users" to keys)).first.passwordResettable.first { it.isNotEmpty() })
     }
 
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
@@ -561,5 +668,66 @@ class PeopleDataTest {
 
     @Test fun someoneNotInTheRosterIsNotFound() = runTest(timeout = 120.seconds) {
         assertEquals(PersonState.NotFound(offline = false), person("ada", "nobody"))
+    }
+
+    // MARK: - Finding a person (A58, #251)
+
+    /** Two more operatives and a manager whose pay a manager with Operatives may not see; start dates and pay on their own records. */
+    private fun findable() = stored().let { base ->
+        base + mapOf(
+            "users" to base.getValue("users") + listOf(
+                doc("olly", "organizationId" to "orgA", "role" to "operative", "firstName" to "Olly", "surname" to "Annand", "email" to "olly@example.test", "passwordSet" to true, "isActive" to true, "dayRate" to 90, "payBasis" to "day", "permissions" to mapOf("operativeMode" to true)),
+                doc("max", "organizationId" to "orgA", "role" to "manager", "firstName" to "Max", "surname" to "Major", "mobileNumber" to "07700 900123", "passwordSet" to true, "isActive" to true, "dayRate" to 150, "payBasis" to "day", "permissions" to mapOf("manager" to true)),
+            ),
+            "operatives" to listOf(
+                doc("op-ollie", "firstName" to "Ollie", "lastName" to "Op", "linkedUserId" to "ollie", "isActive" to true, "startDate" to Timestamp(Instant.parse("2026-01-12T12:00:00Z").epochSecond, 0), "qualifications" to listOf(mapOf("id" to "cscs", "name" to "CSCS"))),
+                doc("op-olly", "firstName" to "Olly", "lastName" to "Annand", "linkedUserId" to "olly", "isActive" to true, "startDate" to Timestamp(Instant.parse("2025-02-03T12:00:00Z").epochSecond, 0)),
+            ),
+        )
+    }
+
+    private suspend fun answer(uid: String, ask: PeopleAsk, docs: Map<String, List<StoredDocument>> = findable(), config: JsonObject? = null, manageUsers: Boolean = false): Pair<PeopleAnswer, FoundPeople.Ready> {
+        val people = data(uid, docs, config)
+        val got = (if (manageUsers) people.manageUsers(flowOf(ask)) else people.roster(flowOf(ask))).first { it.people !is PeopleState.Loading && it.found != FoundPeople.Loading }
+        assertTrue("got ${got.found}", got.found is FoundPeople.Ready)
+        return got to got.found as FoundPeople.Ready
+    }
+
+    private fun FoundPeople.Ready.ids() = rows.map { it.person.text("id") }
+
+    @Test fun theSearchAndTheFilterFindPeopleOnTheirPages() = runTest(timeout = 120.seconds) {
+        val operatives = PeopleAsk("operatives", "active", search = "")
+        val (all, everybody) = answer("ada", operatives)
+        assertEquals(listOf("gus", "ollie", "olly"), everybody.ids())
+        assertEquals(null, everybody.line)
+        assertEquals("Filter", all.sheet?.title)
+        assertEquals(listOf("ollie", "olly"), answer("ada", operatives.copy(search = "ol")).second.ids())
+        assertEquals("every word", listOf("olly"), answer("ada", operatives.copy(search = "ann olly")).second.ids())
+        // The filter looks at the staff record's start date, on the company's day, and at its qualifications.
+        val dated = answer("ada", operatives.copy(field = "startDate", text = "12 Jan 2026")).second
+        assertEquals(listOf("ollie") to "Filter: Start Date - 12 Jan 2026", dated.ids() to dated.line)
+        assertEquals(listOf("ollie"), answer("ada", operatives.copy(field = "qualifications", text = "cscs")).second.ids())
+        assertEquals("the search first, then the filter", emptyList<String>(), answer("ada", operatives.copy(search = "olly", field = "qualifications", text = "cscs")).second.ids())
+        assertEquals("Pending: everybody stays in", listOf("pat"), answer("ada", operatives.copy(segment = "pending", field = "qualifications", text = "cscs")).second.ids())
+        // Managers: the first field when none is chosen, and the phone number.
+        val managers = PeopleAsk("managers", "active")
+        assertEquals(listOf("max"), answer("ada", managers.copy(text = "ma")).second.ids())
+        assertEquals(listOf("max"), answer("ada", managers.copy(field = "mobileNumber", text = "900123")).second.ids())
+        // Manage users has the search alone; somebody who is not an administrator is on Operatives there.
+        val (used, found) = answer("ada", PeopleAsk("managers", "active", search = "major"), manageUsers = true)
+        assertEquals(listOf("max") to null, found.ids() to used.sheet)
+        assertEquals(listOf("ollie", "olly"), answer("mia", PeopleAsk("admins", "active", search = "ol"), manageUsers = true).second.ids())
+    }
+
+    @Test fun theRateFilterFindsOnlyPeopleWhosePayTheViewerMaySee() = runTest(timeout = 120.seconds) {
+        val rate = PeopleAsk("operatives", "active", search = "", field = "dayRate", text = "150")
+        assertEquals(listOf("ollie"), answer("ada", rate).second.ids())
+        assertEquals("a manager with Operatives sees an operative's", listOf("ollie"), answer("mia", rate).second.ids())
+        // Max has no Operatives permission: nobody's rate is his to look for.
+        assertEquals(emptyList<String>(), answer("max", rate).second.ids())
+        // With private pay on, the pay profile's rate is the one that counts, not the one still on the users document.
+        val withProfile = findable() + ("payProfiles" to listOf(doc("ollie", "payBasis" to "day", "dayRate" to 180)))
+        assertEquals(emptyList<String>(), answer("ada", rate, withProfile, privatePay).second.ids())
+        assertEquals(listOf("ollie"), answer("ada", rate.copy(text = "180"), withProfile, privatePay).second.ids())
     }
 }

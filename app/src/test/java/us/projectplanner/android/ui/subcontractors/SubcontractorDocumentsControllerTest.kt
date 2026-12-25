@@ -133,6 +133,7 @@ class SubcontractorDocumentsControllerTest {
         "SUBCONTRACTOR_DOCUMENTS_FULL_MESSAGE" to { _ -> JsonPrimitive("Full.") },
         "SUBCONTRACTOR_DOCUMENT_EXPIRY_INVALID_MESSAGE" to { _ -> JsonPrimitive("Enter the expiry date as a date, or leave it empty.") },
         "FILE_KEPT_ON_REMOVE_COPY" to { _ -> JsonPrimitive("Removed from this list. The file itself is kept so an admin can restore it.") },
+        "ORG_COMPLIANCE_MESSAGES" to { _ -> obj("missing" to "This document was removed on another device.") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "uploadAllowed" to { a ->
             if (a[0].jsonObject["sizeBytes"]?.jsonPrimitive?.content == "0") obj("allowed" to false, "reason" to "empty", "message" to "This file is empty.")
@@ -155,7 +156,7 @@ class SubcontractorDocumentsControllerTest {
     )
 
     private val words = DocumentWords(
-        "Not uploaded — ", "This document could not be saved. Try again.", "This document was removed on another device.",
+        "Not uploaded — ", "This document could not be saved. Try again.",
         "Couldn't load the rules — try again", "Location not removed.",
     )
     private val session = Session("u1", null, "org1", "Acme", "Europe/London", "manager", obj("id" to "u1"), obj())

@@ -1,0 +1,51 @@
+package us.projectplanner.android.ui.components
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** [rememberTypedText] in a field: the page's own words show, and in the end the field never says anything else than the page. */
+@RunWith(AndroidJUnit4::class)
+class TypedTextFieldTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Composable
+    private fun Field(value: String) {
+        val typed = rememberTypedText(value)
+        BasicTextField(value = typed.text, onValueChange = typed::type, modifier = Modifier.testTag("field"))
+    }
+
+    @Test fun aFormEmptiedOrAnotherPersonsShowsAtOnce() {
+        var page by mutableStateOf("Ann")
+        rule.setContent { Field(page) }
+        rule.onNodeWithTag("field").performTextReplacement("Anna")
+        rule.runOnIdle { page = "Anna" }
+        rule.onNodeWithTag("field").assertTextEquals("Anna")
+        rule.runOnIdle { page = "" }
+        rule.onNodeWithTag("field").assertTextEquals("")
+        rule.runOnIdle { page = "Bob" }
+        rule.onNodeWithTag("field").assertTextEquals("Bob")
+    }
+
+    /** The page put the words back as they were, so its value never changed: the field follows once nothing is typed. */
+    @Test fun wordsThePageDidNotTakeGiveWayToThePages() {
+        rule.setContent { Field("SW1A") }
+        rule.onNodeWithTag("field").performTextReplacement("SW1a")
+        rule.onNodeWithTag("field").assertTextEquals("SW1a")
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_SETTLES_MS + 500)
+        rule.onNodeWithTag("field").assertTextEquals("SW1A")
+    }
+}

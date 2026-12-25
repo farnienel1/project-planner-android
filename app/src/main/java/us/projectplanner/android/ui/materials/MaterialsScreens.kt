@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +68,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -90,11 +93,13 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -147,7 +152,8 @@ fun JobMaterialsScreen(
             onClearMatch = c::clearMatch, onToggleDetails = c::toggleDetails, onChange = c::change, onUnit = c::selectUnit,
             onMeasure = c::selectMeasure, onDay = c::pickDay, onRetryUnits = c::retryUnits,
         )
-    } else {
+    }
+    PageUnderSheet(covered = open != null) {
         JobMaterialsContent(
             ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
             refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
@@ -155,6 +161,16 @@ fun JobMaterialsScreen(
         )
     }
     alert?.let { MaterialLineAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert, onAddAnyway = c::addAnyway) }
+}
+
+/**
+ * A page whose sheet is a page over it here: under the iPhone's sheet the page stays as it was left, so after Cancel or
+ * Save [page] comes back where it was scrolled to, with what was open still open.
+ */
+@Composable
+internal fun PageUnderSheet(covered: Boolean, page: @Composable () -> Unit) {
+    val place = rememberSaveableStateHolder()
+    if (!covered) place.SaveableStateProvider("page", page)
 }
 
 /**
@@ -411,7 +427,7 @@ private fun MaterialLineCard(line: MaterialLineUi, onEdit: (() -> Unit)? = null,
                     Spacer(Modifier.height(8.dp))
                     // iOS `HStack(spacing: 6)` (MaterialsProjectListUI.swift:135–141): the status pill and the meta, sharing the width.
                     IosHStack(spacing = 6.dp) {
-                        StatusPill(line.status, "materials.line.${line.id}.status")
+                        StatusPill(line.status, line.statusLabel, "materials.line.${line.id}.status")
                         val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
                         else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
                         // iOS `MaterialsLineCard` meta (MaterialsProjectListUI.swift:135–138): one line, then "…".
@@ -462,13 +478,12 @@ private fun subtitle(line: MaterialLineUi): String? {
 }
 
 /**
- * iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. The
- * quote and order fills are the deep fills ([PPInk.BrandFill], [PPInk.GreenFill]) so the white words read at 4.5:1
+ * iOS `MaterialsStatusPill`: the status's name ([label], the rulebook's) in upper case; draft muted on well, quote white
+ * on primary, order white on success. The quote and order fills are the deep fills ([PPInk.BrandFill], [PPInk.GreenFill]) so the white words read at 4.5:1
  * (iOS's green was 3.0:1 light / 2.1 dark, its dark brand 3.2; known issue #23).
  */
 @Composable
-internal fun StatusPill(status: String, tag: String) {
-    val label = materialStatusLabel(status)
+internal fun StatusPill(status: String, label: String, tag: String) {
     val (fg, bg) = when (status) {
         "sentForQuote" -> Color.White to PPInk.BrandFill
         "ordered" -> Color.White to PPInk.GreenFill
@@ -478,14 +493,6 @@ internal fun StatusPill(status: String, tag: String) {
         label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg,
         modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 8.dp, vertical = 4.dp).testTag(tag),
     )
-}
-
-/** The line reader's status (`parseMaterialLineDocument`: draft, sentForQuote, ordered) in words (iOS `MaterialStatus.displayLabel`). */
-@Composable
-internal fun materialStatusLabel(status: String): String = when (status) {
-    "sentForQuote" -> stringResource(R.string.materials_status_sent_for_quote)
-    "ordered" -> stringResource(R.string.materials_status_ordered)
-    else -> stringResource(R.string.materials_status_draft)
 }
 
 // MARK: - Quote & order history
@@ -570,12 +577,12 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
                 Spacer(Modifier.height(4.dp))
                 val count = if (send.itemCount == 1) stringResource(R.string.materials_history_one_item) else stringResource(R.string.materials_history_items, send.itemCount)
                 Text(stringResource(R.string.materials_history_sent_by, count, send.sentBy), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (open) Int.MAX_VALUE else 2, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
+                Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
                 if (send.delivery.isNotEmpty()) {
                     Text(stringResource(R.string.wholesaler_required_delivery, send.delivery), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("materialsHistory.send.${send.id}.required"))
                 }
                 if (!open && send.lines.isNotEmpty()) {
-                    Text(send.lines.joinToString(" · ") { it.name }, fontSize = 12.sp, color = PPInk.Ink, maxLines = 2)
+                    Text(send.lines.joinToString(" · ") { it.name }, fontSize = 12.sp, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materialsHistory.send.${send.id}.names"))
                 }
             }
             Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink3)
@@ -641,7 +648,8 @@ fun MaterialCatalogueScreen(
     if (open != null) {
         BackHandler(onBack = c::cancel)
         CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
-    } else {
+    }
+    PageUnderSheet(covered = open != null) {
         MaterialCatalogueContent(
             ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem,
             manage = manage, loaded = loaded, onUploadDownload = onUploadDownload, onAdd = c::openNew, onRetryManage = viewModel::retryManage,
@@ -687,6 +695,10 @@ internal fun MaterialCatalogueContent(
     ) {
         item { CatalogueActions(manage, loaded, onUploadDownload, onAdd, onRetryManage) }
         item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onChange = onSearch) }
+        if (ui is PageState.Ready && ui.offline && ui.value.total == 0) {
+            item { EmptyCatalogue(failed = true) }
+            return@PPPage
+        }
         stateItems(ui, "catalogue") { c ->
             val matches = c.matches
             when {
@@ -697,18 +709,7 @@ internal fun MaterialCatalogueContent(
                     item { Text(stringResource(R.string.catalogue_matches, matches.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("catalogue.matches")) }
                     items(matches, key = { "m.${it.id}" }) { row -> CatalogueRow(row) { onItem(row.id) } }
                 }
-                c.total == 0 -> item {
-                    PPCard(tag = "catalogue.empty") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
-                            Spacer(Modifier.height(12.dp))
-                            // iOS: `.title3` rounded bold (MaterialsCatalogueFlow.swift:383–385).
-                            Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
+                c.total == 0 -> item { EmptyCatalogue(failed = false) }
                 else -> c.groups.forEach { group ->
                     val open = group.category in expanded
                     item(key = "g.${group.category}") {
@@ -734,14 +735,26 @@ internal fun MaterialCatalogueContent(
     }
 }
 
+/** iOS `emptyCatalogue`; [failed]: the read failed and nothing is held, so it is not known that the catalogue is empty (iOS `store.errorMessage`). */
+@Composable
+private fun EmptyCatalogue(failed: Boolean) {
+    PPCard(tag = if (failed) "catalogue.failed" else "catalogue.empty") {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
+            Spacer(Modifier.height(12.dp))
+            // iOS: `.title3` rounded bold (MaterialsCatalogueFlow.swift:383–385).
+            Text(stringResource(if (failed) R.string.catalogue_failed_title else R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(if (failed) R.string.catalogue_failed_detail else R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+        }
+    }
+}
+
 /** "Brands", "Categories" and "Added today" of the whole catalogue, whatever is searched; [counts] null: the rules had no answer. */
 @Composable
 private fun CatalogueFigures(counts: MaterialCatalogueCounts?) {
     if (counts == null) {
-        Text(
-            stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = Color.White,
-            modifier = Modifier.padding(top = 16.dp).testTag("catalogue.stats.rulesUnavailable"),
-        )
+        RulesUnavailableRow("catalogue.stats", modifier = Modifier.padding(top = 16.dp), onNavy = true, style = MaterialTheme.typography.bodyMedium)
         return
     }
     NavyStats(
@@ -756,16 +769,30 @@ private fun CatalogueFigures(counts: MaterialCatalogueCounts?) {
 
 /** A search box; with a [clearLabel] it has a clear button while there is text (iOS `HSSearchField`). */
 @Composable
-internal fun SearchField(value: String, placeholder: String, tag: String, clearLabel: String? = null, onChange: (String) -> Unit) {
+internal fun SearchField(
+    value: String,
+    placeholder: String,
+    tag: String,
+    clearLabel: String? = null,
+    /** iOS `.textInputAutocapitalization(.never)` and `.autocorrectionDisabled()`, on the searches that have them. */
+    asTyped: Boolean = false,
+    onChange: (String) -> Unit,
+) {
+    val typed = rememberTypedText(value)
+    val change = { text: String ->
+        typed.type(text)
+        onChange(text)
+    }
     OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
+        value = typed.text,
+        onValueChange = change,
         placeholder = { Text(placeholder) },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PPInk.Ink3) },
-        trailingIcon = clearLabel?.takeIf { value.isNotEmpty() }?.let { label ->
-            { IconButton(onClick = { onChange("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = label, tint = PPInk.Ink3) } }
+        trailingIcon = clearLabel?.takeIf { typed.text.isNotEmpty() }?.let { label ->
+            { IconButton(onClick = { change("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = label, tint = PPInk.Ink3) } }
         },
         singleLine = true,
+        keyboardOptions = if (asTyped) KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false) else KeyboardOptions.Default,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
@@ -824,7 +851,8 @@ fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewMode
     if (open != null) {
         BackHandler(onBack = c::cancel)
         CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
-    } else {
+    }
+    PageUnderSheet(covered = open != null) {
         CatalogueItemContent(
             ui, onBack,
             manage = manage,

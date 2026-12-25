@@ -323,6 +323,11 @@ class MainTabsTest {
         rule.onNodeWithText("The password reset email was not sent: You are offline.").assertIsDisplayed()
     }
 
+    @Test fun aResetThatMayBeOnItsWayIsNeverCalledUnsent() {
+        rule.setContent { Shell(resetOutcome = ResetPasswordOutcome.Unconfirmed("It may be on its way.")) }
+        rule.onNodeWithTag("more.resetPasswordMessage").assertTextEquals("It may be on its way.")
+    }
+
     @Test fun signOutAsksFirst() {
         show()
         openMoreAndScrollTo("menu.signOut")

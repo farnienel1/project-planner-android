@@ -2,16 +2,20 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-## START HERE: 24 Dec 2026, night
+## START HERE: 25 Dec 2026, morning
 
 The coordinator runs the Android work: it starts builders, has every pull request (PR) reviewed by somebody else, fixes what fails and
 merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026"
 below still counts; everything after it is history.
 
-**Where it stands.** **63 of the 82 screens are ✅** (77%): A2 to A13, A15 to A26, A28 to A41, A44 to A46, A48 to A51, A57, A60 to A64, A66,
-A68, A69, A72 to A75, A77, A79 to A82. The other 19 are built apart from named parts, each written in its row of
-`ANDROID_PARITY_CHECKLIST.md`; most of those parts need a rule the rulebook does not have yet. **The owner has tried none of it on a real
-phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT_FINISHED_24DEC.md`, the owner's own list.
+**Where it stands.** Before batch 23: 63 of the 82 screens ✅. With batch 23: 65 (A1 and A70). With batch 24: **68 of 82** (83%; A27, A58, A76). The other 14 are
+built apart from named parts, each written in its row of `ANDROID_PARITY_CHECKLIST.md`. Rulebook **1.178.0** has been on web's main since
+25 Dec, 07:59, and most of those parts need it: batch 24 builds them. **The owner has tried none of it on a real phone yet.** Launch stays
+1 January. What a user would miss is the newest `docs/reports/NOT_FINISHED_*.md`, the owner's own list; his morning page is
+`docs/release/OWNER_MORNING.md`.
+
+**When the chat's usage runs out, work stops by itself and does not start again.** Keep one `send_later` check-in set, one of them just after
+the time the allowance comes back. On 25 Dec seven hours were lost that way.
 
 ### What went in on 24 Dec
 
@@ -29,27 +33,26 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 | #427 (batch 18) | Rulebooks 1.168.0 to 1.171.0 and the screens that waited for them: Weekly report, leave, catalogue figures, sub contractors, Change Super Admin; picture tests like the iPhone's |
 | #428 (batch 19) | Rulebook 1.172.0: My Profile, the file viewer, reminder lines in Notifications, role counts, Health & Safety search; the picture faults; nothing promises what isn't there |
 | #430 (batches 20 and 21) | Rulebooks 1.173.0 to 1.175.0: Leave settings, Job types, Not synced and Overtime are finished; timesheet saves, Cancel changes, a line manager's decisions in your own figures; qualifications of somebody without a staff row; what you typed on a deadline is kept; a second company's own bookings |
-| batch 22, this one | Rulebook 1.176.0; two people saving one task, firm or qualification both keep what they changed; a member whose own company is another one can be edited; the mobile number on Edit user; forms come back when the phone closed the app behind the camera; Cancel stays free while a form is saving; "Must finish first" on a deadline; Weekly report names who it could not get; Home's sizes and the cards' corners as the iPhone's; Try again on every page that says "Couldn't load the rules" |
+| #431 (batch 22) | Rulebook 1.176.0; two people saving one task, firm or qualification both keep what they changed; a member whose own company is another one can be edited; the mobile number on Edit user; forms come back when the phone closed the app behind the camera; Cancel stays free while a form is saving; "Must finish first" on a deadline; Weekly report names who it could not get; Home's sizes and the cards' corners as the iPhone's; Try again on every whole page that says "Couldn't load the rules" |
+| batch 23, this one | The looks and words of nearly every unfinished screen put beside the iPhone's; an operative sees every job a task or deadline puts them on; Try again wherever the rules did not load; forms that come back say what was not kept; the app lock comes before anything is drawn; words and lists that were Android's own now come from the rulebook; the owner's morning page |
 
 ### What waits
 
 - **The owner said yes on 24 Dec, 21:19** to rulebooks 1.168.0 to 1.172.0; the web chat merged them that night. What to build with each is in
   `docs/coordinator/plans-1172/README.md`; whatever is still 🟡 in the checklist after tonight's last batch is what was not reached.
 - **The site map is in** (#423): asked about the app's name (known issue #692), the owner said "What does web app ios say? Go with that".
-- **Branch `use-rulebook-1167`** holds finished work that waits for P765: "Generate Timesheet" on the person's own sheet (known issue #699). Do not
-  build it again. Its other part, #777, was built newly for rulebook 1.171.0 and is in batch 21: never merge that branch's version of it. What
-  needed no missing rule went in with branch `ready-1167`.
-- **P785 (known issue #840)** is in with batch 21. The iPhone still has to take rulebook 1.173.0.
-- **Next, once web has them on main:** rulebook 1.177.0 (an operative's own bookings on two records; its security rules must be published first,
-  the web chat says when) and 1.178.0 (P350 finishes A58, P751 A59, P774 A27, P788 A76).
+- **Rulebook 1.178.0 (batch 24):** A27, A52, A53, A55, A56, A58, A59, A65, A67 and A76. What to pass is in web's `docs/ios-handoff/v1.178.0.md`, "For Android,
+  the same rules". The number 1.177.0 was skipped (its pay rules and Firestore rules come later under a new number). **1.179.0** is next
+  (P791, P154, P793, P796, P781, P782, issue 823).
+- **Branch `use-rulebook-1167`**: its "Generate Timesheet" part was built anew on 1.178.0. Never merge that branch.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
-- **After launch, by web's own list:** P709, P710, P350, P480, P481, P483, P590, P592 to P596, P700 to P702, P111 (e), P530,
-  P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
+- **After launch, by web's own list:** P709, P710, P592, P700 to P702, P111 (e), P530, P110, P780. (P350, P480, P481, P483, P590, P593 to P596
+  and most of P765 came with 1.178.0; P781 and P782 are due in 1.179.0.) Screens whose only open part is one of these stay 🟡 until then.
 - **#387** (sign-out clears the phone's saved copy) and the library updates #326 to #328: after launch.
 
 ### What the owner must do
 
-1. **Walk through the app on a real phone** with `docs/release/PHONE_WALKTHROUGH.md` (60 steps, one sitting). It closes about 26 items of the
+1. **Walk through the app on a real phone** with `docs/release/PHONE_WALKTHROUGH.md` (63 steps, one sitting). It closes about 26 items of the
    launch checklist, the seven core flows included. One real push message must arrive on that phone too.
 2. **Switch Crashlytics on, then Play Console and Firebase:** `docs/release/RELEASE_GUIDE.md` (O1 to O8), with the Data safety answers in
    `docs/release/PLAY_DATA_SAFETY.md` and the store words and pictures in `PLAY_STORE_LISTING.md` and `play/`. The upload key is made and
@@ -59,7 +62,7 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#888**: take **#889** next. Proposals are used up to **P808** (P797 to P805 and P807 were never used): take **P809** next. Search first, open branches
+- Known issues are used up to **#990**: take **#1010** next. Proposals are used up to **P808** (P797 to P805 and P807 were never used): take **P809** next. Search first, open branches
   included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.

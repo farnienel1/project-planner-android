@@ -147,6 +147,17 @@ class VariationRulesEmulatorTest {
         assertEquals(by, listOf(first, second), site.told.map { it.text("id") })
     }
 
+    /** iOS `addCustomVariationTrade`: the organisation's own list, by whoever may add a variation. */
+    @Test fun aTypedTradeIsAcceptedOnTheOrganisationsList() = eachWriter { site ->
+        val by = site.who.key
+        val trade = "Trade " + UUID.randomUUID().toString().take(6)
+        assertEquals(by, VariationSave.Saved("variationTrades"), site.editor.saveTrade(site.session, trade))
+        assertTrue(by, trade in site.editor.savedTrades(site.session)!!)
+        assertEquals("$by: there already", VariationSave.Unchanged, site.editor.saveTrade(site.session, trade.uppercase()))
+        assertEquals("$by: a standard one", VariationSave.Unchanged, site.editor.saveTrade(site.session, "electrician"))
+        assertEquals("$by: listed once", 1, site.editor.savedTrades(site.session)!!.count { it.equals(trade, ignoreCase = true) })
+    }
+
     /** Both opened Add before either saved: the second one's page does not show the first. */
     @Test fun twoPeopleAddingAtOnceNeverGetTheSameNumber() = eachWriter { site ->
         val by = site.who.key
@@ -249,7 +260,7 @@ class VariationRulesEmulatorTest {
             override fun added(session: Session, job: VariationJob, row: JsonObject) = Unit
             override fun renumbered(session: Session, job: VariationJob) { renumbered += job }
         }
-        val saves = VariationRenumbering(engine, rig().writer(site.who.db), FirestoreUserDeleteReads(site.who.db), notices, site.session)
+        val saves = VariationRenumbering(engine, rig().writer(site.who.db), FirestoreUserDeleteReads(engine, site.who.db), notices, site.session)
 
         suspend fun base(vararg ids: String) = VariationTrackerBase(site.job, ids.map { site.opened(it) }, engine.taskViewerRole(site.session.user)!!, managesJob)
         suspend fun stored() = rig().stored(admin.db, "organizations/${rig().org}/variationTrackers/${site.job.id}")

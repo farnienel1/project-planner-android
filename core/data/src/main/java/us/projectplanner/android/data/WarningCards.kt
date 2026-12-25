@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -65,7 +68,7 @@ data class NoticeCards(
     val byRow: Map<String, NoticeCard> = emptyMap(),
     /** `WARNING_DISMISS_COPY`; null without an answer: nothing can then be dismissed (it could not be asked about), and the cards say so. */
     val copy: WarningDismissCopy? = null,
-    /** The words on the cards' other buttons (`WARNING_CARD_ACTION_LABELS`); null without an answer: those buttons are not there. */
+    /** The words on the cards' other buttons (`WARNING_CARD_ACTION_LABELS`); null without an answer: those buttons are not there, and the cards say so. */
     val labels: WarningActionLabels? = null,
     /** Each clash's drawing of the day by [ClashCard.cardId]; none without an answer. */
     val timelines: Map<String, ClashTimeline> = emptyMap(),
@@ -89,6 +92,17 @@ data class NoticeCards(
  * ([ClashWarningRows]); only the question's words are asked for here.
  */
 internal object WarningCards {
+    /** [states] with the cards of their rows; the ones with no answer ([unanswered]) are asked for again on a Try again ([asked]), not the whole scan. */
+    fun with(engine: RulebookEngine, states: Flow<WarningsState>, asked: Flow<Unit>?): Flow<WarningsState> =
+        states.mapLatestAgain(asked, { it is WarningsState.Ready && unanswered(it.active, it.cards) }) { state ->
+            // Off the main thread: a payment run of a large organisation can list a thousand unbooked rows.
+            if (state is WarningsState.Ready) state.copy(cards = withContext(Dispatchers.Default) { of(engine, state.active) }) else state
+        }
+
+    /** What the page says "Couldn't load the rules — try again" for: the question's or the buttons' words, or a row with no card of its own. */
+    private fun unanswered(active: List<WarningRow>, cards: NoticeCards): Boolean =
+        active.any { it is NoticeRow && it.rule != null && it.key !in cards.byRow } || ((cards.copy == null || cards.labels == null) && active.isNotEmpty())
+
     suspend fun of(engine: RulebookEngine, active: List<WarningRow>): NoticeCards {
         val rows = active.filterIsInstance<NoticeRow>().filter { it.rule != null }
         if (rows.isEmpty() && active.none { it is ClashCard }) return NoticeCards()

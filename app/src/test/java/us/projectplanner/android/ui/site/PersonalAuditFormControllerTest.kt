@@ -440,5 +440,41 @@ class PersonalAuditFormControllerTest {
         advanceUntilIdle()
         assertEquals("High St", third.form.ui.value!!.draft.jobName)
         assertTrue(third.form.ui.value!!.draft.photos.isEmpty())
+        assertEquals("and the form says so", 1, third.form.ui.value!!.photosGone)
+
+        // Closed again: it still says so, until a photo is added again.
+        val fourth = rig()
+        fourth.form.open(third.form.filled())
+        advanceUntilIdle()
+        assertEquals(1, fourth.form.ui.value!!.photosGone)
+        // The photo whose camera Android closed the app behind arrives: it is not the one that is gone.
+        fourth.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertEquals(1, fourth.form.ui.value!!.draft.photos.size)
+        assertEquals("the photo that is gone is still missing", 1, fourth.form.ui.value!!.photosGone)
+        fourth.form.pickerOpened()
+        val behindThePicker = fourth.form.filled()
+        fourth.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertEquals(0, fourth.form.ui.value!!.photosGone)
+
+        // Android closed the app behind that picker too, as a phone short of memory does each time: what it brings still counts.
+        val fifth = rig()
+        fifth.form.open(behindThePicker)
+        advanceUntilIdle()
+        assertEquals(1, fifth.form.ui.value!!.photosGone)
+        fifth.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertEquals(0, fifth.form.ui.value!!.photosGone)
+        // The next picker opens with nothing missing. A photo that goes behind it is not replaced by what it brings.
+        fifth.form.pickerOpened()
+        val behindTheNext = fifth.form.filled()
+        fifth.form.ui.value!!.draft.photos.last().source.file.delete()
+        val sixth = rig()
+        sixth.form.open(behindTheNext)
+        advanceUntilIdle()
+        sixth.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertEquals(1, sixth.form.ui.value!!.photosGone)
     }
 }

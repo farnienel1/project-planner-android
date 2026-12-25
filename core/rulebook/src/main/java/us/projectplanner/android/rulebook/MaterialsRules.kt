@@ -67,6 +67,14 @@ suspend fun RulebookEngine.parseWholesalers(documents: List<StoredDocument>): Li
 
 // MARK: - Texts (§28)
 
+/**
+ * `MATERIAL_STATUS_LABELS` (P510): what each line status is called ("Draft", "Sent for quote", "Ordered"), by the status
+ * `parseMaterialLineDocument` gives (`draft`, `sentForQuote`, `ordered`). Null when a word is missing: none is made up.
+ * iOS twin: none (`MaterialStatus.displayLabel`, in Swift).
+ */
+suspend fun RulebookEngine.materialStatusLabels(): Map<String, String>? =
+    (constant("MATERIAL_STATUS_LABELS").valueOrNull() as? JsonObject)?.mapValues { (_, word) -> word.asText() ?: return null }
+
 /** `MATERIAL_ORDER_UNIT_DETAILS`: each order unit's `{ label, hint, measures, … }`. iOS: `materialOrderUnitDetails`. */
 suspend fun RulebookEngine.materialOrderUnitDetails(): JsonObject? =
     constant("MATERIAL_ORDER_UNIT_DETAILS").valueOrNull() as? JsonObject

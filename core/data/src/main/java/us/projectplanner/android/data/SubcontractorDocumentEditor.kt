@@ -17,6 +17,7 @@ import us.projectplanner.android.rulebook.SubcontractorDocumentAnswer
 import us.projectplanner.android.rulebook.SubcontractorDocumentExpiry
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.fileDeletePermission
+import us.projectplanner.android.rulebook.orgComplianceMissingMessage
 import us.projectplanner.android.rulebook.parseSubcontractorDocuments
 import us.projectplanner.android.rulebook.subcontractorDocumentAddWriteFields
 import us.projectplanner.android.rulebook.subcontractorDocumentExpiryState
@@ -96,8 +97,8 @@ sealed interface DocumentOutcome {
     /** The builder answered `invalid` for an upload: nothing written, the file deleted again (iOS's own words). */
     data object NotSaved : DocumentOutcome
 
-    /** Edit expiry: the document was removed on another device (`missing`; iOS's own words). */
-    data object DocumentGone : DocumentOutcome
+    /** Edit expiry: the document was removed on another device (`missing`), in `ORG_COMPLIANCE_MESSAGES.missing`'s words. */
+    data class DocumentGone(val message: String) : DocumentOutcome
 
     /** The server refused it or it could not be sent; [message] is the platform's, if any. */
     data class Failed(val message: String?) : DocumentOutcome
@@ -210,7 +211,7 @@ class SubcontractorDocumentEditor(
         if (result !is ListResult.Done) return result.outcome()
         return when (result.answer.outcome) {
             "changed", "unchanged" -> DocumentOutcome.Saved
-            "missing" -> DocumentOutcome.DocumentGone
+            "missing" -> engine.orgComplianceMissingMessage()?.let { DocumentOutcome.DocumentGone(it) } ?: DocumentOutcome.RulesUnavailable
             else -> engine.textConstant("SUBCONTRACTOR_DOCUMENT_EXPIRY_INVALID_MESSAGE")?.let { DocumentOutcome.Refused(it) } ?: DocumentOutcome.RulesUnavailable
         }
     }

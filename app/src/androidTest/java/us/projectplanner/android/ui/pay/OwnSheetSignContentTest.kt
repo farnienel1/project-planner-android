@@ -92,7 +92,7 @@ class OwnSheetSignContentTest {
         signing = signing, operativeSignedAtMs = 1797415200000.0, managerSignedAtMs = 1797501600000.0, timeZone = "Europe/London",
     )
 
-    private fun open(again: Boolean = false, counterSigned: Boolean = true) = SheetSigning(counterSigned, SignOffer.Open(again, page))
+    private fun open(again: Boolean = false, counterSigned: Boolean = true) = SheetSigning(counterSigned, SignOffer.Open(again, page, "Review and sign again".takeIf { again }))
     private fun onSheet(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
     private fun onPage(tag: String) = rule.onNodeWithTag("pay.sign.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
     private fun draw() = onPage("pay.sign.pad").performTouchInput { swipe(Offset(width * 0.2f, height * 0.5f), Offset(width * 0.8f, height * 0.4f)) }
@@ -294,6 +294,37 @@ class OwnSheetSignContentTest {
         onPage("pay.sign.confirm").assertIsEnabled()
         shown = shown.copy(changes = changes)
         onPage("pay.sign.confirm").assertIsNotEnabled()
+    }
+
+    /** Turning the phone (sideways is how people make room to sign) makes the page again: the drawing stays, for the same sheet, figures and bookings only. */
+    @Test fun theDrawingStaysWhenThePhoneTurnsUnlessTheFiguresMoved() {
+        val shownFirst = page.shown
+        var shown = page
+        val drawings = mutableListOf<String>()
+        val tester = StateRestorationTester(rule)
+        tester.setContent { SignTimesheetContent(shown, "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi(), onBack = {}, onSign = { drawings += it }) }
+        draw()
+        tester.emulateSavedInstanceStateRestore()
+        onPage("pay.sign.confirm").assertIsEnabled().performClick()
+        assertTrue("a base64 PNG", drawings.single().startsWith("iVBOR"))
+        for (other in listOf(
+            page.copy(total = "£762.00", labour = "£750.00"),
+            page.copy(changes = changes),
+            page.copy(request = request.copy(documentId = "timesheet_sam_2")),
+            // The same totals, but not the same sheet, or not the same bookings.
+            page.copy(shown = shownFirst.copy(sheet = JsonObject(mapOf("managerNote" to JsonPrimitive("another"))))),
+            page.copy(shown = shownFirst.copy(bookings = JsonArray(listOf(JsonObject(mapOf("day" to JsonPrimitive("2026-12-02"))))))),
+        )) {
+            shown = other
+            tester.emulateSavedInstanceStateRestore()
+            onPage("pay.sign.confirm").assertIsNotEnabled()
+            // The first figures again: what was drawn before the others is not given back either.
+            shown = page
+            tester.emulateSavedInstanceStateRestore()
+            onPage("pay.sign.confirm").assertIsNotEnabled()
+            draw()
+            onPage("pay.sign.confirm").assertIsEnabled()
+        }
     }
 
     @Test fun theLineManagersChangesShowAFewUntilAllAreAskedFor() {

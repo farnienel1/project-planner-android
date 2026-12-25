@@ -34,6 +34,9 @@ import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.monthDayOrdinals
 import us.projectplanner.android.rulebook.payePaydayControlLabel
 import us.projectplanner.android.rulebook.payePaydayDays
+import us.projectplanner.android.rulebook.payePaydayShortMonthNotes
+import us.projectplanner.android.rulebook.PaymentRunCoverage
+import us.projectplanner.android.rulebook.paymentRunMonthCoverage
 import us.projectplanner.android.rulebook.parseTimesheetSubmissionList
 import us.projectplanner.android.rulebook.timesheetSubmissionNoticeCopy
 import us.projectplanner.android.rulebook.annualLeaveDaysPerYearCheck
@@ -97,6 +100,7 @@ import us.projectplanner.android.rulebook.payrollTimePolicyScheduleDateError
 import us.projectplanner.android.rulebook.payrollTimePolicyScheduleWriteFields
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
+import us.projectplanner.android.rulebook.settingsClockOptions
 import us.projectplanner.android.rulebook.normalizeDocumentAbbreviation
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.validateInvoicingSettings
@@ -278,7 +282,7 @@ internal fun typedDays(days: Double): String = days.toBigDecimal().stripTrailing
 data class PayRunsDraft(
     /** `date_ranges` or `recurring_timeframe`: changed only by [OrgSettingsSaves.withRunMode] (1.146.0, P116). */
     val runMode: String = "date_ranges",
-    /** `specific_dates` or `recurring_date`: always the one the rulebook pairs with [runMode] (`paymentRunModeChange`). */
+    /** `specific_dates` or `recurring_date`: the rulebook's pair for [runMode] when that changes (`paymentRunModeChange`), or as picked in step 3. */
     val payDateMode: String = "specific_dates",
     /** The two runs' start and end days, as typed. */
     val ranges: List<Pair<String, String>> = emptyList(),
@@ -528,6 +532,8 @@ data class PayRunChoices(
     val payeLabel: String,
     /** `PAYE_PAYDAY_MIN` to `PAYE_PAYDAY_MAX`. */
     val payeDays: List<Int>,
+    /** `payePaydayShortMonthNote` of the days in [payeDays] that not every month has. */
+    val payeShortMonthNotes: Map<Int, String>,
 )
 
 /** What the Organisation settings pages call ([OrganisationSettingsEditor]; a fake in the app's tests). */
@@ -567,7 +573,7 @@ interface OrgSettingsSaves {
 
     suspend fun payRunChoices(): PayRunChoices?
 
-    /** The cut-off times offered (iOS and web: every half hour), id = minutes of the day, title = `formatMaterialCutOffClock`. */
+    /** The cut-off times offered (`SETTINGS_CLOCK_OPTIONS`: every half hour), id = minutes of the day, title = `formatMaterialCutOffClock`. */
     suspend fun cutOffTimes(): List<OrgChoice>? = null
 
     /** [draft] with the leave year starting in [month]: the end follows (`leaveYearEndMonth`). Null: no answer. */
@@ -614,6 +620,12 @@ interface OrgSettingsSaves {
 
     /** The run of an unsaved weekly draft in words, under its two days (`paymentRunScheduleRows`, iOS `recurringRunDisplaySummary`). Null: no answer. */
     suspend fun payRunWeek(draft: PayRunsDraft): String? = null
+
+    /**
+     * The month strip under the unsaved date ranges (`paymentRunMonthCoverage`, iOS `PaymentRunMonthCoverage`);
+     * Answered(null) for a weekly run. Null: no answer.
+     */
+    suspend fun payRunCoverage(draft: PayRunsDraft): Answered<PaymentRunCoverage>? = null
 
     /**
      * What stops [draft] from being saved, as the page says it while it is changed (iOS `inlineValidationError`):
@@ -806,13 +818,15 @@ class OrganisationSettingsEditor(
         val weekdays = WEEKDAYS.map { OrgChoice(it, engine.capitalizeTimesheetWeekday(it) ?: return null) }
         // The month's days as iOS `monthDayMenuRow` lists them.
         val ordinals = engine.monthDayOrdinals(MONTH_DAYS) ?: return null
+        val payeDays = engine.payePaydayDays() ?: return null
         return PayRunChoices(
             weekdays = weekdays,
             reminderDays = engine.lineManagerReminderDaysOptions() ?: return null,
             monthDays = MONTH_DAYS.zip(ordinals) { day, title -> OrgChoice(day.toString(), title) },
             reminder = engine.lineManagerReminderWords() ?: return null,
             payeLabel = engine.payePaydayControlLabel() ?: return null,
-            payeDays = engine.payePaydayDays() ?: return null,
+            payeDays = payeDays,
+            payeShortMonthNotes = engine.payePaydayShortMonthNotes(payeDays) ?: return null,
         )
     }
 
@@ -827,6 +841,8 @@ class OrganisationSettingsEditor(
     override suspend fun payRunGlanceLines(draft: PayRunsDraft): List<String>? = engine.paymentRunGlanceLines(draftSettings(draft))
 
     override suspend fun payRunWeek(draft: PayRunsDraft): String? = engine.paymentRunScheduleRows(draftSettings(draft))?.singleOrNull()?.text
+
+    override suspend fun payRunCoverage(draft: PayRunsDraft): Answered<PaymentRunCoverage>? = engine.paymentRunMonthCoverage(draftSettings(draft))
 
     override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = engine.validateInvoicingSettings(draftSettings(draft))
 
@@ -1244,7 +1260,7 @@ class OrganisationSettingsEditor(
         mapOf("materialCutOffHour" to JsonPrimitive(minutes / 60), "materialCutOffMinute" to JsonPrimitive(minutes % 60))
 
     override suspend fun cutOffTimes(): List<OrgChoice>? {
-        val times = (0 until 24 * 60 step CUT_OFF_STEP_MINUTES).toList()
+        val times = engine.settingsClockOptions() ?: return null
         val titles = engine.formatMaterialCutOffClocks(times.map { JsonObject(cutOffClock(it)) }) ?: return null
         return times.zip(titles) { minutes, title -> OrgChoice(minutes.toString(), title) }
     }
@@ -1304,8 +1320,8 @@ class OrganisationSettingsEditor(
 
     /**
      * The page's settings as the rulebook takes them (the draft's fields only), for `paymentRunSettingsAfterModeChange`,
-     * `activePaymentRunSummary` (which reads them through `parseInvoicing`) and `validateInvoicingSettings` while the page
-     * is changed.
+     * `activePaymentRunSummary` (which reads them through `parseInvoicing`), `paymentRunMonthCoverage` and
+     * `validateInvoicingSettings` while the page is changed.
      */
     private fun draftSettings(draft: PayRunsDraft): JsonObject = JsonObject(mapOf(
         "paymentRunMode" to JsonPrimitive(draft.runMode),
@@ -1507,8 +1523,6 @@ class OrganisationSettingsEditor(
         private const val DEADLINE = "timesheetDeadline"
         private const val NOTIFY = "notify"
 
-        /** The steps of the cut-off picker, the same on iOS (`materialCutOffTimeOptions`) and web (`MATERIAL_CUTOFF_TIME_OPTIONS`). */
-        const val CUT_OFF_STEP_MINUTES = 30
         private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
 
         /** iOS's currency preview amount (`OrgMoney.format(1250, …)`). Display only. */

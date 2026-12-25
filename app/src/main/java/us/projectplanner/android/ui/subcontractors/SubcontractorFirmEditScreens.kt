@@ -48,6 +48,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.SubcontractorFirmInput
 import us.projectplanner.android.rulebook.SubcontractorContactForm
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -275,7 +276,8 @@ private fun Field(
             onValueChange = onChange,
             placeholder = { if (hint.isNotEmpty()) Text(hint) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = capitals, keyboardType = keyboard),
+            // iOS `.autocorrectionDisabled()` on every one of these fields: the keyboard never changes a name.
+            keyboardOptions = KeyboardOptions(capitalization = capitals, autoCorrectEnabled = false, keyboardType = keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
             modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = label },
@@ -285,17 +287,20 @@ private fun Field(
 
 /** iOS alert "Not saved": the words, with the operative's name first when it was one operative. */
 @Composable
-internal fun FirmNotSavedDialog(alert: FirmNotSaved, onDismiss: () -> Unit) = AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.firm_not_saved_title), modifier = Modifier.testTag("firmEditor.notSaved")) },
-    text = {
-        val words = alert.message
-        val text = when {
-            words == null -> stringResource(R.string.engine_failed)
-            alert.person == null -> words
-            else -> stringResource(R.string.firm_not_saved_person, alert.person, words)
-        }
-        Text(text, modifier = Modifier.testTag("firmEditor.notSaved.message"))
-    },
-    confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("firmEditor.notSaved.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
-)
+internal fun FirmNotSavedDialog(alert: FirmNotSaved, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.firm_not_saved_title), modifier = Modifier.testTag("firmEditor.notSaved")) },
+        text = {
+            val words = alert.message
+            val text = when {
+                words == null -> stringResource(R.string.engine_failed)
+                alert.person == null -> words
+                else -> stringResource(R.string.firm_not_saved_person, alert.person, words)
+            }
+            Text(text, modifier = Modifier.testTag("firmEditor.notSaved.message"))
+        },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("firmEditor.notSaved.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
+    )
+}

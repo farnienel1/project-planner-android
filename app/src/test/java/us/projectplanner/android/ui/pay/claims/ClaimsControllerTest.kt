@@ -242,6 +242,7 @@ class ClaimsControllerTest {
         }
         val read = ClaimWords.load(rulebook, "expense")!!
         assertEquals("heading for expense", read.formEvidenceHeading)
+        assertEquals("the empty page's sentence is the rulebook's, per kind", "EXPENSES_EMPTY_MESSAGE" to "PRICE_WORK_EMPTY_MESSAGE", read.emptyMessage to ClaimWords.load(rulebook, "priceWork")!!.emptyMessage)
         assertEquals(
             listOf(ClaimCard.DETAILS, ClaimCard.DETAILS, ClaimCard.DATES, ClaimCard.APPROVER, ClaimCard.AMOUNT, ClaimCard.EVIDENCE, null),
             listOf(
@@ -772,7 +773,43 @@ class ClaimsControllerTest {
         assertEquals("Tiling, day 2" to "12", ui.fields.title to ui.fields.amount)
         assertEquals("the receipt taken off stays off", emptyList<JsonObject>(), ui.kept)
         assertEquals("a pick gone from the phone is left out", listOf(here), ui.pending)
+        assertEquals("and the form says so", 1, ui.picksGone)
         assertTrue(ui.canSave)
+
+        // Closed again before it was picked again: it still says so. The receipt picked again ends it.
+        val third = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(third.reopen(again.filled()!!))
+        advanceUntilIdle()
+        assertEquals(1, third.ui.value!!.picksGone)
+        // The photo whose camera Android closed the app behind arrives: it is not the one that is gone.
+        third.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertEquals(1, third.ui.value!!.pending.size - ui.pending.size)
+        assertEquals("the receipt that is gone is still missing", 1, third.ui.value!!.picksGone)
+        third.pickerOpened()
+        val behindThePicker = third.filled()!!
+        third.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertEquals(0, third.ui.value!!.picksGone)
+
+        // Android closed the app behind that picker too, as a phone short of memory does each time: what it brings still counts.
+        val fourth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(fourth.reopen(behindThePicker))
+        advanceUntilIdle()
+        assertEquals(1, fourth.ui.value!!.picksGone)
+        fourth.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertEquals(0, fourth.ui.value!!.picksGone)
+        // The next picker opens with nothing missing. A receipt that goes behind it is not replaced by what it brings.
+        fourth.pickerOpened()
+        val behindTheNext = fourth.filled()!!
+        fourth.ui.value!!.pending.last().source.file.delete()
+        val fifth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(fifth.reopen(behindTheNext))
+        advanceUntilIdle()
+        fifth.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertEquals(1, fifth.ui.value!!.picksGone)
 
         // Still open (the phone was only turned): what was typed since stays.
         again.edit { it.copy(title = "Tiling, day 3") }
@@ -790,6 +827,69 @@ class ClaimsControllerTest {
         advanceUntilIdle()
         assertNotNull(again.filled())
         assertTrue("what an older app kept is not guessed at", !ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED).reopen("{}"))
+    }
+
+    /** A form brought back when the rulebook has no approvers or evidence limit: Try again asks again and loses nothing. */
+    @Test
+    fun tryAgainOnAFormBroughtBackKeepsWhatWasTypedAndPicked() = runTest {
+        val canned = editAnswers()
+        val engine = Engine(canned)
+        val work = PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims)
+        val first = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        first.open(item)
+        advanceUntilIdle()
+        first.edit { it.copy(title = "Tiling, day 2") }
+        first.removeKept(keptReceipt)
+        val here = pdfPick()
+        val gone = pdfPick()
+        first.addEvidence(here)
+        advanceUntilIdle()
+        first.addEvidence(gone)
+        advanceUntilIdle()
+        val filled = first.filled()!!
+        gone.source.file.delete()
+
+        val limit = canned.remove("PAYE_CLAIM_EVIDENCE_MAX")!!
+        val again = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(again.reopen(filled))
+        advanceUntilIdle()
+        assertTrue("only Try again is on the page", !again.ui.value!!.answered)
+        assertTrue("and Add / Save in the bar is off", !again.ui.value!!.canSave)
+        again.startAgain()
+        advanceUntilIdle()
+        assertTrue("still no answer", !again.ui.value!!.answered)
+        assertNotNull("closed again meanwhile: still kept", again.filled())
+
+        canned["PAYE_CLAIM_EVIDENCE_MAX"] = limit
+        again.startAgain()
+        advanceUntilIdle()
+        val ui = again.ui.value!!
+        assertTrue(ui.answered && ui.canSave)
+        assertEquals("Tiling, day 2", ui.fields.title)
+        assertEquals(emptyList<JsonObject>(), ui.kept)
+        assertEquals(listOf(here), ui.pending)
+        assertEquals(1, ui.picksGone)
+        assertTrue("its file is still there", here.source.file.exists())
+    }
+
+    /** An item opened to edit whose stored values had no answer: Try again reads them, and until then nothing is kept. */
+    @Test
+    fun tryAgainOnAnEditThatCouldNotBeReadTakesItsStoredValues() = runTest {
+        val canned = editAnswers()
+        val stored = canned.remove("payeClaimEditDraft")!!
+        val engine = Engine(canned)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        form.open(item)
+        advanceUntilIdle()
+        assertTrue(!form.ui.value!!.answered)
+        assertNull("empty fields are never kept as if they were typed", form.filled())
+        canned["payeClaimEditDraft"] = stored
+        form.startAgain()
+        advanceUntilIdle()
+        val ui = form.ui.value!!
+        assertEquals("Tiling" to "10", ui.fields.title to ui.fields.amount)
+        assertEquals("its receipt stays on it", listOf(keptReceipt), ui.kept)
+        assertNotNull(form.filled())
     }
 
     /** A claim's id is made in the save: a tap on Add while the form is closing would add the same claim again. */

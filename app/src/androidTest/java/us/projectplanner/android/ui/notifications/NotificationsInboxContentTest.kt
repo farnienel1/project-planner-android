@@ -137,6 +137,15 @@ class NotificationsInboxContentTest {
         rule.onNodeWithTag("settingsNotificationsHub.save").assertIsNotEnabled()
     }
 
+    /** iOS `SettingsStickySaveBar`: what Save does, until a switch is flipped; then that it would be lost. */
+    @Test fun myNotificationsBarSaysWhatSaveDoesAsIos() {
+        var edit by mutableStateOf(NotificationsEdit())
+        rule.setContent { MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = edit) }
+        rule.onNodeWithTag("settingsNotificationsHub.save.sentence").assertTextEquals("Changes are only saved when you press Save.")
+        rule.runOnIdle { edit = NotificationsEdit(draft = mapOf("bookedOntoJob" to true)) }
+        rule.onNodeWithTag("settingsNotificationsHub.save.sentence").assertTextEquals("Save your changes, or they will be lost if you leave.")
+    }
+
     @Test fun aFlippedSwitchShowsTheDraftAndSaveIsOn() {
         var saved = 0
         val edit = NotificationsEdit(draft = mapOf("bookedOntoJob" to true))

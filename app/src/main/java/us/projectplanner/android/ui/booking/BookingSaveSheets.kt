@@ -323,6 +323,8 @@ internal fun TextThenControls(
      * such as "08:00–12:00" breaks after its colon or dash). 0: the text's narrowest width is used alone.
      */
     widestWord: Int = 0,
+    /** The most of the width the buttons take beside the words (words among them then wrap); under the words they have it all. */
+    controlsShare: Float = 1f,
     text: @Composable () -> Unit,
     controls: @Composable () -> Unit,
 ) {
@@ -330,9 +332,13 @@ internal fun TextThenControls(
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val width = constraints.maxWidth
         val words = textMeasurables.first()
-        val buttons = controlMeasurables.first().measure(loose)
+        val needed = maxOf(words.minIntrinsicWidth(Constraints.Infinity), widestWord)
+        val controlsPart = controlMeasurables.first()
+        val most = (width * controlsShare).toInt()
+        val held = controlsShare < 1f && needed <= width - minOf(controlsPart.maxIntrinsicWidth(Constraints.Infinity), most)
+        val buttons = controlsPart.measure(if (held) loose.copy(maxWidth = most) else loose)
         val room = width - buttons.width
-        val besideFits = room > 0 && maxOf(words.minIntrinsicWidth(Constraints.Infinity), widestWord) <= room
+        val besideFits = room > 0 && needed <= room
         if (besideFits) {
             val placedWords = words.measure(Constraints(minWidth = room, maxWidth = room))
             val height = maxOf(placedWords.height, buttons.height).coerceIn(constraints.minHeight, constraints.maxHeight)

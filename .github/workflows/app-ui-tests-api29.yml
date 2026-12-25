@@ -1,0 +1,118 @@
+name: App UI tests (Android 10)
+
+# The app's own emulator tests (app/src/androidTest), as app-ui-tests.yml runs them, on Android 10 (API 29), the oldest
+# phone the app supports (known issue #3). By hand only: GitHub, Actions, "App UI tests (Android 10)", Run workflow.
+# Start it on `main`: no merge waits for it there. Started on a pull request's branch it is one more check on that commit,
+# and docs/coordinator/autoland.sh waits for every check there and stops at a red one.
+#
+# They show pages with made-up states, so they don't need the rule engine, which this emulator can't run: its WebView is
+# too old and can't be updated without the Play Store. A test that fails here and passes in app-ui-tests is a fault on
+# older phones, or something only a newer Android can test: read it before changing either.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-ui-tests-api29-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screen-tests-api29:
+    runs-on: ubuntu-latest
+    strategy:
+      # Every part runs to its end, so one run shows every failure.
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      # Must be the number of entries in `shard` above; "Every part of the tests is here" below fails otherwise.
+      SHARDS: 8
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the app and its test APK
+        # Before the emulator starts, so the emulator isn't idling while Gradle compiles.
+        run: ./gradlew --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: The app's screen tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          # Each line below is explained in app-ui-tests.yml. A phone that doesn't know a setting goes on as before.
+          script: |
+            adb logcat -G 16M
+            adb logcat -c
+            adb shell settings put global hide_error_dialogs 1
+            adb shell device_config put interaction_jank_monitor enabled false || true
+            adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
+            ./gradlew --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.numShards=$SHARDS -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} || touch app/build/app-tests-failed
+            adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
+            timeout 60 adb logcat -d -v time > app/build/app-logcat.txt || true
+            test ! -f app/build/app-tests-failed
+      - name: Show the failed tests
+        # The reports are only in the artifact; print each failure's name and message in the log too.
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              for case in ET.parse(path).iter("testcase"):
+                  for failure in list(case.iter("failure")) + list(case.iter("error")):
+                      print(f"::error::{case.get('classname')}.{case.get('name')}")
+                      print((failure.text or failure.get("message") or "")[:3000])
+          PY
+          # The phone's log lines for crashes and failed tests (the whole log is in the artifact). `logcat -v time` writes
+          # "E/TestRunner( 1234): failed: …", so the tag and the message have the pid between them.
+          grep -E "TestRunner\( *[0-9]+\): failed|FATAL EXCEPTION|AndroidRuntime" app/build/app-logcat.txt | head -400 || true
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ui-test-reports-${{ matrix.shard }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/app-logcat.txt
+          retention-days: 14
+
+  # Red unless every part succeeded, no test ran twice and every test class ran, as in app-ui-tests.yml. Its own name, so it
+  # can never pass or fail for `app-ui-tests`, the check a merge waits for.
+  app-ui-tests-api29:
+    needs: screen-tests-api29
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.screen-tests-api29.result }}
+        run: |
+          echo "screen-tests-api29: $RESULT"
+          test "$RESULT" = success
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: app-ui-test-reports-*
+          path: parts
+      - name: Every part of the tests is here
+        shell: bash
+        run: |
+          set -o pipefail
+          bash scripts/test-check-app-test-parts.sh
+          python3 scripts/check-app-test-parts.py parts app/src/androidTest .github/workflows/app-ui-tests-api29.yml | tee -a "$GITHUB_STEP_SUMMARY"

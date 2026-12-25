@@ -8,11 +8,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -84,6 +87,23 @@ class MaterialLineEditContentTest {
         assertEquals(listOf(cable), picked)
         rule.onNodeWithTag("materialLine.useCustom").performClick()
         assertEquals(1, custom)
+    }
+
+    /** iOS: many matches scroll in a list of their own, so "Use “…” as custom item" stays near. It was 80 rows further down. */
+    @Test fun manyMatchesScrollInAListOfTheirOwn() {
+        val many = (1..80).map { cable.copy(id = "cat:$it", name = "Twin & Earth $it") }
+        val picked = mutableListOf<MaterialSuggestion>()
+        rule.setContent {
+            MaterialLineEditorContent(
+                newSheet(MaterialLineForm(dayKey = "2026-12-21", query = "twin"), suggestions = many),
+                onCancel = {}, onSave = {}, onSearch = noop, onPick = { picked += it }, onUseCustom = {}, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        val list = rule.onNodeWithTag("materialLine.suggestions.list").getUnclippedBoundsInRoot()
+        assertEquals(420f, (list.bottom - list.top).value, 1f)
+        rule.onNodeWithTag("materialLine.suggestion.cat:80").performScrollTo().performClick()
+        assertEquals(listOf(many.last()), picked)
     }
 
     @Test fun aMatchedItemShowsItsCardAndSaves() {
@@ -159,11 +179,23 @@ class MaterialLineEditContentTest {
                     onClearMatch = {}, onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
                 )
             },
-        ) {
+        ) { condition ->
             rule.onNodeWithTag("materialLine.save").assertUsable()
+            // iOS `customDetailsSection`: no card round the boxes, so each is as wide as the search box over them.
+            rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.search"))
+            val search = rule.onNodeWithTag("materialLine.search").getUnclippedBoundsInRoot()
             for (tag in listOf("materialLine.search", "materialLine.suggestion.cat:cat1") + listOf("materialLine.itemName", "materialLine.category", "materialLine.quantity", "materialLine.unit", "materialLine.date", "materialLine.notes")) {
                 rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
+                if (tag in listOf("materialLine.itemName", "materialLine.category", "materialLine.date", "materialLine.notes")) {
+                    val box = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+                    assertEquals("$tag starts where the search box does", search.left.value, box.left.value, 0.75f)
+                    assertEquals("$tag ends where the search box does", search.right.value, box.right.value, 0.75f)
+                }
+                if (tag == "materialLine.itemName") rule.onNodeWithText("Item name").let {
+                    it.assertTextNotCut()
+                    if (condition.dark) it.assertStandsOutInDark()
+                }
             }
             rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.suggestion.cat:cat1"))
             rule.textOf("materialLine.suggestion.cat:cat1").assertTextNotCut()

@@ -8,24 +8,22 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.TIMESHEET_SIGNED_NOTICE_TYPE
-import us.projectplanner.android.rulebook.notificationDocumentId
-import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
-import us.projectplanner.android.rulebook.timesheetSignedNoticeKey
-import us.projectplanner.android.rulebook.timesheetSignedNoticeText
-import us.projectplanner.android.rulebook.timesheetSignedRecipients
+import us.projectplanner.android.rulebook.timesheetSignedNotices
 
 /** A timesheet its line manager has just signed off, saved on the server. */
 data class SignedTimesheet(
     /** The person whose sheet it is (`parseUserDocument`). */
     val person: JsonObject,
-    /** The pay run's first day, organisation day. */
+    /** The pay run's first and last day, organisation days. */
     val startDayKey: String,
+    val endDayKey: String,
     /** REV N (0 for the original). */
     val revision: Int,
     /** The counter-signature's moment, so signing again is its own notice. */
     val signedAtMs: Long,
+    /** The signer's `personSignatureName`. */
     val signedByName: String,
     /** The line manager changed it before signing (`timesheetSheetChangedByReviewer`, or a signed entry they changed). */
     val changedByReviewer: Boolean,
@@ -43,13 +41,13 @@ fun interface TimesheetSignedNotices {
 }
 
 /**
- * [TimesheetSignedNotices] through the rulebook (RULEBOOK §13; web and iOS `notifyTimesheetSignedByManager`): who
- * (`timesheetSignedRecipients`), the words (`timesheetSignedNoticeText`) and the row's id
- * (`timesheetNotificationDedupeKey` then `notificationDocumentId`), the same on every app. Written as every other notice
+ * [TimesheetSignedNotices] through the rulebook (RULEBOOK §13; web and iOS `notifyTimesheetSignedByManager`): who, the words,
+ * the row's id and where it opens are all `timesheetSignedNotices`' (1.178.0, P671). Written as every other notice
  * ([NoticeRowWriter], `notificationCreateDocument`). Best effort: no answer or no roster writes nothing.
  *
- * Not sent: the other line managers' notice (`line_manager_peer_update`). The rulebook says who gets it and its id, but
- * its title and message are each app's own text (proposal P671).
+ * Only the person's own row is saved. The rule gives the rows to their other line managers too (`line_manager_peer_update`);
+ * whether those open the sheet, as from the website, or not, as from the iPhone, is for the owner to say (known issue #152 (4)),
+ * so none is written.
  */
 class TimesheetSignedNotifier(
     private val engine: RulebookEngine,
@@ -75,29 +73,18 @@ class TimesheetSignedNotifier(
         val org = session.organizationId
         val unavailable = NoticeReport(rulesUnavailable = true)
         val roster = rosters.roster(org) ?: return NoticeReport(notWritten = 1)
-        val subjectId = sheet.person.text("id").orEmpty()
-        val recipients = engine.timesheetSignedRecipients(sheet.person, session.user, roster) ?: return unavailable
-        if (recipients.isEmpty()) return NoticeReport()
         val type = engine.textConstant(TIMESHEET_SIGNED_NOTICE_TYPE) ?: return unavailable
-        val words = engine.timesheetSignedNoticeText(sheet.signedByName, sheet.changedByReviewer, sheet.payChanged) ?: return unavailable
-        val key = engine.timesheetSignedNoticeKey(type, subjectId, sheet.startDayKey, session.timeZone, sheet.revision, sheet.signedAtMs) ?: return unavailable
-        val id = engine.notificationDocumentId(key.value ?: return NoticeReport()) ?: return unavailable
-        val weekStart = engine.organizationDayStartMs(sheet.startDayKey, session.timeZone) ?: return unavailable
-        var report = NoticeReport()
-        for (recipient in recipients) {
-            report += rows.rows(org, session.uid, listOf(JsonObject(mapOf(
-                "id" to JsonPrimitive(id),
-                "type" to JsonPrimitive(type),
-                "title" to JsonPrimitive(words.title),
-                "message" to JsonPrimitive(words.message),
-                "userId" to JsonPrimitive(recipient),
-                "deepLinkUserId" to JsonPrimitive(subjectId),
-                "deepLinkWeekStartMs" to JsonPrimitive(weekStart),
-                // Where and by whom the row is written: the security rules refuse one that does not name the signed-in account.
-                "organizationId" to JsonPrimitive(org),
-                "actorUserId" to JsonPrimitive(session.uid),
-            ))), SyncWriteTrigger.USER_ACTION)
-        }
-        return report
+        val notices = engine.timesheetSignedNotices(
+            subject = sheet.person, signer = session.user, signedByName = sheet.signedByName,
+            periodStartDayKey = sheet.startDayKey, periodEndDayKey = sheet.endDayKey, timeZone = session.timeZone,
+            revision = sheet.revision, signedAtMs = sheet.signedAtMs,
+            changedByReviewer = sheet.changedByReviewer, payChanged = sheet.payChanged, roster = roster,
+            // Decides only where the other line managers' rows open, and those are not written.
+            otherLineManagersOpenSheet = false,
+        ) ?: return unavailable
+        // Where and by whom a row is written: the security rules refuse one that does not name the signed-in account.
+        val own = notices.filter { it.text("type") == type }
+            .map { JsonObject(it + mapOf("organizationId" to JsonPrimitive(org), "actorUserId" to JsonPrimitive(session.uid))) }
+        return if (own.isEmpty()) NoticeReport() else rows.rows(org, session.uid, own, SyncWriteTrigger.USER_ACTION)
     }
 }

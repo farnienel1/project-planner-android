@@ -92,6 +92,7 @@ import us.projectplanner.android.data.SiteMapUnplacedJob
 import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
@@ -287,7 +288,7 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
             message = draft.error?.let { pinErrorText(it) },
         )
     }
-    ui.pinNotSaved?.let { late ->
+    ui.pinNotSaved?.takeUnless { LocalAppLockCovering.current }?.let { late ->
         AlertDialog(
             onDismissRequest = actions.onPinNotSavedSeen,
             // Its page has closed, so the alert says which job, as the list of jobs with no pin names it.
@@ -493,10 +494,9 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
         } else if (page.bookings == WeekBookings.MayBeMissing) {
             Problem(stringResource(R.string.site_map_bookings_may_be_missing), "siteMap.card.mayBeMissing", actions.onRetry)
         }
-        val unknown = stringResource(R.string.site_map_unknown_person)
         day?.onLeave?.takeIf { it.isNotEmpty() }?.let { names ->
             Text(
-                stringResource(R.string.site_map_leave_names, names.joinToString(", ") { it ?: unknown }),
+                stringResource(R.string.site_map_leave_names, names.joinToString(", ")),
                 style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.card.leave"),
             )
         }

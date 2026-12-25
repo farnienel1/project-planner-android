@@ -11,6 +11,7 @@
     <string name="edit_user_cancel">Cancel</string>
     <string name="edit_user_save">Save</string>
     <string name="edit_user_saving">Saving…</string>
+    <string name="edit_user_pay_loading">Loading pay…</string>
     <string name="edit_user_verified">Verified</string>
     <string name="edit_user_pending">Pending</string>
     <string name="edit_user_active">Active</string>
@@ -44,6 +45,7 @@
     <string name="edit_user_no_permission">You do not have permission to change access for this user. Ask an organisation admin.</string>
     <string name="edit_user_operative_only_note">You can adjust materials and site audit for this operative. Other permissions are managed by an admin.</string>
     <string name="edit_user_admin_access">Admin Access</string>
+    <string name="edit_user_always_on_for_managers">%1$s is always on for managers.</string>
     <string name="edit_user_ok">OK</string>
     <string name="edit_user_account_actions">Account actions</string>
     <string name="edit_user_change_type">Change user type</string>
@@ -56,9 +58,6 @@
     <string name="edit_user_deactivate_confirm">Deactivate</string>
     <string name="edit_user_delete">Delete user</string>
     <string name="edit_user_delete_subtitle">Permanently remove account</string>
-    <string name="edit_user_delete_title">Delete user?</string>
-    <string name="edit_user_delete_message">Are you sure you want to permanently delete %1$s? This cannot be undone.</string>
-    <string name="edit_user_delete_confirm">Delete</string>
     <string name="edit_user_could_not_save">Could Not Save</string>
 
     <string name="change_type_title">Change user type</string>
@@ -132,6 +131,9 @@
     <string name="edit_user_paye_rate_message">This user is currently set as PAYE. If you add a day rate, then their rate will appear on the weekly report, as well as their timesheet.</string>
     <!-- Android's own words: the iPhone shows "no rate" when private pay could not be read (known issue #150). -->
     <string name="edit_user_pay_not_loaded">Their employment type and rate could not be loaded, so they can\'t be changed yet. Check your connection and tap Retry.</string>
+    <!-- Android's own words: Android closed the app behind the photo's camera or library; pay and tax numbers are never kept with the page (known issue #810). -->
+    <string name="edit_user_not_kept_title">Enter these again</string>
+    <string name="edit_user_not_kept_message">The app closed while you were editing this person. These are private, so what you entered for them was not kept: %1$s. Any other changes are still here.</string>
     <string name="edit_user_pay_already_saved_title">Already saved</string>
     <string name="edit_user_pay_already_saved_message">Someone else has just saved the same change for this person, so there is nothing left to save.</string>
 </resources>

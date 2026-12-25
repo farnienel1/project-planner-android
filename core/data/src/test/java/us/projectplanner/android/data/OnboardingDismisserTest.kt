@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -55,6 +56,16 @@ class OnboardingDismisserTest {
             fields,
         )
         assertEquals("the card hides once the write is handed over", 1, sending)
+    }
+
+    /** Kept by company beyond the page that hid it (known issue #35), and gone after a refusal. */
+    @Test fun aHideIsKeptForItsCompanyUntilItIsUndone() = runTest {
+        val hides = dismisser().hidden
+        hides.hide("orgA", 5L)
+        assertEquals(5L, hides.at("orgA").first())
+        assertEquals(null, hides.at("orgB").first())
+        hides.undo("orgA")
+        assertEquals(null, hides.at("orgA").first())
     }
 
     @Test fun aRefusalIsReportedSoTheCardComesBack() = runTest {

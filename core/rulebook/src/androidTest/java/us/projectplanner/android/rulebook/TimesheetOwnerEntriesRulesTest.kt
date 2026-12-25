@@ -177,6 +177,38 @@ class TimesheetOwnerEntriesRulesTest {
         assertEquals(emptyList<String>(), engine.timesheetEntryEvidenceToDelete(sheet(fresh), sheet(fresh), "org1", "u1", now))
     }
 
+    /** "Line manager adjustments" (1.178.0, P759): the decision that counts, not always the stored one. */
+    @Test fun theLineManagersAdjustmentsAreTheDecisionsThatCount() = runTest {
+        every("timesheetEntryAdjustmentRows", 2) { a ->
+            val input = a[0].jsonObject
+            engine.timesheetEntryAdjustmentRows(input, input["currency"].text()!!)
+                ?.let { rows -> JsonArray(rows.map { obj("title" to JsonPrimitive(it.title), "decision" to JsonPrimitive(it.decision), "detail" to text(it.detail)) }) }
+        }
+        every("timesheetAdjustmentsSummary", 2) { a -> engine.timesheetAdjustmentsSummary(a[0].text())?.let(::JsonPrimitive) }
+        assertEquals("a signature without a name", engine.timesheetAdjustmentsSummary(""), engine.timesheetAdjustmentsSummary(null))
+        assertEquals("Line manager adjustments", engine.constantText("TIMESHEET_ADJUSTMENTS_HEADING"))
+
+        fun fuel(revised: Int) = obj(
+            "id" to JsonPrimitive("e1"), "title" to JsonPrimitive("Fuel"), "amount" to JsonPrimitive(20), "date" to JsonPrimitive("2026-12-02T12:00:00.000Z"),
+            "managerDecision" to JsonPrimitive("edited"), "managerRevisedAmount" to JsonPrimitive(revised),
+        )
+        fun stored(revised: Int) = obj(
+            "userId" to JsonPrimitive("ollie"), "expenseEntries" to JsonArray(listOf(fuel(revised))),
+            "managerSignedAt" to JsonPrimitive("2026-12-08T09:00:00.000Z"), "managerSignedByName" to JsonPrimitive("Mia Manager"),
+            "payrollLineReviews" to obj("b1" to obj("decision" to JsonPrimitive("declined"))),
+        )
+        // As the page reads it: `timesheetLoadedSheet`, whose entries are `parseTimesheetEntries`' own.
+        suspend fun read(sheet: JsonObject) = engine.timesheetLoadedSheet(sheet, "timesheet_ollie_1796000000", "Europe/London", listOf("ollie"), 1_796_810_400_000L)!!
+        val sheet = read(stored(15))
+        assertEquals(listOf(TimesheetEntryAdjustment("Expense: Fuel", "edited", "£20.00 → £15.00")), engine.timesheetEntryAdjustmentRows(sheet, "GBP"))
+        assertEquals("whose signature it is, and the day they declined", "Mia Manager" to "declined", sheet["managerSignedByName"].text() to sheet.getValue("payrollLineReviews").jsonObject.getValue("b1").jsonObject["decision"].text())
+        // On a sheet with reviews, and none of this entry, what the entry itself says counts only where it lowers the pay.
+        suspend fun reviewed(revised: Int) = engine.timesheetEntryAdjustmentRows(read(JsonObject(stored(revised) + ("extraEntryReviews" to obj()))), "GBP")
+        assertEquals("lowered: it counts", listOf(TimesheetEntryAdjustment("Expense: Fuel", "edited", "£20.00 → £15.00")), reviewed(15))
+        assertEquals("raised: it does not", emptyList<TimesheetEntryAdjustment>(), reviewed(25))
+        assertEquals("raised on a sheet from before reviews: it counts", listOf(TimesheetEntryAdjustment("Expense: Fuel", "edited", "£20.00 → £25.00")), engine.timesheetEntryAdjustmentRows(read(stored(25)), "GBP"))
+    }
+
     @Test fun theConstantsTheCardsAndTheFormShow() = runTest {
         for (name in listOf(
             "TIMESHEET_LATE_EXTRA_ADD_CONFIRM_MESSAGE", "TIMESHEET_ENTRY_EDIT_LABEL", "TIMESHEET_ENTRY_DELETE_LABEL", "TIMESHEET_ENTRY_SAVE_CHANGES_LABEL",

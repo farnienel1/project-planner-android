@@ -1,14 +1,19 @@
 package us.projectplanner.android.ui.site
 
+import android.os.Parcel
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertCountEquals
@@ -18,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
@@ -31,9 +37,13 @@ import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.rulebook.HealthSafetyHubStats
 import us.projectplanner.android.rulebook.ToolboxPickerGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -69,6 +79,7 @@ class HealthSafetyContentTest {
         issues = listOf(HsIssueView("I1", "Ladders", "T1", null, false, "2026-12-07", null, "7 Dec 2026", null, "complete", 2)),
         rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "live", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf")),
         others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
+        signerCopy = ToolboxSignerCopy("Open to sign", "View signed", "Assigned to me", "Sign now"),
     )
 
     /** iOS `PPIconTile(symbol: "shield.lefthalf.filled", family: .sites, size: 40)` (ProjectHealthSafetyView.swift:934). */
@@ -247,9 +258,7 @@ class HealthSafetyContentTest {
             operativePage.issues[0].copy(id = "I5", title = "Manual handling", mine = mineAwaiting.copy(id = "S5")),
             operativePage.issues[2],
         ),
-        pendingSignatures = 4,
-        signOffSigned = 3,
-        signOffTotal = 5,
+        stats = HealthSafetyHubStats(talksIssued = 5, ramsDocuments = 1, signatureCount = 5, signedCount = 3, awaitingSignatures = 4),
     )
 
     @Test fun anAdminSignsTalksAssignedToThemFromTracking() {
@@ -272,7 +281,9 @@ class HealthSafetyContentTest {
         rule.onNodeWithText("Assigned to me").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I1"))
         rule.onNodeWithText("1 of 3 operatives signed").assertIsDisplayed()
-        rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertIsDisplayed().performClick()
+        rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasText("Sign now") and hasAnyAncestor(hasTestTag("healthSafety.assigned.I1")), useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I2"))
         rule.onNodeWithTag("healthSafety.assigned.I2.viewSigned", useUnmergedTree = true).performClick()
         assertEquals(listOf("I1"), signing)
@@ -499,7 +510,8 @@ class HealthSafetyContentTest {
     /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
     @Test fun managersReadAndIssueTalksFromTheLibrary() {
         rule.setContent { Library() }
-        rule.onNodeWithTag("healthSafety.tab.library").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.tab.library").assertIsDisplayed().assertIsSelected()
+        rule.onNodeWithTag("healthSafety.tab.hub").assertIsNotSelected()
         rule.onNodeWithTag("healthSafety.library.count").assertTextEquals("2 talks")
         rule.onNodeWithTag("healthSafety.library.trade.Electrical").performClick()
         assertEquals("Electrical", browse.trade)
@@ -570,9 +582,22 @@ class HealthSafetyContentTest {
     @Test fun theLibraryTabStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = { Library() }) { _ ->
             reachRow("healthSafety.library.search").assertUsable()
+            for (button in listOf("healthSafety.library.blank", "healthSafety.library.upload")) {
+                reachRow(button).assertUsable()
+                rule.assertTextsNotCut(button)
+            }
             reachRow("healthSafety.library.talk.up-1").assertUsable()
             rule.assertTextsNotCut("healthSafety.library.talk.up-1")
             rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).assertUsable()
+        }
+    }
+
+    /** The largest text at which the two buttons still stand side by side, on a small phone: "Download" is not broken. */
+    @Test fun theLibrarysTwoButtonsKeepTheirWordsWholeSideBySide() {
+        rule.setContent { OnPhone(1.3f, dark = false, size = SmallPhoneSize) { Library() } }
+        for (button in listOf("healthSafety.library.blank", "healthSafety.library.upload")) {
+            reachRow(button).assertUsable()
+            rule.assertTextsNotCut(button)
         }
     }
 
@@ -621,6 +646,8 @@ class HealthSafetyContentTest {
         rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "hub", onTab = {}, onBack = {}, onOpenFile = {}, onIssueTalk = { issuing++ }) }
         rule.onNodeWithTag("healthSafety.hub.mine.empty").assertIsDisplayed()
         rule.onNodeWithText("Nothing to sign").assertIsDisplayed()
+        // iOS `HSEmptyState`: its symbol over the words.
+        rule.onNodeWithTag("healthSafety.hub.mine.empty.icon", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.hub.mine.empty.action", useUnmergedTree = true).performClick()
         assertEquals(1, issuing)
     }
@@ -631,13 +658,15 @@ class HealthSafetyContentTest {
         val scheduled = HsScheduledTalks("Scheduled Toolbox Talks", "No scheduled toolbox talks.", listOf(HsScheduledTalk(page.issues.first(), "Ladders", "Scheduled for 17 Dec 2026, 08:00", "3 recipients")))
         rule.setContent {
             HealthSafetyContent(
-                PageState.Ready(page.copy(scheduled = scheduled)), "projects", "hub", onTab = { opened += "tab $it" }, onBack = {}, onOpenFile = {},
+                PageState.Ready(page.copy(scheduled = scheduled, stats = HealthSafetyHubStats(scheduledTalks = 1))), "projects", "hub", onTab = { opened += "tab $it" }, onBack = {}, onOpenFile = {},
                 onIssueTalk = { opened += "issue" }, onScheduled = { opened += "scheduled" },
             )
         }
         reachRow("healthSafety.hub.stats")
         rule.onNodeWithTag("healthSafety.hub.stat.scheduled.value", useUnmergedTree = true).assertTextEquals("1")
         rule.onNodeWithTag("healthSafety.hub.stat.scheduled").performClick()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.issue"))
+        rule.onNodeWithTag("healthSafety.hub.issue.chevron", useUnmergedTree = true).assertExists()
         reachRow("healthSafety.hub.issue").performClick()
         reachRow("healthSafety.hub.scheduled")
         rule.onNodeWithTag("healthSafety.hub.scheduled.badge", useUnmergedTree = true).assertTextEquals("1")
@@ -684,6 +713,68 @@ class HealthSafetyContentTest {
         reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
         assertEquals(1, submitted.size)
         assertTrue("a base64 PNG", submitted.single().startsWith("iVBOR"))
+    }
+
+    /** Turning the phone makes the page again: the tick and the drawing stay, as on the iPhone, and never come back on another talk. */
+    @Test fun theTickAndTheSignatureStayWhenThePhoneTurns() {
+        val submitted = mutableListOf<String>()
+        var issue = operativePage.issues.first()
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            SignTalkDialog(issue, onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {})
+        }
+        reach("hsSignTalk.readConfirmed").performClick()
+        reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
+        tester.emulateSavedInstanceStateRestore()
+        reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
+        assertTrue("a base64 PNG", submitted.single().startsWith("iVBOR"))
+
+        // Another talk; then the first one sent again after they were taken off it.
+        for (other in listOf(issue.copy(id = "another-talk"), issue.copy(mine = mineAwaiting.copy(id = "sent-again")))) {
+            issue = other
+            tester.emulateSavedInstanceStateRestore()
+            reach("hsSignTalk.submitSignature").assertIsNotEnabled()
+            rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
+        }
+    }
+
+    /** Submit closes the page. Opened again for the same talk (the save was refused, say), it starts empty, on a turned phone too. */
+    @Test fun theSameTalkOpensEmptyAfterSubmit() {
+        var open by mutableStateOf(true)
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            if (open) SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = { open = false }, onClose = {})
+        }
+        reach("hsSignTalk.readConfirmed").performClick()
+        reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
+        tester.emulateSavedInstanceStateRestore()
+        reach("hsSignTalk.submitSignature").performClick()
+        rule.onNodeWithTag("hsSignTalk.page").assertDoesNotExist()
+        rule.runOnIdle { open = true }
+        reach("hsSignTalk.submitSignature").assertIsNotEnabled()
+        tester.emulateSavedInstanceStateRestore()
+        reach("hsSignTalk.submitSignature").assertIsNotEnabled()
+        rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
+    }
+
+    /** As Android keeps it when it closes the app: written out and read again, which the restoration tester does not do. */
+    @Test fun theSignatureComesBackFromAndroidsOwnCopy() {
+        val pad = SignaturePadState().apply {
+            start(Offset(1f, 2f))
+            extend(Offset(3.5f, 4.25f))
+            start(Offset(9f, 9f))
+        }
+        val saver = SignaturePadState.saver("talk 1")
+        val scope = object : SaverScope {
+            override fun canBeSaved(value: Any) = true
+        }
+        val parcel = Parcel.obtain()
+        parcel.writeValue(with(saver) { scope.save(pad) })
+        parcel.setDataPosition(0)
+        @Suppress("UNCHECKED_CAST")
+        val kept = parcel.readValue(javaClass.classLoader) as ArrayList<Any>
+        parcel.recycle()
+        assertEquals(pad.strokes.map { it.toList() }, saver.restore(kept)!!.strokes.map { it.toList() })
     }
 
     @Test fun clearEmptiesThePad() {

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -41,6 +42,7 @@ import us.projectplanner.android.rulebook.materialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialSendDeliveries
 import us.projectplanner.android.rulebook.materialSendLineTexts
+import us.projectplanner.android.rulebook.materialStatusLabels
 import us.projectplanner.android.rulebook.materialTexts
 import us.projectplanner.android.rulebook.materialsNearestDayWithLines
 import us.projectplanner.android.rulebook.organizationWeek
@@ -157,6 +159,8 @@ data class JobMaterials(
     val draftDay: String? = null,
     /** The banner's "Cut-off 16:00 today" (`resolveMaterialCutOffClock`, `formatMaterialCutOffClock`); null leaves the line out, as iOS. */
     val cutOff: String? = null,
+    /** What each line's status is called, by status (`MATERIAL_STATUS_LABELS`). */
+    val statusLabels: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -297,6 +301,7 @@ class JobMaterialsData(
                 line.copy(sentDayKey = sentDay, sentDaysAgo = daysAgo)
             }
         val mayManage = engine.canManageMaterialLines(session.uid, session.userDocument, session.email, day.map { it.row }) ?: return unavailable
+        val statusLabels = engine.materialStatusLabels() ?: return unavailable
         val operativeMode = role.flag("isOperativeMode") == true
         val draftDay = selected.takeIf { !operativeMode && (anyNotSent(lines.items) ?: return unavailable) }
         return lines.ready(
@@ -311,6 +316,7 @@ class JobMaterialsData(
                 operativeMode = operativeMode,
                 draftDay = draftDay,
                 cutOff = sources.cutOff.takeIf { draftDay != null },
+                statusLabels = statusLabels,
             ),
         )
     }
@@ -340,6 +346,10 @@ sealed interface MaterialHistory {
  * Every quote and order sent for a job, newest first: `materialSendRecords` where `projectId in jobIdQueryValues`
  * (iOS `listenMaterialSendRecords`), each through `parseMaterialSendRecordDocument`. Only listened to when the viewer's
  * role may see it (`canViewMaterialOrderHistory`, as iOS hides the history button); no answer is RulesUnavailable.
+ *
+ * Firestore answers from the phone first. Nothing kept there is not yet an answer (iOS asks the server only and shows
+ * its spinner until then), so it stays [ReadState.Loading] until the server answers, the read is refused or
+ * [offlineWaitMs] has passed: the page never says "Could not load history" while it is still loading (known issue #841).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobMaterialHistoryData(
@@ -348,13 +358,24 @@ class JobMaterialHistoryData(
     listener: PlannedListener,
     session: Session,
     jobId: String,
+    /** How long nothing kept on this phone waits for the server's answer. */
+    private val offlineWaitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
 ) {
     private val sends: Flow<ReadState<MaterialHistory>> = listener.readRows(
         session.organizationId,
         jobQueries(engine, "materialSendRecords", jobId),
     ) { engine.parseMaterialSendRecords(it, session.timeZone) }
+        .transformLatest<Live, Live?> { live ->
+            // Offline with nothing kept, the listener only ever gives this. The server's answer cancels the wait.
+            if (live is Live.Rows && live.items.isEmpty() && live.fromCache && live.failedSources == 0) {
+                emit(null)
+                delay(offlineWaitMs)
+            }
+            emit(live)
+        }
         .mapLatest { live ->
             when (live) {
+                null -> ReadState.Loading
                 Live.RulesUnavailable -> ReadState.RulesUnavailable
                 is Live.Rows -> {
                     val records = live.items.sortedByDescending { (it["sentAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0 }
@@ -423,7 +444,7 @@ data class MaterialCatalogue(
 @OptIn(ExperimentalCoroutinesApi::class)
 class MaterialCatalogueData(
     private val engine: RulebookEngine,
-    listener: PlannedListener,
+    private val listener: PlannedListener,
     private val session: Session,
     scope: CoroutineScope,
     withCounts: Boolean = false,
@@ -459,6 +480,7 @@ class MaterialCatalogueData(
                     }
                 }
             }
+            .startedAgain(listener.retryAsks) { it is ReadState.Ready && it.value.counts?.value == null }
             .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
     }
 
@@ -504,7 +526,7 @@ class MaterialCatalogueData(
                 ReadState.Ready(MaterialCatalogue(all, groups, matches, state.value.counts), state.fromCache, state.failedSources)
             }
         }
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }.distinctUntilChanged()
 
     /** One item by id: Ready with null when it is not (or no longer) in the catalogue. */
     fun item(id: String): Flow<ReadState<CatalogueItem?>> = loaded.map { state ->

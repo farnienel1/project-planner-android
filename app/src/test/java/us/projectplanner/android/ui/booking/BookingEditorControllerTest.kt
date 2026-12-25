@@ -25,6 +25,7 @@ import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.EditableBooking
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -122,6 +123,7 @@ class BookingEditorControllerTest {
         canDelete: Boolean = true,
         noAnswer: Set<String> = emptySet(),
         deleteInPlace: (suspend () -> BookingEditResult)? = null,
+        retries: ReadRetries? = null,
     ): BookingEditorController {
         val stored = byKey("docs", doc).jsonObject
         val target = BookingEditTarget(
@@ -139,7 +141,7 @@ class BookingEditorControllerTest {
         // On the test's scheduler, so `advanceUntilIdle` runs the editor's work (a `backgroundScope` would not be run).
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         scopes += scope
-        return BookingEditorController(Canned(noAnswer), target, ZONE, scope, deleteInPlace) { requests += it }
+        return BookingEditorController(Canned(noAnswer), target, ZONE, scope, deleteInPlace, asked = retries?.asked) { requests += it }
     }
 
     @Test fun anUntouchedSaveAsksNothingAndSendsNothing() = runTest {
@@ -355,5 +357,38 @@ class BookingEditorControllerTest {
     private companion object {
         const val ZONE = "Europe/London"
         const val WEDNESDAY = "2026-12-09"
+    }
+
+    /** Known issue #792: an editor that could not open its booking opens on Try again. */
+    @Test fun anEditorWithNoRulesAnswerOpensOnTryAgain() = runTest {
+        val retries = ReadRetries()
+        val silent = mutableSetOf("parseBookingDocument")
+        val c = editor("custom", noAnswer = silent, retries = retries)
+        advanceUntilIdle()
+        assertTrue(c.ui.value.rulesUnavailable)
+        retries.askAndWait()
+        advanceUntilIdle()
+        assertTrue("still no answer", c.ui.value.rulesUnavailable)
+        silent.clear()
+        retries.askAndWait()
+        advanceUntilIdle()
+        assertEquals(false, c.ui.value.rulesUnavailable)
+        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
+    }
+
+    /** The booking was read and only its figures had no answer: the same, with the times already picked. */
+    @Test fun figuresWithNoAnswerAreAskedForAgainWithTheTimesPicked() = runTest {
+        val retries = ReadRetries()
+        val silent = mutableSetOf("payrollHoursResult")
+        val c = editor("custom", noAnswer = silent, retries = retries)
+        advanceUntilIdle()
+        assertTrue(c.ui.value.rulesUnavailable)
+        c.setStart(7 * 60 + 30)
+        advanceUntilIdle()
+        silent.clear()
+        retries.askAndWait()
+        advanceUntilIdle()
+        assertEquals(false, c.ui.value.rulesUnavailable)
+        assertEquals("07:30", c.ui.value.startText)
     }
 }

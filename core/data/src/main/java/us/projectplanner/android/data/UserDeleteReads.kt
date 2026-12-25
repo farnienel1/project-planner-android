@@ -7,7 +7,9 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.textConstant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -47,6 +49,7 @@ interface UserDeleteReads {
 
 /** [UserDeleteReads] on Firestore, each read from the server with a time limit. */
 class FirestoreUserDeleteReads(
+    private val engine: RulebookEngine,
     private val db: FirebaseFirestore,
     private val limit: Duration = 15.seconds,
 ) : UserDeleteReads {
@@ -69,13 +72,16 @@ class FirestoreUserDeleteReads(
         query.get(Source.SERVER).await().documents.map { StoredDocument(it.id, FirestoreJson.document(it.data)) }
     }
 
-    private suspend fun <T> read(body: suspend () -> T): ServerRead<T> = try {
-        withTimeoutOrNull(limit) { ServerRead.Found(body()) } ?: ServerRead.Failed(null, "The server did not answer in time.")
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: FirebaseFirestoreException) {
-        ServerRead.Failed(e.code.name.lowercase().replace('_', '-'), e.localizedMessage ?: "Please try again.")
-    } catch (e: Exception) {
-        ServerRead.Failed(null, e.localizedMessage ?: "Please try again.")
-    }
+    private suspend fun <T> read(body: suspend () -> T): ServerRead<T> = readInTime(engine, limit, body)
+}
+
+/** [body]'s answer within [limit]; later than that, why in the rulebook's words (`READ_TIMED_OUT_MESSAGE`). */
+internal suspend fun <T> readInTime(engine: RulebookEngine, limit: Duration, body: suspend () -> T): ServerRead<T> = try {
+    withTimeoutOrNull(limit) { ServerRead.Found(body()) } ?: ServerRead.Failed(null, engine.textConstant("READ_TIMED_OUT_MESSAGE") ?: "Please try again.")
+} catch (e: CancellationException) {
+    throw e
+} catch (e: FirebaseFirestoreException) {
+    ServerRead.Failed(e.code.name.lowercase().replace('_', '-'), e.localizedMessage ?: "Please try again.")
+} catch (e: Exception) {
+    ServerRead.Failed(null, e.localizedMessage ?: "Please try again.")
 }

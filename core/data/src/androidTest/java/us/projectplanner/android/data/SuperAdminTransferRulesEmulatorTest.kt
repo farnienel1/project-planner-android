@@ -43,7 +43,7 @@ class SuperAdminTransferRulesEmulatorTest {
 
     private suspend fun transfer(rig: WriterRulesRig, from: WriterRulesRig.Person, to: WriterRulesRig.Person): SuperAdminTransferResult {
         val session = rig.session(from)
-        return SuperAdminTransfer(TestEngine.engine, rig.writer(from.db), FirestoreUserDeleteReads(from.db), MutableStateFlow(true))
+        return SuperAdminTransfer(TestEngine.engine, rig.writer(from.db), FirestoreUserDeleteReads(TestEngine.engine, from.db), MutableStateFlow(true))
             .transfer(session, page(session.userDocument, rig.people.map { JsonObject(it.document + ("id" to JsonPrimitive(it.uid))) }), to.uid)
     }
 

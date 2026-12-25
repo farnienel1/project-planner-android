@@ -394,6 +394,22 @@ class ScheduleDataTest {
         assertNotNull(leaveOn(failed, "2026-12-10"))
     }
 
+    /** iOS `myHolidayBookings(on:)`: every leave booking of the day but a refused one, in `leaveDayKind`'s order (pending before approved). */
+    @Test fun myScheduleListsEachLeaveBookingOfADay() = runTest(timeout = 120.seconds) {
+        fun leave(id: String, slot: String, status: String) =
+            doc(id, "userId" to "ollie", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-09"), "status" to status, "timeSlot" to slot)
+        val docs = stored + ("holidayBookings" to listOf(leave("h2", "PM", "Pending"), leave("h1", "AM", "Approved"), leave("h3", "FULL DAY", "Rejected")))
+        fun settled(s: MyScheduleState) = s !is MyScheduleState.Loading && (s as? MyScheduleState.Ready)?.bankHolidayStatus != HolidayStatus.Loading
+        val answer = MyScheduleData(engine, sources("ollie", docs), BankHolidays(engine, FakeNagerDate(listOf(FakeNagerDate.row("2026-12-10", "Test Day"))))).week("2026-12-08", flowOf(true)).first(::settled)
+        assertTrue("expected Ready, got $answer", answer is MyScheduleState.Ready)
+        val days = (answer as MyScheduleState.Ready).days
+        val both = days.first { it.dayKey == "2026-12-09" }
+        assertEquals(listOf("PM" to true, "AM" to false), (listOfNotNull(both.leave) + both.moreLeave).map { it.slot to it.pending })
+        val none = days.first { it.dayKey == "2026-12-10" }
+        assertEquals(null, none.leave)
+        assertEquals(emptyList<ScheduleLeave>(), none.moreLeave)
+    }
+
     /** A week over the new year asks for both years' bank holidays, and a holiday in either is no leave day. */
     @Test fun myScheduleOverTheNewYearAsksForBothYears() = runTest(timeout = 120.seconds) {
         val docs = stored + ("holidayBookings" to listOf(

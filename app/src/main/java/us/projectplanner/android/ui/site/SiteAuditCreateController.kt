@@ -24,14 +24,15 @@ import us.projectplanner.android.data.SiteAuditSending
 import us.projectplanner.android.data.SiteAuditSubmit
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
-import us.projectplanner.android.data.personalAuditTakenTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.siteAuditFieldCounters
 import us.projectplanner.android.rulebook.siteAuditFieldLabels
+import us.projectplanner.android.rulebook.siteAuditPhotoSpec
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.feedback.Feedback
@@ -39,7 +40,6 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.keepForPage
 import us.projectplanner.android.ui.files.readFilled
-import us.projectplanner.android.ui.pay.claims.LocationStrip
 
 /** The create flow's pages, in order (iOS `SiteAuditCreateFlowView` steps 1 to 3, then its success sheet). */
 enum class SiteAuditStep { Details, Items, Preview, Submitted }
@@ -75,12 +75,12 @@ data class SiteAuditCreateUi(
     val dateText: String = "",
     /** `siteAuditFieldCounter` of `customTitle` and of the open item's fields. */
     val counters: Map<String, SiteAuditFieldCounter> = emptyMap(),
-    /** Each photo's "Taken" day, by item id. */
-    val taken: Map<String, String> = emptyMap(),
     /** Why it cannot be submitted yet, in the rulebook's words; null when it can. */
     val problem: String? = null,
     /** Picked photos still being checked. */
     val adding: Int = 0,
+    /** The items whose own photo is being copied or drawn again, one entry for each photo. */
+    val photosComing: List<String> = emptyList(),
     /** The open item's photo could not be used. */
     val photoError: String? = null,
     /** A photo of Multi-add that could not be added: it stays until the next Multi-add starts, or Preview. */
@@ -99,10 +99,16 @@ data class SiteAuditCreateUi(
     val canGoToItems: Boolean get() = draft?.job != null && draft.authorName.isNotBlank()
     val canPreview: Boolean get() = draft?.items.orEmpty().isNotEmpty() && adding == 0
 
-    /** iOS `canSave` of the item editor: a photo, and nothing the rulebook refuses. */
-    val canSaveItem: Boolean get() = item != null && item.photo.isNotEmpty() && itemReady
+    /** The open item has a photo on its way. */
+    val photoComing: Boolean get() = item != null && item.id in photosComing
+
+    /** iOS `canSave` of the item editor: a photo, and nothing the rulebook refuses. A photo on its way is waited for, or the one it replaces would be saved. */
+    val canSaveItem: Boolean get() = item != null && item.photo.isNotEmpty() && itemReady && !photoComing
     val canSubmit: Boolean get() = canPreview && !submitting && problem == null
 }
+
+/** The type of every photo kept with a new audit ([redrawSiteAuditPhoto]). */
+private const val JPEG = "image/jpeg"
 
 /**
  * A new site audit on a job (parity A53; iOS `SiteAuditCreateFlowView`, `SiteAuditAddItemView`): Details, Items, Audit
@@ -119,10 +125,9 @@ internal class SiteAuditCreateController(
     private val session: Session,
     private val scope: CoroutineScope,
     private val persistIn: CoroutineScope,
-    /** [us.projectplanner.android.ui.pay.claims.stripPhotoLocation] off the main thread in the app; a fake in tests. */
-    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
-    /** Android's words for a photo whose location could not be removed (P126), and for one that could not be read. */
-    private val locationRefused: String,
+    /** [redrawSiteAuditPhoto] off the main thread in the app; a fake in tests. */
+    private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec) -> Boolean,
+    /** Android's words for a photo that could not be read or drawn. */
     private val unreadable: String,
     /** Android's words for a photo the phone could not keep. */
     private val photoNotKept: String,
@@ -190,15 +195,17 @@ internal class SiteAuditCreateController(
             // Opened from the hub's list and deleted meanwhile, or a new one: an empty audit.
             val draft = kept ?: filled?.draft
                 ?: SiteAuditDraft(id = newId(), type = general, date = today, authorName = author, job = job)
-            // The item that was open in the editor, with its photo unless that is gone from the phone.
-            val item = filled?.takeIf { !submitted && it.id == draft.id }?.item
-                ?.let { if (it.photo.isEmpty() || store.photo(owner, draft.id, it.photo).length() > 0) it else it.copy(photo = "") }
+            // The item that was open in the editor, with its photo unless that is gone from the phone: the editor then says so.
+            val before = filled?.takeIf { !submitted && it.id == draft.id }?.item
+            val photoGone = before != null && before.photo.isNotEmpty() && store.photo(owner, draft.id, before.photo).length() == 0L
+            val item = if (photoGone) before?.copy(photo = "") else before
             item?.photo?.takeIf { it.isNotEmpty() && draft.items.none { saved -> saved.photo == it } }?.let(unsavedPhotos::add)
             _ui.update {
                 it.copy(
                     draft = draft, types = types, labels = labels, retry = null, sent = sent,
                     // Never without a job: they could not pick one.
                     jobLocked = draft.job != null && (filled?.jobLocked ?: (kept == null)), item = item, itemIsNew = item != null && filled?.itemIsNew == true,
+                    photoError = if (photoGone) unreadable else it.photoError,
                     step = when {
                         submitted -> SiteAuditStep.Submitted
                         filled != null && filled.id == draft.id && filled.step != SiteAuditStep.Submitted -> filled.step
@@ -340,37 +347,46 @@ internal class SiteAuditCreateController(
      * The photo of the item [itemId], which was open when the camera or library was: taken, taken again, or picked. Dropped
      * when that item is no longer the open one, so it never lands on another.
      */
-    fun itemPhoto(source: UploadSource, itemId: String?) {
+    fun itemPhoto(source: UploadSource, itemId: String?) = itemPhoto(itemId) { source }
+
+    /** The same for a photo [pick] still has to copy out of the library (null: it could not, and has said why). */
+    fun itemPhoto(itemId: String?, pick: suspend () -> UploadSource?) {
         _ui.update { if (it.item?.id == itemId) it.copy(photoError = null) else it }
+        if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing + itemId) }
         scope.launch {
-            // After Android closed the app behind the camera, the photo is here before the form is open again.
-            _ui.first { it.draft != null }
-            val photo = keep(source) { photoRefused(itemId, it) } ?: return@launch
-            val (name, taken) = photo
-            if (itemId == null || _ui.value.item?.id != itemId) {
-                _ui.value.draft?.let { store.removePhoto(owner, it.id, name) }
-                return@launch
+            try {
+                // After Android closed the app behind the camera, the photo is here before the form is open again.
+                _ui.first { it.draft != null }
+                val photo = pick()?.let { source -> keep(source) { photoRefused(itemId, it) } } ?: return@launch
+                if (itemId == null || _ui.value.item?.id != itemId) {
+                    _ui.value.draft?.let { store.removePhoto(owner, it.id, photo.name) }
+                    return@launch
+                }
+                unsavedPhotos += photo.name
+                _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs), photoError = null) }
+                refresh()
+            } finally {
+                if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing - itemId) }
             }
-            unsavedPhotos += name
-            _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = name, fileName = source.fileName, declaredType = source.declaredType, takenAtMs = taken)) }
-            refresh()
         }
     }
 
     /**
      * "Multi-add": each photo becomes an item called [photoTitle] until it is given its own title, as iOS. [pick] copies the photo when its turn comes (null: it
      * could not be read). One after another, so they stay in the order picked. It goes on when the page closes; the draft
-     * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft.
+     * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft. Only the first
+     * [MOST_PHOTOS_AT_ONCE] are taken: [notAdded] says how many were not, in the place of a photo that was refused.
      */
-    fun multiAdd(picks: List<suspend () -> UploadSource?>) {
+    fun multiAdd(picked: List<suspend () -> UploadSource?>, notAdded: (Int) -> String = { unreadable }) {
+        val picks = picked.take(MOST_PHOTOS_AT_ONCE)
         if (picks.isEmpty()) return
         val id = _ui.value.draft?.id
         if (id == null) {
             // As [itemPhoto]: the form is on its way.
-            scope.launch { _ui.first { it.draft != null }; multiAdd(picks) }
+            scope.launch { _ui.first { it.draft != null }; multiAdd(picked, notAdded) }
             return
         }
-        _ui.update { it.copy(adding = it.adding + picks.size, addError = null) }
+        _ui.update { it.copy(adding = it.adding + picks.size, addError = (picked.size - picks.size).takeIf { more -> more > 0 }?.let(notAdded)) }
         val before = adding
         val job = scope.launch {
             before?.join()
@@ -379,7 +395,7 @@ internal class SiteAuditCreateController(
                 val photo = source?.let { keep(it, ::addRefused) }
                 if (photo != null) _ui.update { ui ->
                     val draft = ui.draft ?: return@update ui
-                    val item = SiteAuditDraftItem(newId(), photo.first, source.fileName, source.declaredType, photo.second, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
+                    val item = SiteAuditDraftItem(newId(), photo.name, photo.fileName, JPEG, photo.takenAtMs, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
                     ui.copy(draft = draft.copy(items = draft.items + item, nextPlace = draft.nextPlace + 1))
                 }
                 _ui.update { it.copy(adding = it.adding - 1) }
@@ -391,18 +407,23 @@ internal class SiteAuditCreateController(
         store.adding(id, job)
     }
 
-    /** Checks a picked photo, takes its location out and keeps it with the draft: its name there and when it was added. */
-    private suspend fun keep(source: UploadSource, refused: (String) -> Unit): Pair<String, Long>? {
+    /** A photo kept with the draft, a JPEG: its [name] there, the [fileName] it goes up with, and when it was added. */
+    private class KeptPhoto(val name: String, val fileName: String, val takenAtMs: Long)
+
+    /**
+     * Checks a picked photo, draws it again as `SITE_AUDIT_PHOTO_SPEC` says and keeps that one with the draft, so the
+     * draft, the PDF and the upload all have the same photo.
+     */
+    private suspend fun keep(source: UploadSource, refused: (String) -> Unit): KeptPhoto? {
         val taken = nowMs()
         val id = _ui.value.draft?.id ?: return null
         val refusal = when (val checked = sender.checkPhoto(source)) {
-            is UploadCheckResult.Allowed -> locationRefused.takeIf { stripLocation(source.file, checked.contentType) == LocationStrip.Failed }
-            is UploadCheckResult.Refused -> checked.message
-            UploadCheckResult.RulesUnavailable -> {
-                source.file.delete()
-                _ui.update { it.copy(retry = ::clearRetry) }
-                return null
+            is UploadCheckResult.Allowed -> {
+                val spec = engine.siteAuditPhotoSpec() ?: return noRules(source)
+                unreadable.takeUnless { redraw(source.file, spec) }
             }
+            is UploadCheckResult.Refused -> checked.message
+            UploadCheckResult.RulesUnavailable -> return noRules(source)
         }
         if (refusal != null) {
             source.file.delete()
@@ -416,7 +437,14 @@ internal class SiteAuditCreateController(
             refused(photoNotKept)
             return null
         }
-        return name to taken
+        return KeptPhoto(name, source.fileName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg", taken)
+    }
+
+    /** No rulebook answer: the photo is not taken, and the page says so. */
+    private fun noRules(source: UploadSource): KeptPhoto? {
+        source.file.delete()
+        _ui.update { it.copy(retry = ::clearRetry) }
+        return null
     }
 
     override fun photo(item: SiteAuditDraftItem): File? = _ui.value.draft?.takeIf { item.photo.isNotEmpty() }?.let { store.photo(owner, it.id, item.photo) }
@@ -483,17 +511,15 @@ internal class SiteAuditCreateController(
             val fields = listOf("customTitle" to draft.customTitle) + item?.let {
                 listOf("title" to it.title, "comments" to it.comments, "assignee" to it.assignee, "location" to it.location, "annotations" to it.annotations)
             }.orEmpty()
-            val photos = (draft.items + listOfNotNull(item?.takeIf { it.photo.isNotEmpty() })).associateBy { it.id }.values.toList()
             val counters = engine.siteAuditFieldCounters(fields)
             val dateText = engine.dayKeyTextEach(listOf(draft.date))?.single()
-            val taken = personalAuditTakenTexts(engine, photos.map { it.takenAtMs }, session.timeZone)
             val problem = sender.problem(draft)
             val itemProblem = item?.let { sender.problem(draft.copy(customTitle = "", items = listOf(it))) }
             _ui.update {
-                if (counters == null || dateText == null || taken == null || problem == null || (item != null && itemProblem == null)) it.copy(retry = { clearRetry(); refresh() })
+                if (counters == null || dateText == null || problem == null || (item != null && itemProblem == null)) it.copy(retry = { clearRetry(); refresh() })
                 else it.copy(
                     counters = fields.map { (field, _) -> field }.zip(counters).toMap(), dateText = dateText,
-                    taken = photos.map { photo -> photo.id }.zip(taken).toMap(), problem = problem.value,
+                    problem = problem.value,
                     itemReady = itemProblem != null && itemProblem.value == null,
                 )
             }

@@ -2,7 +2,12 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -15,6 +20,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
@@ -24,6 +31,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import java.io.File
 import java.time.Instant
@@ -34,6 +42,7 @@ import java.time.Instant
  * the file deleted when it could not be linked. The real answers: `QualificationsRulesTest`; the real security rules:
  * `QualificationsRulesEmulatorTest`.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class QualificationsEditorTest {
     private class FakeStore : ObjectStore {
         val puts = mutableListOf<String>()
@@ -49,6 +58,7 @@ class QualificationsEditorTest {
 
     private companion object {
         const val MB = 1024L * 1024
+        val STARTER = List(120) { "S$it" }
     }
 
     private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
@@ -143,6 +153,19 @@ class QualificationsEditorTest {
                 "set" to JsonObject(mapOf("name" to asked["name"]!!, "hasEndDate" to JsonPrimitive(false), "createdAt" to (old["createdAtMs"] ?: asked["nowMs"]!!), "updatedAt" to asked["nowMs"]!!) + old.filterKeys { it == "code" }),
             ))
         },
+        "isPushTokenPlaceholderUserId" to { _ -> JsonPrimitive(false) },
+        // As the rulebook, over a library of 120 rows.
+        "starterQualificationWrites" to { a ->
+            val asked = a[0].jsonObject
+            val there = array(asked["existingDocumentIds"]).map { it.string() }.toSet()
+            JsonArray(STARTER.filter { it !in there }.map { code ->
+                JsonObject(mapOf(
+                    "ok" to JsonPrimitive(true), "documentId" to JsonPrimitive(code), "timestampFields" to JsonArray(listOf(JsonPrimitive("createdAt"))),
+                    "serverTimeFields" to JsonArray(emptyList()), "withWriteMetadata" to JsonPrimitive(false),
+                    "set" to JsonObject(mapOf("name" to JsonPrimitive("Starter $code"), "createdAt" to asked["nowMs"]!!)),
+                ))
+            })
+        },
         "fileDeletePermission" to { _ -> json("""{"allowed":true}""") },
         "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to { _ -> JsonPrimitive("you no longer have permission") },
         "securitySwitchOn" to { a -> JsonPrimitive(a[0] is JsonObject && a[2].string() == "privatePay") },
@@ -161,14 +184,14 @@ class QualificationsEditorTest {
 
     private class Rig(val editor: QualificationsEditor, val sink: FakeSink, val store: FakeStore, val reader: FakeReader)
 
-    private fun rig(online: Boolean = true, without: String? = null, document: JsonObject? = stored): Rig {
+    private fun rig(online: Boolean = true, without: String? = null, document: JsonObject? = stored, signedIn: String = "u1"): Rig {
         val engine = CannedEngine(if (without == null) rules else rules - without)
         val sink = FakeSink()
         document?.let { sink.docs[row] = it }
         val store = FakeStore()
         val reader = FakeReader(DocumentRead.Missing)
         val editor = QualificationsEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, authUid = { signedIn }), reader, StorageUploader(engine, store),
             { "https://files.test/new.pdf" }, OfflineGate(engine), MutableStateFlow(online),
             afterwards = CoroutineScope(Dispatchers.Unconfined), nowMs = { 1_000L }, newId = { "NEW" },
         )
@@ -500,5 +523,78 @@ class QualificationsEditorTest {
         val rigs = listOf("qualificationNameCheck", "qualificationLibraryWrite").map { rig(without = it) }
         for (r in rigs) assertEquals(QualificationOutcome.RulesUnavailable, r.editor.saveLibraryEntry(session, null, "First aid", library))
         assertTrue((rigs + taken + offline).all { it.sink.committedMerges.isEmpty() })
+    }
+
+    // MARK: - The ready-made library (P751)
+
+    private fun Rig.library() = sink.docs.keys.filter { it.startsWith("organizations/org1/qualifications/") }.map { it.substringAfterLast('/') }.toSet()
+
+    @Test
+    fun theLibraryIsFilledWithWhatTheServerDoesNotHave() = runTest {
+        val r = rig()
+        r.sink.docs[entry("S1")] = json("""{"name":"Our own name"}""")
+        assertTrue(r.editor.fillStarterLibrary(session, flowOf(setOf("S1", "NAMELESS"))))
+        assertEquals(STARTER.toSet(), r.library())
+        assertEquals("a renamed entry stays renamed", "Our own name", r.sink.docs.getValue(entry("S1"))["name"].string())
+        assertEquals("nothing else is written", STARTER.size - 1, r.sink.committed.flatten().size)
+        assertEquals("in groups", 3, r.sink.committed.size)
+        assertTrue(r.sink.committedMerges.isEmpty() && r.sink.committedUpdates.isEmpty())
+        assertTrue("and nothing the next time", r.editor.fillStarterLibrary(session, flowOf(r.library())))
+        assertEquals(3, r.sink.committed.size)
+    }
+
+    /** The phone's own copy, or a read that failed, is no word on what is missing. */
+    @Test
+    fun itWaitsForTheServersOwnList() = runTest {
+        val r = rig()
+        val ids = MutableStateFlow<Set<String>?>(null)
+        val filling = async { r.editor.fillStarterLibrary(session, ids) }
+        runCurrent()
+        assertTrue(r.library().isEmpty() && filling.isActive)
+        ids.value = STARTER.drop(1).toSet()
+        assertTrue(filling.await())
+        assertEquals(setOf("S0"), r.library())
+    }
+
+    @Test
+    fun offlineNoAnswerOrAnotherAccountFillsNothing() = runTest {
+        val rigs = listOf(rig(online = false), rig(without = "offlineAvailability"), rig(without = "starterQualificationWrites"), rig(without = "isPushTokenPlaceholderUserId"), rig(signedIn = "u2"))
+        for (r in rigs) assertFalse(r.editor.fillStarterLibrary(session, flowOf(emptySet())))
+        assertTrue(rigs.all { it.library().isEmpty() && it.sink.committed.flatten().isEmpty() })
+    }
+
+    /** The server takes it from managers and admins only. What went before a refusal stays, and the next opening goes on. */
+    @Test
+    fun aRefusalEndsItAndTheNextOpeningGoesOn() = runTest {
+        val r = rig()
+        r.sink.transactionErrors.addAll(listOf(null, Refusal("permission-denied")))
+        assertFalse(r.editor.fillStarterLibrary(session, flowOf(emptySet())))
+        val first = r.library()
+        assertTrue(first.isNotEmpty() && first.size < STARTER.size)
+        assertTrue(r.editor.fillStarterLibrary(session, flowOf(first)))
+        assertEquals(STARTER.toSet(), r.library())
+    }
+
+    @Test
+    fun theServersIdsAreEveryDocumentsAndNeverThePhonesCopy() = runTest {
+        val readers = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "parseQualificationDocument" to { a -> if ("name" in a[1].jsonObject) JsonObject(a[1].jsonObject + ("id" to a[0])) else JsonNull },
+            "qualificationSearchRecordFromItem" to { a -> a[0] },
+            "qualificationLibraryFilterChips" to { _ -> JsonArray(emptyList()) },
+            "QUALIFICATION_FILTER_ALL" to { _ -> JsonPrimitive("All") },
+        )
+        val documents = listOf(StoredDocument("Q1", json("""{"name":"CSCS"}""")), StoredDocument("NAMELESS", json("""{"code":"X"}""")))
+        suspend fun ids(rows: PlannedRows): Set<String>? {
+            val listener = object : PlannedListener {
+                override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?) = flowOf(rows)
+                override fun listenUsers(organizationId: String) = flowOf(rows)
+                override fun listenOrganization(organizationId: String) = flowOf(rows)
+                override fun listenDocument(path: String) = flowOf(rows)
+            }
+            return QualificationLibraryData(CannedEngine(readers), listener, session, backgroundScope).serverIds.first()
+        }
+        assertEquals(setOf("Q1", "NAMELESS"), ids(PlannedRows(documents, fromCache = false, failedSources = 0)))
+        assertNull(ids(PlannedRows(documents, fromCache = true, failedSources = 0)))
+        assertNull(ids(PlannedRows(emptyList(), fromCache = false, failedSources = 1)))
     }
 }

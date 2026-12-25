@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -35,8 +36,10 @@ import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.PersonLeaveBookResult
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.PersonLeaveData
+import us.projectplanner.android.data.PersonLeaveReads
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.LeaveBookForOtherAction
 import us.projectplanner.android.rulebook.LeavePageList
@@ -75,7 +78,7 @@ sealed interface PersonLeavePage {
         val upcoming: LeaveListUi,
         /** Every one of the person's records with its dates (and year), days and status word, in the reader's order. */
         val records: List<LeaveListRow>,
-        /** Some bank holidays of the month or the records could not be loaded, so they are not counted: a notice. */
+        /** Some bank holidays of the month or the records could not be loaded, so they are not counted. The page says nothing of it (#95). */
         val holidaysMissing: Boolean = false,
         /**
          * The person's balance hero (iOS `AnnualLeaveBalanceHero` on `OperativeAnnualLeaveCalendarView`), or why it is not
@@ -229,7 +232,10 @@ internal sealed interface AdjustWords {
 }
 
 /** `offlineAvailability` for the form: [loaded] once the engine was asked; [maySave] null without an answer. */
-internal data class AdjustAvailability(val loaded: Boolean = false, val maySave: Boolean? = null, val onlineOnlyMessage: String? = null)
+internal data class AdjustAvailability(val loaded: Boolean = false, val maySave: Boolean? = null, val onlineOnlyMessage: String? = null) {
+    /** Asked, with no answer (or no words for why it may not be saved). */
+    val missing: Boolean get() = loaded && (maySave == null || (maySave == false && onlineOnlyMessage == null))
+}
 
 /** The form's own state, as iOS's `@State` (`isOpen`, `adds`, `days`, `isSaving`, `errorText`; the reason is Compose state). */
 internal data class AdjustDraft(
@@ -277,7 +283,7 @@ class PersonLeaveViewModel @Inject constructor(
     private val adjuster: AnnualLeaveAdjuster,
     private val booker: PersonLeaveBooker,
 ) : ViewModel() {
-    private val source = MutableStateFlow<Pair<PersonLeaveData, String>?>(null)
+    private val source = MutableStateFlow<Pair<PersonLeaveReads, String>?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val draft = MutableStateFlow(AdjustDraft())
     private val doneState = MutableStateFlow<AdjustDone?>(null)
@@ -289,34 +295,42 @@ class PersonLeaveViewModel @Inject constructor(
     /** The "Success" alert after a save, until [doneShown]. */
     val done: StateFlow<AdjustDone?> = doneState.asStateFlow()
 
+    /** Try again, for the answers this page asks for itself. */
+    private val asked: Flow<Unit> = source.flatMapLatest { it?.first?.asked ?: emptyFlow() }
+
     private val state: StateFlow<PersonLeaveState> = combine(source, monthOffset) { s, m -> s to m }
-        .flatMapLatest { (s, m) -> s?.first?.state(s.second, m) ?: flowOf(PersonLeaveState.Loading) }
+        .flatMapLatest<_, PersonLeaveState> { (s, m) -> s?.first?.state(s.second, m) ?: flowOf(PersonLeaveState.Loading) }
+        // The balance's own words, while the rest of the page stands: a figure its answer lacked.
+        .startedAgain(asked) { it is PersonLeaveState.Ready && AnnualLeaveViewModel.balance(it.balance) == BalanceUi.RulesUnavailable }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PersonLeaveState.Loading)
 
     private val basis: Flow<LeaveAdjustBasis?> = state.map { (it as? PersonLeaveState.Ready)?.adjust }.distinctUntilChanged()
 
     /** The label and "Remaining becomes" for the signed days, asked again as they or the balance change. */
     private val preview: Flow<AdjustPreview> = combine(basis, draft.map { it.signedDays }.distinctUntilChanged()) { b, d -> b to d }
-        .transformLatest { (b, d) ->
+        .transformLatest<_, AdjustPreview> { (b, d) ->
             // Loading first, so a stale label never stands for the new amount.
             emit(AdjustPreview.Loading)
             if (b != null) emit(adjuster.preview(b, d)?.let { AdjustPreview.Answer(it) } ?: AdjustPreview.NoAnswer)
         }
+        .startedAgain(asked) { it == AdjustPreview.NoAnswer }
 
     /** The form's words and steps for the person shown, asked again when the person or the form's offer changes. */
     private val words: StateFlow<AdjustWords> = state.map { s ->
         (s as? PersonLeaveState.Ready)?.takeIf { it.adjust != null }?.let { AnnualLeaveViewModel.nameOf(it.person).orEmpty() }
     }.distinctUntilChanged()
-        .transformLatest { name ->
+        .transformLatest<_, AdjustWords> { name ->
             emit(AdjustWords.Loading)
             if (name != null) emit(adjuster.words(name)?.let { AdjustWords.Answer(it) } ?: AdjustWords.NoAnswer)
         }
+        .startedAgain(asked) { it == AdjustWords.NoAnswer }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AdjustWords.Loading)
 
     /** Asked again as the connection or the engine's state changes, and each time the form opens. */
     private val availability: Flow<AdjustAvailability> = draft.map { it.open }.distinctUntilChanged()
         .flatMapLatest { adjuster.maySave }
         .map { may -> AdjustAvailability(loaded = true, maySave = may, onlineOnlyMessage = if (may == false) adjuster.onlineOnlyMessage() else null) }
+        .startedAgain(asked) { it.missing }
         .onStart { emit(AdjustAvailability()) }
 
     private val bookSaving = MutableStateFlow(false)
@@ -340,6 +354,7 @@ class PersonLeaveViewModel @Inject constructor(
                 else -> book.copy(removeCopy = copy, removeRulesUnavailable = true)
             }
         }
+        .startedAgain(asked) { it.rulesUnavailable || it.removeRulesUnavailable }
         .onStart { emit(BookAvailability()) }
 
     private val formPage: Flow<PageState<PersonLeavePage>> = combine(state, draft, preview, availability, words) { s, d, p, a, w ->
@@ -355,9 +370,16 @@ class PersonLeaveViewModel @Inject constructor(
         // The organisation region's bank holidays (`bankHolidaysForRegion`), as Annual leave's: the page shows at once
         // and is counted again as they arrive (iOS `OperativeAnnualLeaveCalendarView`). `platformConfig/app` gives the
         // `privatePay` switch for the balance's pay record, as My leave reads it.
-        source.value = PersonLeaveData(
-            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
-        ) to personId
+        open(
+            PersonLeaveData(
+                shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+            ),
+            personId,
+        )
+    }
+
+    internal fun open(reads: PersonLeaveReads, personId: String) {
+        source.value = reads to personId
     }
 
     fun moveMonth(by: Int) {
@@ -611,8 +633,7 @@ class PersonLeaveViewModel @Inject constructor(
                 saving = draft.saving,
                 maySave = availability.maySave,
                 onlineOnlyMessage = availability.onlineOnlyMessage,
-                availabilityMissing = availability.loaded &&
-                    (availability.maySave == null || (availability.maySave == false && availability.onlineOnlyMessage == null)),
+                availabilityMissing = availability.missing,
                 error = (draft.error as? AdjustError.Text)?.text,
                 rulesUnavailable = draft.error == AdjustError.RulesUnavailable,
                 notSaved = draft.error == AdjustError.NotSaved,

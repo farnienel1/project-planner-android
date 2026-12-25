@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.OtherLeaveRemoveCopy
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 
 // Booking and changing a Team person's leave from their calendar (parity A63; iOS `OperativeAnnualLeaveCalendarView`
 // `bookPanel`, `changePanel`, `slotPicker` and their alerts). Drawing only: whether the viewer may book is
@@ -166,7 +168,7 @@ private fun RemoveDayButton(panel: BookPanelUi, onRemove: () -> Unit, tag: Strin
         Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.offline"))
     }
     if (copy == null || panel.removeRulesUnavailable) {
-        Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.rulesMissing"))
+        RulesUnavailableRow(tag, modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "$tag.rulesMissing")
     }
 }
 
@@ -215,7 +217,7 @@ private fun PanelProblems(panel: BookPanelUi, tag: String) {
         Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.offline"))
     }
     if (panel.rulesUnavailable) {
-        Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.rulesMissing"))
+        RulesUnavailableRow(tag, modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "$tag.rulesMissing")
     }
 }
 
@@ -288,6 +290,7 @@ internal fun BookConfirmDialog(confirm: BookConfirm, personName: String, onCance
 /** iOS's "Success" / "Error" alerts after a book or change, with OK. */
 @Composable
 internal fun BookDoneAlert(done: BookDone, onShown: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val (title, text) = when (done) {
         is BookDone.Saved -> stringResource(R.string.person_leave_success_title) to
             stringResource(if (done.changed) R.string.person_leave_booking_updated else R.string.person_leave_booked)

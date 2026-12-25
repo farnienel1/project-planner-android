@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import us.projectplanner.android.ui.components.LocalAskingAgain
 import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
 import us.projectplanner.android.ui.leave.AnnualLeaveViewModel
 import us.projectplanner.android.ui.leave.LeaveDecisionsViewModel
@@ -24,14 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.R
 import us.projectplanner.android.ui.offline.LateRefusalAlertHost
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.ui.applock.AppLockMainWindowCover
 import us.projectplanner.android.ui.applock.AppLockOverlayHost
 import us.projectplanner.android.ui.applock.AppLockViewModel
+import us.projectplanner.android.ui.applock.HeldUntilFirstUnlock
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.AppLockSignInOfferHost
 import us.projectplanner.android.ui.auth.PasswordResetScreen
@@ -55,8 +56,8 @@ import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
-import us.projectplanner.android.ui.gates.GateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
+import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
 import us.projectplanner.android.ui.home.HomeScreen
 import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
@@ -70,6 +71,7 @@ import us.projectplanner.android.ui.session.SessionViewModel
 import us.projectplanner.android.ui.settings.GateDeleteMyAccountScreen
 import us.projectplanner.android.ui.settings.SettingsScreen
 import us.projectplanner.android.ui.startup.EngineFailedScreen
+import us.projectplanner.android.ui.startup.CheckingScreen
 import us.projectplanner.android.ui.startup.StartingScreen
 import us.projectplanner.android.ui.startup.StartupViewModel
 import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
@@ -92,6 +94,7 @@ import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.help.HelpScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
+import us.projectplanner.android.ui.people.LateInvitationAlertHost
 import us.projectplanner.android.ui.people.RosterScreen
 import us.projectplanner.android.ui.people.RosterViewModel
 import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
@@ -101,6 +104,7 @@ import us.projectplanner.android.ui.nav.PageRegistry
 import us.projectplanner.android.ui.works.WorksKind
 import us.projectplanner.android.ui.works.WorksListScreen
 import us.projectplanner.android.ui.components.LocalAskAgain
+import java.util.UUID
 
 /**
  * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
@@ -118,7 +122,7 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
     val state by startup.engineState.collectAsStateWithLifecycle()
     when (state) {
         EngineState.Starting -> StartingScreen()
-        is EngineState.Unsupported -> UnsupportedPhoneScreen()
+        is EngineState.Unsupported -> UnsupportedPhoneScreen(onRetry = startup::retry)
         is EngineState.Failed -> EngineFailedScreen(onRetry = startup::retry)
         is EngineState.Ready -> Box(Modifier.fillMaxSize()) {
             val session: SessionViewModel = hiltViewModel()
@@ -129,7 +133,7 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
             // The main window itself is also covered then, so nothing shows through while the lock's window is replaced.
             CompositionLocalProvider(LocalAppLockCovering provides lock.covering) {
                 AppLockMainWindowCover(lock.covering) {
-                    SessionRoot(session)
+                    SessionRoot(session, lockFor = lock.uid)
                     ForcedUpdateOverlay()
                     // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
                     LateRefusalAlertHost()
@@ -153,7 +157,7 @@ private fun ForcedUpdateOverlay(viewModel: ForcedUpdateViewModel = hiltViewModel
 }
 
 @Composable
-private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel(), sync: OfflineSyncViewModel = hiltViewModel()) {
+private fun SessionRoot(viewModel: SessionViewModel, lockFor: String?, sync: OfflineSyncViewModel = hiltViewModel()) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val open = (ui as? SessionUi.SignedIn)?.gate is SessionGate.Open
     // A switch clears the old organisation's view models too (iOS discards every store before it bootstraps again).
@@ -161,62 +165,95 @@ private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel(), sync: Off
     val gateScope = (ui as? SessionUi.SignedIn)?.let { gateScopeKey(it.user.uid, it.gate) }
     if (!open && ui != SessionUi.Checking) ClearSessionViewModels(keep = gateScope)
     // Every sign-out button counts the changes a sign-out would discard (iOS `SignOutConfirmation`).
-    CompositionLocalProvider(LocalSignOutQueue provides sync.signOutQueue) { SessionScreens(ui, viewModel, sync) }
+    CompositionLocalProvider(LocalSignOutQueue provides sync.signOutQueue) { SessionScreens(ui, lockFor, viewModel, sync) }
 }
 
+/**
+ * [SessionUi.Checking]: somebody's account is being opened. As the app opens, or after sign-in, on the dark ground of the page
+ * before it ([CheckingScreen]). Opened again over a page of somebody signed in (the terms accepted, "Try again"), which is pale,
+ * on a pale one ([OpeningScreen]), so nothing flashes dark. Composed whatever [ui] is, to know what was up; it draws only then.
+ * What was up is kept when the phone turns, but not into the next [run]: opened again after Android closed it, the app starts dark.
+ */
 @Composable
-private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
+internal fun OpeningAccount(ui: SessionUi, run: String = ThisRun) {
+    var signedInDuring by rememberSaveable { mutableStateOf<String?>(null) }
+    SideEffect {
+        when (ui) {
+            is SessionUi.SignedIn -> signedInDuring = run
+            SessionUi.SignedOut -> signedInDuring = null
+            SessionUi.Checking, SessionUi.Switching -> Unit
+        }
+    }
+    if (ui == SessionUi.Checking) {
+        if (signedInDuring == run) OpeningScreen() else CheckingScreen()
+    }
+}
+
+/** This run of the app, for what is kept over a turned phone and not over the app being closed. */
+private val ThisRun = UUID.randomUUID().toString()
+
+@Composable
+private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
+    OpeningAccount(ui)
     when (val s = ui) {
-        SessionUi.Checking -> OpeningScreen()
+        SessionUi.Checking -> Unit
         SessionUi.Switching -> OpeningScreen(switching = true)
         SessionUi.SignedOut -> {
             DropPushTaps()
             SignedOutFlow()
         }
-        is SessionUi.SignedIn -> when (val gate = s.gate) {
-            SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
-            SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
-            // RULEBOOK §14 (P265): the rulebook's words when another company may not be opened, with Try again, and
-            // Switch organisation so a person offline with a remembered other company can go back to another one.
-            is SessionGate.OrganizationRefused -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, _ ->
-                AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, message = gate.message, onSwitch = switch)
-            }
-            // iOS shows the deactivated company's list without that company (`excludedOrganizationId`).
-            is SessionGate.Deactivated -> GateWithSwitch(s.user, gate, gate.organizationId, excludedId = gate.organizationId) { switch, delete ->
-                val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
-                LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
-                val hasOther by others.hasOther.collectAsStateWithLifecycle()
-                AccountDeactivatedGate(hasOther, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
-            }
-            // RULEBOOK §20: Sign out, and Switch organisation, only; never Delete my account (iOS `showsDeleteAccount: false`).
-            is SessionGate.OrganizationDeleted -> GateWithSwitch(s.user, gate, gate.organizationId, activeName = gate.organizationName) { switch, _ ->
-                val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
-                LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
-                val hasOther by others.hasOther.collectAsStateWithLifecycle()
-                OrganizationDeletedGate(gate.organizationName, gate.message, hasOther, onSwitch = switch, onSignOut = viewModel::signOut)
-            }
-            is SessionGate.SubscriptionLapsed -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, delete ->
-                SubscriptionLapsedGate(gate.message, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
-            }
-            // The session signs this person out and says why on the sign-in page (`SessionViewModel`); never drawn.
-            is SessionGate.TrialBlocked -> OpeningScreen()
-            SessionGate.OrganizationNotFound ->
-                GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", viewModel::signOut, onRetry = viewModel::retry)
-            SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->
-                NoOrganisationGate(onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
-            }
-            is SessionGate.LegalTerms -> GateWithDelete(s.user, gate) { delete, switch ->
-                LegalTermsScreen(
-                    session = gate.session,
-                    isSuperAdmin = gate.isSuperAdmin,
-                    onAccepted = viewModel::retry,
-                    onSignOut = viewModel::signOut,
-                    onDeleteAccount = delete,
-                    onSwitchOrganisation = switch,
-                )
-            }
-            is SessionGate.Open -> MainNavigation(gate.session, s.access, sync, onSignOut = viewModel::signOut)
+        // Nothing of the company is drawn before the first unlock, the gates' own pages and questions included, nor while
+        // somebody signs out: the lock lets go a moment before the session says so.
+        is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { OpeningScreen() }) {
+            SignedInScreens(s, viewModel, sync)
         }
+    }
+}
+
+@Composable
+private fun SignedInScreens(s: SessionUi.SignedIn, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
+    when (val gate = s.gate) {
+        SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
+        SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
+        // RULEBOOK §14 (P265): the rulebook's words when another company may not be opened, with Try again, and
+        // Switch organisation so a person offline with a remembered other company can go back to another one.
+        is SessionGate.OrganizationRefused -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, _ ->
+            AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, message = gate.message, onSwitch = switch)
+        }
+        // iOS shows the deactivated company's list without that company (`excludedOrganizationId`).
+        is SessionGate.Deactivated -> GateWithSwitch(s.user, gate, gate.organizationId, excludedId = gate.organizationId) { switch, delete ->
+            val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
+            LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
+            val hasOther by others.hasOther.collectAsStateWithLifecycle()
+            AccountDeactivatedGate(hasOther, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
+        }
+        // RULEBOOK §20: Sign out, and Switch organisation, only; never Delete my account (iOS `showsDeleteAccount: false`).
+        is SessionGate.OrganizationDeleted -> GateWithSwitch(s.user, gate, gate.organizationId, activeName = gate.organizationName) { switch, _ ->
+            val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
+            LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
+            val hasOther by others.hasOther.collectAsStateWithLifecycle()
+            OrganizationDeletedGate(gate.organizationName, gate.message, hasOther, onSwitch = switch, onSignOut = viewModel::signOut)
+        }
+        is SessionGate.SubscriptionLapsed -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, delete ->
+            SubscriptionLapsedGate(gate.message, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
+        }
+        // The session signs this person out and says why on the sign-in page (`SessionViewModel`); never drawn.
+        is SessionGate.TrialBlocked -> OpeningScreen()
+        SessionGate.OrganizationNotFound -> OrganizationNotFoundScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
+        SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->
+            NoOrganisationGate(onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
+        }
+        is SessionGate.LegalTerms -> GateWithDelete(s.user, gate) { delete, switch ->
+            LegalTermsScreen(
+                session = gate.session,
+                isSuperAdmin = gate.isSuperAdmin,
+                onAccepted = viewModel::retry,
+                onSignOut = viewModel::signOut,
+                onDeleteAccount = delete,
+                onSwitchOrganisation = switch,
+            )
+        }
+        is SessionGate.Open -> MainNavigation(gate.session, s.access, sync, onSignOut = viewModel::signOut)
     }
 }
 
@@ -324,7 +361,8 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
     val place = rememberOpenPlace(session, access)
     // "Couldn't load the rules — try again" on any page or sheet under here has this to tap.
     val askAgain: ConnectionRefreshViewModel = hiltViewModel(key = "page.askAgain")
-    CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar, LocalAskAgain provides { askAgain.refresh() }) {
+    val askNow = remember(askAgain) { { askAgain.refresh() } }
+    CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar, LocalAskAgain provides askNow, LocalAskingAgain provides askAgain.refreshing) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
         SessionViewModelScope(key = sessionScopeKey(session, access)) {
             var tab by place::tab
@@ -348,8 +386,9 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
             val quickCreate by quickCreateModel.kinds.collectAsStateWithLifecycle()
             val syncUi by sync.ui.collectAsStateWithLifecycle()
             val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
+            val lastUpdated by sync.lastUpdated.collectAsStateWithLifecycle()
             // "Not synced" shows this account's records, its days in the organisation's zone.
-            LaunchedEffect(session.uid, session.timeZone) { sync.showAccount(session.uid, session.timeZone) }
+            LaunchedEffect(session.uid, session.timeZone, session.organizationId) { sync.showAccount(session.uid, session.timeZone, session.organizationId) }
             OfflineFrame(
                 ui = syncUi,
                 pendingSyncLabel = pendingSyncLabel,
@@ -359,6 +398,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                 onAcknowledge = sync::acknowledge,
                 onUndo = sync::undo,
                 onOpenNotSynced = sync::openNotSynced,
+                lastUpdated = lastUpdated,
             ) {
                 PageHost(
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
@@ -439,6 +479,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                         AppIconNumberHost(session)
                         LocalRemindersHost(session)
                         NotSyncedHost(sync)
+                        LateInvitationAlertHost(session)
                     },
                 )
                 NotificationPermissionPrompt()

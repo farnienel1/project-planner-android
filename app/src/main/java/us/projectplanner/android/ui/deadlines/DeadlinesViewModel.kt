@@ -84,6 +84,9 @@ data class DeadlineCardUi(
     val history: List<DeadlineHistoryLine> = emptyList(),
     /** "Knock-on effects": the deadlines this one waits on, and the ones that wait on it. */
     val links: DeadlineLinks = DeadlineLinks(),
+    /** The stored `status` ("inProgress"), for the badge's symbol and colour, and its words (`deadlineStatusLabel`). */
+    val storedStatus: String = "",
+    val storedStatusLabel: String = "",
 ) {
     val hasFile: Boolean get() = fileRef != null || fileName != null
     val hasAttachment: Boolean get() = hasFile || siteAuditId != null
@@ -125,6 +128,8 @@ data class DeadlineCardUi(
                 siteAuditTitle = item.text("siteAuditTitle")?.takeIf { it.isNotEmpty() },
                 history = row.history,
                 links = row.links,
+                storedStatus = item.text("status").orEmpty(),
+                storedStatusLabel = row.storedStatusLabel,
             )
         }
     }
@@ -201,6 +206,7 @@ class DeadlinesViewModel @Inject constructor(
                     uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Deadline(jobId).kind),
                     audits = attachableAudits(shared.engine, shared.listener, session, shared.organization(session).viewer, jobId),
                 ),
+                asked = shared.listener.retryAsks,
             )
         }
     }

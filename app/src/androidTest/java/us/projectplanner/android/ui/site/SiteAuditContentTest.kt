@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,10 +16,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +75,8 @@ class SiteAuditContentTest {
         rule.onNodeWithText("Handover").assertIsDisplayed()
         rule.onNodeWithText("2 items").assertIsDisplayed()
         rule.onNodeWithText("7 Dec 2026").assertIsDisplayed()
+        // iOS `SiteAuditAuditListCard`: who made it, under the job.
+        rule.onNodeWithText("Bo Boss").assertIsDisplayed()
         rule.onNodeWithTag("siteAudits.row.a1").performClick()
         assertEquals(listOf("a1"), opened)
     }
@@ -135,30 +143,78 @@ class SiteAuditContentTest {
     @Test fun theDetailShowsItemsAndOnlySafePhotos() {
         val photos = mutableListOf<FileViewerRequest>()
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = { photos += it }) }
-        rule.onNodeWithText("1. Crack").assertExists()
+        reachDetail("siteAuditDetail.item.i2")
         rule.onNodeWithText("2. Paint").assertExists()
         rule.onNodeWithTag("siteAuditDetail.item.i2.photo").assertDoesNotExist()
+        reachDetail("siteAuditDetail.item.i1")
+        rule.onNodeWithText("1. Crack").assertExists()
+        reachDetail("siteAuditDetail.item.i1.photo")
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performClick()
         // The app's own viewer, with "Close" and no title, and what its "…" reports (SiteAuditView.swift:2297–2326).
         val link = "https://files.test/crack.jpg"
         assertEquals(listOf(FileViewerRequest(link, title = "", style = ViewerStyle.Attachment, report = FileReportTarget("site_audit", "a1", link, ""))), photos)
     }
 
+    private fun reachDetail(tag: String) = rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag(tag))
+
+    /** iOS shows each item's picture on the page (SiteAuditView.swift): asked for once shown, drawn when it is there, and still opened by a tap. */
+    @Test fun aSavedAuditShowsItsPictures() {
+        val link = "https://files.test/crack.jpg"
+        val asked = mutableListOf<String>()
+        val opened = mutableListOf<FileViewerRequest>()
+        var held by mutableStateOf<Map<String, AuditPhoto<ImageBitmap>>>(emptyMap())
+        rule.setContent {
+            SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = { opened += it }, photos = AuditPagePhotos(held, shown = { asked += it }))
+        }
+        reachDetail("siteAuditDetail.item.i1.photo")
+        rule.waitForIdle()
+        assertEquals(setOf(link), asked.toSet())
+        rule.onNodeWithTag("siteAuditDetail.item.i1.photo.image", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle { held = mapOf(link to AuditPhoto.Shown(ImageBitmap(8, 8))) }
+        rule.onNodeWithTag("siteAuditDetail.item.i1.photo.image", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("View photo").performClick()
+        assertEquals(listOf(link), opened.map { it.ref })
+    }
+
+    /** iOS's card at the top of an audit and its Client row (`SiteAuditDetailView` Summary). */
+    @Test fun aSavedAuditSaysWhoItIsFor() {
+        var job by mutableStateOf<JsonObject?>(JsonObject(mapOf("clientName" to JsonPrimitive("RED Construction"))))
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page.copy(reportJob = job)), "a1", onBack = {}, onOpenPhoto = {}) }
+        rule.onNodeWithTag("siteAuditDetail.card").assertIsDisplayed()
+        reachDetail("siteAuditDetail.summary")
+        rule.onNodeWithTag("siteAuditDetail.client").assertExists()
+        rule.onNodeWithText("RED Construction").assertExists()
+        job = null
+        rule.onNodeWithTag("siteAuditDetail.client").assertDoesNotExist()
+    }
+
     @Test fun theHubBrowsesAndOpensPersonal() {
         val browsed = mutableListOf<String>()
         var personal = 0
-        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = { browsed += it }, onPersonal = { personal++ }, timeZone = "Europe/London") }
+        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = { browsed += it }, onPersonal = { personal++ }, personal = PageState.Ready("Personal"), timeZone = "Europe/London") }
         rule.onNodeWithTag("siteAudit.smallWorks").performClick()
         rule.onNodeWithTag("siteAudit.personal").performClick()
         assertEquals(listOf("smallWorks"), browsed)
         assertEquals(1, personal)
     }
 
+    /** The name is the rulebook's (`PERSONAL_SITE_AUDIT_SECTION_LABEL`), never the app's own. */
+    @Test fun thePersonalRowIsNamedByTheRulebook() {
+        var name by mutableStateOf<PageState<String>>(PageState.Ready("My own"))
+        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, personal = name, timeZone = "Europe/London") }
+        rule.onNodeWithText("My own").assertExists()
+        rule.onNodeWithText("Personal").assertDoesNotExist()
+        rule.runOnIdle { name = PageState.RulesUnavailable }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
+    }
+
     /** The reference its report prints (`siteAuditReferenceCode`), each photo's day (`siteAuditItemTakenMs`) and its annotations. */
     @Test fun theDetailShowsTheReferenceAndWhenEachPhotoWasTaken() {
         val dated = audit.copy(reference = "SA-P1-1796634000", items = listOf(audit.items.first().copy(takenText = "7 Dec 2026", annotations = "Left of the door")))
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page.copy(audits = listOf(dated))), "a1", onBack = {}, onOpenPhoto = {}) }
+        reachDetail("siteAuditDetail.summary")
         rule.onNodeWithText("SA-P1-1796634000").assertExists()
+        reachDetail("siteAuditDetail.item.i1")
         rule.onNodeWithTag("siteAuditDetail.item.i1.taken", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Taken 7 Dec 2026").assertExists()
         rule.onNodeWithText("Left of the door").assertExists()
@@ -194,6 +250,7 @@ class SiteAuditContentTest {
         val item = audit.items.first()
         val doubled = page.copy(audits = listOf(audit.copy(items = listOf(item, item.copy(title = "Crack again")))))
         rule.setContent { SiteAuditDetailContent(PageState.Ready(doubled), "a1", onBack = {}, onOpenPhoto = {}) }
+        rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasText("2. Crack again"))
         rule.onNodeWithText("2. Crack again").assertExists()
     }
 
@@ -237,6 +294,44 @@ class SiteAuditContentTest {
     @Test fun aPdfThatCouldNotBeWrittenSaysSo() {
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed)) }
         rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed()
+    }
+
+    private val somePhotosMissing = "The PDF was made, but 4 of 6 photos could not be loaded and are shown as grey boxes. Check the connection and try again."
+
+    /** iOS "Some photos are missing" (P130 (f)): nothing is shared before "Share anyway". */
+    @Test fun aPdfWithPhotosMissingIsAskedAboutFirst() {
+        val asked = mutableListOf<String>()
+        var report by mutableStateOf(SiteAuditReportUi(missingPhotos = somePhotosMissing))
+        rule.setContent {
+            SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = report, onShareAnyway = { asked += "share" }, onCancelShare = { asked += "cancel" })
+        }
+        rule.onNodeWithText("Some photos are missing").assertIsDisplayed()
+        rule.onNodeWithText(somePhotosMissing).assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Share anyway").performClick()
+        assertEquals(listOf("cancel", "share"), asked)
+        rule.runOnIdle { report = SiteAuditReportUi() }
+        rule.onNodeWithText("Some photos are missing").assertDoesNotExist()
+    }
+
+    @Test fun theMissingPhotosAreSaidWholeUnderEachCondition() {
+        rule.showUnderEachCondition(content = { MissingPhotosQuestion(somePhotosMissing, {}, {}) }) { condition ->
+            rule.onNodeWithTag("siteAuditMissingPhotos.message").assertIsDisplayed()
+            rule.assertTextsNotCut("siteAuditMissingPhotos.message")
+            if (condition.dark) rule.textOf("siteAuditMissingPhotos.message").assertStandsOutInDark()
+            for (button in listOf("share", "cancel")) rule.onNodeWithTag("siteAuditMissingPhotos.$button").assertUsable()
+        }
+    }
+
+    /** Words taller than the phone (the largest text on a small one) scroll, and the two buttons stay in reach. */
+    @Test fun theMissingPhotosScrollWhenTheyDoNotFit() {
+        rule.setContent { MissingPhotosQuestion(List(30) { somePhotosMissing }.joinToString(" "), {}, {}) }
+        val message = rule.onNodeWithTag("siteAuditMissingPhotos.message")
+        val scrolled = message.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(scrolled.maxValue() > 0f)
+        message.performTouchInput { swipeUp() }
+        rule.runOnIdle { assertTrue(scrolled.value() > 0f) }
+        for (button in listOf("share", "cancel")) rule.onNodeWithTag("siteAuditMissingPhotos.$button").assertIsDisplayed()
     }
 
     private val personalPage = PersonalAuditsPage(
@@ -291,7 +386,7 @@ class SiteAuditContentTest {
 
     /** Launch checklist 6.7, as above: the hub, a job list, a saved audit and a personal one (parity A53). */
     @Test fun theHubStaysUsableUnderEachCondition() {
-        rule.showUnderEachCondition(content = { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London", onCreate = {}) }) {
+        rule.showUnderEachCondition(content = { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, personal = PageState.Ready("Personal"), timeZone = "Europe/London", onCreate = {}) }) {
             for (tag in listOf("siteAudit.new", "siteAudit.projects", "siteAudit.smallWorks", "siteAudit.personal")) {
                 rule.onNodeWithTag("siteAudit.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
@@ -311,15 +406,24 @@ class SiteAuditContentTest {
         }
     }
 
+    @Test fun aJobsAuditsStayUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { JobSiteAuditsContent(PageState.Ready(page), onBack = {}, onOpen = {}) }) {
+            rule.onNodeWithTag("siteAudits.page").performScrollToNode(hasTestTag("siteAudits.row.a1"))
+            rule.onNodeWithTag("siteAudits.row.a1").assertUsable()
+            rule.assertTextsNotCut("siteAudits.row.a1")
+        }
+    }
+
     @Test fun aSavedAuditStaysUsableUnderEachCondition() {
         val item = audit.items.first().copy(comments = "The frame has moved and the door sticks", takenText = "7 Dec 2026")
         val shown = page.copy(audits = listOf(audit.copy(reference = "SA-P1-1796634000", items = listOf(item))))
         rule.showUnderEachCondition(content = { SiteAuditDetailContent(PageState.Ready(shown), "a1", onBack = {}, onOpenPhoto = {}) }) { condition ->
-            for (tag in listOf("siteAuditDetail.share", "siteAuditDetail.summary", "siteAuditDetail.item.i1")) {
+            for (tag in listOf("siteAuditDetail.card", "siteAuditDetail.share", "siteAuditDetail.summary", "siteAuditDetail.item.i1")) {
                 rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.assertTextsNotCut(tag)
             }
+            reachDetail("siteAuditDetail.item.i1.photo")
             rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).assertUsable()
             if (condition.dark) rule.textOf("siteAuditDetail.item.i1").assertStandsOutInDark()
         }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Domain
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.DropdownMenu
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
@@ -120,7 +122,7 @@ internal fun DeadlineToolbar(filters: DeadlineFiltersUi, search: String, words: 
             }
             Box {
                 val label = filters.groupings.firstOrNull { it.first == filters.grouping }?.second.orEmpty()
-                ToolPill(null, "deadlines.grouping", stringResource(R.string.deadlines_group_by, label), { grouping = true }) {
+                ToolPill(groupingIcon(filters.grouping), "deadlines.grouping", stringResource(R.string.deadlines_group_by, label), { grouping = true }) {
                     PillText(label)
                     Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
                 }
@@ -129,6 +131,7 @@ internal fun DeadlineToolbar(filters: DeadlineFiltersUi, search: String, words: 
                         DropdownMenuItem(
                             text = { Text(name) },
                             onClick = { grouping = false; onChoose(filters.choices.copy(grouping = key)) },
+                            leadingIcon = { Icon(groupingIcon(key), contentDescription = null) },
                             trailingIcon = { if (key == filters.grouping) Icon(Icons.Rounded.Check, contentDescription = null) },
                             modifier = Modifier.testTag("deadlines.grouping.$key"),
                         )
@@ -142,17 +145,23 @@ internal fun DeadlineToolbar(filters: DeadlineFiltersUi, search: String, words: 
 @Composable
 private fun PillText(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.BlueText)
 
+/** iOS `DLGrouping.icon`, by the rulebook's key (`DEADLINE_GROUPINGS`). Drawing only. */
+private fun groupingIcon(key: String): ImageVector = when (key) {
+    "location" -> Icons.Rounded.Domain
+    "trade" -> Icons.Rounded.Build
+    "assignee" -> Icons.Rounded.Groups
+    else -> Icons.Rounded.CalendarToday
+}
+
 @Composable
-private fun ToolPill(icon: ImageVector?, tag: String, described: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun ToolPill(icon: ImageVector, tag: String, described: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     Row(
         Modifier.clip(CircleShape).background(PPInk.BlueTint).clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = described }.padding(horizontal = 12.dp, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-        }
+        Icon(icon, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
         content()
     }
 }
@@ -205,7 +214,7 @@ internal fun DeadlineListCard(card: DeadlineListCardUi, showFloors: Boolean, wor
         Row(verticalAlignment = Alignment.Top) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f).testTag("$tag.title"))
             Spacer(Modifier.width(8.dp))
-            Text(card.pill, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(ink), modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 9.dp, vertical = 4.dp).testTag("$tag.pill"))
+            Text(card.pill, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(ink), modifier = Modifier.clip(CircleShape).background(tint).border(0.5.dp, ink.copy(alpha = 0.22f), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp).testTag("$tag.pill"))
         }
         val floors = card.floors.joinToString(", ").takeIf { showFloors && it.isNotEmpty() }
         if (floors != null || card.trade != null) {
@@ -304,11 +313,12 @@ private fun InitialsStack(initials: List<String>, tag: String) {
     }
 }
 
-/** What the list or the timeline says when it is empty, with the rulebook's button when it names one. */
+/** What the list or the timeline says when it is empty, under its symbol (iOS `HSEmptyState`), with the rulebook's button when it names one. */
 @Composable
-internal fun DeadlineEmptyCard(empty: DeadlineEmptyUi, tag: String, onAdd: () -> Unit, onClear: () -> Unit) {
+internal fun DeadlineEmptyCard(empty: DeadlineEmptyUi, icon: ImageVector, tag: String, onAdd: () -> Unit, onClear: () -> Unit) {
     PPCard(radius = 20.dp, tag = tag, modifier = Modifier.padding(top = 12.dp)) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(bottom = 12.dp).testTag("$tag.icon")) { IconTile(if (empty.action == "clearFilters") Icons.Rounded.FilterList else icon, PPInk.Slate, PPInk.SlateTint, size = 54.dp) }
             Text(empty.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.title"))
             Text(empty.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).testTag("$tag.message"))
             val act = when (empty.action) { "add" -> onAdd; "clearFilters" -> onClear; else -> null }

@@ -60,6 +60,11 @@ class TimesheetAmountEditRulesTest {
         assertEquals(40.0, engine.timesheetEntryEffectiveAmount("approved", null, 40.0)!!, 0.0)
     }
 
+    /** Known issue #810: also said when the entry left the sheet while its form was closed. */
+    @Test fun anEntryThatLeftTheSheetHasItsWords() = runTest {
+        assertEquals("This entry is no longer on the timesheet.", engine.timesheetEntryGoneMessage())
+    }
+
     @Test fun everyContractReviewAmountEditReadsThroughTheWrapper() = runTest {
         val entries = contract("timesheetReviewAmountEdit")
         assertTrue("timesheetReviewAmountEdit entries: ${entries.size}", entries.size >= 12)

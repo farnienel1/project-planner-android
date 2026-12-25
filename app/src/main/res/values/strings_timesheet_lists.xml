@@ -26,9 +26,15 @@
     <string name="own_status_action">Your turn</string>
     <string name="own_status_done">Done</string>
     <string name="own_status_waiting">Waiting</string>
-    <string name="own_status_elsewhere">Use the iPhone or web app for this.</string>
     <string name="own_correct_working">Working…</string>
     <string name="own_correct_failed">The update could not be made. Check your connection, then try again.</string>
+    <string name="own_document_edit_note">To edit this timesheet, please go to the signed off timesheets page, export it and then edit within the exported timesheets tab.</string>
+    <string name="own_document_failed">Failed to generate the timesheet PDF.</string>
+    <string name="own_document_utr_title">Before you generate your timesheet</string>
+    <string name="own_document_utr_blank">Your UTR number is currently blank. Please fill this in via My Profile in Settings to ensure prompt payment.</string>
+    <string name="own_document_utr_accept">Accept</string>
+    <string name="own_document_utr_back">Back</string>
+    <string name="own_document_done">Done</string>
     <string name="own_note_saving">Saving…</string>
     <string name="own_note_offline">Not saved yet. It is kept on this phone. When you are online, press Try again or open this timesheet again.</string>
     <string name="own_note_unconfirmed">The connection dropped while this was being saved. It is kept on this phone until it is.</string>
@@ -42,5 +48,9 @@
     <string name="own_leave_no_pay">No hours or pay</string>
     <string name="own_leave_not_loaded">Annual leave could not be loaded, so a day off may be missing here. Check your connection, then reopen this page.</string>
     <string name="own_pay_runs">Payment Runs and Payouts</string>
+    <string name="own_pay_runs_days">• Run: %1$s - %2$s</string>
+    <string name="own_pay_runs_week">• %1$s</string>
+    <string name="own_pay_runs_payout_day">• Payout day %1$s</string>
+    <string name="own_pay_runs_payout_weekday">• Payout every %1$s</string>
     <string name="own_pay_runs_note">Note</string>
 </resources>

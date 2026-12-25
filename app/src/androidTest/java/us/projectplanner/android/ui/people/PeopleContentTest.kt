@@ -1,21 +1,31 @@
 package us.projectplanner.android.ui.people
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,6 +35,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.rulebook.DeleteUserQuestion
+import us.projectplanner.android.rulebook.PeopleFilterField
+import us.projectplanner.android.rulebook.PeopleFilterSheet
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
@@ -32,6 +45,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -59,6 +73,43 @@ class PeopleContentTest {
         rule.onNodeWithTag("operatives.segment.pending").performClick()
         assertEquals(listOf("ollie"), opened)
         assertEquals(listOf(RosterSegment.Pending), segments)
+    }
+
+    /**
+     * iOS `OperativeUserRowView` (OperativesView.swift:625–672): the name, the email and the ghost badge, a pill only for a
+     * pending or inactive person, and no trade or phone; `ManagerUserRowView` has them and a pill for everybody.
+     */
+    @Test fun anOperativesRowHasNoTradePhoneOrActivePillAndAManagersRowHas() {
+        val pat = ollie.copy(id = "pat", name = "Pat Pending", email = "pat@x.test", segment = RosterSegment.Pending)
+        var kind by mutableStateOf("operatives")
+        rule.setContent { RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(ollie, pat), listEmpty = false)), kind, {}, {}, {}) }
+        rule.onNodeWithText("pat@x.test").assertIsDisplayed()
+        rule.onNodeWithTag("operatives.row.pat.segment", useUnmergedTree = true).assertTextEquals("Pending")
+        rule.onNodeWithTag("operatives.row.ollie.segment", useUnmergedTree = true).assertDoesNotExist()
+        rule.onAllNodesWithText("Electrician", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithText("07000 000000", useUnmergedTree = true).assertCountEquals(0)
+        kind = "managers"
+        rule.waitForIdle()
+        rule.onNodeWithTag("managers.row.ollie.segment", useUnmergedTree = true).assertTextEquals("Active")
+        rule.onAllNodesWithText("Electrician", useUnmergedTree = true).assertCountEquals(2)
+        rule.onAllNodesWithText("07000 000000", useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    /** iOS `user.isActive ? .people : .system` on both pages: purple, or grey for somebody not active. */
+    @Test fun anAvatarIsPurpleAndGreyForSomebodyNotActive() {
+        val off = ollie.copy(id = "off", isActive = false)
+        var kind by mutableStateOf("operatives")
+        rule.setContent { RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(ollie, off), listEmpty = false)), kind, {}, {}, {}) }
+        fun top(tag: String): Color {
+            val pixels = rule.onNodeWithTag(tag, useUnmergedTree = true).captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 12]
+        }
+        listOf("operatives", "managers").forEach { page ->
+            kind = page
+            rule.waitForIdle()
+            assertTrue("$page: not purple", top("$page.row.ollie.avatar").let { it.blue - it.green } > 0.3f)
+            assertTrue("$page: not grey", top("$page.row.off.avatar").let { it.blue - it.green } in 0f..0.2f)
+        }
     }
 
     @Test fun anEmptyManagersSegmentSaysSo() {
@@ -90,6 +141,126 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
         rule.onNodeWithTag("manageUsers.row.ollie").performClick()
         assertEquals(listOf("ollie"), opened)
+    }
+
+    /** iOS `ManageUserRowView`: "Verified" once somebody has set a password; a ghost's badge also stands where the email would. */
+    @Test fun aRowSaysVerifiedPendingInviteOrInactive() {
+        val rows = listOf(
+            ollie.copy(passwordSet = true), ollie.copy(id = "new"), gus.copy(passwordSet = true),
+            ollie.copy(id = "off", segment = RosterSegment.Inactive, passwordSet = true), ollie.copy(id = "pat", segment = RosterSegment.Pending),
+        )
+        rule.setContent { ManageUsersContent(PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, {}) }
+        fun badge(row: String, text: String, shown: Boolean) {
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.$row"))
+            rule.onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag("manageUsers.row.$row")), useUnmergedTree = true).assertCountEquals(if (shown) 1 else 0)
+        }
+        badge("ollie", "Verified", true)
+        badge("new", "Verified", false)
+        badge("gus", "Verified", false)
+        rule.onNodeWithTag("manageUsers.row.gus.detail", useUnmergedTree = true).assertTextEquals("No app login")
+        badge("off", "Inactive", true)
+        badge("off", "Verified", false)
+        badge("pat", "Pending invite", true)
+    }
+
+    /** iOS `keyActionButton`: the key only where it is offered, its own tap and not the row's; off offline or while one is sent. */
+    @Test fun aRowsKeySendsTheResetEmailAndSaysWhatCameOfIt() {
+        val sent = mutableListOf<String>()
+        var reset by mutableStateOf(RowResetUi(offered = setOf("ollie")))
+        var online by mutableStateOf(true)
+        val rows = listOf(ollie.copy(email = "ollie@x.test", passwordSet = true), gus)
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(
+                PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
+                rowReset = RowResetBinding(reset, online, { row -> sent += "${row.id} ${row.email}" }, { error("not the envelope") }) { reset = reset.copy(said = null) },
+            )
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+            rule.onNodeWithTag("manageUsers.row.ollie.reset").assertUsable().performClick()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "ollie ollie@x.test" }, sent)
+        assertEquals("the tap is the key's, not the row's", emptyList<String>(), opened)
+        rule.onNodeWithTag("manageUsers.row.gus.reset").assertDoesNotExist()
+        reset = reset.copy(sending = "ollie")
+        rule.onNodeWithTag("manageUsers.row.ollie.reset").assertIsNotEnabled()
+        reset = reset.copy(sending = null, said = "Password reset email sent to ollie@x.test.")
+        rule.onNodeWithTag("manageUsers.resetSaid").assertTextEquals("Password reset email sent to ollie@x.test.")
+        rule.onNodeWithTag("manageUsers.resetSaidOk").performClick()
+        rule.onNodeWithTag("manageUsers.resetSaid").assertDoesNotExist()
+        online = false
+        rule.onNodeWithTag("manageUsers.row.ollie.reset").assertIsNotEnabled()
+    }
+
+    /** iOS `signUpActionButton` (known issue #685): the envelope for somebody who has not set a password, never beside the key. */
+    @Test fun aRowsEnvelopeSendsTheSignUpEmailAgain() {
+        val sent = mutableListOf<String>()
+        var emails by mutableStateOf(RowResetUi(offered = setOf("gus"), signUpOffered = setOf("ollie", "gus")))
+        var online by mutableStateOf(true)
+        val rows = listOf(ollie.copy(email = "ollie@x.test", passwordSet = false, segment = RosterSegment.Pending), gus)
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(
+                PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
+                rowReset = RowResetBinding(emails, online, { error("not the key") }, { row -> sent += "${row.id} ${row.email}" }) { emails = emails.copy(said = null) },
+            )
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+            rule.onNodeWithTag("manageUsers.row.ollie.resendSignUp").assertUsable().performClick()
+            rule.onNodeWithTag("manageUsers.row.ollie.reset").assertDoesNotExist()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "ollie ollie@x.test" }, sent)
+        assertEquals("the tap is the envelope's, not the row's", emptyList<String>(), opened)
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.gus"))
+        rule.onNodeWithTag("manageUsers.row.gus.reset").assertExists()
+        rule.onNodeWithTag("manageUsers.row.gus.resendSignUp").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+        rule.runOnIdle { emails = emails.copy(sending = "ollie") }
+        rule.onNodeWithTag("manageUsers.row.ollie.resendSignUp").assertIsNotEnabled()
+        rule.runOnIdle { emails = emails.copy(sending = null); online = false }
+        rule.onNodeWithTag("manageUsers.row.ollie.resendSignUp").assertIsNotEnabled()
+    }
+
+    /** RULEBOOK §2: every Manage Users change is online only, said at the top of the list (iOS `offlinePolicy.onlineOnlyMessage`). */
+    @Test fun offlineSaysSoAtTheTopOfTheList() {
+        var message by mutableStateOf<String?>("You are offline. This needs a connection.")
+        var asks = 0
+        rule.showUnderEachCondition(content = {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, offlineMessage = message) }
+        }) { condition ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("offlinePolicy.onlineOnlyMessage"))
+            rule.assertTextsNotCut("offlinePolicy.onlineOnlyMessage")
+            if (condition.dark) rule.textOf("offlinePolicy.onlineOnlyMessage").assertStandsOutInDark()
+        }
+        message = null
+        rule.waitForIdle()
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertDoesNotExist()
+        // The rules gave no words: the line says so, with its Try again (known issue #792).
+        message = ""
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("offlinePolicy.onlineOnlyMessage"))
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("offlinePolicy.retry").performClick()
+        assertEquals(1, asks)
+    }
+
+    /** iOS `emptyStateView`: "Add First User" for whoever may add, greyed out offline. */
+    @Test fun anOrganisationWithNobodyOffersToAddTheFirstUser() {
+        var added = 0
+        var online by mutableStateOf(true)
+        var mayAdd by mutableStateOf(true)
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(PageState.Ready(ManageUsersUi.NoUsers), {}, {}, {}, {}, onAdd = if (mayAdd) ({ added++ }) else null, addEnabled = online)
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.addFirstUser"))
+            rule.assertTextsNotCut("manageUsers.empty")
+            rule.onNodeWithTag("manageUsers.addFirstUser").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, added)
+        rule.onNodeWithText("Add your first user to get started").assertExists()
+        online = false
+        rule.onNodeWithTag("manageUsers.addFirstUser").assertIsNotEnabled()
+        mayAdd = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.addFirstUser").assertDoesNotExist()
     }
 
     // Parity A57: the ways into Add user (iOS `manageUsers.add`, disabled offline; `operatives.add`).
@@ -302,7 +473,9 @@ class PeopleContentTest {
      */
     @Test fun theOperativesPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(gus, ollie), listEmpty = false)), "operatives", {}, { segments += it }, { opened += it })
+            // Somebody not active: only a pending or inactive row has a pill on this page.
+            val rows = listOf(gus, ollie.copy(segment = RosterSegment.Inactive))
+            RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Inactive, rows, listEmpty = false)), "operatives", {}, { segments += it }, { opened += it })
         }) { condition ->
             rule.onNodeWithTag("operatives.back").assertUsable()
             rule.onNodeWithTag("operatives.title").assertUsable().assertTextNotCut()
@@ -390,29 +563,34 @@ class PeopleContentTest {
         assertEquals(List(PhoneCondition.entries.size) { "https://files.test/cscs.pdf" }, certificates)
     }
 
+    /** As `deleteUserQuestion` answers for Ollie (the contract's own sentence). */
+    private val question = DeleteUserQuestion("Delete user?", "Are you sure you want to delete Ollie Op? This action cannot be undone.", "Cancel", "Delete")
+
     /** A row Delete driven by the test, as [ManageUsersDeleteController] drives it. */
-    private class DeleteDriver {
+    private class DeleteDriver(val question: DeleteUserQuestion?) {
         var ui by mutableStateOf(RowDeleteUi())
         var online by mutableStateOf(true)
         val pressed = mutableListOf<String>()
         var confirmed = 0
+        var askedAgain = 0
         fun binding() = RowDeleteBinding(
             ui = ui, online = online,
             onLongPress = { pressed += it; ui = ui.copy(menuFor = it) },
             onDismissMenu = { ui = ui.copy(menuFor = null) },
-            onChoose = { name -> ui = ui.copy(menuFor = null, confirm = RowDeleteTarget(ui.menuFor.orEmpty(), name)) },
+            onChoose = { ui = ui.copy(menuFor = null, confirm = RowDeleteTarget(ui.menuFor.orEmpty(), question)) },
             onCancel = { ui = ui.copy(confirm = null) },
             onConfirm = { confirmed++; ui = RowDeleteUi(error = "Cannot delete: they still line manage Sam Smith.") },
             onErrorShown = { ui = ui.copy(error = null) },
+            onAskAgain = { askedAgain++ },
         )
     }
 
     /**
-     * iOS `ManageUsersView` row `.contextMenu` "Delete": a long press offers Delete, which asks "Delete User" before
+     * iOS `ManageUsersView` row `.contextMenu` "Delete": a long press offers Delete, which asks in the rulebook's words before
      * anything is sent; a refusal shows "Could not delete" with its message. A tap still opens the person.
      */
     @Test fun aLongPressOffersDeleteWhichAsksFirst() {
-        val driver = DeleteDriver()
+        val driver = DeleteDriver(question)
         rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, { opened += it }, rowDelete = driver.binding()) }
         rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
         rule.onNodeWithTag("manageUsers.row.ollie").performClick()
@@ -420,7 +598,7 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.row.ollie").performTouchInput { longClick() }
         assertEquals(listOf("ollie"), driver.pressed)
         rule.onNodeWithTag("manageUsers.row.ollie.delete").assertIsDisplayed().performClick()
-        rule.onNodeWithText("Delete User").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.deleteTitle").assertTextEquals("Delete user?")
         rule.onNodeWithTag("manageUsers.deleteMessage").assertTextEquals("Are you sure you want to delete Ollie Op? This action cannot be undone.")
         assertEquals(0, driver.confirmed)
         rule.onNodeWithTag("manageUsers.deleteConfirm").performClick()
@@ -431,9 +609,9 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.deleteError").assertDoesNotExist()
     }
 
-    /** "Delete User" while offline: Delete is greyed out, as iOS `.disabled(!smartCache.isOnline)`. */
+    /** The question while offline: Delete is greyed out, as iOS `.disabled(!smartCache.isOnline)`. */
     @Test fun theDeleteAlertsDeleteIsGreyedOutOffline() {
-        val driver = DeleteDriver().apply { online = false; ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", "Ollie Op")) }
+        val driver = DeleteDriver(question).apply { online = false; ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", question)) }
         rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = driver.binding()) }
         rule.onNodeWithTag("manageUsers.deleteConfirm").assertIsNotEnabled()
         rule.onNodeWithTag("manageUsers.deleteCancel").performClick()
@@ -443,7 +621,7 @@ class PeopleContentTest {
     /** The row Delete's menu, drawn whole and pressable. */
     @Test fun theRowDeleteMenuStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(menuFor = "ollie") }.binding())
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver(question).apply { ui = RowDeleteUi(menuFor = "ollie") }.binding())
         }) { _ ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
             rule.onNodeWithTag("manageUsers.row.ollie.delete").assertUsable()
@@ -451,10 +629,10 @@ class PeopleContentTest {
         }
     }
 
-    /** "Delete User", drawn whole with both buttons pressable. */
+    /** The question, drawn whole with both buttons pressable. */
     @Test fun theDeleteAlertStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", "Ollie Op")) }.binding())
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver(question).apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", question)) }.binding())
         }) { _ ->
             rule.onNodeWithTag("manageUsers.deleteMessage").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("manageUsers.deleteConfirm").assertUsable()
@@ -462,14 +640,272 @@ class PeopleContentTest {
         }
     }
 
+    /** The rulebook gave no words: that is said with Try again, and there is no Delete. */
+    @Test fun withoutTheRulebooksQuestionThereIsTryAgainAndNoDelete() {
+        val driver = DeleteDriver(null).apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", null)) }
+        rule.showUnderEachCondition(content = { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = driver.binding()) }) { _ ->
+            rule.onNodeWithTag("manageUsers.deleteQuestion.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again").assertTextNotCut()
+            rule.onNodeWithTag("manageUsers.deleteQuestion.retry").assertUsable().performClick()
+            rule.onNodeWithTag("manageUsers.deleteCancel").assertUsable()
+            rule.onNodeWithTag("manageUsers.deleteConfirm").assertDoesNotExist()
+        }
+        assertEquals(PhoneCondition.entries.size, driver.askedAgain)
+        assertEquals(0, driver.confirmed)
+    }
+
     /** "Could not delete" with a long refusal, drawn whole. */
     @Test fun couldNotDeleteStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val long = "Cannot delete Ollie Op: they still line manage Sam Smith, Pat Lee and Jo Bloggs. Choose a new line manager for each of them first."
         rule.showUnderEachCondition(content = {
-            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(error = long) }.binding())
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver(question).apply { ui = RowDeleteUi(error = long) }.binding())
         }) { _ ->
             rule.onNodeWithTag("manageUsers.deleteError").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("manageUsers.deleteErrorOk").assertUsable()
         }
+    }
+
+    // MARK: Search and filter (A58, #251)
+
+    private val operativeSheet = PeopleFilterSheet(
+        "Filter", null, "Search text",
+        listOf("firstName" to "First Name", "surname" to "Surname", "email" to "Email", "startDate" to "Start Date", "qualifications" to "Qualifications", "dayRate" to "Day Rate")
+            .map { (field, label) -> PeopleFilterField(field, label, "Filter by $label") },
+    )
+    private val managerSheet = PeopleFilterSheet(
+        "Filter Managers", "Filter By", "Search",
+        listOf("firstName" to "First Name", "surname" to "Surname", "email" to "Email", "mobileNumber" to "Mobile Number").map { (field, label) -> PeopleFilterField(field, label, "Enter search term") },
+    )
+
+    private fun operatives(find: PeopleFindUi, rows: List<PersonRowUi> = listOf(gus, ollie)) =
+        PageState.Ready(RosterUi(counts, RosterSegment.Active, rows, listEmpty = false, find = find))
+
+    /** The page's answer never moves here, as while the engine is still working: every letter stays in the box all the same. */
+    @Test fun theOperativesSearchKeepsEachLetterAndClears() {
+        val find = PeopleFindState().apply { open("operatives", searches = true) }
+        rule.setContent { RosterContent(operatives(PeopleFindUi(sheet = operativeSheet)), "operatives", {}, {}, {}, find = find) }
+        rule.onNodeWithTag("operatives.clearSearch").assertDoesNotExist()
+        rule.onNodeWithText("Search operatives by name", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("operatives.searchOperativesByName").performTextInput("ol")
+        rule.onNodeWithTag("operatives.searchOperativesByName").performTextInput("lie")
+        rule.onNodeWithTag("operatives.searchOperativesByName").assertTextEquals("ollie")
+        assertEquals("ollie", find.ask.value.search)
+        rule.onNodeWithTag("operatives.clearSearch").performClick()
+        assertEquals("" to "", find.search to find.ask.value.search)
+    }
+
+    @Test fun nobodyFoundSaysWhatWasSearchedFor() {
+        val find = PeopleFindState()
+        var page by mutableStateOf("operatives")
+        rule.setContent {
+            if (page == "operatives") RosterContent(operatives(PeopleFindUi(searched = "zz"), rows = emptyList()), page, {}, {}, {}, find = find)
+            else ManageUsersContent(PageState.Ready(manage(rows = emptyList()).copy(find = PeopleFindUi(searched = "zz"))), {}, {}, {}, {}, find = find)
+        }
+        rule.onNodeWithText("No matches for “zz”").assertIsDisplayed()
+        page = "manageUsers"
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.count").assertTextEquals("0")
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.empty"))
+        rule.onNodeWithText("No matches for “zz”", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Try another spelling, first name, surname, or email.", useUnmergedTree = true).assertExists()
+    }
+
+    /** The answer never moves here, as while the engine is still working: the tab pressed is the chosen one all the same, over the rows of the old one. */
+    @Test fun theTabPressedIsChosenAtOnce() {
+        val find = PeopleFindState().apply { open("operatives", searches = true) }
+        var page by mutableStateOf("operatives")
+        rule.setContent {
+            if (page == "operatives") RosterContent(operatives(PeopleFindUi()), page, {}, find::showSegment, {}, find = find)
+            else ManageUsersContent(PageState.Ready(manage()), {}, { find.showList(it.kind) }, find::showSegment, {}, find = find)
+        }
+        rule.onNodeWithTag("operatives.segment.active").assertIsSelected()
+        rule.onNodeWithTag("operatives.segment.pending").performClick()
+        rule.onNodeWithTag("operatives.segment.pending").assertIsSelected()
+        rule.onNodeWithTag("operatives.segment.active").assertIsNotSelected()
+        rule.onNodeWithTag("operatives.row.ollie").assertExists()
+        page = "manageUsers"
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.segment.pending").assertIsSelected()
+        // Another list starts on Active again.
+        rule.onNodeWithTag("manageUsers.tab.managers").performClick()
+        rule.onNodeWithTag("manageUsers.tab.managers").assertIsSelected()
+        rule.onNodeWithTag("manageUsers.tab.operatives").assertIsNotSelected()
+        rule.onNodeWithTag("manageUsers.segment.active").assertIsSelected()
+        rule.onNodeWithText("Search managers by name", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Back on the page with the filter sheet open: it waits for the list, and does not say the rules gave no answer meanwhile. */
+    @Test fun theFilterSheetWaitsForThePage() {
+        val find = PeopleFindState().apply { open("operatives", searches = true) }
+        var state by mutableStateOf<PageState<RosterUi>>(operatives(PeopleFindUi(sheet = operativeSheet)))
+        rule.setContent { RosterContent(state, "operatives", {}, {}, {}, find = find) }
+        rule.onNodeWithTag("operatives.filter").performClick()
+        rule.onNodeWithTag("operativeFilterOptions.done").assertIsDisplayed()
+        state = PageState.Loading
+        rule.waitForIdle()
+        rule.onNodeWithTag("operativeFilterOptions.rulesUnavailable").assertDoesNotExist()
+        state = operatives(PeopleFindUi(sheet = operativeSheet))
+        rule.waitForIdle()
+        rule.onNodeWithTag("operativeFilterOptions.done").assertIsDisplayed()
+    }
+
+    /** No answer from the rules: the box, the tabs and the counts stay, and the list says so. Never the whole list. */
+    @Test fun noAnswerKeepsTheBoxAndSaysSo() {
+        val find = PeopleFindState()
+        var page by mutableStateOf("operatives")
+        var state by mutableStateOf(PeopleListState.RulesUnavailable)
+        rule.setContent {
+            if (page == "operatives") RosterContent(operatives(PeopleFindUi(list = state), rows = emptyList()), page, {}, {}, {}, find = find)
+            else ManageUsersContent(PageState.Ready(manage(rows = emptyList()).copy(find = PeopleFindUi(list = state))), {}, {}, {}, {}, find = find)
+        }
+        rule.onNodeWithTag("operatives.list.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("operatives.searchOperativesByName").assertIsDisplayed()
+        rule.onNodeWithTag("operatives.empty").assertDoesNotExist()
+        state = PeopleListState.Loading
+        rule.waitForIdle()
+        rule.onNodeWithTag("operatives.list.loading").assertIsDisplayed()
+        page = "manageUsers"
+        state = PeopleListState.RulesUnavailable
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.search").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.count").assertTextEquals("—")
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.list.rulesUnavailable"))
+        rule.onNodeWithTag("manageUsers.empty").assertDoesNotExist()
+    }
+
+    /** iOS: "Search managers by name" for the tab that is open, always operatives in Manage Operatives mode. Managers has the filter alone. */
+    @Test fun eachPageHasItsOwnBoxes() {
+        val find = PeopleFindState()
+        var shown by mutableStateOf(manage().copy(tab = RoleTab.Managers))
+        var managers by mutableStateOf(false)
+        rule.setContent {
+            if (managers) RosterContent(operatives(PeopleFindUi(sheet = managerSheet)), "managers", {}, {}, {}, find = find)
+            else ManageUsersContent(PageState.Ready(shown), {}, {}, {}, {}, find = find)
+        }
+        rule.onNodeWithText("Search managers by name", useUnmergedTree = true).assertIsDisplayed()
+        shown = manage(admin = false)
+        rule.waitForIdle()
+        rule.onNodeWithText("Search operatives by name", useUnmergedTree = true).assertIsDisplayed()
+        managers = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("managers.searchOperativesByName").assertDoesNotExist()
+        rule.onNodeWithTag("managers.filter").performClick()
+        rule.onNodeWithText("Filter Managers").assertIsDisplayed()
+        rule.onNodeWithTag("managerFilterOptions.done").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("managerFilterOptions").assertDoesNotExist()
+    }
+
+    @Test fun theFilterLineClearsTheFilterOnly() {
+        val find = PeopleFindState().apply { open("operatives", searches = true); searchFor("o"); filterField("surname"); filterText("op") }
+        rule.showUnderEachCondition(content = {
+            RosterContent(operatives(PeopleFindUi(filterLine = "Filter: Surname - op", sheet = operativeSheet)), "operatives", {}, {}, {}, find = find)
+        }) { _ ->
+            rule.onNodeWithTag("operatives.page").performScrollToNode(hasTestTag("operatives.filterLine"))
+            rule.onNodeWithTag("operatives.filterLine.words", useUnmergedTree = true).assertTextEquals("Filter: Surname - op")
+            rule.onNodeWithTag("operatives.clear").assertUsable()
+        }
+        rule.onNodeWithTag("operatives.clear").performClick()
+        assertEquals(listOf("", "surname", "o"), listOf(find.text, find.field, find.search))
+    }
+
+    /** iOS `OperativeFilterOptionsView`: a tick on the field, and choosing one closes the sheet. */
+    @Test fun theOperativesFilterChoosesAFieldAndStaysUsable() {
+        val chosen = mutableListOf<String>()
+        var closed = 0
+        var text by mutableStateOf("")
+        rule.showUnderEachCondition(content = { PeopleFilterOptionsContent(operativeSheet, managers = false, field = "surname", text = text, onField = { chosen += it }, onText = { text = it }, onDone = { closed++ }) }) { _ ->
+            rule.onNodeWithTag("operativeFilterOptions.done").assertUsable()
+            operativeSheet.fields.forEach { rule.onNodeWithTag("operativeFilterOptions.row.${it.field}").performScrollTo().assertUsable() }
+            rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().assertUsable()
+            rule.assertTextsNotCut("operativeFilterOptions")
+        }
+        rule.onNodeWithTag("operativeFilterOptions.row.surname").assertIsSelected()
+        rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().performTextInput("op")
+        assertEquals("op" to 0, text to closed)
+        rule.onNodeWithTag("operativeFilterOptions.row.dayRate").performScrollTo().performClick()
+        assertEquals(listOf("dayRate") to 1, chosen to closed)
+    }
+
+    /** iOS `ManagerFilterOptionsView`: the field is a picker, and choosing one leaves the sheet open. */
+    @Test fun theManagersFilterIsAPickerAndStaysOpen() {
+        var field by mutableStateOf<String?>(null)
+        var closed = 0
+        rule.showUnderEachCondition(content = { PeopleFilterOptionsContent(managerSheet, managers = true, field = field, text = "", onField = { field = it }, onText = {}, onDone = { closed++ }) }) { _ ->
+            rule.onNodeWithTag("managerFilterOptions.done").assertUsable()
+            rule.onNodeWithTag("managerFilterOptions.filterType").performScrollTo().assertUsable()
+            rule.onNodeWithTag("managerFilterOptions.enterSearchTerm").performScrollTo().assertUsable()
+            rule.assertTextsNotCut("managerFilterOptions")
+        }
+        rule.onNodeWithTag("managerFilterOptions.filterType").performScrollTo().assertTextEquals("First Name").performClick()
+        rule.onNodeWithTag("managerFilterOptions.filterType.mobileNumber").performClick()
+        rule.onNodeWithTag("managerFilterOptions.filterType").assertTextEquals("Mobile Number")
+        assertEquals("mobileNumber" to 0, field to closed)
+    }
+
+    @Test fun aFilterWithNoRulesSaysSoAndStillCloses() {
+        var closed = 0
+        rule.setContent { PeopleFilterOptionsContent(null, managers = false, field = null, text = "", onField = {}, onText = {}, onDone = { closed++ }) }
+        rule.onNodeWithTag("operativeFilterOptions.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("operativeFilterOptions.done").performClick()
+        assertEquals(1, closed)
+    }
+
+    @Test fun theSearchBoxesStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val find = PeopleFindState().apply { open("operatives", searches = true); searchFor("ollie") }
+        rule.showUnderEachCondition(content = { RosterContent(operatives(PeopleFindUi(searched = "ollie", sheet = operativeSheet)), "operatives", {}, {}, {}, onAdd = {}, find = find) }) { _ ->
+            rule.onNodeWithTag("operatives.filter").assertUsable()
+            rule.onNodeWithTag("operatives.add").assertUsable()
+            rule.onNodeWithTag("operatives.searchOperativesByName").assertUsable()
+            rule.onNodeWithTag("operatives.clearSearch").assertUsable()
+        }
+    }
+
+    /** iOS `OperativesView` row "Delete", "Delete Operative" (#910): Active and Inactive rows on Operatives; none on Pending or on Managers. */
+    @Test fun anOperativesRowOffersDeleteWhichAsksFirst() {
+        val driver = DeleteDriver(question)
+        var kind by mutableStateOf("operatives")
+        var segment by mutableStateOf(RosterSegment.Active)
+        rule.setContent {
+            RosterContent(PageState.Ready(RosterUi(counts, segment, listOf(gus, ollie), listEmpty = false)), kind, {}, {}, { opened += it }, rowDelete = driver.binding())
+        }
+        rule.onNodeWithTag("operatives.row.ollie").performTouchInput { longClick() }
+        rule.onNodeWithTag("operatives.row.ollie.delete").performClick()
+        // The rulebook's question, as on Manage users.
+        rule.onNodeWithTag("operatives.deleteTitle").assertTextEquals("Delete user?")
+        rule.onNodeWithTag("operatives.deleteMessage").assertTextEquals("Are you sure you want to delete Ollie Op? This action cannot be undone.")
+        assertEquals("nothing is sent before the answer", 0, driver.confirmed)
+        rule.onNodeWithTag("operatives.deleteConfirm").performClick()
+        assertEquals(1, driver.confirmed)
+        rule.onNodeWithTag("operatives.deleteErrorOk").performClick()
+        segment = RosterSegment.Pending
+        rule.waitForIdle()
+        rule.onNodeWithTag("operatives.row.ollie").performTouchInput { longClick() }
+        kind = "managers"
+        segment = RosterSegment.Active
+        rule.waitForIdle()
+        rule.onNodeWithTag("managers.row.ollie").performTouchInput { longClick() }
+        assertEquals("only the first long press asked", listOf("ollie"), driver.pressed)
+    }
+
+    @Test fun theOperativesDeleteStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            RosterContent(
+                operatives(PeopleFindUi()), "operatives", {}, {}, {},
+                rowDelete = DeleteDriver(question).apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", question)) }.binding(),
+            )
+        }) { _ ->
+            rule.onNodeWithTag("operatives.deleteMessage").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("operatives.deleteConfirm").assertUsable()
+            rule.onNodeWithTag("operatives.deleteCancel").assertUsable()
+        }
+    }
+
+    /** The rulebook gave no words on Operatives either: Try again, and no Delete. */
+    @Test fun withoutTheRulebooksQuestionOperativesHasTryAgainAndNoDelete() {
+        val driver = DeleteDriver(null).apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", null)) }
+        rule.setContent { RosterContent(operatives(PeopleFindUi()), "operatives", {}, {}, {}, rowDelete = driver.binding()) }
+        rule.onNodeWithTag("operatives.deleteQuestion.retry").performClick()
+        assertEquals(1, driver.askedAgain)
+        rule.onNodeWithTag("operatives.deleteConfirm").assertDoesNotExist()
     }
 }

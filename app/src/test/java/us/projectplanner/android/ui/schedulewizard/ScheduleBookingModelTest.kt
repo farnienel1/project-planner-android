@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -27,6 +28,7 @@ import us.projectplanner.android.data.BookingRequestResult
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaveRequest
@@ -206,16 +208,17 @@ open class ScheduleBookingModelTest {
 
     private class Harness(val model: ScheduleBookingModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true, engine: RulebookEngine = engine()): Harness {
+    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true, engine: RulebookEngine = engine(), calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleBookingModel(
             engine = engine,
             source = source,
             saver = saver,
             session = session,
-            calendar = OrganizationCalendar(engine(), ZONE) { "2026-12-14T10:00:00Z" },
+            calendar = OrganizationCalendar(calendarRules, ZONE) { "2026-12-14T10:00:00Z" },
             online = MutableStateFlow(online),
             scope = this,
+            asked = asked,
             onClose = { closed += it },
         )
         model.start()
@@ -1091,5 +1094,27 @@ open class ScheduleBookingModelTest {
             is JsonElement -> v
             else -> error("unsupported $v")
         }
+    }
+
+    /** The calendar's rulebook, with no answer while [answers] is false. */
+    private class Quiet(private val rules: RulebookEngine) : RulebookEngine by rules {
+        var answers = false
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            if (answers) rules.call(function, args, memo) else RuleAnswer.NoAnswer(function)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+            if (answers) rules.batch(calls) else calls.map { RuleAnswer.NoAnswer(it.function) }
+    }
+
+    /** Known issue #792: Try again on the calendar card draws the month. */
+    @Test
+    fun tryAgainDrawsTheMonth() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val rules = Quiet(engine())
+        val h = backgroundScope.harness(Source(), noClash(), calendarRules = rules, asked = retries.asked)
+        assertNull(h.model.ready().month)
+        rules.answers = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals("December 2026", h.model.ready().month?.title)
     }
 }

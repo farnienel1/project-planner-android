@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +108,9 @@ class OperativeSheetReadsTest {
             val queries = if (!staff && ids.jsonArray.isEmpty()) "" else listOf("projects", "smallWorks").joinToString(",") { if (staff) """{"kind":"all","collection":"$it"}""" else """{"kind":"documents","collection":"$it","ids":$ids}""" }
             json("""{"queries":[$queries]}""")
         },
+        // An operative's jobs are also those of their tasks and deadlines (known issue #11): nobody here has one.
+        "liveCollection" to { json("""{"path":"organizations/{orgId}/tasks"}""") },
+        "operativeJobIds" to { empty },
         cannedWorkDocuments,
         "parseJobDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseInvoicing" to { json("{}") },
@@ -124,7 +128,9 @@ class OperativeSheetReadsTest {
         "timesheetRevisionLabel" to { JsonPrimitive("") },
         "lineManagerIds" to { list(listOf("mia")) },
         "timesheetWriterIsReviewer" to { JsonPrimitive(false) },
+        "seesEveryUserTimesheet" to { JsonPrimitive(false) },
         "rateHistoryQueryPlan" to { json("""{"kind":"all"}""") },
+        "PAY_RATE_HISTORY_COLLECTION" to { JsonPrimitive("operativeDayRateHistory") },
         "parseTimesheetStatusFields" to { json("{}") },
         "timesheetDecisionsApply" to { json("""{"onLines":true,"inTotals":true}""") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
@@ -161,6 +167,7 @@ class OperativeSheetReadsTest {
         "TIMESHEET_ENTRY_EDIT_LABEL" to { JsonPrimitive("Edit") },
         "TIMESHEET_ENTRY_DELETE_LABEL" to { JsonPrimitive("Delete") },
         "CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE" to { JsonPrimitive("Only a receipt name") },
+        "TIMESHEET_REVIEW_AND_SIGN_REVISION_LABEL" to { JsonPrimitive("Review and sign again") },
         "timesheetRevisionDraftState" to { json("""{"personMaySign":true}""") },
         "timesheetSignaturesFrozen" to { JsonPrimitive(false) },
         "personSignatureName" to { a -> JsonPrimitive(a[0].id()) },
@@ -282,6 +289,12 @@ class OperativeSheetReadsTest {
             if (name in refused) PlannedRows(emptyList(), fromCache = true, failedSources = 1) else PlannedRows(rows, fromCache = name in kept, failedSources = 0)
         }
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
+    }
+
+    /** [reads], where the tasks have said nothing yet, as online on a phone that has never read them. */
+    private class SilentTasks(private val reads: PlannedListener) : PlannedListener by reads {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            if (queries.any { it.collection == "tasks" }) flow { awaitCancellation() } else reads.listen(organizationId, queries, dateFromMs)
     }
 
     /** [reads], with the sheet [id] stored. */
@@ -410,6 +423,12 @@ class OperativeSheetReadsTest {
                 assertEquals("$uid: $wrong", PayLoad.RulesUnavailable, sheet.first { it !is PayLoad.Loading })
             }
         }
+    }
+
+    /** The jobs of the sheet are those of its bookings: it never waits for the tasks (known issue #11). */
+    @Test fun theOwnTimesheetShowsWhileTheTasksAreSilent() = switchOffAndOn { on ->
+        val labour = ownSheet(pages("sam", SilentTasks(Rules("sam", on)), on), "sam").value.labour
+        assertTrue("$labour", labour is SheetLabour.Ready)
     }
 
     /** Fails without the fix: the refused manager site bookings said "Could not load the bookings" and nobody could sign. */
@@ -553,6 +572,15 @@ class OperativeSheetReadsTest {
         assertEquals(SheetLabour.Waiting(LOADING, failed = false, payFailed = PayInputFailed.HISTORY), ownSheet(sam, "sam").value.labour)
         retries.askAndWait()
         assertTrue(ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
+    }
+
+    /** The pay history is read from the list the rulebook names (known issue #405); with no name, no pay is guessed. */
+    @Test fun withNoNameForThePayHistoryTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {
+        val sam = pages("sam", Rules("sam", true), true, rules - "PAY_RATE_HISTORY_COLLECTION")
+        val sheet = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").first { load ->
+            load == PayLoad.RulesUnavailable || (load as? PayLoad.Ready)?.value?.labour.let { it != null && it != SheetLabour.Waiting(LOADING, failed = false) }
+        }
+        assertEquals(PayLoad.RulesUnavailable, sheet)
     }
 
     /** Known issue #793. Fails without the fix: with no signal nothing told the page that "Loading…" would never end. */

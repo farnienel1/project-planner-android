@@ -22,6 +22,7 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TradePick
@@ -31,6 +32,7 @@ import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -83,19 +85,37 @@ class EditUserControllerTest {
         val types = mutableListOf<Pair<String, Map<String, Boolean>>>()
         /** Held until this completes, when there is one: a save still running. */
         var running: CompletableDeferred<Unit>? = null
+        /** Holds a type change until it is completed. */
+        var changing: CompletableDeferred<Unit>? = null
         override suspend fun save(session: Session, edit: UserEdit): UserEditSave { saves += edit; running?.await(); return answer }
         override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave {
             types += kind to screen
+            changing?.await()
             return answer
         }
     }
 
     private class FakeRules(var required: Answered<String>? = Answered(null)) : EditUserRules {
         val typeKinds = mutableListOf<String>()
-        override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String = "Mia Manager"
+        /** Null: no answer. */
+        var managers: String? = "Mia Manager"
+        var typesAnswer = true
+        /** Held until completed, when set: the rulebook still answering. */
+        var typesHold: CompletableDeferred<Unit>? = null
+        override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = managers
+        /** Null: no answer. */
+        var question: DeleteUserQuestion? = DeleteUserQuestion("TITLE", "DELETE THEM?", "KEEP", "GO")
+        /** Held until completed, when set: the rulebook still answering. */
+        var questionHold: CompletableDeferred<Unit>? = null
+        override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? {
+            questionHold?.await()
+            return question
+        }
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = required
-        override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow> {
+        override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? {
             typeKinds += kind
+            typesHold?.await()
+            if (!typesAnswer) return null
             return if (kind == "admin") listOf(PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "", true, true, false, null))
             else listOf(PermissionToggleRow("materials", "Materials", "", true, true, true, null))
         }
@@ -118,9 +138,9 @@ class EditUserControllerTest {
         val ui: EditUserUi get() = (controller.ui.value as PageState.Ready).value
     }
 
-    private fun TestScope.start(state: EditUserState = ready(), editing: FakeEditing = FakeEditing(), rules: FakeRules = FakeRules()): Run {
+    private fun TestScope.start(state: EditUserState = ready(), editing: FakeEditing = FakeEditing(), rules: FakeRules = FakeRules(), retries: ReadRetries? = null): Run {
         val states = MutableStateFlow(state)
-        val controller = EditUserController(backgroundScope, session, editing, rules, states)
+        val controller = EditUserController(backgroundScope, session, editing, rules, states, asked = retries?.asked)
         runCurrent()
         return Run(controller, editing, rules, states)
     }
@@ -228,6 +248,7 @@ class EditUserControllerTest {
         run.controller.setLineManagers(emptyList(), none = false)
         runCurrent()
         assertEquals("Choose a line manager.", run.ui.blockingMessage)
+        assertEquals("inside the page too", "Choose a line manager.", run.ui.lineManagerMessage)
         assertFalse(run.ui.canSave)
     }
 
@@ -246,6 +267,7 @@ class EditUserControllerTest {
         runCurrent()
         assertEquals(LineManagerPick(listOf("m2"), false), run.editing.saves.single().lineManagers)
         assertEquals("Olly reports to them.", run.ui.blockingMessage)
+        assertNull("a refusal is said over Save only", run.ui.lineManagerMessage)
         assertFalse(run.controller.closed.value)
     }
 
@@ -579,12 +601,35 @@ class EditUserControllerTest {
         run.controller.askDelete()
         runCurrent()
         assertTrue(run.ui.confirmDelete)
+        assertEquals("DELETE THEM?", run.ui.deleteQuestion?.message)
         assertTrue(deleting.deleted.isEmpty())
         run.controller.confirmDelete()
         runCurrent()
         assertEquals(1, deleting.deleted.size)
         assertFalse(run.ui.confirmDelete)
         assertTrue(run.controller.closed.value)
+    }
+
+    /** No words from the rulebook: there is nothing to press Delete on, and Try again asks once more. */
+    @Test
+    fun withoutTheRulebooksQuestionNobodyIsDeleted() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        run.rules.question = null
+        run.controller.askDelete()
+        runCurrent()
+        assertTrue(run.ui.confirmDelete)
+        assertEquals(null, run.ui.deleteQuestion)
+        run.controller.confirmDelete()
+        runCurrent()
+        assertTrue(deleting.deleted.isEmpty())
+        run.rules.question = DeleteUserQuestion("TITLE", "DELETE THEM?", "KEEP", "GO")
+        run.controller.askDelete()
+        runCurrent()
+        assertEquals("GO", run.ui.deleteQuestion?.confirm)
+        run.controller.confirmDelete()
+        runCurrent()
+        assertEquals(1, deleting.deleted.size)
     }
 
     @Test
@@ -599,10 +644,30 @@ class EditUserControllerTest {
         assertTrue(deleting.deleted.isEmpty())
     }
 
+    /** Cancelled while the rulebook is still answering: its question does not open afterwards, and there is nothing to press Delete on. */
+    @Test
+    fun aQuestionCancelledOnItsWayNeverOpens() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        val hold = CompletableDeferred<Unit>()
+        run.rules.questionHold = hold
+        run.controller.askDelete()
+        runCurrent()
+        assertFalse(run.ui.confirmDelete)
+        run.controller.cancelDelete()
+        hold.complete(Unit)
+        runCurrent()
+        assertFalse(run.ui.confirmDelete)
+        run.controller.confirmDelete()
+        runCurrent()
+        assertTrue(deleting.deleted.isEmpty())
+    }
+
     @Test
     fun aRefusedDeleteKeepsThePageOpenWithItsWords() = runTest {
         val run = startDeleting(FakeDeleting(UserDeleteResult.Refused("Only the super admin can delete an admin.")))
         run.controller.askDelete()
+        runCurrent()
         run.controller.confirmDelete()
         runCurrent()
         assertEquals("Only the super admin can delete an admin.", run.ui.blockingMessage)
@@ -626,6 +691,7 @@ class EditUserControllerTest {
         val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, gone, notices)
         runCurrent()
         controller.askDelete()
+        runCurrent()
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)
@@ -639,6 +705,7 @@ class EditUserControllerTest {
         val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, FakeDeleting(UserDeleteResult.Deleted("NOTICE")), notices)
         runCurrent()
         controller.askDelete()
+        runCurrent()
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)
@@ -658,5 +725,184 @@ class EditUserControllerTest {
         assertTrue(deleting.deleted.isEmpty())
         val without = start(ready().copy(canDelete = true))
         assertFalse(without.ui.showsDelete)
+    }
+
+    /** Known issue #792: Try again asks for the line managers' names again; a change half made is kept. */
+    @Test
+    fun tryAgainAsksForTheLineManagersAgain() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { managers = null }, retries = retries)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        assertNull(run.ui.lineManagerLabel)
+        run.rules.managers = "Mia Manager"
+        retries.askAndWait()
+        runCurrent()
+        assertEquals("Mia Manager", run.ui.lineManagerLabel)
+        assertTrue(run.ui.hasChanges)
+    }
+
+    /** Known issue #792: and for the Change user type sheet's rows. */
+    @Test
+    fun tryAgainAsksForTheUserTypesRowsAgain() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        assertNull(run.ui.typeSheet!!.rows)
+        run.rules.typesAnswer = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(listOf("materials"), run.ui.typeSheet!!.rows!!.map { it.field })
+        assertEquals("operative", run.ui.typeSheet!!.kind)
+        // It has its rows: another Try again asks for nothing.
+        val asked = run.rules.typeKinds.size
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(asked, run.rules.typeKinds.size)
+    }
+
+    /** A Try again's answer that comes after Close must not open the sheet again. */
+    @Test
+    fun tryAgainAnsweredAfterCloseLeavesTheSheetClosed() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        retries.askAndWait()
+        runCurrent()
+        assertEquals("it was asked", 2, run.rules.typeKinds.size)
+        run.controller.closeTypeSheet()
+        answer.complete(Unit)
+        runCurrent()
+        assertNull(run.ui.typeSheet)
+    }
+
+    /** A type tapped just before Apply: Apply waits for its rows, never saves the type before it. */
+    @Test
+    fun applyWaitsForTheTypeJustTapped() = runTest {
+        val run = start()
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        run.controller.chooseKind("operative")
+        run.controller.chooseKind("admin")
+        runCurrent()
+        assertFalse(run.ui.typeSheet!!.canApply)
+        run.controller.applyType()
+        runCurrent()
+        assertEquals("nothing is saved yet", emptyList<Pair<String, Map<String, Boolean>>>(), run.editing.types)
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("admin" to true, run.ui.typeSheet!!.let { it.kind to it.canApply })
+        run.controller.applyType(confirmed = true)
+        runCurrent()
+        assertEquals("the type tapped last is saved", "admin", run.editing.types.single().first)
+        assertNull(run.ui.typeSheet)
+    }
+
+    /** Back to the type on the screen before the other one's rows came: it stays, and Apply saves it. */
+    @Test
+    fun goingBackToTheTypeOnTheScreenStopsTheOther() = runTest {
+        val run = start()
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        run.controller.chooseKind("admin")
+        runCurrent()
+        run.controller.chooseKind("manager")
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("manager" to true, run.ui.typeSheet!!.let { it.kind to it.canApply })
+        run.controller.applyType()
+        runCurrent()
+        assertEquals("manager", run.editing.types.single().first)
+    }
+
+    /** While the change is being saved another type cannot be picked: it would take the wait and the answer away. */
+    @Test
+    fun whileATypeIsBeingSavedNoOtherCanBePicked() = runTest {
+        val run = start(editing = FakeEditing().apply { changing = CompletableDeferred() })
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        run.controller.applyType()
+        runCurrent()
+        run.controller.chooseKind("operative")
+        runCurrent()
+        assertEquals("manager" to true, run.ui.typeSheet!!.let { it.kind to it.busy })
+        run.editing.changing!!.complete(Unit)
+        runCurrent()
+        assertNull(run.ui.typeSheet)
+    }
+
+    /** A type picked before Try again's answer stays picked: Apply would else save the old one. */
+    @Test
+    fun aTypePickedBeforeTryAgainsAnswerStaysPicked() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        retries.askAndWait()
+        runCurrent()
+        run.rules.typesHold = null
+        run.controller.chooseKind("manager")
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("manager", run.ui.typeSheet!!.kind)
+        assertEquals(listOf("materials"), run.ui.typeSheet!!.rows!!.map { it.field })
+    }
+
+    /** The other way round: Try again while the pick is still being answered asks for nothing of its own. */
+    @Test
+    fun tryAgainWhileAPickIsAnsweredKeepsThePick() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        run.controller.chooseKind("manager")
+        runCurrent()
+        retries.askAndWait()
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("manager", run.ui.typeSheet!!.kind)
+        assertEquals("manager", run.rules.typeKinds.last())
+        assertEquals("the sheet, then the pick", 2, run.rules.typeKinds.size)
+    }
+
+    /** Two taps ask once, so no second answer comes to replace what was switched since. */
+    @Test
+    fun twoTapsOnTryAgainAskOnce() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        retries.askAndWait()
+        runCurrent()
+        retries.askAndWait()
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals(2, run.rules.typeKinds.size)
+        run.controller.setTypeToggle("materials", false)
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(mapOf("materials" to false), run.ui.typeSheet!!.toggles)
+        assertEquals(2, run.rules.typeKinds.size)
     }
 }

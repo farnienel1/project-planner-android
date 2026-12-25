@@ -2,8 +2,8 @@
 
 For the owner. The items left on your launch checklist that only a person with a phone can settle, in one list.
 
-- **Time:** a little under 45 minutes, if you go straight through, plus 10 minutes to get ready [Guessing: nobody
-  has timed it yet].
+- **Time:** a little under 45 minutes, if you go straight through, plus 10 minutes to get ready, about 8 minutes for
+  the newest work, steps 61 to 63, and about 15 on an older phone, steps 64 to 70 [Guessing: nobody has timed it yet].
 - **The core flows come first.** After step 35 (about 27 minutes) you can stop and do the rest another day.
 - **The order is operative, manager, admin.** The operative asks for leave and signs a timesheet, the manager approves
   them, and the admin sees the result. That way you sign in only three times.
@@ -36,7 +36,7 @@ delete things.**
 | E | One project. Book the operative on it for today and for two or three earlier days of this pay run. Book the manager on it for today, finishing one hour late | Schedule, timesheet, overtime | ☐ |
 | F | One small works job. Book the operative on it **at the same hours as the project** on one of the next few days, so that they clash | Warnings | ☐ |
 | G | One toolbox talk on the project, issued to the operative, the manager and the admin | Signing | ☐ |
-| H | One task on the project, given to the admin, with two different PDFs attached | Files | ☐ |
+| H | One task on the project, given to the admin, with one PDF and one photo attached | Files, two people on one task | ☐ |
 | I | A PAYE payday, set in the company's pay settings | Overtime and price work | ☐ |
 
 ## Part 1: the operative (about 9 minutes)
@@ -54,6 +54,7 @@ delete things.**
 | 9 | Home, **Annual leave** | **Allowance**, **Taken** and the days left are the same as the iPhone | 7.5, 6.10 | ☐ |
 | 10 | Under **Book time off**, tap a working day next month, then **Submit request**. Do it again for another day, with **AM** | "Annual leave request submitted" each time, and two requests under **Your requests** | 7.5 | ☐ |
 | 11 | Home, **Timesheets**, **My Timesheets**, then the current pay run | The same days, hours and total as the iPhone | 7.6 | ☐ |
+| 11a | Can be skipped. Turn on *aeroplane mode*, swipe the app away, open it and go to the same timesheet. Wait half a minute. Turn *aeroplane mode* off and tap **Retry** | A line that says "you may be offline", with **Retry**, and no total. Then the hours and the total come back [Likely] | Known issues 401 and 793 | ☐ |
 | 12 | Under **Add to this timesheet**, tap **Expenses**. Fill it in, tap **Take photo**, photograph anything, then tap **Add expense** | The expense is on the timesheet, and its photo opens when you tap it | 7.6, 6.14 | ☐ |
 | 13 | Tap **Continue to sign**, sign in the box, then tap **Confirm and send to line managers** | Back on **My Timesheets**, it is under **Pending manager signature** | 7.6 | ☐ |
 | 14 | **More**, **Sign out** | It asks first, then shows the sign-in page | 6.4 | ☐ |
@@ -71,11 +72,11 @@ Sign the iPhone in as the manager too.
 | 19 | Home, **Warnings** | The same warnings and the same number as the iPhone. The two bookings from F are there as one clash | 7.3 | ☐ |
 | 20 | On that clash tap **Approve for weekly report**, then **Un-approve** | It moves to **Approved clashes**, then back to the list | 7.3, 6.13 | ☐ |
 | 21 | On the same clash tap **Dismiss**, then **Keep warning**. Tap **Dismiss** again, then **Dismiss permanently** | The first time it stays. The second time it goes, on the iPhone too | 7.3 | ☐ |
-| 22 | Home, **Annual leave**, **Team**. Under **Waiting for you**, tap **Approve** on the full day and **Decline** on the half day | "Request approved." and "Request declined.", and nothing left waiting | 7.5 | ☐ |
+| 22 | Home, **Tasks**: look under **Annual leave approvals**, then go back. Home, **Annual leave**, **Team**. Under **Waiting for you**, tap **Approve** on the full day. Tap **Decline** on the half day, then **Decline** again in the box (a reason is optional) | Both requests are on both pages. Then "Request approved." and "Request declined.", and nothing left waiting | 7.5 | ☐ |
 | 23 | Home, **Timesheets**, **Operative Timesheets**, then the operative under **Awaiting sign-off** | **Review Timesheet**, with the same days and total as the iPhone | 7.6 | ☐ |
 | 24 | Tap ✓ beside the expense. Tap **Sign off & finalise**, sign, and tap **Sign off & finalise** again | The expense is approved, and the timesheet is under **Signed off** | 7.6 | ☐ |
 | 25 | **Timesheets**, **Overtime, Expenses & Price Work**, **My Overtime, Expenses & Price Work**, **Overtime**, **Current PAYE payrun**. Tap ✓ on every line, then **Send for approval** | "Sent for approval." | 6.14 | ☐ |
-| 26 | Go back, tap **Price work**, then **Add Price Work**. Fill it in, turn the phone on its side and back, add a photo with **Choose photo** and a PDF with **Add file**, then tap **Add** at the top | Nothing you typed was lost, and the item is in the list with both files | 6.14 | ☐ |
+| 26 | Go back twice, tap **Price work**, then **Add Price Work**. Fill it in, turn the phone on its side and back, add a photo with **Choose photo** and a PDF with **Add file**, then tap **Add** at the top | Nothing you typed was lost, and the item is in the list with both files | 6.14 | ☐ |
 | 27 | The project, **H&S**. Under **My toolbox talks** tap **Sign now** and sign. Then tap **Tracking** and open the talk | The operative and the manager under **Signed**, the admin under **Awaiting** | 7.4 | ☐ |
 | 28 | **Hub**, **Issue a toolbox talk**, **View Library**, pick a talk, choose the operative, tap **Issue now** at the bottom. Do it again, but under **When** tap **Schedule talk** and pick a later time. Then open the first one under **Tracking** and tap **Remove** | The first is under **Issued talks** until you remove it; it goes at once, without a question. The second is under **Scheduled toolbox talks** | 7.4 | ☐ |
 
@@ -91,7 +92,7 @@ Sign out, then sign in as the admin on both phones.
 | 32 | Tap the spare person's booking, change **END**, tap **Save**. Open it again, tap the bin, then **Keep booking** | "Booking saved" and the new time. The bin asks **Delete this booking?** first, and the booking stays | 6.12, 7.2 | ☐ |
 | 33 | The project, **Scheduling**, **Book people**. Choose the day the manager approved as leave in step 22, then **Add people** and the operative. Under their name open **Clashes need acknowledgement**, tap ✓, then tap the button at the bottom | That day of leave is named before you can go on. Then the booking is in the grid | 7.2 | ☐ |
 | 34 | Tap that booking in the grid, change **END**, tap **Save** | **Check these days** names the leave again. Tap ✓, then **Book**: the new time is saved | 6.12 | ☐ |
-| 35 | **Timesheets**, **User Timesheets**: open **Signed off**. Then **Overtime, Expenses & Price Work**, the manager, **Overtime**, **Current PAYE payrun**: ✓ on every line, **Return overtime**. In the manager's **Price work**: ✓, then **Approve** | The operative's timesheet, with the same figures as the iPhone. The overtime and the price work show as approved | 7.6, 6.14 | ☐ |
+| 35 | **Timesheets**, **User Timesheets**: open **Signed off**. Then **Overtime, Expenses & Price Work**, **Users' Overtime, Expenses & Price Work**, the manager, **Overtime**, **Current PAYE payrun**: ✓ on every line, **Return overtime**. Go back twice, then **Price work**, **Current PAYE payrun**: ✓, then **Approve** | The operative's timesheet, with the same figures as the iPhone. The overtime and the price work show as approved | 7.6, 6.14 | ☐ |
 
 **You can stop here.** The core flows are done. The rest can wait for another day; you only need the admin.
 
@@ -105,11 +106,11 @@ Sign out, then sign in as the admin on both phones.
 | 39 | **Site audit**, **Personal**, **Create Personal Site Audit**, **Take photo**, **Save audit**. Open it and tap **Share PDF** | The audit with its photo, and a PDF like the iPhone's | 6.16 | ☐ |
 | 40 | The project, **Variations**, **Add variation**. Add a photo under **Evidence**, tap **Save variation**, then the export button at the top of the list | The variation and its photo. On your Mac the Excel file has the same columns as the iPhone's | 6.16 | ☐ |
 | 41 | The project, **Materials**, **Add** one item. Tap the paper plane, then **Send via WhatsApp**, **Order**, **Open WhatsApp** (or **Copy message**, if the phone has no WhatsApp). Don't send it, and don't tap **Quote** or **Order** on the page before: those email a real address | WhatsApp opens with the list written out | 6.13 | ☐ |
-| 42 | **More**, **Material catalogue**, **Add item**, save it. Open it, **Edit** it, then **Remove from catalogue** | Each change shows in the list. Removing asks first | 6.13 | ☐ |
-| 43 | Home, **Tasks**, the task from H. Open its first PDF, go back, and press on it for a second: **Report a problem with this file**, **Send report** | The PDF opens inside the app. Then "Thanks — an admin will review this." | 6.13 | ☐ |
+| 42 | **More**, **Material catalogue**, **Add item**: fill it in, tap **Save** and straight after it **Cancel**. Open the item, **Edit** it, then **Remove from catalogue** | The page closes at once and the item is still in the list. If it closed before you reached **Cancel**, your connection was quick: that is fine. Each change shows. Removing asks first | 6.13 | ☐ |
+| 43 | Home, **Tasks**, the task from H. Open its PDF, go back, and press on it for a second: **Report a problem with this file**, **Send report**. Don't open the photo yet: step 51 needs it unopened | The PDF opens inside the app. Then "Thanks — an admin will review this." | 6.13 | ☐ |
 | 44 | **Settings**, **Organisation Settings Hub**, **Material cut-off**: change it and save. Then put it back | "Saved." and the same value on the iPhone | 6.15 | ☐ |
 | 45 | In the same hub, **Insurance & accreditations**: add a PDF and open it. Then **Sub contractors**, a firm: **Upload** a document, **Edit expiry** | Both files open, and the new expiry date shows | 6.15 | ☐ |
-| 46 | **Settings**, **My Profile**: **Change** the photo with **Take Photo**. Then **My notifications**: turn one off, leave the page and come back | "Profile photo updated." and the switch is still off | 6.11 | ☐ |
+| 46 | **Settings**, **My Profile**: tap **Change**, **Take Photo**, take one, then **Choose** on **Move and Scale**. Type a new **Mobile number** and tap **Save**. Then **My notifications**: turn one off, leave the page and come back | "Profile photo updated.", then "Mobile number saved." The switch is still off | 6.11 | ☐ |
 | 47 | **Projects**, **My Projects**, the gear beside it: tick a project and save. Then **Settings**, **Sign-in & password**: change your password | The same **My Projects** on the iPhone. Then "Password changed successfully". The iPhone and the website may ask you to sign in again with the new one [Likely] | 6.11 | ☐ |
 | 48 | **Settings**: open **Data health** and tap **Check now**. Open **Switch organisation** and go back without choosing. Open **Delete my account** and go back **without typing anything**. Then open every row of **More** you haven't opened yet | "Data check: all lists match". If it says anything else, send me its words. Every row opens a page; none does nothing | 6.8, 6.10, 6.12, 6.15, 7.7 | ☐ |
 
@@ -121,14 +122,17 @@ Still the admin.
 
 | Step | Do this | You should see | Settles | ☐ |
 |---|---|---|---|---|
-| 49 | On **Daily overview** tap **View by date** and go to the day from step 33. Now turn on *aeroplane mode*. Tap the booking you made there, tap the bin, then **Delete booking**. Go back to today and change the end of the spare person's booking | **Pending sync** on both, with a line saying what will change, and a bar at the top that says you are working offline. The old times stay until the phone is back online | 6.11, 6.12 | ☐ |
+| 49 | On **Daily overview** tap **View by date** and go to the day from step 33. Now turn on *aeroplane mode*. Tap the booking you made there, tap the bin, then **Delete booking**. Go back to today and change the end of the spare person's booking | **Pending sync** on both, with a line saying what will change, a bar at the top that says you are working offline, and **Last updated** with a day and time. The old times stay until the phone is back online | 6.11, 6.12 | ☐ |
 | 50 | Tap that bar. On **Changes to sync**, tap **Undo delete** | Two changes waiting, then one | 6.11, 6.12 | ☐ |
-| 51 | Still offline, open the second PDF of the task from H. Turn *aeroplane mode* off and tap **Try again** | First a message, then the file. The bar goes, and the iPhone shows the new end time | 6.11, 6.13 | ☐ |
-| 52 | **Settings**, turn on **Lock with fingerprint**. Swipe the app away and open it again | **Project Planner is locked**. **Unlock with fingerprint** opens it | 6.12 | ☐ |
+| 51 | Still offline, open the photo of the task from H (**Image 1**). Turn *aeroplane mode* off and tap **Try again** | First "This file can't be opened. Check your connection and try again.", then the photo. The bar goes, and the iPhone shows the new end time | 6.11, 6.13 | ☐ |
+| 52 | **Settings**, turn on **Lock with fingerprint**. Swipe the app away and open it again. Then turn it off again | **Project Planner is locked**. **Unlock with fingerprint** opens it | 6.12 | ☐ |
 | 53 | In the *phone's settings*, choose the largest text and *bold text*. Look at Home, **My Schedule**, **Warnings** and **Timesheets**. Put it back | You can read everything, and nothing covers anything else | 6.7 | ☐ |
 | 54 | **Settings**, **Appearance**, **Dark mode**. Look at the same four pages, and turn the phone on its side once. Then choose **System** | No dark words on a dark page, and the page still scrolls | 6.7 | ☐ |
 | 55 | In the *phone's settings*, set the time zone to *New York*. Open **Daily overview** and compare it with the iPhone. Put the zone back to *automatic* | The same day and the same times as before. The calendar marks the same day as today | 6.6 | ☐ |
 | 56 | **More**, **Edit main menu bar**: drag one icon along the bar, then tap **Done** | The icons jiggle, and the new order stays | 6.7 | ☐ |
+
+If any page ever says "Couldn't load the rules — try again", tap **Try again** under it and send me the page's name. No step can make that
+happen on purpose.
 
 ## Another day: the other phones (about 10 minutes)
 
@@ -139,6 +143,32 @@ Still the admin.
 | 59 | With that phone on the cable and the app open, run in Terminal: `~/Library/Android/sdk/platform-tools/adb shell dumpsys meminfo us.projectplanner.android`. This prints how much memory the app uses | A list with a line that starts `TOTAL PSS`. Send me that line | 5.9 | ☐ |
 | 60 | Put the shrunk build on the phone: "Emulator check of the shrunk build" at the end of [the release guide](RELEASE_GUIDE.md), with your phone on the cable instead of the emulator. Sign in as the admin and open Home, **Daily overview** and **Timesheets**. Then do its last step, which puts the everyday app back | The same pages as before, and nowhere "Couldn't load the rules — try again" | 5.3, 6.17 | ☐ |
 
+## What went in on 24 December (about 8 minutes)
+
+As the admin, on the everyday app. These steps don't settle an item of your checklist: the last column names the known issue.
+
+| Step | Do this | You should see | Settles | ☐ |
+|---|---|---|---|---|
+| 61 | Two people on one task. The project, **My Tasks**, the task from H, **Edit**; leave it open. On the *website*, change the same task's priority and save. Back on the phone, change **Details** and tap **Save changes**. Don't use the iPhone for this: it can still save over what somebody else changed | "Changes saved". On the website the task has both the new priority and your new details | Known issue 154 | ☐ |
+| 62 | A form that comes back. Phone on the cable. The project, **My Tasks**, **+**. Type a task, tap **Take photo**, and leave the camera open. In Terminal on the Mac run: `~/Library/Android/sdk/platform-tools/adb shell am kill us.projectplanner.android`. This closes the app behind the camera. Now take the photo and accept it | The app opens again on **New task**, with what you typed and the photo. If it says **Project Planner is locked**, unlock it first. Don't use the phone's developer switch *Don't keep activities*: it tests something else | Known issue 813 | ☐ |
+| 63 | Somebody else's number. **More**, **Manage users**, the operative from A, **Edit profile**. Type a new **Mobile number**, tap **Save** | The new number is under **Mobile** on their page, and on the iPhone | Known issue 150 | ☐ |
+
+## The older phone: Android 10 to 12 (about 15 minutes)
+
+With step 57, on the same older phone. GitHub can't run the shared rules on Android 10, so your phone may be the first to do
+it. Do step 64 before you open the app. If you want to send me pictures of the screen, take them before step 70: with the
+app lock on, these phones don't allow any.
+
+| Step | Do this | You should see | Settles | ☐ |
+|---|---|---|---|---|
+| 64 | In the *Play Store*, search for *Android System WebView* and tap *Update*. Do the same for *Chrome*. If there is only *Open*, or no button, they are up to date | Nothing changes in our app. If it ever says **This phone needs an update**, tap **Open the Play Store**, update, and come back: it looks again by itself | 5.8 | ☐ |
+| 65 | Open the app and count the seconds that the dark page with only a turning circle stays. Close the app (swipe it away), open it and count again | A few seconds at most [Guessing]. Send me both numbers and the phone's name | 5.8, 5.9 | ☐ |
+| 66 | Sign in as the manager. Open **My Schedule**, **Timesheets**, **Warnings** and **Projects** quickly, one after another, without waiting for each to finish | Each page fills in, and nowhere "Couldn't load the rules — try again". If you see it, tell me on which page | 5.8 | ☐ |
+| 67 | **Timesheets**, **Overtime, Expenses & Price Work**, **My Overtime, Expenses & Price Work**, **Price work**, **Add Price Work**. Add one photo with **Take photo** and one with **Choose photo**, then type in the lowest box while the keyboard is up. Tap **Add** | You can reach and read the box you type in. Both photos are on the item. **Choose photo** may open the phone's *Files* instead of a page of pictures: that is right on an older phone | 5.8 | ☐ |
+| 68 | Open the project, **H&S**, then any PDF there, and tap **Share** beside it. Then **My Schedule**, **Add this week to Calendar** | The PDF opens inside the app, and the share list opens both times. Tell me if your calendar app is not in the second one | 5.8 | ☐ |
+| 69 | Sign out and in as the admin. **Settings**, **Organisation Settings Hub**, **Material cut-off**: turn the notification on if it is off, set **Cut-off time** to ten minutes from now and save. Go to Home, then lock the phone. Afterwards put the settings back | A reminder about materials, up to some minutes late (Android decides when). Tell me how late it was, or if it never came. On a Saturday or Sunday, first turn that day on in the same place | 5.8 | ☐ |
+| 70 | **Settings**, turn on **Lock with fingerprint**. Swipe the app away and open it: unlock with your finger. Do it again and use the phone's PIN instead | Both open the app. If you go back without unlocking, it stays locked with an unlock button | 5.8, 6.12 | ☐ |
+
 ## Which steps settle which item
 
 Tick an item on your checklist when all its steps are ticked here.
@@ -147,8 +177,8 @@ Tick an item on your checklist when all its steps are ticked here.
 |---|---|---|---|
 | 2.14 Q4 | A real push on a real phone | 4, 5 | Nothing |
 | 5.3 | The shrunk build on a real phone | 60 | Nothing |
-| 5.8 | Android 10 by hand | 57, on Android 10 | Nothing |
-| 5.9 | Speed and memory on a cheap phone | 58, 59 | I judge the two numbers you send |
+| 5.8 | Android 10 by hand | 57 and 64 to 70, on Android 10 | Nothing |
+| 5.9 | Speed and memory on a cheap phone | 58, 59, 65 | I judge the two numbers you send |
 | 6.3 | Daily overview for today, next to the iPhone | 30, 31 | Nothing |
 | 6.4 | Admin, manager and operative | 1, 2, 3, 6, 14, 15, 29 | Nothing |
 | 6.5 | Two phones | 57 | Nothing |
@@ -157,7 +187,7 @@ Tick an item on your checklist when all its steps are ticked here.
 | 6.8 | The same records as the iPhone and the website | 48 | My own check of the lists; step 48 only backs it up |
 | 6.10 | Wave 2 | 2, 9, 48 | Nothing: GitHub runs the tests |
 | 6.11 | Wave 3, first half | 46, 47, 49, 50, 51 | Nothing: GitHub runs the tests |
-| 6.12 | Wave 3, second half | 18, 32, 34, 48, 49, 50, 52 | Nothing: GitHub runs the tests |
+| 6.12 | Wave 3, second half | 18, 32, 34, 48, 49, 50, 52, 70 | Nothing: GitHub runs the tests |
 | 6.13 | Wave 4 | 20, 41, 42, 43, 51 | Nothing: GitHub runs the tests |
 | 6.14 | Wave 5 | 12, 25, 26, 35, 36, 37 | Nothing: GitHub runs the tests |
 | 6.15 | Wave 6 | 44, 45, 48 | Nothing: GitHub runs the tests |
@@ -170,6 +200,6 @@ Tick an item on your checklist when all its steps are ticked here.
 | 7.4 | Health & Safety signing | 8, 27, 28 | Nothing |
 | 7.5 | Annual leave | 9, 10, 22 | Nothing |
 | 7.6 | Timesheets | 11, 12, 13, 23, 24, 35 | Nothing |
-| 7.7 | No dead buttons | 48 | Nothing |
+| 7.7 | No dead buttons | 48 | One thing still shows (`docs/reports/LAUNCH_AUDIT_24DEC.md`): Home's **Maintenance** card, which you decide on (known issue 798) |
 
-What isn't on Android yet is in [NOT_FINISHED_24DEC.md](../reports/NOT_FINISHED_24DEC.md). No step here asks for any of it.
+What isn't on Android yet is in [NOT_FINISHED_25DEC.md](../reports/NOT_FINISHED_25DEC.md). No step here asks for any of it.

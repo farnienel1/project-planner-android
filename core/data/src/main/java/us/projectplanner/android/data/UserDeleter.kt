@@ -29,7 +29,11 @@ import us.projectplanner.android.rulebook.formerPersonUserSource
 import us.projectplanner.android.rulebook.invitationListConstraints
 import us.projectplanner.android.rulebook.invitationReadErrorIsSkippable
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
+import us.projectplanner.android.rulebook.PersonRosterRowsReadPlan
 import us.projectplanner.android.rulebook.personAccessChange
+import us.projectplanner.android.rulebook.personRosterRowBelongs
+import us.projectplanner.android.rulebook.personRosterRowLink
+import us.projectplanner.android.rulebook.personRosterRowsReadPlan
 import us.projectplanner.android.rulebook.staffAccountRoleOf
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -77,8 +81,9 @@ interface ManagedJobsRemoval {
  *
  * 1. `userDeleteRefusal` (who may delete whom, `USER_DELETE_REFUSAL_MESSAGES`) and `lineManagerChangeBlock` (`delete`):
  *    nothing is written when either refuses.
- * 2. Server reads, as iOS: the stored `users/{id}` document; the person's `operatives` / `managers` rows on their email
- *    (as stored and lower case); their labour and manager site bookings under their ids and those rows' ids; their
+ * 2. Server reads, as iOS: the stored `users/{id}` document; the person's `operatives` / `managers` rows, read as
+ *    `personRosterRowsReadPlan` says and kept when `personRosterRowBelongs` (on their email, or linked to them or filed under
+ *    their id with no email); their labour and manager site bookings under their ids and those rows' ids; their
  *    pending invitations (`invitationListConstraints`; a refused query is skipped, `invitationReadErrorIsSkippable`); and
  *    whether they have leave, pay history or timesheets (`formerPersonRecordNeeded`). Any other failed read stops the
  *    delete before anything is written.
@@ -90,7 +95,7 @@ interface ManagedJobsRemoval {
  *    (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). The plan's writes carry no write metadata on web or iOS (deletes, the
  *    `members.{uid}` field delete, tombstones and records with their own server times), so none is added here.
  * 4. The jobs the person managed lose them (`changeRemovesJobManager`, `jobManagerRemovalWrites`), best effort, as iOS,
- *    and the admins are told of it ([ManagerRemovedNotices]).
+ *    and the admins are told of it ([ManagerRemovedNotices]) and of a deleted operative ([OperativeDeletedNotices]).
  *
  * Runs in [NonCancellable]: leaving the page mid-delete never stops it between steps.
  */
@@ -100,6 +105,7 @@ class UserDeleter(
     private val reads: UserDeleteReads,
     private val jobs: ManagedJobsRemoval,
     val connection: StateFlow<Boolean>,
+    private val deletedNotices: OperativeDeletedNotices = OperativeDeletedNotices.None,
     private val now: () -> Instant = Instant::now,
 ) : UserDeleting {
 
@@ -130,14 +136,19 @@ class UserDeleter(
         }
         val ids = deleteReadPersonIds(userId, stored)
         val emailRaw = loaded.person.text("email").orEmpty().trim()
-        val emailValues = emailQueryValues(listOf(emailRaw, stored.text("email").orEmpty()))
-        // Rows by email only: iOS also reads rows linked by id and keeps them with Swift `PersonRosterRows.belongs`, which
-        // has no rulebook export (known issue #380, P480).
-        val operativeRows = when (val r = rowsOnEmail(org, OPERATIVES, emailValues)) {
+        val emailStored = stored.text("email").orEmpty()
+        // Their email: the one on screen, else the stored one, as web. As it is written, their invitations are asked for by
+        // it; in small letters it decides which rows are theirs.
+        val emailWritten = emailRaw.ifEmpty { emailStored.trim() }
+        val email = emailWritten.lowercase()
+        val rowReads = engine.personRosterRowsReadPlan(ids, listOf(emailRaw, emailStored)) ?: return UserDeleteResult.RulesUnavailable
+        val operativeRows = when (val r = rosterRows(org, OPERATIVES, rowReads, ids, email)) {
+            null -> return UserDeleteResult.RulesUnavailable
             is ServerRead.Found -> r.value
             is ServerRead.Failed -> return failed(r)
         }
-        val managerRows = when (val r = rowsOnEmail(org, MANAGERS, emailValues)) {
+        val managerRows = when (val r = rosterRows(org, MANAGERS, rowReads, ids, email)) {
+            null -> return UserDeleteResult.RulesUnavailable
             is ServerRead.Found -> r.value
             is ServerRead.Failed -> return failed(r)
         }
@@ -159,15 +170,15 @@ class UserDeleter(
             }
         }
         val invitations = mutableListOf<JsonObject>()
-        if (emailRaw.isNotEmpty()) {
+        if (emailWritten.isNotEmpty()) {
             val senders = listOfNotNull(session.uid, session.email, session.user.text("email")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            val queries = engine.invitationListConstraints(org, emailRaw, senders, managesOperatives) ?: return UserDeleteResult.RulesUnavailable
+            val queries = engine.invitationListConstraints(org, emailWritten, senders, managesOperatives) ?: return UserDeleteResult.RulesUnavailable
             val seen = mutableSetOf<String>()
             for (equals in queries) {
                 if (equals.isEmpty()) continue
                 when (val r = reads.query(INVITATIONS, equals = equals)) {
                     is ServerRead.Found -> r.value.filter { seen.add(it.id) }.forEach { doc ->
-                        invitations += JsonObject(mapOf("id" to JsonPrimitive(doc.id), "email" to (doc.data["email"] ?: JsonPrimitive(emailRaw.lowercase()))))
+                        invitations += JsonObject(mapOf("id" to JsonPrimitive(doc.id), "email" to (doc.data["email"] ?: JsonPrimitive(email))))
                     }
                     is ServerRead.Failed -> {
                         val skip = engine.invitationReadErrorIsSkippable(r.code) ?: return UserDeleteResult.RulesUnavailable
@@ -188,11 +199,12 @@ class UserDeleter(
             leaveByUser == null || leaveByOperative == null -> null
             else -> 0
         }
+        val payHistory = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return UserDeleteResult.RulesUnavailable
         val keepFormer = engine.formerPersonRecordNeeded(mapOf(
             "bookings" to labourFound,
             "managerSiteBookings" to siteFound,
             "leaveRecords" to leave,
-            "payHistoryRows" to anyUnder(org, PAY_HISTORY, USER_ID, allIds),
+            "payHistoryRows" to anyUnder(org, payHistory, USER_ID, allIds),
             "timesheets" to anyUnder(org, SETTINGS, USER_ID, allIds),
         )) ?: return UserDeleteResult.RulesUnavailable
 
@@ -220,16 +232,17 @@ class UserDeleter(
             "formerPerson" to (formerPerson ?: JsonNull),
             "formerRows" to JsonObject(formerRows),
             "orgId" to JsonPrimitive(org),
-            "user" to userDeletePerson(loaded.person, targetRole),
+            // With the email that decided the rows, as web: the plan matches a row and the email claim by it.
+            "user" to userDeletePerson(JsonObject(loaded.person + ("email" to JsonPrimitive(email))), targetRole),
             "actorUserId" to JsonPrimitive(session.uid),
             "platform" to JsonPrimitive(PLATFORM),
             "roster" to JsonArray(loaded.roster),
             "bookings" to JsonArray(labour),
             "managerSiteBookings" to JsonArray(site),
-            "operativeRows" to JsonArray(operativeRows.map { rosterRow(it) }),
+            "operativeRows" to JsonArray(operativeRows.map { rosterRow(it) ?: return UserDeleteResult.RulesUnavailable }),
             // iOS (review of #490, finding 3): only admins delete `managers` rows (the security rules), so an Operatives
             // manager's plan has none; otherwise its row step is refused after `users/{id}` is gone.
-            "managerRows" to JsonArray(if (managesOperatives) emptyList() else managerRows.map { rosterRow(it) }),
+            "managerRows" to JsonArray(if (managesOperatives) emptyList() else managerRows.map { rosterRow(it) ?: return UserDeleteResult.RulesUnavailable }),
             "invitations" to JsonArray(invitations),
             "listedInMembers" to JsonPrimitive(loaded.members?.containsKey(userId) ?: true),
             "actorManagesOperatives" to JsonPrimitive(managesOperatives),
@@ -249,9 +262,15 @@ class UserDeleter(
             }
         }
 
-        // 4. Off their jobs (best effort: the delete is done). The admins' `operative_deleted` notice is not sent yet
-        // (known issue #381, P481).
+        // 4. Off their jobs, and the admins are told, of the person as they were (best effort: the delete is done).
         jobs.remove(session, loaded, personAccessChange(DELETE))
+        deletedNotices.deleted(session, JsonObject(mapOf(
+            "id" to JsonPrimitive(userId),
+            "firstName" to (loaded.person["firstName"] ?: JsonNull),
+            "surname" to (loaded.person["surname"] ?: JsonNull),
+            "email" to JsonPrimitive(email),
+            "role" to targetRole,
+        )))
         val notice = if (recordSkipped) engine.textConstant(FORMER_PERSON_RECORD_SKIPPED_MESSAGE) else null
         return UserDeleteResult.Deleted(notice)
     }
@@ -329,18 +348,37 @@ class UserDeleter(
         }
     }
 
-    /** The `operatives` / `managers` rows on the person's email, each spelling (Firestore compares exactly). */
-    private suspend fun rowsOnEmail(org: String, collection: String, emails: List<String>): ServerRead<List<StoredDocument>> {
-        if (emails.isEmpty()) return ServerRead.Found(emptyList())
+    /**
+     * The person's rows in [collection]: read as [plan] says, each once, and kept when `personRosterRowBelongs`. A read that
+     * fails is the answer, so the delete stops. Null: the rulebook had no answer.
+     */
+    private suspend fun rosterRows(
+        org: String, collection: String, plan: PersonRosterRowsReadPlan, ids: List<String>, email: String,
+    ): ServerRead<List<StoredDocument>>? {
+        val path = "$ORGANIZATIONS/$org/$collection"
         val found = LinkedHashMap<String, StoredDocument>()
-        for (chunk in emails.chunked(IN_LIMIT)) {
-            when (val r = reads.query("$ORGANIZATIONS/$org/$collection", inField = EMAIL, inValues = chunk)) {
+        for (query in plan.queries) {
+            when (val r = reads.query(path, inField = query.field, inValues = query.values)) {
                 is ServerRead.Found -> r.value.forEach { found.putIfAbsent(it.id, it) }
                 is ServerRead.Failed -> return r
             }
         }
-        return ServerRead.Found(found.values.toList())
+        for (id in plan.documentIds) {
+            if (id in found) continue
+            when (val r = reads.document("$path/$id")) {
+                is ServerRead.Found -> r.value?.let { found[id] = StoredDocument(id, it) }
+                is ServerRead.Failed -> return r
+            }
+        }
+        return ServerRead.Found(found.values.filter { engine.personRosterRowBelongs(it, ids, email) ?: return null })
     }
+
+    /** A `UserDeleteRow { id, email, userId }`, its account link `personRosterRowLink`'s. Null without an answer. */
+    private suspend fun rosterRow(row: StoredDocument): JsonObject? = JsonObject(mapOf(
+        "id" to JsonPrimitive(row.id),
+        "email" to JsonPrimitive(row.data.text("email").orEmpty()),
+        "userId" to JsonPrimitive(engine.personRosterRowLink(row) ?: return null),
+    ))
 
     /** 1 when a document of [collection] has [field] in [values] (30 per query), 0 when none, null when a read failed. */
     private suspend fun anyUnder(org: String, collection: String, field: String, values: List<String>): Int? {
@@ -364,12 +402,10 @@ class UserDeleter(
         private const val BOOKINGS = "bookings"
         private const val MANAGER_SITE_BOOKINGS = "managerSiteBookings"
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
-        private const val PAY_HISTORY = "operativeDayRateHistory"
         private const val SETTINGS = "settings"
         private const val INVITATIONS = "invitations"
         private const val OPERATIVE_ID = "operativeId"
         private const val USER_ID = "userId"
-        private const val EMAIL = "email"
         private const val DELETE = "delete"
         private const val ACCOUNT = "account"
         private const val PLATFORM = "android"
@@ -438,17 +474,6 @@ class UserDeleter(
             return out
         }
 
-        /** iOS `PersonRosterRows.emailQueryValues`: each email as stored and in lower case, for exact queries. */
-        internal fun emailQueryValues(emails: List<String>): List<String> {
-            val out = mutableListOf<String>()
-            for (raw in emails) {
-                val value = raw.trim()
-                if (value.isEmpty()) continue
-                for (spelling in listOf(value, value.lowercase())) if (spelling !in out) out += spelling
-            }
-            return out
-        }
-
         /** iOS `PersonRosterRows.idSpellings`: each id as stored, upper and lower case (stored ids keep their case). */
         internal fun idSpellings(ids: List<String>): List<String> {
             val out = mutableListOf<String>()
@@ -456,16 +481,6 @@ class UserDeleter(
                 if (spelling.isNotEmpty() && spelling !in out) out += spelling
             }
             return out
-        }
-
-        /** A `UserDeleteRow { id, email, userId }`: the row's account link is iOS `PersonRosterRows.link`. */
-        private fun rosterRow(row: StoredDocument): JsonObject {
-            val link = listOf("linkedUserId", "userId", "uid").firstNotNullOfOrNull { row.data.text(it)?.trim()?.ifEmpty { null } }.orEmpty()
-            return JsonObject(mapOf(
-                "id" to JsonPrimitive(row.id),
-                "email" to JsonPrimitive(row.data.text("email").orEmpty()),
-                "userId" to JsonPrimitive(link),
-            ))
         }
 
         /**

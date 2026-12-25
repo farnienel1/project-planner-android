@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.applock
 
+import android.view.View
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.Image
@@ -37,8 +39,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,6 +54,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
@@ -134,11 +141,22 @@ fun appLockErrorText(error: AppLockError): String = stringResource(
 @Composable
 fun AppLockOverlayHost(onSignOut: () -> Unit, viewModel: AppLockViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    AppLockWindow(state, onUnlock = viewModel::unlock, onSignOut = onSignOut)
+}
+
+/** [AppLockOverlayHost]'s window, split from the view model so a screen test can show it. */
+@Composable
+internal fun AppLockWindow(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> Unit) {
     val overlay = state.overlay
     if (overlay == AppLockOverlay.None) return
+    // iOS `autoPromptIfActive`: ask once per lock on our own, only while the app is in front and the phone can be
+    // unlocked; after a cancel the person taps the button. Forgotten when the lock goes, not when its window is replaced.
+    var didAutoPrompt by remember(overlay) { mutableStateOf(false) }
+    val askingSignOut = rememberSaveable(overlay) { mutableStateOf(false) }
+    var addedAgain by remember { mutableIntStateOf(0) }
     // A new window each time the overlay changes (the privacy cover becoming the lock included): Android stacks windows
     // in the order they are added, so the lock is added again above anything opened while the cover was up.
-    key(overlay) {
+    key(overlay, addedAgain) {
         Dialog(
             onDismissRequest = {},
             properties = DialogProperties(
@@ -150,22 +168,53 @@ fun AppLockOverlayHost(onSignOut: () -> Unit, viewModel: AppLockViewModel = hilt
         ) {
             when (overlay) {
                 AppLockOverlay.Locked -> {
-                    // iOS `autoPromptIfActive`: ask once per lock on our own, only while the app is in front and the phone
-                    // can be unlocked; after a cancel the person taps the button. Forgotten when the lock goes.
-                    var didAutoPrompt by remember { mutableStateOf(false) }
                     LaunchedEffect(state.active, state.deviceCanLock) {
                         if (state.active && !didAutoPrompt && state.deviceCanLock) {
                             didAutoPrompt = true
-                            viewModel.unlock()
+                            onUnlock()
                         }
                     }
-                    AppLockContent(state, onUnlock = viewModel::unlock, onSignOut = onSignOut)
+                    StayOnTop(
+                        watching = state.active && !state.authenticating,
+                        ownWindows = if (askingSignOut.value) 1 else 0,
+                        onCovered = { addedAgain++ },
+                    )
+                    AppLockContent(state, onUnlock = onUnlock, onSignOut = onSignOut, askingSignOut = askingSignOut)
                 }
                 AppLockOverlay.Privacy -> AppPrivacyCover()
                 AppLockOverlay.None -> Unit
             }
         }
     }
+}
+
+/**
+ * [onCovered] when another window of the app went up over the lock's: a save sent before the lock can answer after it,
+ * and its alert opens by itself. Looked at only while the lock's window does not have the focus, and never while the phone
+ * is asking (a new window could end its prompt). The phone's own windows (its prompt, the notification shade) are not the
+ * app's, and [ownWindows] is the lock's own question about signing out, so neither counts. The new window is the last one
+ * added, so this never goes round in circles.
+ */
+@Composable
+private fun StayOnTop(watching: Boolean, ownWindows: Int, onCovered: () -> Unit) {
+    val view = LocalView.current
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val own by rememberUpdatedState(ownWindows)
+    val covered by rememberUpdatedState(onCovered)
+    LaunchedEffect(view, watching, focused) {
+        if (!watching || focused) return@LaunchedEffect
+        while (windowsOver(view) <= own) delay(LOOK_AGAIN_MILLIS)
+        covered()
+    }
+}
+
+private const val LOOK_AGAIN_MILLIS = 250L
+
+/** How many of the app's windows were added after [view]'s, so are drawn over it. */
+internal fun windowsOver(view: View): Int {
+    val windows = WindowInspector.getGlobalWindowViews()
+    val own = windows.indexOf(view.rootView)
+    return if (own < 0) 0 else windows.lastIndex - own
 }
 
 /**
@@ -176,8 +225,13 @@ fun AppLockOverlayHost(onSignOut: () -> Unit, viewModel: AppLockViewModel = hilt
  * removed can still get back in with the account password.
  */
 @Composable
-fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> Unit) {
-    var askingSignOut by rememberSaveable { mutableStateOf(false) }
+fun AppLockContent(
+    state: AppLockState,
+    onUnlock: () -> Unit,
+    onSignOut: () -> Unit,
+    askingSignOut: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
+) {
+    var asking by askingSignOut
     Column(
         Modifier.fillMaxSize().background(RevampColors.Canvas).systemBarsPadding().testTag("appLock"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -227,24 +281,24 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
                 Text(stringResource(R.string.app_lock_unlock_with, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
         }
-        TextButton(onClick = { askingSignOut = true }, modifier = Modifier.padding(bottom = 24.dp).testTag("appLock.signOut")) {
+        TextButton(onClick = { asking = true }, modifier = Modifier.padding(bottom = 24.dp).testTag("appLock.signOut")) {
             Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = RevampColors.Muted)
         }
     }
-    if (askingSignOut) {
+    if (asking) {
         // iOS: "Sign Out", "You'll need your email and password to sign back in.", Cancel / Sign Out (destructive).
         AlertDialog(
-            onDismissRequest = { askingSignOut = false },
+            onDismissRequest = { asking = false },
             modifier = Modifier.testTag("appLock.signOutQuestion"),
             title = { Text(stringResource(R.string.app_lock_sign_out_title)) },
             text = { Text(stringResource(R.string.app_lock_sign_out_message), modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
-                TextButton(onClick = { askingSignOut = false; onSignOut() }, modifier = Modifier.testTag("appLock.signOutConfirm")) {
+                TextButton(onClick = { asking = false; onSignOut() }, modifier = Modifier.testTag("appLock.signOutConfirm")) {
                     Text(stringResource(R.string.app_lock_sign_out_title), color = PPInk.RedText)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { askingSignOut = false }, modifier = Modifier.testTag("appLock.signOutCancel")) {
+                TextButton(onClick = { asking = false }, modifier = Modifier.testTag("appLock.signOutCancel")) {
                     Text(stringResource(R.string.cancel))
                 }
             },

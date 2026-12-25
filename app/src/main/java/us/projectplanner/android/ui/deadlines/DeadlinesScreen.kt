@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.deadlines
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,37 +12,54 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Domain
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewTimeline
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -71,6 +89,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
@@ -81,9 +100,12 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.AttachedRow
+import us.projectplanner.android.ui.components.DashedRing
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.IosRowChevron
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.TitleTileIcon
@@ -103,7 +125,7 @@ import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
-import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.FieldRow
 import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPCard
@@ -214,7 +236,7 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
                     list.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary,
                     modifier = Modifier.padding(top = 12.dp).testTag("deadlines.summary"),
                 )
-                Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     list.tabs.forEach { (key, label, count) ->
                         HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), tab == key, "deadlines.tab.$key") { choose(list.filters.choices.copy(tab = key, search = search)) }
                     }
@@ -234,12 +256,12 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
                 item { GroupTitle(stringResource(R.string.deadlines_six_weeks)) }
                 val empty = list.timeline.empty
                 item {
-                    if (empty != null) DeadlineEmptyCard(empty, "deadlines.timeline.empty", onAdd, clear)
+                    if (empty != null) DeadlineEmptyCard(empty, Icons.Rounded.ViewTimeline, "deadlines.timeline.empty", onAdd, clear)
                     else DeadlineTimeline(list.timeline, shown.words, onOpen)
                 }
                 return@stateItems
             }
-            list.empty?.let { empty -> item { DeadlineEmptyCard(empty, "deadlines.empty", onAdd, clear) } }
+            list.empty?.let { empty -> item { DeadlineEmptyCard(empty, Icons.Rounded.EventAvailable, "deadlines.empty", onAdd, clear) } }
             list.groups.forEach { group ->
                 val hidden = closed && group.canCollapse
                 item(key = "group.${group.id}") { DeadlineGroupHeader(group, hidden, shown.words) { closed = !closed } }
@@ -339,23 +361,31 @@ internal fun DeadlineDetailContent(
                         item { EmptyCard(stringResource(R.string.deadline_not_found), "deadline.notFound") }
                         return@stateItems
                     }
-                    val (ink, tint) = toneColour(card.tone)
                     item { DeadlineHero(card, ui.words["criticalPath"].orEmpty()) }
-                    item { GroupTitle(stringResource(R.string.deadline_progress_caps)) }
                     item {
-                        PPCard(radius = 20.dp, tag = "deadline.progress") {
+                        PPCard(radius = 20.dp, tag = "deadline.progress", modifier = Modifier.padding(top = 14.dp)) {
                             Column(Modifier.padding(14.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink)
-                                    Spacer(Modifier.weight(1f))
-                                    Text(card.statusLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 10.dp, vertical = 4.dp).testTag("deadline.status"))
+                                // The status goes under the word where the largest text on a small phone would split it.
+                                BesideOrUnder(8.dp, Modifier.fillMaxWidth(), atEdge = true) {
+                                    Text(stringResource(R.string.deadline_progress_caps), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+                                    StatusBadge(card.storedStatus, card.storedStatusLabel)
                                 }
-                                DeadlineBar(card.progressPercent, card.expectedPercent.takeUnless { card.done }, ink, Modifier.padding(top = 10.dp))
+                                DeadlineBar(card.progressPercent, card.expectedPercent.takeUnless { card.done }, toneColour(card.tone).first, Modifier.padding(top = 10.dp))
+                                // iOS `DLPacingBlock`: how far it is, against how far it should be when it is behind.
+                                Text(
+                                    card.paceText ?: stringResource(R.string.deadlines_percent_complete, card.progressPercent),
+                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                                    color = if (card.paceText != null) PPInk.AmberText else PPInk.Ink2, modifier = Modifier.padding(top = 5.dp).testTag("deadline.progress.line"),
+                                )
                                 // iOS `progressCard`: the picker, and Save progress once another step is picked; neither on a completed one.
                                 if (can != null && !card.done) {
                                     var percent by rememberSaveable(card.id, card.progressPercent) { mutableIntStateOf(card.progressPercent) }
-                                    FlowRow(Modifier.padding(top = 12.dp).testTag("deadline.progress.picker"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        PROGRESS_STEPS.forEach { step -> PickChip(stringResource(R.string.deadline_progress, step), step == percent, "deadline.progress.$step", can.enabled) { percent = step } }
+                                    // One row of five as the iPhone's; three to a row when the phone's text is large.
+                                    FlowRow(
+                                        Modifier.padding(top = 12.dp).fillMaxWidth().selectableGroup().testTag("deadline.progress.picker"), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 3 else PROGRESS_STEPS.size,
+                                    ) {
+                                        PROGRESS_STEPS.forEach { step -> ProgressStep(step, step == percent, can.enabled, Modifier.weight(1f)) { percent = step } }
                                     }
                                     if (percent != card.progressPercent) {
                                         Button(onClick = { can.onProgress(percent) }, enabled = can.enabled, shape = CircleShape, modifier = Modifier.padding(top = 10.dp).fillMaxWidth().testTag("deadline.saveProgress")) {
@@ -376,21 +406,29 @@ internal fun DeadlineDetailContent(
                     }
                     item {
                         PPCard(radius = 20.dp, tag = "deadline.fields") {
-                            InfoRow(stringResource(R.string.deadline_due), card.dueDay.ifBlank { null }, tag = "deadline.due")
-                            if (card.startDay.isNotBlank()) InfoRow(stringResource(R.string.deadline_starts), card.startDay)
-                            InfoRow(stringResource(R.string.deadline_location), card.location ?: stringResource(R.string.deadline_not_set), tag = "deadline.location")
-                            InfoRow(stringResource(R.string.deadline_trade), card.trade ?: stringResource(R.string.deadline_not_set), tag = "deadline.trade")
-                            InfoRow(
-                                stringResource(R.string.deadline_responsible),
+                            // iOS `detailsCard`; the days under it are web's rows (the iPhone has the due day on the card above only).
+                            FieldRow(Icons.Rounded.Domain, HS.InkSoft, HS.InkSoft.copy(alpha = 0.12f), stringResource(R.string.deadline_location), card.location ?: stringResource(R.string.deadline_not_set), "deadline.location")
+                            RowDivider(start = 62.dp)
+                            FieldRow(Icons.Rounded.Build, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.deadline_trade), card.trade ?: stringResource(R.string.deadline_not_set), "deadline.trade")
+                            RowDivider(start = 62.dp)
+                            FieldRow(
+                                Icons.Rounded.Groups, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.deadline_responsible),
                                 if (card.responsible.isEmpty()) stringResource(R.string.deadline_unassigned)
                                 else card.responsible.joinToString(", ") + (card.company?.let { " · $it" } ?: ""),
-                                tag = "deadline.responsible",
+                                "deadline.responsible",
                             )
-                            InfoRow(
-                                stringResource(R.string.deadline_reminder),
+                            RowDivider(start = 62.dp)
+                            FieldRow(
+                                Icons.Rounded.Notifications, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.deadline_reminder),
                                 card.reminderDays?.let { stringResource(R.string.deadline_reminder_days, it) } ?: stringResource(R.string.deadline_none),
-                                tag = "deadline.reminder",
+                                "deadline.reminder",
                             )
+                            if (card.startDay.isNotBlank()) {
+                                RowDivider(start = 62.dp)
+                                FieldRow(Icons.Rounded.CalendarToday, PPInk.Slate, PPInk.SlateTint, stringResource(R.string.deadline_starts), card.startDay, "deadline.starts")
+                            }
+                            RowDivider(start = 62.dp)
+                            FieldRow(Icons.Rounded.Event, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.deadline_due), card.dueDay.ifBlank { stringResource(R.string.deadline_not_set) }, "deadline.due")
                         }
                     }
                     if (card.hasAttachment) {
@@ -419,6 +457,39 @@ internal fun DeadlineDetailContent(
             }
         }
         if (can != null && card != null) DetailBar(can, card.done, ui.reopenLabel)
+    }
+}
+
+/** iOS `HSBadge` of the deadline's stored status (`DLStatus.icon`, `badgeTone(for:)`), beside PROGRESS. Drawing only. */
+@Composable
+private fun StatusBadge(status: String, label: String) {
+    val (icon, ink, tint) = when (status) {
+        "complete" -> Triple(Icons.Rounded.CheckCircle, PPInk.Green, PPInk.GreenTint)
+        "blocked" -> Triple(Icons.Rounded.Report, PPInk.Violet, PPInk.VioletTint)
+        "inProgress" -> Triple(Icons.Rounded.Contrast, HS.TealText, HS.TealBg)
+        // `circle.dashed`.
+        else -> Triple(null, PPInk.Slate, PPInk.SlateTint)
+    }
+    Row(Modifier.clip(CircleShape).background(tint).testTag("deadline.status.badge").padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon == null) DashedRing(ink, Modifier.size(14.dp)) else Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), modifier = Modifier.testTag("deadline.status"))
+    }
+}
+
+/** One step of iOS `DLProgressPicker`: 40 high, filled when it is the one picked; "100%" is drawn smaller before it breaks. */
+@Composable
+private fun ProgressStep(step: Int, on: Boolean, enabled: Boolean, modifier: Modifier, onPick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(11.dp)).background(if (on) PPInk.BrandFill else PPInk.SlateTint)
+            .selectable(on, enabled = enabled, role = Role.RadioButton) { onPick() }.testTag("deadline.progress.$step"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val style = MaterialTheme.typography.labelLarge
+        Text(
+            stringResource(R.string.deadline_progress, step), style = style, fontWeight = FontWeight.Bold, color = if (on) Color.White else PPInk.Ink2,
+            autoSize = WholeWordsAutoSize(style.fontSize, minScale = 0.7f, lines = 1),
+        )
     }
 }
 
@@ -537,11 +608,11 @@ private fun DeadlineHero(card: DeadlineCardUi, criticalPath: String) {
  */
 @Composable
 private fun DeadlineRing(card: DeadlineCardUi) {
-    val size = 76.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    val size = 92.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     Box(Modifier.size(size).testTag("deadline.ring").clearAndSetSemantics { contentDescription = card.dueText }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(4.5.dp)) {
             fun arc(percent: Int, alpha: Float) = drawArc(
-                Color.White.copy(alpha = alpha), startAngle = -90f, sweepAngle = 3.6f * percent, useCenter = false, style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round),
+                Color.White.copy(alpha = alpha), startAngle = -90f, sweepAngle = 3.6f * percent, useCenter = false, style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round),
             )
             arc(100, 0.18f)
             card.expectedPercent.takeUnless { card.done }?.takeIf { it > 0 }?.let { arc(it, 0.35f) }
@@ -561,16 +632,24 @@ private fun DetailBar(can: DeadlineDetailActions, done: Boolean, reopenLabel: St
             is DeadlineSave.OnlineOnly -> blocked.message
             DeadlineSave.RulesUnavailable -> stringResource(R.string.engine_failed)
             else -> null
-        }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("deadline.actions.blocked")) }
+        }?.let { ReasonOrRetry(it, "deadline.actions.blocked", style = MaterialTheme.typography.bodySmall) }
         // Side by side as the iPhone's; one under the other when the phone's text is large, so neither word is cut.
         val move: @Composable (Modifier) -> Unit = { width ->
-            OutlinedButton(onClick = can.onReschedule, enabled = can.enabled, shape = CircleShape, modifier = width.testTag("deadline.reschedule")) {
-                Text(stringResource(R.string.deadline_reschedule), fontWeight = FontWeight.SemiBold)
+            // iOS `HSGhostButton(tint: HS.amber)`: the card's colour in a thin amber edge, which stays while it is greyed out.
+            OutlinedButton(
+                onClick = can.onReschedule, enabled = can.enabled, shape = CircleShape, contentPadding = BAR_PADDING,
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = PPInk.Card, contentColor = PPInk.AmberText, disabledContainerColor = PPInk.Card),
+                border = BorderStroke(1.dp, HS.Amber.copy(alpha = 0.22f)), modifier = width.testTag("deadline.reschedule"),
+            ) {
+                BarLabel(Icons.Rounded.EditCalendar, stringResource(R.string.deadline_reschedule))
             }
         }
         val finish: @Composable (Modifier) -> Unit = { width ->
-            Button(onClick = if (done) can.onReopen else can.onComplete, enabled = can.enabled, shape = CircleShape, modifier = width.testTag(if (done) "deadline.reopen" else "deadline.complete")) {
-                Text(if (done) reopenLabel else stringResource(R.string.deadline_mark_complete), fontWeight = FontWeight.SemiBold)
+            Button(
+                onClick = if (done) can.onReopen else can.onComplete, enabled = can.enabled, shape = CircleShape, contentPadding = BAR_PADDING,
+                modifier = width.testTag(if (done) "deadline.reopen" else "deadline.complete"),
+            ) {
+                BarLabel(if (done) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.Check, if (done) reopenLabel else stringResource(R.string.deadline_mark_complete))
             }
         }
         if (LocalDensity.current.fontScale > 1.3f) {
@@ -581,6 +660,21 @@ private fun DetailBar(can: DeadlineDetailActions, done: Boolean, reopenLabel: St
             finish(Modifier.weight(1f))
         }
     }
+}
+
+/** Room for the symbol and both words of "Mark complete" beside Reschedule on a small phone. */
+private val BAR_PADDING = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+
+/** iOS's bar buttons are one line at 80 % or more: smaller first, then a second line, never a broken word. */
+@Composable
+private fun RowScope.BarLabel(icon: ImageVector, text: String) {
+    val style = MaterialTheme.typography.labelLarge
+    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(6.dp))
+    Text(
+        text, style = style, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, autoSize = WholeWordsAutoSize(style.fontSize, minScale = 0.8f, lines = 1),
+        modifier = Modifier.weight(1f, fill = false),
+    )
 }
 
 /**
@@ -608,18 +702,18 @@ private fun AttachedCard(
                     Icons.Rounded.Description, PPInk.Blue, stringResource(R.string.deadline_file),
                     card.fileName ?: stringResource(R.string.deadline_attached_file),
                     chevron = false, tag = "deadline.file", menu = menu,
-                    onClick = card.fileLink?.let { link -> { onOpenFile(FileViewerRequest(link, title, noun)) } },
+                    onClick = card.fileLink?.let { link -> { onOpenFile(FileViewerRequest(link, title, noun)) } }, tile = PPInk.BlueTint,
                 )
                 FileReportMenu(menu, "deadline.file", onReportFile)
             }
         }
-        if (card.hasFile && card.siteAuditId != null) RowDivider(start = 50.dp)
+        if (card.hasFile && card.siteAuditId != null) RowDivider(start = 62.dp)
         card.siteAuditId?.let { auditId ->
             AttachedRow(
                 Icons.AutoMirrored.Rounded.Assignment, PPColor.Brand, stringResource(R.string.deadline_site_audit),
                 card.siteAuditTitle ?: stringResource(R.string.deadline_attached_site_audit),
                 chevron = onOpenAudit != null, tag = "deadline.siteAudit", menu = null,
-                onClick = onOpenAudit?.let { open -> { open(auditId) } },
+                onClick = onOpenAudit?.let { open -> { open(auditId) } }, tile = PPInk.BlueTint,
             )
         }
     }

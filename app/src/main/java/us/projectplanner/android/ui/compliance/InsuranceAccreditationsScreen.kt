@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
@@ -153,7 +155,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
         )
         _controller.value = controller
         // Online only: the buttons follow the connection (`offlineAvailability`).
-        viewModelScope.launch { editor.online.collect { controller.refreshGate() } }
+        viewModelScope.launch { controller.watchGate(editor.online, shared.listener.retryAsks) }
         // Picks and zip work left by a page that was closed mid-way (or a crash): anything older than a day.
         viewModelScope.launch(Dispatchers.IO) {
             val cutoff = System.currentTimeMillis() - STALE_MS
@@ -256,15 +258,12 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     val closed = remember { MutableStateFlow(ComplianceUi()) }
     val ui by (controller?.ui ?: closed).collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(link) {
-        link?.let { viewModel.linkHandled(openSafeLink(context, it)) }
-    }
+    // The link of the document asked for, once it is here: the phone's browser would open over the app lock too.
+    ShareOnceUnlocked(link) { viewModel.linkHandled(openSafeLink(context, it)) }
     // A ready zip goes to the share sheet once (iOS `HSDocumentActivityView`).
-    LaunchedEffect(ui.zip) {
-        ui.zip?.let { file ->
-            shareViewerFile(context, file, "application/zip")
-            controller?.zipShared()
-        }
+    ShareOnceUnlocked(ui.zip) { file ->
+        shareViewerFile(context, file, "application/zip")
+        controller?.zipShared()
     }
     val unreadable = stringResource(R.string.compliance_unreadable)
     val page = (state as? SiteState.Ready)?.value
@@ -421,7 +420,7 @@ private fun ZipBar(page: CompliancePage, ui: ComplianceUi, actions: ComplianceAc
             if (ui.zipping) CircularProgressIndicator(Modifier.size(20.dp).testTag("orgCompliance.zipping"), strokeWidth = 2.dp)
         }
         when {
-            ui.gateUnavailable -> Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+            ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
             ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
             ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
         }

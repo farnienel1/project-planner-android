@@ -51,6 +51,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -93,8 +94,10 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.map.PinPickerDialog
 import us.projectplanner.android.ui.map.WithMapTiles
@@ -486,9 +489,13 @@ private fun FieldRow(
 
 @Composable
 private fun PlainField(value: String, placeholder: String, postcode: Boolean, tag: String, onChange: (String) -> Unit, singleLine: Boolean = true) {
+    val typed = rememberTypedText(value)
     BasicTextField(
-        value = value,
-        onValueChange = onChange,
+        value = typed.text,
+        onValueChange = {
+            typed.type(it)
+            onChange(it)
+        },
         singleLine = singleLine,
         textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink),
         cursorBrush = SolidColor(PPInk.Blue),
@@ -498,7 +505,7 @@ private fun PlainField(value: String, placeholder: String, postcode: Boolean, ta
         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag(tag),
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+                if (typed.text.isEmpty()) Text(placeholder, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
                 inner()
             }
         },
@@ -674,18 +681,22 @@ private fun MenuRow(
 
 @Composable
 private fun DescriptionCard(value: String, placeholder: String, onChange: (String) -> Unit) {
+    val typed = rememberTypedText(value)
     PPCard(tag = "jobForm.description") {
         Box(Modifier.padding(14.dp).heightIn(min = 88.dp)) {
             BasicTextField(
-                value = value,
-                onValueChange = onChange,
+                value = typed.text,
+                onValueChange = {
+                    typed.type(it)
+                    onChange(it)
+                },
                 textStyle = TextStyle(fontSize = 13.sp, color = PPInk.Ink),
                 cursorBrush = SolidColor(PPInk.Blue),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).testTag("jobForm.description.field"),
                 decorationBox = { inner ->
                     Box {
-                        if (value.isEmpty()) Text(placeholder, fontSize = 13.sp, color = PPInk.Ink2)
+                        if (typed.text.isEmpty()) Text(placeholder, fontSize = 13.sp, color = PPInk.Ink2)
                         inner()
                     }
                 },
@@ -737,7 +748,7 @@ private fun CreateBar(ui: JobFormUi.Ready, onCreate: () -> Unit) {
         }
         if (hint != null) {
             Spacer(Modifier.height(8.dp))
-            Text(hint, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.testTag("jobForm.createHint"))
+            ReasonOrRetry(hint, "jobForm.createHint", style = LocalTextStyle.current.copy(fontSize = 11.sp))
         }
     }
 }
@@ -795,7 +806,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
     }
     item { SectionHeader(stringResource(R.string.job_form_description_optional)) }
     item { DescriptionCard(input.description, stringResource(R.string.job_form_description_hint_edit)) { v -> actions.onEdit { it.copy(description = v) } } }
-    if (ui.rulesUnanswered && ui.error == null) item { ErrorText(JobFormError.RulesUnavailable, ui.smallWorks) }
+    if (ui.rulesUnanswered && ui.error == null) item {
+        RulesUnavailableRow("jobForm.error", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "jobForm.error")
+    }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
     item { Spacer(Modifier.height(28.dp)) }
 }
@@ -978,7 +991,10 @@ internal fun initials(name: String): String {
     return value.ifEmpty { "?" }
 }
 
-/** iOS read-only team card for someone who may not change the managers (`canChangeJobManagers` false). */
+/**
+ * iOS's read-only managers for someone who may not change them (`canChangeJobManagers` false): words on the page, with no card
+ * behind them (EditProjectView.swift:558–571).
+ */
 @Composable
 private fun ManagersReadOnly(ui: JobFormUi.Ready) {
     val assigned = stringResource(R.string.job_form_assigned_manager)
@@ -986,7 +1002,7 @@ private fun ManagersReadOnly(ui: JobFormUi.Ready) {
         val label = m.name.trim().ifEmpty { assigned }
         m.note?.let { "$label ($it)" } ?: label
     }
-    PPCard(tag = "jobForm.managersReadOnly") {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).testTag("jobForm.managersReadOnly")) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(stringResource(R.string.job_form_managers), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Spacer(Modifier.height(6.dp))

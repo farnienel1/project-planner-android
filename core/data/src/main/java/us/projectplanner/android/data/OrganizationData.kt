@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,6 +40,7 @@ import us.projectplanner.android.rulebook.jobQueryPlan
 import us.projectplanner.android.rulebook.leaveQueryPlan
 import us.projectplanner.android.rulebook.memberLineManagersCollection
 import us.projectplanner.android.rulebook.memberNamesCollection
+import us.projectplanner.android.rulebook.operativeJobIds
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.ownReadIdsForAccount
@@ -102,6 +104,14 @@ sealed interface Live {
          * the Small works list and that small work's own pages still show it ([jobsOfKind]).
          */
         val twinSmallWorks: List<JsonObject> = emptyList(),
+        /**
+         * For [OrganizationData.jobs] only: a list that names an operative's jobs has said nothing yet, not even from this
+         * phone's copy, or names other jobs than the ones read here, or the document of a job it names has said nothing yet.
+         * More jobs may come, so a page must not say from these [items] that there is no such job. [fromCache] is true with it.
+         */
+        val moreToCome: Boolean = false,
+        /** [PlannedRows.everySourceSpoke], for the lists made by `read` (an operative's jobs are one source each); true on any other. */
+        val everySourceSpoke: Boolean = true,
     ) : Live {
         /**
          * [OrganizationData.jobs] only: the jobs of one collection, [kind] `projects` or `smallWorks`, as iOS
@@ -127,6 +137,12 @@ sealed interface Live {
         }
     }
 }
+
+/**
+ * [OrganizationData.jobs] once every list that names a job, and every job it names, has said something
+ * ([Live.Rows.moreToCome]): for one look-up by id, which must not miss a job still to be named or read.
+ */
+fun Flow<Live?>.everyJobNamed(): Flow<Live> = filterNotNull().filter { it !is Live.Rows || !it.moreToCome }
 
 /** The signed-in person as every read plan takes them (`JobAccessViewer`), and their own booking ids. */
 data class ReadViewer(
@@ -196,6 +212,8 @@ class OrganizationData(
     private val scope: CoroutineScope,
     /** The clock for "today" (tests pass a fixed one). */
     nowMs: () -> Long = System::currentTimeMillis,
+    /** The server answered with the labour or manager schedule bookings (iOS `BookingStore`, `ManagerScheduleStore`: `markSynced`). */
+    private val onBookingsFromServer: () -> Unit = {},
 ) {
     private val org = session.organizationId
     private val zone = session.timeZone
@@ -250,7 +268,10 @@ class OrganizationData(
                     parse = parse,
                 ) { rows, items ->
                     if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
-                    Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(), serverAnswered = rows.serverAnswered, signalLost = rows.signalLost)
+                    Live.Rows(
+                        items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList(),
+                        serverAnswered = rows.serverAnswered, signalLost = rows.signalLost, everySourceSpoke = rows.everySourceSpoke,
+                    )
                 }
             }
             .distinctUntilChanged()
@@ -611,20 +632,29 @@ class OrganizationData(
         data class Ready(val queries: List<PlannedQuery>, val dateFromMs: Long?) : Planned
     }
 
+    /**
+     * The rows of the plan's queries that pass [filter]. [heard] when the server has answered them all: never for a plan that
+     * asks nothing (an operative's has no manager schedule), as [PlannedListener] answers that by itself, offline too.
+     */
     private fun Flow<Planned>.rows(
         filter: (PlannedQuery) -> Boolean,
         keepStored: Boolean = false,
         notesReader: Boolean = false,
         refuseUnread: Boolean = false,
         windowed: Boolean = false,
+        heard: () -> Unit = {},
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
         flatMapLatest { planned ->
             when (planned) {
                 Planned.Loading -> flowOf(null)
                 Planned.RulesUnavailable -> flowOf(Live.RulesUnavailable)
-                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, notesReader, refuseUnread, parse)
-                    .map { if (windowed && it is Live.Rows) it.copy(window = DownloadStart.From(planned.dateFromMs)) else it }
+                is Planned.Ready -> {
+                    val queries = planned.queries.filter(filter)
+                    read(queries, planned.dateFromMs, keepStored, notesReader, refuseUnread, parse)
+                        .map { if (windowed && it is Live.Rows) it.copy(window = DownloadStart.From(planned.dateFromMs)) else it }
+                        .onEach { if (queries.isNotEmpty() && it is Live.Rows && !it.fromCache && it.failedSources == 0) heard() }
+                }
             }
         }
 
@@ -632,38 +662,130 @@ class OrganizationData(
         collection: String,
         keepStored: Boolean = false,
         refuseUnread: Boolean = false,
+        heard: () -> Unit = {},
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
-        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, parse = parse).shareIn(scope, sharing, 1)
+        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, heard = heard, parse = parse)
+            .shareIn(scope, sharing, 1)
 
     /**
      * Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading.
      * Only subcontractor bookings keep the list when the reader makes nothing of a snapshot (iOS SubcontractorStore.swift:67);
      * iOS `BookingStore.liveBookingsMerge` and `ManagerScheduleStore` pass no `rowCount`.
      */
-    val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true) { engine.parseBookings(it, zone) }
-    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true) { engine.parseManagerSiteBookings(it, zone) }
+    val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true, heard = onBookingsFromServer) { engine.parseBookings(it, zone) }
+    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true, heard = onBookingsFromServer) { engine.parseManagerSiteBookings(it, zone) }
     val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true, refuseUnread = true) { engine.parseSubcontractorBookings(it, zone) }
+
+    // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
+
+    /**
+     * The organisation's tasks (`organizationTasks`: the rulebook's `liveCollection("tasks")` register, each document
+     * through `parseTaskDocument`), one listener for the session: Home's active count, the Projects and Small works
+     * lists, the Tasks hub, a job's Tasks page, a task's page and the data check all share it (known issue #18), and
+     * an operative's job reads are planned from it ([jobs], known issue #11). Each screen still asks the rulebook for its
+     * own view of them. It ends with this [OrganizationData], so a sign-out or a company switch never keeps another
+     * company's tasks.
+     */
+    val tasks: Flow<Live> = organizationTasks(engine, listener, session, parity).shareIn(scope, sharing, 1)
 
     // MARK: Jobs (iOS ProjectStore)
 
+    /** Who [jobs] is read for, by `jobQueryPlan` itself: with no document id at all it still lists every job for staff. */
+    private sealed interface JobReads {
+        data object Loading : JobReads
+        data object RulesUnavailable : JobReads
+        data class EveryJob(val queries: List<PlannedQuery>) : JobReads
+
+        /** Only the jobs somebody names: an operative, and an account with no staff role. */
+        data object NamedJobs : JobReads
+    }
+
+    /** [reads], and what is still open about the lists that name the jobs: until each has answered, more jobs may come. */
+    private data class JobPlan(val reads: Planned, val fromCache: Boolean = false, val failedSources: Int = 0, val moreToCome: Boolean = false)
+
+    /** The jobs whose deadlines name the operative, as `settings/deadlineAssignments` keys them (their ids in capitals). */
+    private val deadlineJobKeys: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, viewer, jobs = null)
+
     /**
-     * Projects and small works, from `jobQueryPlan` with every labour booking's `projectId` as `documentIds` (as web
-     * `replanOperativeJobs` passes them; the plan uses them only for an operative). Waits for the bookings, so an
-     * operative never sees a false "no jobs"; the listeners restart only when the plan itself changes, so staff keep
-     * their whole-collection listeners while bookings change.
+     * What names an operative's jobs beside their bookings: the tasks and the deadlines, then the Operatives list and the
+     * managers, by which `operativeJobIds` knows a task as theirs. Each is null until it first answers, and keeps its last
+     * answer after that, so a page opened again does not go through a shorter list first.
      */
-    private val jobPlan: Flow<Planned> = combine(viewer, bookings, askRounds) { viewer, bookings, _ ->
-        when {
-            viewer is ViewerState.RulesUnavailable || bookings is Live.RulesUnavailable -> Planned.RulesUnavailable
-            viewer !is ViewerState.Ready || bookings !is Live.Rows -> Planned.Loading
-            else -> {
-                val ids = bookings.items.mapNotNull { it.text("projectId")?.trim()?.ifEmpty { null } }.distinct().sorted()
-                engine.jobQueryPlan(viewer.viewer.viewer, ids, viewer.viewer.enforcedReads)
-                    ?.let { Planned.Ready(it, null) } ?: Planned.RulesUnavailable
-            }
+    private val namingLists: List<StateFlow<Live?>> =
+        listOf<Flow<Live?>>(tasks, deadlineJobKeys, operatives, managers).map { it.stateIn(scope, sharing, null) }
+
+    /**
+     * The reads of projects and small works, from `jobQueryPlan`. Staff list both collections, and the listeners restart only
+     * when the plan itself changes, so not while bookings change. An operative reads the jobs they are on (RULEBOOK §21, P26;
+     * known issue #11), as web `replanOperativeJobs`: every booking's `projectId`, and `operativeJobIds` over the tasks and the
+     * deadlines that name them. The security rules let them read both: the whole `tasks` collection and that one settings
+     * document, then each job by its own id.
+     *
+     * Waits for the bookings only: the jobs named so far are read at once, so Up next, My schedule and the person's own
+     * timesheet never wait for the tasks. The list is not called whole before the others ([namingLists]) have answered too:
+     * while one has said nothing the jobs say more may come ([Live.Rows.moreToCome], [Live.Rows.fromCache]), while one is
+     * only this phone's copy they are not up to date, and one that failed, or had no rulebook answer, is a failed source.
+     */
+    private val jobPlan: Flow<JobPlan> = combine(viewer, askRounds) { viewer, _ ->
+        when (viewer) {
+            ViewerState.Loading -> JobReads.Loading
+            ViewerState.RulesUnavailable -> JobReads.RulesUnavailable
+            is ViewerState.Ready -> engine.jobQueryPlan(viewer.viewer.viewer, emptyList(), viewer.viewer.enforcedReads)
+                ?.let { plan -> if (plan.any { it is PlannedQuery.All }) JobReads.EveryJob(plan) else JobReads.NamedJobs }
+                ?: JobReads.RulesUnavailable
         }
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flatMapLatest { reads ->
+        when (reads) {
+            JobReads.Loading -> flowOf(JobPlan(Planned.Loading))
+            JobReads.RulesUnavailable -> flowOf(JobPlan(Planned.RulesUnavailable))
+            is JobReads.EveryJob -> bookings.map { rows ->
+                JobPlan(when (rows) {
+                    null -> Planned.Loading
+                    Live.RulesUnavailable -> Planned.RulesUnavailable
+                    is Live.Rows -> Planned.Ready(reads.queries, null)
+                })
+            }
+            JobReads.NamedJobs -> namedJobPlan()
+        }
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    private fun namedJobPlan(): Flow<JobPlan> = combine(viewer, bookings, combine(namingLists) { it.toList() }, askRounds) { viewer, bookings, naming, _ ->
+        when {
+            viewer is ViewerState.RulesUnavailable || bookings is Live.RulesUnavailable -> JobPlan(Planned.RulesUnavailable)
+            viewer !is ViewerState.Ready || bookings !is Live.Rows -> JobPlan(Planned.Loading)
+            else -> namedJobPlanOf(viewer.viewer, bookings, naming)
+        }
+    }
+
+    /** [naming]: [namingLists], as far as each has answered. */
+    private suspend fun namedJobPlanOf(viewer: ReadViewer, bookings: Live.Rows, naming: List<Live?>): JobPlan {
+        val (tasks, deadlines, operatives, managers) = naming.map { (it as? Live.Rows)?.items.orEmpty() }
+        // The bookings are the viewer's own already (`bookingQueryPlan`): every one's job is read, a cancelled one's too, for
+        // the pages that show it. So the rule is asked about the tasks and the deadlines only, as web asks it.
+        val booked = bookings.items.mapNotNull { it.text("projectId")?.trim()?.ifEmpty { null } }
+        val named = engine.operativeJobIds(viewer.viewer, JsonObject(mapOf(
+            "operatives" to JsonArray(operatives),
+            "managers" to JsonArray(managers),
+            "bookings" to JsonArray(emptyList()),
+            "managerSiteBookings" to JsonArray(emptyList()),
+            "tasks" to JsonArray(tasks),
+            "deadlineJobIds" to JsonArray(deadlines.mapNotNull { it["id"] }),
+        ))) ?: return JobPlan(Planned.RulesUnavailable)
+        val queries = engine.jobQueryPlan(viewer.viewer, (booked + named).distinct().sorted(), viewer.enforcedReads)
+            ?: return JobPlan(Planned.RulesUnavailable)
+        val answered = naming.filterIsInstance<Live.Rows>() + bookings
+        val silent = naming.any { it == null }
+        return JobPlan(
+            Planned.Ready(queries, null),
+            fromCache = silent || answered.any { !it.serverAnswered },
+            failedSources = answered.sumOf { it.failedSources } + naming.count { it is Live.RulesUnavailable },
+            moreToCome = silent || answered.any { !it.everySourceSpoke },
+        )
+    }
+
+    private fun jobRows(reads: Planned, kind: String): Flow<Live?> =
+        flowOf(reads).rows({ it.collection == kind }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, kind, zone) }
 
     /** The two lists `workDocuments` was last asked with, and its answer: asked again only when one of them changes. */
     private class JobsOnce(val projects: List<JsonObject>, val smallWorks: List<JsonObject>, val jobs: List<JsonObject>, val twins: List<JsonObject>)
@@ -689,18 +811,28 @@ class OrganizationData(
      * page that looks a job up by id. Its small works document is in [Live.Rows.twinSmallWorks], for the Small works list
      * and its own pages. The rule runs once per change of either list. No answer: [Live.RulesUnavailable], asked again on
      * Retry. Each slice keeps its jobs when the reader makes nothing of a snapshot (iOS ProjectStore.swift:552, :685-691).
+     * An operative's are the jobs of their bookings, tasks and deadlines ([jobPlan]): not all of them may be here while
+     * [Live.Rows.moreToCome], [Live.Rows.fromCache] or [Live.Rows.failedSources] says so.
      */
-    val jobs: Flow<Live?> = combine(
-        jobPlan.rows({ it.collection == "projects" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "projects", zone) },
-        jobPlan.rows({ it.collection == "smallWorks" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "smallWorks", zone) },
-    ) { a, b -> a to b }
-        .mapLatestAgain(listener.retryAsks, { it is Live.RulesUnavailable }) { (a, b) ->
+    val jobs: Flow<Live?> = jobPlan.map { it.reads }.distinctUntilChanged()
+        .flatMapLatest { reads ->
+            // Null plan: the lists already name other jobs than the ones read here, and their own reads are about to start.
+            // Those may start first: then a list that was whole stands as it is until they answer, which puts it right. The
+            // first load has no whole list to leave standing.
+            combine(jobRows(reads, "projects"), jobRows(reads, "smallWorks"), jobPlan) { a, b, plan -> Triple(a, b, plan.takeIf { it.reads == reads }) }
+        }
+        .mapLatestAgain(listener.retryAsks, { it is Live.RulesUnavailable }) { (a, b, plan) ->
             when {
                 a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
                 a is Live.Rows && b is Live.Rows -> onceEach(a.items, b.items)?.let { once ->
                     Live.Rows(
-                        once.jobs, a.fromCache || b.fromCache, a.failedSources + b.failedSources, a.stored + b.stored,
+                        once.jobs,
+                        fromCache = a.fromCache || b.fromCache || plan == null || plan.fromCache,
+                        failedSources = a.failedSources + b.failedSources + (plan?.failedSources ?: 0),
+                        stored = a.stored + b.stored,
                         twinSmallWorks = once.twins,
+                        // A job's document gives a list as it comes, so the first one is a list without the others.
+                        moreToCome = plan == null || plan.moreToCome || !a.everySourceSpoke || !b.everySourceSpoke,
                     )
                 } ?: Live.RulesUnavailable
                 else -> null
@@ -729,17 +861,6 @@ class OrganizationData(
      * while that is not known.
      */
     val readsEveryLeave: Flow<Boolean?> = leavePlan.map { it.second }.distinctUntilChanged()
-
-    // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
-
-    /**
-     * The organisation's tasks (`organizationTasks`: the rulebook's `liveCollection("tasks")` register, each document
-     * through `parseTaskDocument`), one listener for the session: Home's active count, the Projects and Small works
-     * lists, the Tasks hub, a job's Tasks page, a task's page and the data check all share it (known issue #18). Each
-     * screen still asks the rulebook for its own view of them. It ends with this [OrganizationData], so a sign-out or a
-     * company switch never keeps another company's tasks.
-     */
-    val tasks: Flow<Live> = organizationTasks(engine, listener, session, parity).shareIn(scope, sharing, 1)
 
     // MARK: Data check (RULEBOOK §27)
 

@@ -2,10 +2,12 @@ package us.projectplanner.android.ui.booking
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -22,6 +24,7 @@ import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.data.offline.SyncSummaryBooking
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingWheelTimes
 import us.projectplanner.android.rulebook.CustomHoursFields
@@ -144,6 +147,8 @@ class BookingEditorController(
      * screen deletes (iOS's labour and manager sheets).
      */
     private val deleteInPlace: (suspend () -> BookingEditResult)? = null,
+    /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
+    private val asked: Flow<Unit>? = null,
     private val onDone: (BookingEditRequest?) -> Unit,
 ) {
     private val firm = target.booking.collection == BookingCollection.SUBCONTRACTOR
@@ -254,15 +259,12 @@ class BookingEditorController(
                 )
             }
         }
+        .startedAgain(asked) { it.rulesUnavailable }
         .stateIn(scope, SharingStarted.Eagerly, base)
 
     init {
         scope.launch {
-            val fixed = loadFixed()
-            if (fixed == null) {
-                load.value = Load.Failed
-                return@launch
-            }
+            val fixed = fixedOnceAnswered() ?: return@launch
             val opened = fixed.opened
             inputs.value = Inputs(
                 slot = opened.slot,
@@ -286,6 +288,15 @@ class BookingEditorController(
     }
 
     // MARK: - Opening
+
+    /** [loadFixed], put to the rulebook again on each Try again until it answers; null: no answer, and nobody will ask. */
+    private suspend fun fixedOnceAnswered(): Fixed? {
+        while (true) {
+            loadFixed()?.let { return it }
+            load.value = Load.Failed
+            (asked ?: return null).first()
+        }
+    }
 
     private suspend fun loadFixed(): Fixed? {
         val booking = target.booking

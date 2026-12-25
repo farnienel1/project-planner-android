@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.orgsettings.OrgSection
@@ -136,9 +137,9 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         onClose = onClose,
         organisationName = session.organizationName,
         // iOS `warningsNavBar`: the gear only for admin access (`userStore.hasAdminAccess()`, the session's
-        // `permissionLevelOf` "admin"), opening Organisation settings' Warnings page; Back returns here.
+        // `permissionLevelOf` "admin"), opening Organisation settings' Warnings page; Back, or a save, returns here.
         onSettings = if (session.permissionLevel == ADMIN_LEVEL) {
-            { nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to OrgSection.Warnings.id) }
+            { nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to OrgSection.Warnings.id, "from" to Routes.WARNINGS) }
         } else null,
         open = WarningsOpen(
             day = { dayKey -> nav.open(Routes.DAILY_OVERVIEW, "dayKey" to dayKey) },
@@ -275,7 +276,7 @@ internal fun WarningsContent(
         ) {
             if (ui == WarningsUi.Loading) {
                 item { WarningsLoading(refreshing) }
-            } else stateItems(state, "warnings") { r ->
+            } else stateItems(state, "warnings", readOnlyOffline = true) { r ->
                 // Checks whose rule had no answer are left out (as iOS), never guessed: the page says so.
                 if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
                 if (r.waiting.isNotEmpty()) item { WarningsWaitingNote(r.waiting) }
@@ -629,7 +630,9 @@ internal fun GateReason(gate: ActionGate, tag: String) {
     when (gate) {
         ActionGate.Enabled -> Unit
         is ActionGate.Disabled -> ControlReason(gate.message, "$tag.offline")
-        ActionGate.RulesUnavailable -> ControlReason(stringResource(R.string.engine_failed), "$tag.noRules")
+        ActionGate.RulesUnavailable -> RulesUnavailableRow(
+            tag, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, wordsTag = "$tag.noRules",
+        )
     }
 }
 

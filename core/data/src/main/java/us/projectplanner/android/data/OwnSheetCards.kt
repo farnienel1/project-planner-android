@@ -6,39 +6,50 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.OwnCorrectionInput
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.TimesheetEntryAdjustment
 import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.canCreateOwnTimesheetRevision
+import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.hasActiveLineManager
+import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.leaveSlotClockRanges
 import us.projectplanner.android.rulebook.lineManagerSummary
 import us.projectplanner.android.rulebook.ownTimesheetCorrectionOption
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
+import us.projectplanner.android.rulebook.parseTimesheetStatusFields
+import us.projectplanner.android.rulebook.paymentRunScheduleRows
+import us.projectplanner.android.rulebook.payrollLineReviews
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.signedTimesheetChangeDetails
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.timesheetAdjustmentsSummary
 import us.projectplanner.android.rulebook.timesheetBookingDocuments
 import us.projectplanner.android.rulebook.timesheetEarlierVersionsEach
+import us.projectplanner.android.rulebook.timesheetEntryAdjustmentRows
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLateExtraFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLatestVersionId
@@ -56,7 +67,7 @@ import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 data class OwnSheetStatus(
     val text: String,
     val tone: String,
-    /** `TIMESHEET_GENERATE_INVOICE_PROMPT`, the card's heading while the line asks them to generate their timesheet (not built on Android yet, #699); else null. */
+    /** `TIMESHEET_GENERATE_INVOICE_PROMPT`, the card's heading while the line asks them to generate their timesheet; else null. */
     val generatePrompt: String? = null,
 )
 
@@ -73,6 +84,9 @@ data class EarlierVersion(val documentId: String, val label: String, val exporte
 /** A day of approved leave in the pay run (`timesheetLeaveLines`): information only, never hours or pay. */
 data class SheetLeaveLine(val id: String, val dayKey: String, val label: String)
 
+/** "Line manager adjustments" (`TIMESHEET_ADJUSTMENTS_HEADING`, `timesheetAdjustmentsSummary`): the price work and expenses they changed. */
+data class OwnSheetAdjustments(val heading: String, val summary: String, val rows: List<TimesheetEntryAdjustment>)
+
 /**
  * The cards of the person's own sheet (parity A65; iOS `MyTimesheetView`, `TimesheetTopCard` to `TimesheetLeaveInfoRows`).
  * They come after the sheet itself, which never waits for them.
@@ -88,6 +102,8 @@ data class OwnSheetCards(
     val earlier: List<EarlierVersion> = emptyList(),
     /** "Changed by your line manager" (`timesheetReviewerChangesForPerson`). */
     val byManager: SheetChanges? = null,
+    /** Null: the line manager has not signed, changed no entry, or changed a day too. */
+    val adjustments: OwnSheetAdjustments? = null,
     val leave: List<SheetLeaveLine> = emptyList(),
     /** The server has not answered for the person's leave (a failed or late read): [leave] may be short, and the page says so. */
     val leaveNotLoaded: Boolean = false,
@@ -95,8 +111,48 @@ data class OwnSheetCards(
     val rulesUnavailable: Boolean = false,
 )
 
-/** "Payment Runs and Payouts": the organisation's current run (`activePaymentRunSummary`) and its note to everyone. */
-data class SheetPayRuns(val label: String, val note: String?)
+/** "Payment Runs and Payouts" (iOS `paymentSummary`, web `PaymentRunsBox`): each run ([runs]; null: the rules gave no answer) and the organisation's note to everyone. */
+data class SheetPayRuns(val runs: List<SheetPayRun>?, val note: String?)
+
+/**
+ * One payment run: the [days] of the month it runs from and to, or a weekly one's [week] in the rulebook's words
+ * (`paymentRunScheduleRows`), then the day of the month ([payoutDay]) or the weekday ([payoutWeekday]) it is paid on; neither:
+ * no payment date is set for it.
+ */
+data class SheetPayRun(val days: Pair<String, String>? = null, val week: String? = null, val payoutDay: String? = null, val payoutWeekday: String? = null)
+
+/** The runs of the parsed settings [invoicing] (`parseInvoicing`), as iOS and web list them. Null: no answer. */
+internal suspend fun RulebookEngine.sheetPayRuns(invoicing: JsonObject): List<SheetPayRun>? {
+    fun day(value: JsonElement?) = (value as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    val specific = invoicing.text("paymentDateMode") == "specific_dates"
+    val dates = invoicing["paymentDates"] as? JsonArray
+    val weekday = if (specific) null else capitalizeTimesheetWeekday(invoicing.text("recurringPaymentDay").orEmpty()) ?: return null
+    fun run(index: Int, days: Pair<String, String>?, week: String?) = SheetPayRun(days, week, if (specific) day(dates?.getOrNull(index)) else null, weekday)
+    if (invoicing.text("paymentRunMode") != "date_ranges") return paymentRunScheduleRows(invoicing)?.mapIndexed { i, row -> run(i, null, row.text) }
+    return (invoicing["paymentRunDateRanges"] as? JsonArray).orEmpty().mapIndexedNotNull { i, range ->
+        val row = range as? JsonObject ?: return@mapIndexedNotNull null
+        run(i, (day(row["startDay"]) ?: return@mapIndexedNotNull null) to (day(row["endDay"]) ?: return@mapIndexedNotNull null), null)
+    }
+}
+
+/**
+ * [page] with its payment runs asked for again on each ask while they had no answer: only the runs, never the sheet, which
+ * shows at once as it was read.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun RulebookEngine.payRunsAgain(page: Flow<PayLoad<SheetDetail>>, invoicing: JsonObject, asked: Flow<Unit>?): Flow<PayLoad<SheetDetail>> {
+    if (asked == null) return page
+    return page.transformLatest { load ->
+        emit(load)
+        val card = (load as? PayLoad.Ready)?.value?.payRuns
+        if (load !is PayLoad.Ready || card == null || card.runs != null) return@transformLatest
+        asked.firstOrNull {
+            val runs = sheetPayRuns(invoicing)
+            if (runs != null) emit(load.copy(value = load.value.copy(payRuns = card.copy(runs = runs))))
+            runs != null
+        }
+    }
+}
 
 /** What the cards are worked out from, as `PayData.sheet` read it for the page. */
 data class OwnCardsInput(
@@ -180,7 +236,8 @@ internal class OwnSheetCardBuilder(
             roster = roster.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "firstName" to (it["firstName"] ?: JsonNull), "surname" to (it["surname"] ?: JsonNull))) },
             timeZone = timeZone,
         )?.let(::sheetChangesOf) ?: return null
-        val cards = OwnSheetCards(byManager = byManager.takeIf { it.rows.isNotEmpty() }, leave = leave, leaveNotLoaded = reads.leaveNotLoaded)
+        val adjustments = (adjustments(input, sheet) ?: return null).value
+        val cards = OwnSheetCards(byManager = byManager.takeIf { it.rows.isNotEmpty() }, adjustments = adjustments, leave = leave, leaveNotLoaded = reads.leaveNotLoaded)
         // Without the pay run's versions nobody can say whether an update to an exported sheet is due.
         val versions = reads.versions ?: return cards
 
@@ -205,6 +262,27 @@ internal class OwnSheetCardBuilder(
             earlierTitle = engine.textConstant("TIMESHEET_EARLIER_VERSIONS_LABEL") ?: return null,
             earlier = earlier(chain) ?: return null,
         )
+    }
+
+    /**
+     * iOS `TimesheetManagerAdjustmentSummaryCard`, once the line manager signed. [sheet]'s entries are `parseTimesheetEntries`' own.
+     * No card when they declined or edited a day: the list would leave it out, and how to say a day is with the owner (#401). Their
+     * lines show the old and the new amount all the same. Only a decision that still counts for its line (`payrollLineReview`, as the
+     * lines ask it): one made before the booking changed hides nothing, as on the iPhone (`currentPayrollAdjustments`).
+     */
+    private suspend fun adjustments(input: OwnCardsInput, sheet: JsonObject): Answered<OwnSheetAdjustments>? {
+        val rows = engine.timesheetEntryAdjustmentRows(sheet, input.currency) ?: return null
+        if (rows.isEmpty()) return Answered(null)
+        val stored = input.data["payrollLineReviews"] as? JsonObject
+        val days: List<JsonElement> = if (stored.isNullOrEmpty()) emptyList() else engine.payrollLineReviews(stored, input.labour.payrollLines) ?: return null
+        if (days.any { day -> (day as? JsonObject)?.text("decision").let { it == TimesheetEntryDecisions.DECLINED || it == "edited" } }) return Answered(null)
+        val fields = engine.parseTimesheetStatusFields(input.data) ?: return null
+        if (!(engine.isTimesheetManagerSigned(fields) ?: return null)) return Answered(null)
+        return Answered(OwnSheetAdjustments(
+            heading = engine.textConstant("TIMESHEET_ADJUSTMENTS_HEADING") ?: return null,
+            summary = engine.timesheetAdjustmentsSummary(sheet.text("managerSignedByName")) ?: return null,
+            rows = rows,
+        ))
     }
 
     private suspend fun details(input: OwnCardsInput, sheet: JsonObject, bookings: JsonArray, jobs: List<JsonObject>): JsonObject? {
@@ -307,6 +385,8 @@ internal class OwnSheetCardReads(
     /** The region's bank holidays; null (no source given) counts none, as iOS does until they have loaded. */
     private val bankHolidays: BankHolidays?,
     private val offlineWaitMs: Long,
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]): cards with no answer are asked for again, never the page. */
+    private val asked: Flow<Unit>? = null,
 ) {
     fun with(
         page: Flow<PayLoad<SheetDetail>>, ids: List<String>, organization: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>,
@@ -339,13 +419,15 @@ internal class OwnSheetCardReads(
                 ))
             }
         }
-        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatest { (shown, read) ->
+        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatestAgain(asked, ::cardsMissing) { (shown, read) ->
             val input = (shown as? PayLoad.Ready)?.value?.cardsInput
-            if (shown !is PayLoad.Ready || input == null || read == null) return@mapLatest shown
+            if (shown !is PayLoad.Ready || input == null || read == null) return@mapLatestAgain shown
             val cards = (read as? Reads.Ready)?.let { builder.build(input, it.reads) } ?: OwnSheetCards(rulesUnavailable = true)
             shown.copy(value = shown.value.copy(cards = cards))
         }
     }
+
+    private fun cardsMissing(load: PayLoad<SheetDetail>): Boolean = (load as? PayLoad.Ready)?.value?.cards?.rulesUnavailable == true
 
     private sealed interface Reads {
         data object RulesUnavailable : Reads
@@ -377,6 +459,8 @@ internal class ReviewSheetLeaveReads(
     /** The region's bank holidays; null (no source given) counts none, as iOS does until they have loaded. */
     private val bankHolidays: BankHolidays?,
     private val offlineWaitMs: Long,
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]): leave with no answer is asked for again, never the page. */
+    private val asked: Flow<Unit>? = null,
 ) {
     fun with(page: Flow<PayLoad<SheetDetail>>, organization: JsonObject, operatives: List<JsonObject>): Flow<PayLoad<SheetDetail>> {
         val years = MutableStateFlow<Set<Int>>(emptySet())
@@ -387,9 +471,9 @@ internal class ReviewSheetLeaveReads(
             if ((!leaveLoaded(leave) || every == null) && leave !is Live.RulesUnavailable && !late) null
             else Read(leave, notLoaded = every != false && !(leaveLoaded(leave) && every == true), days)
         }
-        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatest { (shown, read) ->
+        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatestAgain(asked, ::leaveMissing) { (shown, read) ->
             val request = (shown as? PayLoad.Ready)?.value?.manager?.request
-            if (shown !is PayLoad.Ready || request == null || read == null) return@mapLatest shown
+            if (shown !is PayLoad.Ready || request == null || read == null) return@mapLatestAgain shown
             val lines = if (read.leave is Live.RulesUnavailable) null else sheetLeaveLines(
                 engine, timeZone, (read.leave as? Live.Rows)?.items.orEmpty(), reviewedAccount(request), operatives, organization,
                 request.startDayKey, request.endDayKey, read.nonWorkingDayKeys,
@@ -397,6 +481,8 @@ internal class ReviewSheetLeaveReads(
             shown.copy(value = shown.value.copy(reviewLeave = if (lines == null) ReviewLeave(rulesUnavailable = true) else ReviewLeave(lines, notLoaded = read.notLoaded)))
         }
     }
+
+    private fun leaveMissing(load: PayLoad<SheetDetail>): Boolean = (load as? PayLoad.Ready)?.value?.reviewLeave?.rulesUnavailable == true
 
     private data class Read(val leave: Live?, val notLoaded: Boolean, val nonWorkingDayKeys: List<String>)
 }

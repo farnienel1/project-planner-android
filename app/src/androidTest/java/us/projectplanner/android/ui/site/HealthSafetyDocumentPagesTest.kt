@@ -29,10 +29,13 @@ import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsOtherView
 import us.projectplanner.android.data.HsRamsView
+import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -107,6 +110,20 @@ class HealthSafetyDocumentPagesTest {
         reach("hsDocument.preview").performTouchInput { longClick() }
         rule.onNodeWithTag("hsDocument.preview.report").performClick()
         assertEquals(List(2) { "report health_safety R1 https://files.test/rams.pdf roof.pdf" }, done)
+    }
+
+    /** iOS `HSToolboxTalkDetailView`: the same "…" on the page of a talk the company uploaded; a library talk has no file to report. */
+    @Test fun anUploadedTalksFileIsReportedFromTheMenu() {
+        val talk = ToolboxTalkPage(ToolboxPickerTalk("up-1", "", "Hot works", "uploaded · General"), "Roofing", "Our own rules.", emptyList(), uploaded = true, fileUrl = "https://files.test/hot.pdf", facts = HsTalkFacts("1", "approved"))
+        var shown by mutableStateOf(talk)
+        rule.setContent { Reporting { LibraryTalkContent(PageState.Ready(shown), onClose = {}, onIssue = {}, onOpenFile = {}, onReportFile = actions.onReport) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("toolboxTalk.more").performClick()
+        rule.onNodeWithTag("toolboxTalk.more.report").performClick()
+        assertEquals(listOf("report health_safety up-1 https://files.test/hot.pdf "), done)
+        shown = talk.copy(uploaded = false, fileUrl = null)
+        rule.waitForIdle()
+        rule.onNodeWithTag("toolboxTalk.more").assertDoesNotExist()
     }
 
     @Test fun withoutTheRulebooksWordsNothingIsReported() {

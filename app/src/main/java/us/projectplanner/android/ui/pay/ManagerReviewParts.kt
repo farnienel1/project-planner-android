@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.pay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -68,15 +70,18 @@ import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetCorrection
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
-import us.projectplanner.android.ui.site.SignaturePadState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.site.SignaturePng
+import us.projectplanner.android.ui.site.rememberSignaturePad
 
 /** What the line manager's part of Review Timesheet asks for. */
 internal data class ManagerReviewActions(
@@ -143,11 +148,16 @@ internal fun RebuildSignedCopyOnce(doc: String, needed: Boolean, idle: Boolean, 
 internal fun LazyListScope.managerReviewItems(
     sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions, refresh: PageRefresh? = null,
 ) {
-    managed.cards?.let { cards -> item { OwnStatusCard(cards.status) } }
-    managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
-    if (managed.correction != null || managed.cancelChanges != null) item { CorrectionCard(managed, review.ui, actions) }
-    managed.cards?.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changes") } }
-    if (managed.notices.isNotEmpty()) item { SheetNoticesCard(managed.notices) }
+    val corrects = managed.correction != null || managed.cancelChanges != null
+    val status = managed.cards?.status
+    if (status == null) {
+        managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
+        if (corrects) item { CorrectionCard(managed, review.ui, actions) }
+    }
+    timesheetTopCard(status, managed.cards?.changes, managed.notices) {
+        managed.draft?.let { draft -> DraftRevisionCard(managed, draft, review.ui, actions) }
+        if (corrects) CorrectionCard(managed, review.ui, actions)
+    }
     managed.cards?.takeIf { it.earlier.isNotEmpty() }?.let { cards -> item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, sheet.timeZone) } }
     item { GroupTitle(stringResource(R.string.pay_manager_breakdown)) }
     item { BreakdownCard(sheet, managed, review.ui, actions, refresh) }
@@ -159,8 +169,12 @@ internal fun LazyListScope.managerReviewItems(
     reviewSignatures(sheet)
     when (val signOff = managed.signOff) {
         ManagerSignOff.None -> Unit
-        ManagerSignOff.Done -> reviewSignOff(sheet)
-        is ManagerSignOff.Open -> item { SignOffPart(signOff, review.ui, actions) }
+        ManagerSignOff.Done -> reviewSignOff(sheet, managed.correction)
+        is ManagerSignOff.Open -> item {
+            // What could not be read is said with Retry in the Breakdown card, as the iPhone says it in its top card. Before the
+            // person has signed, the button stays grey whatever is read, so nothing is said to be awaited (iOS `operativeHasSigned`).
+            SignOffPart(signOff, review.ui, actions, waiting = managed.wait?.message.takeIf { sheet.operativeSigned && sheetFailure(sheet) == null })
+        }
     }
 }
 
@@ -174,8 +188,8 @@ private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
     var asking by rememberSaveable { mutableStateOf(false) }
     val correction = managed.correction
     val cancel = managed.cancelChanges
-    PPCard(tag = "pay.manager.correct") {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SheetPartCard(radius = 14.dp, tag = "pay.manager.correct") {
+        Column(Modifier.fillMaxWidth().padding(underStatus()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (correction != null && managed.making) {
                 Text(correction.activeNote, style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("pay.manager.correct.active"))
                 CorrectionButton(correction.stopLabel, enabled = ui.busy == null, tag = "pay.manager.correct.stop") { actions.onMakeChanges(null) }
@@ -200,6 +214,10 @@ private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
     }
 }
 
+/** The buttons under whose turn it is, whose own space is above them already. */
+@Composable
+private fun underStatus() = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp, top = if (LocalInTopCard.current) 0.dp else 12.dp)
+
 /** A red question before something is undone or deleted: [label] does it, [keep] leaves it. */
 @Composable
 private fun AskFirst(label: String, question: String, keep: String, tag: String, onKeep: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
@@ -220,8 +238,8 @@ private fun AskFirst(label: String, question: String, keep: String, tag: String,
 private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevision, ui: SheetReviewUi, actions: ManagerReviewActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val draft = revision.draft
-    PPCard(tag = "pay.manager.revision") {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SheetPartCard(radius = 14.dp, tag = "pay.manager.revision") {
+        Column(Modifier.fillMaxWidth().padding(underStatus()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { actions.onSendRevision(managed.request) }, enabled = draft.canSend && ui.busy == null, shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
@@ -276,9 +294,9 @@ private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetRe
             if (leave.notLoaded) SheetLeaveNotLoaded(divider = true)
             if (leave.rulesUnavailable) {
                 RowDivider()
-                Text(
-                    stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("pay.manager.leave.noRules"),
+                RulesUnavailableRow(
+                    "pay.manager.leave", modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = PPInk.RedText,
+                    style = MaterialTheme.typography.bodySmall, wordsTag = "pay.manager.leave.noRules",
                 )
             }
         }
@@ -468,9 +486,12 @@ private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerShe
     }
 }
 
-/** iOS `reviewSignOffSection`: the orange line while something waits for a decision, then the green button. */
+/**
+ * iOS `reviewSignOffSection`: the orange line while something waits for a decision, then the green button, and under it what
+ * is still being read while it is grey for that ([waiting]; iOS `operativeTimesheetReview.checkingBookings`).
+ */
 @Composable
-private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions: ManagerReviewActions) {
+private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions: ManagerReviewActions, waiting: String?) {
     var askReview by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (signOff.decisionsPending) Text(
@@ -485,6 +506,13 @@ private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions
             stringResource(if (signOff.again) R.string.pay_manager_sign_again else R.string.pay_manager_sign_off),
             enabled = signOff.enabled && ui.busy == null, tag = "pay.manager.signOff",
         ) { if (signOff.decisionsPending) askReview = true else actions.onSignOpen(true) }
+        if (waiting != null) Row(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = PPInk.Ink2)
+            // `fill = false`: beside the spinner in the middle, and on more lines at the largest text.
+            Text(waiting, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("pay.manager.signOff.waiting"))
+        }
     }
     if (askReview) AlertDialog(
         onDismissRequest = { askReview = false },
@@ -561,6 +589,7 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
 /** iOS's two alerts of ✕ on a labour line: the rulebook's question, then "Timesheet review" with what came of it. */
 @Composable
 internal fun BookingRemovalDialog(actions: ManagerReviewActions) {
+    if (LocalAppLockCovering.current) return
     val removal = actions.removal.removal
     if (removal != null) {
         val warning = removal.warning
@@ -594,31 +623,35 @@ internal fun BookingRemovalDialog(actions: ManagerReviewActions) {
 
 /**
  * iOS `TimesheetManagerSignSheet`: "Manager sign-off", who signs, the pad and "Sign off & finalise". The drawing belongs to
- * the total and the person's signature it was made under: when either moves it is cleared.
+ * the total and the person's signature it was made under: when either moves it is cleared. Otherwise it stays when the phone
+ * turns ([rememberSignaturePad]).
  */
 @Composable
 internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null) {
-    val pad = remember(managed.totals, managed.request.shown.text("operativeSignedAt")) { SignaturePadState() }
+    val pad = rememberSignaturePad(managed.request.documentId, managed.totals, managed.request.shown.text("operativeSignedAt"))
     val density = LocalDensity.current.density
     val saving = ui.busy == SIGN_KEY
     PPPage(title = stringResource(R.string.pay_manager_sign_title), tag = "pay.managerSign", onBack = onBack, systemBar = true) {
         item {
-            PPCard(tag = "pay.managerSign.card") {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.pay_manager_sign_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(
-                        stringResource(R.string.pay_manager_sign_as, managed.signerName.ifBlank { stringResource(R.string.pay_line_manager_fallback) }),
-                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.managerSign.as"),
-                    )
-                    TimesheetSignaturePad(pad, label = stringResource(R.string.pay_review_manager_signature))
-                }
+            // iOS: the heading and who signs straight on the page, only the pad on a card (`TimesheetSignaturePad`, corners of 12).
+            Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 9.dp).testTag("pay.managerSign.words"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(stringResource(R.string.pay_manager_sign_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                Text(
+                    stringResource(R.string.pay_manager_sign_as, managed.signerName.ifBlank { stringResource(R.string.pay_line_manager_fallback) }),
+                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.managerSign.as"),
+                )
+            }
+        }
+        item {
+            PPCard(radius = 12.dp, tag = "pay.managerSign.card") {
+                Column(Modifier.padding(12.dp)) { TimesheetSignaturePad(pad, label = stringResource(R.string.pay_review_manager_signature)) }
             }
         }
         ui.message?.takeIf { ui.entryKey == SIGN_KEY }?.let { message ->
-            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.managerSign.message")) }
+            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.managerSign.message")) }
         }
         held?.let { reason ->
-            item { Text(reason, color = PPInk.Ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.managerSign.held")) }
+            item { ReasonOrRetry(reason, "pay.managerSign.held", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {

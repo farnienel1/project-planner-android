@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
@@ -72,7 +73,9 @@ class JobVisibilityContentTest {
     @Test fun searchNarrowsTheListAndClosingItEmptiesTheField() {
         rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
-        rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().performClick()
+        // On or off for TalkBack, never a chosen tab, which it could not press again to close.
+        rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().assertIsOff().performClick().assertIsOn()
+        rule.onNodeWithTag("projectVisibilitySettings.filter.active").assertIsSelected()
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextInput(" ANN ")
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
         rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertDoesNotExist()
@@ -81,7 +84,7 @@ class JobVisibilityContentTest {
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextReplacement("olga")
         rule.onNodeWithTag("projectVisibilitySettings.list").assertDoesNotExist()
-        rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().performClick()
+        rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().assertIsOn().performClick().assertIsOff()
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
         rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsDisplayed()

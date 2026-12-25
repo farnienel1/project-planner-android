@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.settings
 
+import kotlinx.coroutines.flow.flow
+import us.projectplanner.android.data.OrganizationData
+import us.projectplanner.android.data.startedAgain
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.background
@@ -29,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -65,6 +70,7 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -116,27 +122,35 @@ class DeleteMyAccountViewModel @Inject constructor(
         watchOffline()
         val org = shared.organization(session)
         startJob = viewModelScope.launch {
-            val (users, orgRows) = combine(org.users, shared.listener.listenOrganization(session.organizationId)) { u, o -> u to o }
-                .first { (u, o) ->
-                    val usersKnown = u is Live.RulesUnavailable || (u is Live.Rows && (!u.fromCache || u.failedSources > 0))
-                    val orgKnown = o.documents.isNotEmpty() || !o.fromCache || o.failedSources > 0
-                    usersKnown && orgKnown
+            flow { emit(startOf(session, shared, org)) }
+                // "Couldn't load the rules — try again" has its Try again: the same question once more.
+                .startedAgain(shared.listener.retryAsks) { it == DeletionStart.RulesUnavailable }
+                .collect { answer ->
+                    start = answer
+                    formState.update { it.withStart(answer) }
                 }
-            val answer = if (users !is Live.Rows) {
-                DeletionStart.RulesUnavailable
-            } else {
-                deleter.start(
-                    uid = session.uid,
-                    viewer = session.user,
-                    viewerDocument = session.userDocument,
-                    roster = users.items,
-                    organizationId = session.organizationId,
-                    organizationName = session.organizationName,
-                    organization = orgRows.documents.firstOrNull()?.data,
-                )
+        }
+    }
+
+    private suspend fun startOf(session: Session, shared: SessionDataViewModel, org: OrganizationData): DeletionStart {
+        val (users, orgRows) = combine(org.users, shared.listener.listenOrganization(session.organizationId)) { u, o -> u to o }
+            .first { (u, o) ->
+                val usersKnown = u is Live.RulesUnavailable || (u is Live.Rows && (!u.fromCache || u.failedSources > 0))
+                val orgKnown = o.documents.isNotEmpty() || !o.fromCache || o.failedSources > 0
+                usersKnown && orgKnown
             }
-            start = answer
-            formState.update { it.withStart(answer) }
+        return if (users !is Live.Rows) {
+            DeletionStart.RulesUnavailable
+        } else {
+            deleter.start(
+                uid = session.uid,
+                viewer = session.user,
+                viewerDocument = session.userDocument,
+                roster = users.items,
+                organizationId = session.organizationId,
+                organizationName = session.organizationName,
+                organization = orgRows.documents.firstOrNull()?.data,
+            )
         }
     }
 
@@ -296,7 +310,9 @@ private fun DeleteMyAccountList(
             }
         }
         if (form.loading) item { LoadingRow("deleteMyAccount.loading") }
-        if (form.rulesUnavailable) item { RedLine(stringResource(R.string.engine_failed), "deleteMyAccount.rulesUnavailable") }
+        if (form.rulesUnavailable) item {
+            RulesUnavailableRow("deleteMyAccount", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = SettingsText.Subheadline)
+        }
         form.handover?.let { text -> item { RedLine(text, "deleteMyAccount.handoverRequired") } }
         if (form.companies.isNotEmpty()) {
             form.companyMessage?.let { text ->
@@ -409,14 +425,18 @@ private fun PlainRow(
     tag: String,
     onChange: (String) -> Unit,
 ) {
+    val typed = rememberTypedText(value)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         // iOS `RoundedBorderTextFieldStyle`: a thin line around the field, corners 5.
         Box(Modifier.fillMaxWidth().padding(top = 6.dp).border(1.dp, PPInk.Line, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 6.dp)) {
-            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            if (typed.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             BasicTextField(
-                value = value,
-                onValueChange = onChange,
+                value = typed.text,
+                onValueChange = {
+                    typed.type(it)
+                    onChange(it)
+                },
                 enabled = enabled,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
@@ -424,6 +444,8 @@ private fun PlainRow(
                     autoCorrectEnabled = false,
                 ),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
+                // The field's own cursor is black, so it could not be seen on a dark card.
+                cursorBrush = SolidColor(PPInk.Blue),
                 modifier = Modifier.fillMaxWidth().testTag(tag),
             )
         }

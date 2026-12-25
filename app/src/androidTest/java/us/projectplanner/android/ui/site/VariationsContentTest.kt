@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,7 +15,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
@@ -38,6 +43,7 @@ import us.projectplanner.android.data.VariationMaterial
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -87,8 +93,40 @@ class VariationsContentTest {
     @Test fun segmentsPickAFilter() {
         val picked = mutableListOf<String>()
         rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = { picked += it }, onBack = {}, onOpen = {}) }
-        rule.onNodeWithTag("variations.filter.closed").performClick()
+        rule.onNodeWithTag("variations.filter.all").assertIsSelected()
+        rule.onNodeWithTag("variations.filter.closed").assertIsNotSelected().performClick()
         assertEquals(listOf("closed"), picked)
+    }
+
+    /** iOS `PPSegmentedControl` over the list. */
+    @Test fun theFilterFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
+            for (id in listOf("all", "open", "submitted", "closed")) {
+                rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.filter.$id"))
+                rule.onNodeWithTag("variations.filter.$id").assertUsable()
+                rule.assertTextsNotCut("variations.filter.$id")
+            }
+        }
+    }
+
+    /** Twelve submitted ones and that status chosen: its words are the longest and the boldest, in the control and above it. */
+    @Test fun twelveSubmittedAreNotCutUnderEachCondition() {
+        val twelve = page.copy(variations = page.variations.take(1) + (1..12).map { variation("s$it", "VO-1$it", "submitted") })
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(twelve), "submitted", onFilter = {}, onBack = {}, onOpen = {}) }) {
+            rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.counts"))
+            rule.onNodeWithTag("variations.counts").assertUsable()
+            rule.assertTextsNotCut("variations.counts")
+            rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.filter.submitted"))
+            rule.onNodeWithTag("variations.filter.submitted").assertUsable().assertIsSelected()
+            rule.onNode(hasText("Submitted 12") and hasAnyAncestor(hasTestTag("variations.filter.submitted")), useUnmergedTree = true).assertExists()
+            listOf("all", "open", "submitted", "closed").forEach { rule.assertTextsNotCut("variations.filter.$it") }
+        }
+    }
+
+    /** iOS's paper clip says how many files there are, not only the number (`accessibilityLabel`). */
+    @Test fun thePaperClipSaysWhatItCounts() {
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("variations.row.v1.files", useUnmergedTree = true).assertContentDescriptionEquals("1 evidence file")
     }
 
     @Test fun noVariations() {
@@ -149,6 +187,8 @@ class VariationsContentTest {
     @Test fun duplicateIdsDoNotCrashTheList() {
         val twin = variation("v1", "VO-009", "open", "Twin")
         rule.setContent { VariationsListContent(PageState.Ready(page.copy(variations = page.variations + twin)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        // Under the phone's own bars the third card can start below the edge, where the list has not made it yet.
+        rule.onNodeWithTag("variations.page").performScrollToNode(hasText("Twin"))
         rule.onNodeWithText("Twin").assertExists()
     }
 

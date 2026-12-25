@@ -440,6 +440,7 @@ class VariationRenumberingTest {
         override fun newId() = error("not asked")
         override suspend fun gate() = ActionGate.Enabled
         override suspend fun savedTrades(session: Session): List<String>? = null
+        override suspend fun saveTrade(session: Session, trade: String) = error("not asked")
         override suspend fun open(session: Session, variationId: String, jobId: String?) = error("not asked")
         override suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int) = error("not asked")
         override suspend fun edit(session: Session, opened: JsonObject, form: VariationFormInput) = error("not asked")

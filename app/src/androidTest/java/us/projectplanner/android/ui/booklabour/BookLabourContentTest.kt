@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,9 +21,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +36,7 @@ import us.projectplanner.android.data.BookLabourLocation
 import us.projectplanner.android.data.BookLabourPlace
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
 import us.projectplanner.android.rulebook.PersonDayHoursLine
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -395,8 +401,17 @@ class BookLabourContentTest {
 
     // MARK: - Book yourself in (My Schedule; iOS `ManagerSelfBookingLocationPickerSheet`)
 
+    private val searchWords = "Search office, project, small works..."
+
     private fun selfReady(managed: List<BookYourselfJobUi> = listOf(BookYourselfJobUi("job-1", "C1 One Riverside Walk", "Acme Homes", smallWorks = false))) =
-        ready(step = BookLabourStep.Destination).copy(selfBooking = true, managedJobs = managed, projectsCount = 4, smallWorksCount = 2)
+        ready(step = BookLabourStep.Destination).copy(
+            selfBooking = true,
+            managedJobs = managed,
+            ownJobsMessage = if (managed.isEmpty()) "No projects or small works assigned to you." else null,
+            placeSearchPlaceholder = searchWords,
+            projectsCountText = "4 active",
+            smallWorksCountText = "2 active",
+        )
 
     @Test fun bookYourselfListsPlacesMyJobsAndJobs() {
         val tapped = mutableListOf<String>()
@@ -426,8 +441,87 @@ class BookLabourContentTest {
         on("bookYourself.noMyJobs").assertTextEquals("No projects or small works assigned to you.")
     }
 
+    /** The page answers a moment after each letter: until then what was typed stays (as `lettersTypedBeforeTheListAnswersAreKept`). */
+    @Test fun bookYourselfsSearchKeepsTheLettersTyped() {
+        val heard = mutableListOf<String>()
+        rule.setContent { BookLabourContent(selfReady(), BookLabourActions(onPlaceSearch = { heard += it }), selfBooking = true) }
+        rule.onNodeWithText(searchWords, useUnmergedTree = true).assertExists()
+        on("bookYourself.search").performTextInput("River")
+        on("bookYourself.search").performTextInput("side")
+        rule.waitForIdle()
+        assertEquals("Riverside", heard.last())
+        on("bookYourself.search").assertTextEquals("Riverside")
+    }
+
+    /** Nothing found: the box keeps its words, the three headings stay, and the rulebook's words stand under the middle one. */
+    @Test fun bookYourselfWithNothingFoundKeepsItsHeadings() {
+        val nothing = selfReady(managed = emptyList()).copy(locations = emptyList(), placeSearch = "zzz", projectsCountText = "0 active", smallWorksCountText = "0 active")
+        rule.setContent { BookLabourContent(nothing, BookLabourActions(), selfBooking = true) }
+        on("bookYourself.search").assertTextEquals("zzz")
+        for (heading in listOf("Company locations", "My projects and small works", "Jobs")) rule.onNodeWithText(heading, ignoreCase = true).assertExists()
+        rule.onNodeWithTag("bookLabourFlow.locations").assertDoesNotExist()
+        on("bookYourself.noMyJobs").assertTextEquals("No projects or small works assigned to you.")
+        on("bookYourself.jobs")
+        rule.onAllNodesWithText("0 active", useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    /** iOS `BookingTarget.subtitle`: "Custom location" under the company's own places only, never in Book labour. */
+    @Test fun aPlaceOfTheCompanysOwnSaysCustomLocation() {
+        val places = listOf(BookLabourLocation("office", "Office", "office", null), BookLabourLocation("custom:Yard", "Yard", "custom", "Yard"))
+        var ui by mutableStateOf(selfReady().copy(locations = places))
+        rule.setContent { BookLabourContent(ui, BookLabourActions(), selfBooking = ui.selfBooking) }
+        on("bookLabourFlow.row.0.pickOtherLocation").assertTextEquals("Office")
+        on("bookLabourFlow.row.1.pickOtherLocation").assertTextEquals("Yard", "Custom location")
+        ui = ready(step = BookLabourStep.Other).copy(locations = places)
+        on("bookLabourFlow.row.1.pickOtherLocation").assertTextEquals("Yard")
+    }
+
+    /** iOS `ManagerSelfBookingJobListView`: the client under the job, where Book labour has the place. */
+    @Test fun bookYourselfsJobListNamesTheClient() {
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", locality = null, client = "Acme Homes")
+        rule.setContent { BookLabourContent(ready(step = BookLabourStep.Jobs(false), jobs = listOf(job), jobsTotal = 1).copy(selfBooking = true), BookLabourActions(), selfBooking = true) }
+        on("bookLabourFlow.job.job-1").assertTextEquals("C1", "One Riverside Walk", "Acme Homes")
+    }
+
+    /** iOS `ManagerSelfBookingJobListView`: each job on a card of its own, corners of 12; Book labour's list is one card. */
+    @Test fun bookYourselfGivesEachJobACardOfItsOwn() {
+        val tapped = mutableListOf<String>()
+        var ui by mutableStateOf(selfJobs(ownJobs))
+        rule.setContent { BookLabourContent(ui, BookLabourActions(onJob = { tapped += it }), selfBooking = ui.selfBooking) }
+        for (job in ownJobs) {
+            val row = on("bookLabourFlow.job.${job.id}").assertUsable()
+            rule.assertCornerRadius("bookLabourFlow.jobCard.${job.id}", 12.dp)
+            row.performClick()
+        }
+        assertEquals(listOf("job-1", "job-2"), tapped)
+        ui = selfJobs(emptyList())
+        rule.waitForIdle()
+        on("bookLabourFlow.noMatches").assertTextEquals("No matches")
+        ui = selfJobs(ownJobs).copy(selfBooking = false)
+        rule.waitForIdle()
+        on("bookLabourFlow.job.job-1").assertUsable()
+        rule.onNodeWithTag("bookLabourFlow.jobCard.job-1").assertDoesNotExist()
+    }
+
+    @Test fun bookYourselfsJobsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BookLabourContent(selfJobs(ownJobs), BookLabourActions(), selfBooking = true) }) { condition ->
+            for (job in ownJobs) {
+                on("bookLabourFlow.job.${job.id}").assertUsable()
+                rule.assertTextsNotCut("bookLabourFlow.job.${job.id}")
+            }
+            if (condition.dark) rule.onNodeWithText("Mill Lane", useUnmergedTree = true).assertStandsOutInDark()
+        }
+    }
+
+    private val ownJobs = listOf(BookLabourJobUi("job-1", "C1", "One Riverside Walk", "Leeds"), BookLabourJobUi("job-2", "C2", "Mill Lane", null))
+    private fun selfJobs(jobs: List<BookLabourJobUi>) = ready(step = BookLabourStep.Jobs(false), jobs = jobs, jobsTotal = 2).copy(selfBooking = true)
+
     @Test fun bookYourselfUnderEachCondition() {
         rule.showUnderEachCondition(content = { BookLabourContent(selfReady(), BookLabourActions(), selfBooking = true) }) { condition ->
+            val box = on("bookYourself.search").assertUsable().fetchSemanticsNode().size.height
+            // The box grows with its words, over as many lines as they need.
+            val words = rule.onNodeWithText(searchWords, useUnmergedTree = true).assertTextNotCut().fetchSemanticsNode().size.height
+            assertTrue("$condition: words of $words in a box of $box", words <= box)
             on("bookYourself.myJob.job-1").assertUsable()
             on("bookYourself.projects").assertUsable()
             on("bookYourself.smallWorks").assertUsable()
@@ -603,5 +697,41 @@ class BookLabourContentTest {
             rule.onNodeWithTag("managerScheduleContent.cancel").assertUsable()
             rule.assertTextsNotCut("managerScheduleContent.secondBooking")
         }
+    }
+
+    /** The list answers a moment after each letter: until then what was typed stays. */
+    @Test fun lettersTypedBeforeTheListAnswersAreKept() {
+        val heard = mutableListOf<String>()
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", "Acme Homes")
+        rule.setContent { BookLabourContent(ready(step = BookLabourStep.Jobs(false), jobs = listOf(job), jobsTotal = 1), BookLabourActions(onSearch = { heard += it })) }
+        on("bookLabourFlow.search").performTextInput("River")
+        on("bookLabourFlow.search").performTextInput("side")
+        rule.waitForIdle()
+        assertEquals("Riverside", heard.last())
+    }
+
+    /** Projects to Small works before the list has answered: the other list starts with nothing typed, as the model's search. */
+    @Test fun theOtherListStartsWithNothingTyped() {
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", "Acme Homes")
+        var ui by mutableStateOf(ready(step = BookLabourStep.Jobs(false), jobs = listOf(job), jobsTotal = 1))
+        rule.setContent { BookLabourContent(ui, BookLabourActions()) }
+        on("bookLabourFlow.search").performTextInput("River")
+        rule.onNodeWithText("River").assertExists()
+        rule.runOnIdle { ui = ui.copy(step = BookLabourStep.Jobs(true)) }
+        on("bookLabourFlow.search")
+        rule.onNodeWithText("River").assertDoesNotExist()
+    }
+
+    /** Book yourself in's list opens with the first page's words in its box; the letters typed there before it answers are kept. */
+    @Test fun bookYourselfsListOpensWithTheWordsTyped() {
+        val heard = mutableListOf<String>()
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", null, "Acme Homes")
+        rule.setContent { BookLabourContent(selfJobs(listOf(job)).copy(search = "River"), BookLabourActions(onSearch = { heard += it }), selfBooking = true) }
+        rule.onNodeWithText("River").assertExists()
+        on("bookLabourFlow.search").performTextReplacement("Rivers")
+        on("bookLabourFlow.search").performTextReplacement("Riverside")
+        rule.waitForIdle()
+        assertEquals("Riverside", heard.last())
+        rule.onNodeWithText("Riverside").assertExists()
     }
 }

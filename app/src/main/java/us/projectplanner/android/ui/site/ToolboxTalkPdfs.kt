@@ -17,8 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -44,7 +48,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.viewer.FileViewerContent
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerPhase
@@ -135,15 +142,21 @@ class ToolboxTalkPdfFiles(private val words: Resources, private val nowMs: () ->
 /** Makes a talk PDF from any Health & Safety page: to share, or to show under the title given. */
 internal val LocalTalkPdfs = staticCompositionLocalOf<(ToolboxTalkDocument, String?) -> Unit> { { _, _ -> } }
 
-/** What the made PDF does: the system share sheet once, or the in-app viewer until it is closed; or why there is none. */
+/**
+ * What the made PDF does: the system share sheet once, or the in-app viewer until it is closed; or why there is none. One that
+ * comes while the app lock covers the app waits; what is on screen already stays under it, so a viewer shared from keeps its page.
+ */
 @Composable
 internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
     val state by pdfs.state.collectAsStateWithLifecycle()
+    var onScreen by remember { mutableStateOf<TalkPdf?>(null) }
+    if (LocalAppLockCovering.current && state !== onScreen) return
+    SideEffect { onScreen = state }
     val context = LocalContext.current
     when (val pdf = state) {
         null, TalkPdf.Making -> Unit
         is TalkPdf.Made -> if (pdf.previewTitle == null) {
-            LaunchedEffect(pdf) {
+            ShareOnceUnlocked(pdf) {
                 pdfs.done()
                 shareViewerFile(context, pdf.file, TALK_PDF_TYPE)
             }
@@ -166,15 +179,22 @@ internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
 
 /** iOS `HSGhostButton(tint: HS.blue)`: "Download", "Download / share PDF", "Download blank template". */
 @Composable
-internal fun BlueGhostButton(label: String, icon: ImageVector, tag: String, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
+internal fun BlueGhostButton(
+    label: String, icon: ImageVector, tag: String, modifier: Modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), onClick: () -> Unit,
+) = Row(
+    modifier.clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
         .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Icon(icon, contentDescription = null, tint = HS.Blue)
     Spacer(Modifier.width(8.dp))
-    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Blue))
+    // Beside another button on a small phone "Download" is wider than its room: smaller, never broken.
+    val style = MaterialTheme.typography.labelLarge
+    Text(
+        label, style = style, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Blue), textAlign = TextAlign.Center,
+        autoSize = WholeWordsAutoSize(style.fontSize, minScale = 0.7f, lines = 3),
+    )
 }
 
 private const val TALK_PDF_TYPE = "application/pdf"

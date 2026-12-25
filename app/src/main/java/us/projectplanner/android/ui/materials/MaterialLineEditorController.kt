@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.materials
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -179,6 +180,8 @@ class MaterialLineEditorController(
     private val onSaved: (String) -> Unit = {},
     /** The collection of the job, `projects` or `smallWorks`, for whose managers are told; null when not known. */
     private val jobKind: String? = null,
+    /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
+    asked: Flow<Unit>? = null,
 ) {
     private val _editor = MutableStateFlow<MaterialLineEditorUi?>(null)
     /** Non-null while the sheet is open. */
@@ -197,6 +200,11 @@ class MaterialLineEditorController(
     /** The predictions' pool as last given ([setPool]); null without a rulebook answer. */
     private var pool: MaterialSuggestionPool? = MaterialSuggestionPool.Empty
     private var ranking: Job? = null
+
+    init {
+        // The suggestions had no answer: ranked again as typed (a pool with none is built again where it is made).
+        if (asked != null) scope.launch { asked.collect { if (_editor.value?.suggestionsUnavailable == true) rank() } }
+    }
 
     /** The catalogue as last read ([setCatalogue]): what a typed material is checked against and joins. */
     private var catalogue: ReadState<List<JsonObject>> = ReadState.Loading
@@ -259,8 +267,12 @@ class MaterialLineEditorController(
         watching?.cancel()
         watching = scope.launch {
             val units = materialUnitOptions(engine)
-            val shown = if (opened == null && units != null) fit(form, units) else form
-            _editor.value = MaterialLineEditorUi(opened, match(shown, opened), units = units)
+            // The fields can be typed in while the units are read: what was typed is kept, never the form as opened.
+            _editor.update { ui ->
+                val typed = ui?.form ?: return@update null
+                val shown = if (opened == null && units != null) fit(typed, units) else typed
+                MaterialLineEditorUi(opened, match(shown, opened), units = units)
+            }
             rank()
             suggestCategories()
             // iOS greys Save out offline (`OfflinePolicy.isEnabled(.saveMaterialLine, isOnline:)`); asked again on each change.
@@ -338,7 +350,8 @@ class MaterialLineEditorController(
             contentAmount = suggestion.contentAmount,
             contentMeasure = suggestion.contentMeasure,
         )
-        ui.copy(form = ui.units?.let { fit(form, it) } ?: form)
+        // While the units are still being read there is nothing to fit to: [open] fits a new line once they are.
+        ui.copy(form = ui.units?.takeIf { it.isNotEmpty() }?.let { fit(form, it) } ?: form)
     }.also { suggestCategories() }
 
     /** "Use “…” as custom item" (iOS): nothing matched, the search text becomes the item name. */

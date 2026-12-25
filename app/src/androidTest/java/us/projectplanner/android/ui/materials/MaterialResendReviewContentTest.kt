@@ -46,9 +46,9 @@ class MaterialResendReviewContentTest {
         headline = "Some items have been quoted and some have been ordered",
         subheadline = "Choose which previously sent items to include in this order.",
         copy = copy,
-        alreadyQuoted = listOf(ReviewLine("m3", "Cable tray", "4no lengths", "sentForQuote")),
-        alreadyOrdered = listOf(ReviewLine("m2", "Back box", "10no", "ordered")),
-        fresh = listOf(ReviewLine("m1", "Pipe", "2no lengths", "draft")),
+        alreadyQuoted = listOf(ReviewLine("m3", "Cable tray", "4no lengths", "Sent for quote")),
+        alreadyOrdered = listOf(ReviewLine("m2", "Back box", "10no", "Ordered")),
+        fresh = listOf(ReviewLine("m1", "Pipe", "2no lengths", "Draft")),
     )
 
     private val toggled = mutableListOf<String>()
@@ -92,7 +92,7 @@ class MaterialResendReviewContentTest {
     @Test fun theSendListOpensTheReviewSheet() {
         val list = SendListUi(
             jobNumber = "P-104", siteName = "Acme House", siteAddress = "",
-            lines = listOf(SendListLineUi("m1", "Pipe", "2no lengths", "draft", null)), wholesalers = emptyList(),
+            lines = listOf(SendListLineUi("m1", "Pipe", "2no lengths", "draft", "Draft", null)), wholesalers = emptyList(),
         )
         rule.setContent {
             MaterialSendListContent(

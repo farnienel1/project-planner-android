@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeChips
 import us.projectplanner.android.rulebook.HomeOverviewPill
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
@@ -129,7 +130,10 @@ internal fun HomeFiguresRow(figures: List<HomeOverviewPill>, modifier: Modifier 
                     fontFamily = PPFont.Rounded,
                     // iOS `PPStat(highlight:)`: the Warnings figure in amber.
                     color = if (figure.id == WARNINGS_METRIC) PPColor.WarningAmber else Color.White,
+                    // iOS has no line limit here. A third of a small phone is narrow for "128" at large text: it shrinks
+                    // and is never cut to "12".
                     maxLines = 1,
+                    autoSize = WholeWordsAutoSize(MaterialTheme.typography.headlineMedium.fontSize, minScale = 0.6f, lines = 1),
                     modifier = Modifier.testTag("home.figure.${figure.id}.value"),
                 )
                 Text(

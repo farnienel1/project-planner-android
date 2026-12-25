@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,6 +49,8 @@ import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.IosRowChevron
+import us.projectplanner.android.ui.components.LastUpdatedLabel
+import us.projectplanner.android.ui.components.LocalLastUpdated
 import us.projectplanner.android.ui.settings.SettingsText
 
 /** iOS's banner tints (system `.blue`, `.red`, light or dark with the app): blue while sending, red when changes stopped trying. */
@@ -154,6 +157,8 @@ fun OfflineFrame(
     onAcknowledge: (Set<String>) -> Unit,
     onUndo: (String) -> Unit = {},
     onOpenNotSynced: () -> Unit = {},
+    /** [OfflineSyncViewModel.lastUpdated], for the pages' [LastUpdatedLabel]. */
+    lastUpdated: String? = null,
     content: @Composable () -> Unit,
 ) {
     var showingQueue by rememberSaveable { mutableStateOf(false) }
@@ -169,7 +174,7 @@ fun OfflineFrame(
             Modifier
                 .weight(1f)
                 .then(if (shows) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
-        ) { content() }
+        ) { CompositionLocalProvider(LocalLastUpdated provides lastUpdated, content = content) }
     }
     // The sheet and the refusal alert wait while the app lock is over the app, so they never sit above it.
     if (showingQueue && !LocalAppLockCovering.current) {
@@ -182,10 +187,10 @@ fun OfflineFrame(
         )
     }
     // RULEBOOK §2: a refused replay is final; the person is told once (iOS `lastRefusalMessage`).
-    ui.refused.firstOrNull()?.takeIf { !LocalAppLockCovering.current }?.let { refusal ->
+    ui.refusalToTell?.takeIf { !LocalAppLockCovering.current }?.let { refusal ->
         AlertDialog(
             onDismissRequest = { onAcknowledge(setOf(refusal.entry.id)) },
-            title = { Text(stringResource(R.string.sync_refused_title)) },
+            title = { Text(ui.refusedTitle ?: stringResource(R.string.engine_failed)) },
             text = { Text(refusal.message ?: stringResource(R.string.sync_refused_fallback)) },
             confirmButton = {
                 TextButton(

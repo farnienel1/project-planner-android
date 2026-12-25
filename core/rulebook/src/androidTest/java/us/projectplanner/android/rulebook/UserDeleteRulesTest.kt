@@ -3,11 +3,13 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -43,6 +45,17 @@ class UserDeleteRulesTest {
             .filter { it["function"] == JsonPrimitive("staffAccountRoleOf") }
         assertTrue(calls.isNotEmpty())
         for (call in calls) assertEquals("${call["name"]}", call["expected"], engine.staffAccountRoleOf(call.getValue("input").jsonObject))
+    }
+
+    /** `deleteUserQuestion` (1.178.0, P483): every contract case through the wrapper. */
+    @Test fun theDeleteQuestionIsTheContracts() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("deleteUserQuestion") }
+        assertTrue(calls.isNotEmpty())
+        for (call in calls) {
+            fun words(name: String) = call.getValue("expected").jsonObject.getValue(name).jsonPrimitive.content
+            assertEquals("${call["name"]}", DeleteUserQuestion(words("title"), words("message"), words("cancel"), words("confirm")), engine.deleteUserQuestion(call.getValue("input").jsonObject))
+        }
     }
 
     /** An Operatives manager deletes operatives only: with `staffAccountRoleOf` a manager who works as an operative is not one. */
@@ -96,5 +109,61 @@ class UserDeleteRulesTest {
         )
         assertEquals(true, engine.invitationReadErrorIsSkippable("permission-denied"))
         assertFalse(answered(engine.invitationReadErrorIsSkippable("unavailable")))
+    }
+
+    private fun contract(function: String): List<JsonObject> =
+        TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive(function) }.also { assertTrue(function, it.isNotEmpty()) }
+
+    private fun texts(value: JsonElement?): List<String> = (value as JsonArray).map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() }
+
+    private fun row(value: JsonElement) = value.jsonObject.let { StoredDocument(it.text("id")!!, it.getValue("data").jsonObject) }
+
+    /** P480: which rows are read, which are theirs, and the account a row is linked to: every contract sample through the wrappers. */
+    @Test fun theirRowsAreTheContracts() = runTest {
+        for (call in contract("personRosterRowsReadPlan")) {
+            val input = call.getValue("input").jsonObject
+            val expected = call.getValue("expected").jsonObject
+            assertEquals(
+                "${call["name"]}",
+                PersonRosterRowsReadPlan(
+                    expected.getValue("queries").jsonArray.map { PersonRosterRowsQuery(it.jsonObject.text("field")!!, texts(it.jsonObject["values"])) },
+                    texts(expected["documentIds"]),
+                ),
+                engine.personRosterRowsReadPlan(texts(input["ids"]), texts(input["emails"])),
+            )
+        }
+        for (call in contract("personRosterRowBelongs")) {
+            val (candidate, person) = call.getValue("args").jsonArray
+            assertEquals("${call["name"]}", call["expected"], JsonPrimitive(engine.personRosterRowBelongs(row(candidate), texts(person.jsonObject["ids"]), person.jsonObject.text("email")!!)))
+        }
+        for (call in contract("personRosterRowLink")) {
+            assertEquals("${call["name"]}", call["expected"], JsonPrimitive(engine.personRosterRowLink(row(call.getValue("input")))))
+        }
+    }
+
+    /** A person with no email is never matched to the rows that have none. */
+    @Test fun aBlankEmailMatchesNobodysRow() = runTest {
+        val none = StoredDocument("r9", objOf("""{"email":"","firstName":"Kim"}"""))
+        assertEquals(false, engine.personRosterRowBelongs(none, listOf("o1"), ""))
+        assertEquals(true, engine.personRosterRowBelongs(StoredDocument("r9", objOf("""{"email":"","userId":"o1"}""")), listOf("o1"), ""))
+    }
+
+    /** P481: an operative, a manager, an administrator, no name: every contract sample through the wrapper. */
+    @Test fun theDeletedNoticeIsTheContracts() = runTest {
+        for (call in contract("operativeDeletedNotice")) {
+            val input = call.getValue("input").jsonObject
+            val answer = answered(engine.operativeDeletedNotice(
+                input.getValue("person").jsonObject, input.getValue("actor").jsonObject, input.getValue("roster").jsonArray.map { it.jsonObject },
+                newRowEachTime = input["newRowEachTime"] == JsonPrimitive(true),
+            )).value
+            val expected = (call["expected"] as? JsonObject)?.let { e ->
+                OperativeDeletedNotice(
+                    e.text("type")!!, e.text("title")!!, e.text("message")!!, e.text("relatedId"),
+                    e.getValue("rows").jsonArray.map { OperativeDeletedNotice.Row(it.jsonObject.text("userId")!!, it.jsonObject.text("id")) },
+                )
+            }
+            assertEquals("${call["name"]}", expected, answer)
+        }
     }
 }

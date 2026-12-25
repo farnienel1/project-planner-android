@@ -307,7 +307,7 @@ class PeopleOvertimeRulesEmulatorTest {
 
     // MARK: - Edit user
 
-    private fun App.sent() = SentInvitations(engine, FirestoreUserDeleteReads(who.db))
+    private fun App.sent() = SentInvitations(engine, FirestoreUserDeleteReads(engine, who.db))
 
     /** Edit user as the app opens it, once it is all read and [ready]. */
     private suspend fun App.edit(id: String, ready: (EditUserState.Ready) -> Boolean = { true }): EditUserState.Ready =
@@ -390,7 +390,8 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals(JsonPrimitive(false), row(row)["isActive"])
             assertTrue(editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))) is UserEditSave.Refused)
             // Not offered (P796): the security rules refuse it as well, since their account is their own company's.
-            assertTrue(editor().save(session, UserEdit(off, mobile = "07700 900199")) is UserEditSave.Failed)
+            val refused = editor().save(session, UserEdit(off, mobile = "07700 900199"))
+            assertTrue("${who.key}: $refused", "PERMISSION_DENIED" in (refused as UserEditSave.Failed).message)
             assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
         }
         // A manager with Operatives sees the page only, and the rules keep the membership from her.

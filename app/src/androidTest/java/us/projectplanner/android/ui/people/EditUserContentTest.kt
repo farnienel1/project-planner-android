@@ -1,12 +1,34 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,12 +36,19 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.compose.ui.test.assertTextContains
@@ -39,14 +68,19 @@ import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.UnsentInvite
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.GhostUpgradeWords
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
@@ -54,6 +88,7 @@ import us.projectplanner.android.ui.profile.PhotoAlert
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import kotlin.math.abs
 
 /**
  * Edit user, the line managers picker and Change user type (parity A56, A60) for fixed states: what shows, what is
@@ -97,15 +132,18 @@ class EditUserContentTest {
         tradeTypes = listOf(StaffTradeType("Electrician", "Electrician"), StaffTradeType("Plumber", "Plumber"), StaffTradeType("Other", "Other")),
     )
 
+    /** As `deleteUserQuestion` answers for Olly (the contract's own sentence). */
+    private val question = DeleteUserQuestion("Delete user?", "Are you sure you want to delete Olly Operative? This action cannot be undone.", "Cancel", "Delete")
+
     private fun ui(
         loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null,
         confirmDelete: Boolean = false, trade: TradePick = TradePick("Electrician", ""), tradeLabel: String = "Electrician",
-        tradeCustomShown: Boolean = false, rowNotice: String? = null,
+        tradeCustomShown: Boolean = false, rowNotice: String? = null, question: DeleteUserQuestion? = this.question,
     ) = EditUserUi(
         loaded = loaded, draft = EditUserDraft(), operative = true, rows = loaded.permissionRows, lineManagerLabel = "Mia Manager",
         selectedLineManagers = loaded.selectedLineManagerIds, noLineManager = false, allowanceOn = true, active = true,
         hasChanges = hasChanges, online = online, saving = false, blockingMessage = null, note = null, typeSheet = typeSheet,
-        confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete,
+        confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete, deleteQuestion = question,
         trade = trade, tradeLabel = tradeLabel, tradeCustomShown = tradeCustomShown, rowNotice = rowNotice,
     )
 
@@ -176,7 +214,6 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.rowNotice"))
             rule.onNodeWithTag("editUser.rowNotice").assertTextContains(notice)
             rule.textOf("editUser.rowNotice").assertTextNotCut()
-            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.saveFooter"))
             rule.onNodeWithTag("editUser.saveFooter").assertUsable()
         }
         rule.onNodeWithTag("editUser.saveFooter").performClick()
@@ -245,6 +282,166 @@ class EditUserContentTest {
         assertEquals(listOf("toggle siteAudit true", "type", "deactivate", "save"), actions.calls)
     }
 
+    /** iOS `editUserSaveFooter`: why Save will not go through stands above Save, in sight at the top of the page and at its end. */
+    @Test fun whySaveWillNotGoThroughStandsOverSaveAtTheFoot() {
+        val why = "Choose a line manager before saving."
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(hasChanges = true).copy(blockingMessage = why, saveBlocked = true)), NoEditUserActions, onCancel = {})
+        }) { condition ->
+            listOf("editUser.name", "editUser.activeAction").forEach { place ->
+                rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(place))
+                rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextContains(why)
+                rule.textOf("editUser.saveBlockingMessage").assertTextNotCut()
+                rule.onNodeWithTag("editUser.saveFooter").assertIsNotEnabled()
+            }
+            if (condition.dark) rule.textOf("editUser.saveBlockingMessage").assertStandsOutInDark()
+        }
+    }
+
+    /** Edit user in what a keyboard leaves of a phone ([room]), at the largest text. */
+    private fun showInRoom(room: DpSize, page: () -> EditUserUi) = rule.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+            Box(Modifier.size(room).consumeWindowInsets(WindowInsets.systemBars)) {
+                EditUserContent(PageState.Ready(page()), NoEditUserActions, onCancel = {})
+            }
+        }
+    }
+
+    private fun assertALineInSight(tag: String) {
+        val node = rule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertTrue("$tag is a text", node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts) == true)
+        val line = layouts.first().getLineBottom(0)
+        assertTrue("$tag: ${node.boundsInRoot.height} px in sight, its first line is $line px", node.boundsInRoot.height >= line)
+    }
+
+    /** Whether the scroll bar is drawn in the margin right of the reason over Save. */
+    private fun reasonHasScrollBar(): Boolean {
+        val bar = rule.onNodeWithTag("editUser.saveBar").captureToImage().toPixelMap()
+        val x = bar.width - with(rule.density) { 8.dp.roundToPx() }
+        val ink = PPInk.Ink3
+        return (0 until bar.height).any { y -> bar[x, y].let { maxOf(abs(it.red - ink.red), abs(it.green - ink.green), abs(it.blue - ink.blue)) < 0.02f } }
+    }
+
+    /** At the largest text a long reason scrolls over Save, with a bar that shows it does, and the page keeps its room and says it whole. */
+    @Test fun withTheKeyboardOpenAtTheLargestTextThereIsRoomToType() {
+        var page by mutableStateOf(ui(hasChanges = true).copy(blockingMessage = LONGEST_REASON, saveBlocked = false))
+        // Tall enough for about two lines of the reason, so a line is in sight whatever the phone's font.
+        showInRoom(DpSize(320.dp, 400.dp)) { page }
+        val room = rule.onNodeWithTag("editUser.page").getBoundsInRoot().height
+        assertTrue("room to type: $room", room >= 180.dp)
+        rule.onNodeWithTag("editUser.saveBlockingMessage").assertTextContains(LONGEST_REASON)
+        assertALineInSight("editUser.saveBlockingMessage")
+        assertTrue("a scroll bar beside the long reason", reasonHasScrollBar())
+        val save = rule.onNodeWithTag("editUser.saveFooter").assertIsDisplayed().getBoundsInRoot().height
+        assertTrue("Save is whole: $save", save >= 48.dp)
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.refusedMessage"))
+        rule.onNodeWithTag("editUser.refusedMessage").assertTextEquals(LONGEST_REASON)
+
+        page = page.copy(blockingMessage = "Try again.")
+        rule.waitForIdle()
+        assertFalse("nothing to scroll in a short reason", reasonHasScrollBar())
+        rule.onNodeWithTag("editUser.refusedMessage").assertDoesNotExist()
+    }
+
+    /** A phone on its side with the keyboard open: over Save there is no room for a line, so a refused save is read inside the page. */
+    @Test fun inAVeryLowPageARefusedSaveIsReadInsideThePage() {
+        showInRoom(DpSize(560.dp, 180.dp)) { ui(hasChanges = true).copy(blockingMessage = LONGEST_REASON, saveBlocked = false) }
+        val save = rule.onNodeWithTag("editUser.saveFooter").assertIsDisplayed().getBoundsInRoot().height
+        assertTrue("Save is whole: $save", save >= 48.dp)
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.refusedMessage"))
+        rule.onNodeWithTag("editUser.refusedMessage").assertTextEquals(LONGEST_REASON)
+        assertALineInSight("editUser.refusedMessage")
+    }
+
+    /** iOS `editUserFormSections`: the missing line manager is said inside the page too; a refused save only where the foot cannot show it whole. */
+    @Test fun theMissingLineManagerIsSaidInsideThePageToo() {
+        val why = "Choose a line manager before saving."
+        var page by mutableStateOf(ui(hasChanges = true).copy(blockingMessage = why, lineManagerMessage = why, saveBlocked = true))
+        rule.setContent { EditUserContent(PageState.Ready(page), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.lineManagerMessage"))
+        rule.onNodeWithTag("editUser.lineManagerMessage").assertUsable().assertTextEquals(why)
+        page = page.copy(blockingMessage = "Olly reports to them.", lineManagerMessage = null, saveBlocked = false)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.lineManagerMessage").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.saveBlockingMessage").assertTextEquals("Olly reports to them.")
+    }
+
+    /** The lines above the cards come and go while somebody types: the box keeps the keyboard. */
+    @Test fun whatComesAndGoesAboveTheCardsLeavesTheBoxBeingTypedIn() {
+        val own = loaded()
+        var page by mutableStateOf(ui(own.copy(summary = own.summary.copy(pay = ProfilePay.Loading))).copy(mobile = "07700 900100"))
+        rule.setContent { EditUserContent(PageState.Ready(page), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.mobile"))
+        rule.onNodeWithTag("editUser.mobile").performClick().assertIsFocused()
+        listOf(
+            "the pay was read" to page.copy(loaded = own),
+            "the phone went offline" to page.copy(loaded = own, online = false),
+            "the user type is out of step" to page.copy(loaded = own.copy(outOfSyncMessage = "Only partly saved.", repairLevel = "manager")),
+        ).forEach { (what, next) ->
+            page = next
+            rule.waitForIdle()
+            assertEquals(what, true, rule.onNodeWithTag("editUser.mobile").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused))
+        }
+    }
+
+    /** iOS `ManageUserExpandablePermissionToggleRow`: the name shows and hides what it is; only the switch changes it. */
+    @Test fun aPermissionsNameShowsWhatItIsAndOnlyTheSwitchChangesIt() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui()), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.permission.siteAudit"))
+        rule.onNodeWithTag("editUser.permission.siteAudit.help").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.permission.siteAudit.text").performClick()
+        rule.onNodeWithTag("editUser.permission.siteAudit.help").assertExists()
+        rule.onNodeWithTag("editUser.permission.siteAudit.text").performClick()
+        rule.onNodeWithTag("editUser.permission.siteAudit.help").assertDoesNotExist()
+        assertEquals(emptyList<String>(), actions.calls)
+        rule.onNodeWithTag("editUser.permission.siteAudit").performClick()
+        assertEquals(listOf("toggle siteAudit true"), actions.calls)
+    }
+
+    /** iOS `lockedPermissionTap`: the row's own note, else the administrator's words, else "… is always on for managers." */
+    @Test fun aLockedPermissionSaysWhyWhenItsSwitchIsTapped() {
+        val locked = PermissionToggleRow("materials", "Materials", "Orders materials.", true, false, true, null)
+        val noted = PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "Books their own.", true, false, false, "Only somebody else can change this.")
+        var level by mutableStateOf(TypeSheet.MANAGER)
+        rule.setContent {
+            EditUserContent(PageState.Ready(ui(loaded().copy(level = level, permissionRows = listOf(locked, noted)))), NoEditUserActions, onCancel = {})
+        }
+        fun tapSays(field: String, why: String) {
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.permission.$field"))
+            // TalkBack reads it in the switch's place: the permission, a switch, on or off.
+            val row = listOf(locked, noted).first { it.field == field }
+            val over = rule.onNodeWithTag("editUser.permission.$field.locked")
+            over.assertContentDescriptionEquals(row.label).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            if (row.value) over.assertIsOn() else over.assertIsOff()
+            over.performClick()
+            rule.onNodeWithTag("editUser.adminLocked").assertTextEquals(why)
+            rule.onNodeWithText("OK").performClick()
+        }
+        tapSays("materials", "Materials is always on for managers.")
+        tapSays("annualLeaveSelfBook", "Only somebody else can change this.")
+        level = TypeSheet.ADMIN
+        rule.waitForIdle()
+        tapSays("materials", "Admins have every permission.")
+    }
+
+    /** iOS `editUser.payLoading`: nothing is saved before the person's pay is read. */
+    @Test fun whileThePayIsReadThePageSaysSoAndSaveWaits() {
+        var pay by mutableStateOf<ProfilePay>(ProfilePay.Loading)
+        rule.setContent {
+            val own = loaded()
+            EditUserContent(PageState.Ready(ui(own.copy(summary = own.summary.copy(pay = pay)), hasChanges = true)), NoEditUserActions, onCancel = {})
+        }
+        rule.onNodeWithTag("editUser.payLoading").assertIsDisplayed()
+        rule.onNodeWithText("Loading pay…").assertIsDisplayed()
+        rule.onNodeWithTag("editUser.saveFooter").assertIsNotEnabled()
+        pay = ProfilePay.Hidden
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.payLoading").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.saveFooter").assertUsable()
+    }
+
     @Test fun aLockedLineManagerSaysWhy() {
         rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canChangeLineManager = false))), NoEditUserActions, onCancel = {}) }
         rule.onNodeWithTag("editUser.lineManagers").assertIsNotEnabled()
@@ -284,11 +481,18 @@ class EditUserContentTest {
     @Test fun changeUserTypeListsTheRulebooksRowsForTheChosenType() {
         val actions = Recorder()
         val sheet = TypeSheet("operative", "manager", listOf(PermissionToggleRow("operatives", "Operatives", "Manage operatives.", true, true, false, null)))
-        rule.setContent { ChangeUserTypeSheet(sheet, "Olly Operative", actions) }
+        var shown by mutableStateOf(sheet)
+        rule.setContent { ChangeUserTypeSheet(shown, "Olly Operative", actions) }
         rule.onNodeWithTag("changeUserType.row.operatives").assertUsable()
         rule.onNodeWithTag("changeUserType.kind.admin").performClick()
-        rule.onNodeWithTag("changeUserType.apply").assertUsable()
+        rule.onNodeWithTag("changeUserType.apply").assertUsable().assertIsEnabled()
         assertEquals(listOf("kind admin"), actions.calls)
+        // The rows of the type just tapped are on their way: Apply waits, another type can still be tapped.
+        rule.runOnIdle { shown = sheet.copy(asking = true) }
+        rule.onNodeWithTag("changeUserType.apply").assertIsNotEnabled()
+        rule.onNodeWithTag("changeUserType.kind.admin").assertIsEnabled()
+        rule.runOnIdle { shown = sheet.copy(busy = true) }
+        for (kind in TypeSheet.KINDS) rule.onNodeWithTag("changeUserType.kind.$kind").assertIsNotEnabled()
     }
 
     /** Launch checklist 6.7: Edit user at the largest text, in dark mode, on a small phone and all together. */
@@ -301,10 +505,12 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.name").assertUsable().assertTextNotCut()
             listOf("editUser.detail.email", "editUser.detail.mobile", "editUser.lineManagers", "editUser.dayRate", "editUser.trade",
                 "editUser.annualLeaveAllowance", "editUser.permission.materials", "editUser.permission.siteAudit",
-                "editUser.changeUserType", "editUser.activeAction", "editUser.saveFooter").forEach { tag ->
+                "editUser.changeUserType", "editUser.activeAction").forEach { tag ->
                 rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
+            // iOS `safeAreaInset(edge: .bottom)`: Save is in sight wherever the page is.
+            rule.onNodeWithTag("editUser.saveFooter").assertUsable()
             if (condition.dark) {
                 rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
                 rule.textOf("editUser.detail.email").assertStandsOutInDark()
@@ -414,14 +620,32 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.delete").assertIsNotEnabled()
     }
 
-    @Test fun theDeleteDialogUsesTheIPhoneWords() {
+    @Test fun theDeleteDialogUsesTheRulebooksWords() {
         val actions = Recorder()
         rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true), confirmDelete = true)), actions, onCancel = {}) }
         rule.onNodeWithText("Delete user?").assertUsable()
-        rule.onNodeWithText("Are you sure you want to permanently delete Olly Operative? This cannot be undone.").assertUsable()
+        rule.onNodeWithText("Are you sure you want to delete Olly Operative? This action cannot be undone.").assertUsable()
         rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
         rule.onNodeWithTag("editUser.deleteConfirm").assertUsable().performClick()
         assertEquals(listOf("confirmDelete"), actions.calls)
+    }
+
+    /** The rulebook gave no words: that is said with Try again, and there is no Delete. */
+    @Test fun withoutTheRulebooksQuestionThereIsTryAgainAndNoDelete() {
+        val pressed = mutableListOf<String>()
+        val actions = object : EditUserActions by NoEditUserActions {
+            override fun askDelete() { pressed += "again" }
+            override fun cancelDelete() { pressed += "cancel" }
+        }
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(loaded(canDelete = true), confirmDelete = true, question = null)), actions, onCancel = {})
+        }) { _ ->
+            rule.onNodeWithTag("editUser.deleteQuestion.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again").assertTextNotCut()
+            rule.onNodeWithTag("editUser.deleteQuestion.retry").assertUsable().performClick()
+            rule.onNodeWithTag("editUser.deleteCancel").assertUsable().performClick()
+            rule.onNodeWithTag("editUser.deleteConfirm").assertDoesNotExist()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("again", "cancel") }.flatten(), pressed)
     }
 
     @Test fun manageUsersShowsTheDeleteNoticeOnce() {
@@ -453,6 +677,41 @@ class EditUserContentTest {
         }
         assertEquals(listOf("reset", "report", "access", "again"), calls)
         rule.onNodeWithTag("editUser.accountNote").assertTextNotCut()
+    }
+
+    /** A set-up email that failed once the page was left: the alert over any page says whose invitation. */
+    @Test fun aLateInvitationAlertNamesThePerson() {
+        val why = "App access was given, but the set-up email was not sent: 500."
+        val failed = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", why, UnsentInvite("org1", "gus@x.test", "i1"))
+        val pressed = mutableListOf<String>()
+        rule.showUnderEachCondition(content = { LateInvitationAlert(failed, online = true, onSendAgain = { pressed += "again" }, onOk = { pressed += "ok" }) }) { _ ->
+            rule.onNodeWithTag("lateInvitation.title").assertTextEquals("Invitation: Gus Ghost").assertTextNotCut()
+            rule.onNodeWithTag("lateInvitation.message").assertTextEquals(why).assertTextNotCut()
+            rule.textOf("lateInvitation.sendAgain").assertTextEquals("Send the email again").assertTextNotCut()
+            pressed.clear()
+            rule.onNodeWithTag("lateInvitation.sendAgain").assertUsable().performClick()
+            rule.onNodeWithTag("lateInvitation.ok").assertUsable().performClick()
+            rule.runOnIdle { assertEquals(listOf("again", "ok"), pressed) }
+        }
+    }
+
+    /** "Send the email again" is there only while there is an email to send, and greyed out offline and on its way; OK never is. */
+    @Test fun aLateInvitationIsSentAgainOnlyWhileItCanBe() {
+        val unsent = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", "WHY", UnsentInvite("org1", "gus@x.test", "i1"))
+        var failed by mutableStateOf(unsent)
+        var online by mutableStateOf(false)
+        rule.setContent { LateInvitationAlert(failed, online, onSendAgain = {}, onOk = {}) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertIsNotEnabled()
+        rule.runOnIdle { online = true; failed = unsent.copy(sending = true) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertIsNotEnabled()
+        rule.textOf("lateInvitation.sendAgain").assertTextEquals("Sending…")
+        rule.onNodeWithTag("lateInvitation.ok").assertIsEnabled()
+        rule.runOnIdle { failed = unsent.copy(unsent = null) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertDoesNotExist()
+        rule.onNodeWithTag("lateInvitation.ok").assertIsEnabled()
+        // Manage users' password reset: its own title, as whoever gets one has no invitation.
+        rule.runOnIdle { failed = unsent.copy(unsent = null, passwordReset = true) }
+        rule.onNodeWithTag("lateInvitation.title").assertTextEquals("Email: Gus Ghost")
     }
 
     @Test fun theAccountActionsAreGreyedOutOfflineButTheReportOpens() {
@@ -513,6 +772,25 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.accountNote"))
             rule.onNodeWithTag("editUser.accountNote").assertTextNotCut()
         }
+    }
+
+    /** iOS "Resend sign-up email (verification code)" and, for an administrator, "Resend verification email" (parity A56). */
+    @Test fun theSignUpEmailRowIsWholeAndSends() {
+        var row by mutableStateOf(SignUpEmailRow.SIGN_UP)
+        var sent = 0
+        val account = object : AccountActions { override fun resendSignUpEmail() { sent++ } }
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(signUpEmail = row), accountActions = account)
+        }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.resendSignUp"))
+            rule.onNodeWithTag("editUser.resendSignUp").assertUsable().performClick()
+            rule.assertTextsNotCut("editUser.resendSignUp")
+            if (condition.dark) rule.textOf("editUser.resendSignUp").assertStandsOutInDark()
+        }
+        assertEquals(PhoneCondition.entries.size, sent)
+        rule.onNodeWithText("Resend sign-up email (verification code)").assertExists()
+        rule.runOnIdle { row = SignUpEmailRow.VERIFICATION }
+        rule.onNodeWithText("Resend verification email").assertExists()
     }
 
     @Test fun theAppAccessBoxStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
@@ -602,5 +880,25 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.deleteConfirm").assertUsable()
             rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
         }
+    }
+
+    /** Known issue #792: the line managers' names, and the user type sheet's rows, have a Try again. */
+    @Test fun answersThatDidNotComeHaveATryAgain() {
+        var asks = 0
+        var shown by mutableStateOf(ui().copy(lineManagerLabel = null))
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { EditUserContent(PageState.Ready(shown), Recorder(), onCancel = {}) } }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.lineManagers.retry"))
+        rule.onNodeWithTag("editUser.lineManagers.retry").performClick()
+        assertEquals(1, asks)
+        shown = ui().copy(typeSheet = TypeSheet(storedKind = TypeSheet.OPERATIVE, kind = TypeSheet.OPERATIVE, rows = null))
+        rule.onNodeWithTag("changeUserType.page").performScrollToNode(hasTestTag("changeUserType.retry"))
+        rule.onNodeWithTag("changeUserType.retry").performClick()
+        assertEquals(2, asks)
+    }
+
+    private companion object {
+        /** A long reason a save is refused with (each name makes it longer): `LINE_MANAGER_REPORTS_BLOCK_MESSAGE` and the people's names, as `UserEditor.blockMessage` puts them. */
+        const val LONGEST_REASON = "This user is the line manager for the users below. Give each of them another line manager first, then try again." +
+            "\n\n• Olly Operative\n• Alexandra Featherstone\n• Pat Pending"
     }
 }

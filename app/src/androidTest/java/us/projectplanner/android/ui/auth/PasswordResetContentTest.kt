@@ -63,7 +63,8 @@ class PasswordResetContentTest {
         show(ResetUi())
         rule.onNodeWithTag("passwordReset.navTitle").assertIsDisplayed().assertTextContains("Reset Password")
         rule.onNodeWithTag("passwordReset.title").assertIsDisplayed().assertTextContains("Reset Password")
-        rule.onNodeWithText("Enter your email and we’ll send a link", substring = true).assertIsDisplayed()
+        // The whole sentence: it names no sender, because the email is the website's own and not Firebase's.
+        rule.onNodeWithText("Enter your email and we’ll send a reset link. Check spam if you don’t see it.").assertIsDisplayed()
         rule.onNodeWithTag("passwordReset.emailAddress").assertIsDisplayed().assertTextContains("sam@example.com")
         rule.onNodeWithTag("passwordReset.sendResetLink").assertIsDisplayed().assertIsEnabled().assert(hasRole(Role.Button))
             .assertTextContains("Send Reset Link")

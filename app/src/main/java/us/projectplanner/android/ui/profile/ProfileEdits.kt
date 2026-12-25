@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.profile
 
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.LinkedRowCopyResult
 import us.projectplanner.android.data.MyProfile
 
@@ -49,6 +50,9 @@ sealed interface ProfileNote {
 
     data object RulesUnavailable : ProfileNote
 
+    /** Typed when Android closed the app and not kept with the page, as it is private ([FilledProfile]). */
+    data class NotKept(val vat: Boolean, val utr: Boolean) : ProfileNote
+
     /** Not saved; [message] is Firestore's or the rulebook's. */
     data class Failed(val message: String) : ProfileNote
 
@@ -66,6 +70,15 @@ sealed interface ProfileNote {
     data class Refused(val code: String) : ProfileNote
 }
 
+/**
+ * What My Profile keeps for when Android closes the app behind the photo's camera (known issue #810). Never the VAT and UTR
+ * numbers, which would be written to the phone: only that one was typed, so the page can say it has to be typed again.
+ */
+@Serializable
+data class FilledProfile(
+    val mobile: String? = null, val vatTyped: Boolean = false, val utrTyped: Boolean = false, val vatRemoved: Boolean = false, val utrRemoved: Boolean = false,
+)
+
 /** My Profile's editors: the drafts, what was queued, and the notes. */
 data class ProfileEdit(
     /** The mobile number as typed; null while it follows the stored one. */
@@ -76,6 +89,8 @@ data class ProfileEdit(
     val saving: Boolean = false,
     val mobileNote: ProfileNote? = null,
     val billingNote: ProfileNote? = null,
+    /** What is still to be entered again after Android closed the app. Not [billingNote]: a Save says its own result there, and this stays. */
+    val notKept: ProfileNote.NotKept? = null,
     /** `SENSITIVE_VALUE_MAX`: typing stops there (iOS `SensitiveFieldEditor`); null while unknown (Save still asks). */
     val maxLength: Int? = null,
 ) {
@@ -106,7 +121,31 @@ data class ProfileEdit(
      * iOS `ProfileLeaveGuard.onLeave` (Continue on "Unsaved changes"): the drafts and the notes go; what was queued
      * offline (a real pending write), a save in flight and [maxLength] stay.
      */
-    fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null)
+    fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null, notKept = null)
+
+    /** With [vat] entered again or removed: what was said of the last Save goes, and [notKept] names only the UTR number, if that is still missing. */
+    fun withVat(vat: SensitiveDraft): ProfileEdit = copy(vat = vat, billingNote = null, notKept = notKept?.copy(vat = false)?.takeIf { it.utr })
+
+    /** [withVat] for the UTR number. */
+    fun withUtr(utr: SensitiveDraft): ProfileEdit = copy(utr = utr, billingNote = null, notKept = notKept?.copy(utr = false)?.takeIf { it.vat })
+
+    /** [FilledProfile] of what is typed and not saved; null: nothing is. */
+    fun filled(): FilledProfile? {
+        return FilledProfile(
+            mobile, vatTyped = vat.typed.isNotBlank() || notKept?.vat == true, utrTyped = utr.typed.isNotBlank() || notKept?.utr == true,
+            vatRemoved = vat.removed, utrRemoved = utr.removed,
+        ).takeIf { it != FilledProfile() }
+    }
+
+    /** With [before] back; what was typed since stays. */
+    fun back(before: FilledProfile): ProfileEdit {
+        val withMobile = copy(mobile = mobile ?: before.mobile)
+        if (vat != SensitiveDraft() || utr != SensitiveDraft() || billingNote != null || notKept != null) return withMobile
+        return withMobile.copy(
+            vat = SensitiveDraft(removed = before.vatRemoved), utr = SensitiveDraft(removed = before.utrRemoved),
+            notKept = ProfileNote.NotKept(before.vatTyped, before.utrTyped).takeIf { it.vat || it.utr },
+        )
+    }
 
     /** Typing in a billing field, cut at [maxLength] as iOS cuts it; typing something undoes a Remove. */
     fun typed(current: SensitiveDraft, text: String): SensitiveDraft {

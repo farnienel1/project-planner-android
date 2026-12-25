@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.warnings
 
+import androidx.compose.runtime.CompositionLocalProvider
 import us.projectplanner.android.data.WarningsScanDays
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
@@ -63,7 +64,9 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.showAtNormalTextOn
+import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
 import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
@@ -128,15 +131,20 @@ class WarningsContentTest {
     private val qualification = NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago")
     private val offline = ActionGate.Disabled("Connect to the internet to change this")
 
+    /** Known issue #970, as iOS: without a connection the page says when its rows are from, complete or not. */
+    @Test fun offlineSaysWhenTheRowsAreFrom() = rule.assertSaysLastUpdatedOffline("warnings.lastUpdated") {
+        WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false), onClose = {}, onSort = {}, actions = actions)
+    }
+
     @Test fun aClashCardOpensDailyOverviewOnItsDay() {
         // iOS `BookingClashWarningCard.footer` "Open daily overview" (`warning.occurrenceDate`).
-        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, cards = cards()))
         rule.onNodeWithTag("warnings.clash.b1|b2.openDailyOverview").performScrollTo().assertTextEquals("Open daily overview").performClick()
         assertEquals(listOf("2026-12-08"), openedDays)
     }
 
     @Test fun aClashWithNoDayHasNoDailyOverviewButton() {
-        show(WarningsUi.Ready(listOf(clash.copy(key = "m1", cardId = "m1", kind = "manager", dayKey = "")), emptyList(), "oldest", null, false))
+        show(WarningsUi.Ready(listOf(clash.copy(key = "m1", cardId = "m1", kind = "manager", dayKey = "")), emptyList(), "oldest", null, false, cards = cards()))
         rule.onNodeWithTag("warnings.clash.m1.openDailyOverview").assertDoesNotExist()
     }
 
@@ -470,7 +478,7 @@ class WarningsContentTest {
         "Dismissing hides this for everyone until a new expiry date is saved.", listOf(qualification.key), NoticeDismiss.Qualification("op1", "cscs", "2026-12-05"),
     )
     /** `WARNING_CARD_ACTION_LABELS`, `formatClockMinutes` and the clash's own `clashOverlapAnalysis`. */
-    private val labels = WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline")
+    private val labels = WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline", "Approve for weekly report", "Open daily overview")
     private val allDayTwice = ClashTimeline(listOf(ClashLane(450, 960, true), ClashLane(450, 960, true)), listOf(ClashRegion(450, 960)))
     private val threeLanes = ClashTimeline(listOf(ClashLane(450, 720, false), ClashLane(600, 960, false), ClashLane(660, 840, false)), listOf(ClashRegion(600, 840)))
     private fun cards(vararg cards: NoticeCard) = NoticeCards(
@@ -641,9 +649,40 @@ class WarningsContentTest {
         rule.onNodeWithText("Dismiss").assertDoesNotExist()
     }
 
+    /** Without the rulebook's words for its button a clash cannot be approved here, and the card says so. */
+    @Test fun aClashWithoutItsButtonsWordsSaysTheRulesDidNotLoad() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, cards = cards().copy(labels = null)))
+        scrollTo("warnings.clash.b1|b2.approve.noRules")
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.clash.b1|b2.openDailyOverview").assertDoesNotExist()
+    }
+
+    /** So does every other card that would have had such a button, with a Dismiss or not; a card without one says nothing. */
+    @Test fun theOtherCardsWithoutTheirButtonsWordsSayTheRulesDidNotLoad() {
+        val noDismiss = expiredCard.copy(note = null, dismiss = null)
+        show(WarningsUi.Ready(
+            listOf(leaveClash, material, qualification), emptyList(), "oldest", null, false,
+            cards = cards(leaveCard, materialCard, noDismiss).copy(labels = null), links = links,
+        ))
+        for (key in listOf(leaveClash.key, qualification.key)) {
+            scrollTo("warnings.card.$key.links.noRules")
+            rule.onNodeWithTag("warnings.card.$key.links.noRules", useUnmergedTree = true).assertTextEquals("Couldn't load the rules — try again")
+            for (button in listOf("openDailyOverview", "annualLeave", "openOperative")) rule.onNodeWithTag("warnings.card.$key.$button").assertDoesNotExist()
+        }
+        scrollTo("warnings.card.${material.key}.dismiss")
+        rule.onNodeWithTag("warnings.card.${material.key}.links.noRules").assertDoesNotExist()
+    }
+
+    /** Said once when the card's Dismiss has no answer either. */
+    @Test fun aCardWithNoAnswerForAnyButtonSaysItOnce() {
+        show(WarningsUi.Ready(listOf(leaveClash), emptyList(), "oldest", null, false, cards = cards(leaveCard).copy(copy = null, labels = null), links = links))
+        assertNoDismissBut("warnings.card.${leaveClash.key}.dismiss.noRules")
+        rule.onNodeWithTag("warnings.card.${leaveClash.key}.links.noRules").assertDoesNotExist()
+    }
+
     /** Approve and Un-approve say it too. */
     @Test fun approveAndUnapproveSayWhenTheRulesCouldNotBeLoaded() {
-        show(WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = ActionGate.RulesUnavailable))
+        show(WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = ActionGate.RulesUnavailable, cards = cards()))
         scrollTo("warnings.clash.b1|b2.approve.noRules")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.noRules").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertDoesNotExist()
@@ -711,7 +750,7 @@ class WarningsContentTest {
     }
 
     @Test fun approveForWeeklyReportAsksWithTheClashKey() {
-        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, cards = cards()))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.approve"))
         rule.onNodeWithText("Approve for weekly report").assertIsDisplayed()
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").performClick()
@@ -719,7 +758,7 @@ class WarningsContentTest {
     }
 
     @Test fun offlineApproveAndUnapproveAreGreyedWithTheRulebooksWords() {
-        show(WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = offline))
+        show(WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = offline, cards = cards()))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.approve.offline"))
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertIsNotEnabled()
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.offline").assertIsDisplayed()
@@ -751,7 +790,7 @@ class WarningsContentTest {
 
 
     @Test fun anApproveRunningSpinsAndWaits() {
-        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, approving = setOf("b1|b2")))
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, approving = setOf("b1|b2"), cards = cards()))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.approve"))
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertIsNotEnabled()
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.busy", useUnmergedTree = true).assertIsDisplayed()
@@ -1136,5 +1175,23 @@ class WarningsContentTest {
             rule.assertTextsNotCut("warnings.empty")
         }
         assertEquals(PhoneCondition.entries.size to PhoneCondition.entries.size, refreshed to opened)
+    }
+
+    /** Known issue #792: the words under a held Approve and Un-approve have a Try again. */
+    @Test fun heldButtonsWithNoRulesAnswerHaveATryAgain() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                WarningsContent(
+                    WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = ActionGate.RulesUnavailable),
+                    onClose = {}, onSort = {}, actions = actions, message = null,
+                )
+            }
+        }
+        for (tag in listOf("warnings.clash.b1|b2.approve.retry", "warnings.approved.old.retry")) {
+            scrollTo(tag)
+            rule.onNodeWithTag(tag).performClick()
+        }
+        assertEquals(2, asks)
     }
 }

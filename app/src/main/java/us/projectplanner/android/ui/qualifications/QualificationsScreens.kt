@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.School
@@ -41,15 +43,18 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
@@ -63,14 +68,17 @@ import us.projectplanner.android.data.QualificationLibraryData
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -123,21 +131,29 @@ internal fun libraryEntryController(
 ): LibraryEntryController {
     suspend fun entries() = library()?.entries?.first()
     return LibraryEntryController(
-        scope, LibraryEntryWords(context.getString(R.string.engine_failed), context.getString(R.string.qualifications_edit_try_again)),
+        scope,
+        LibraryEntryWords(rules = context.getString(R.string.engine_failed), tryAgain = context.getString(R.string.qualifications_edit_try_again)),
         nameCheck = { name, id -> entries()?.let { editor.libraryNameCheck(name, it, id) } },
         saveEntry = { id, name ->
             val (who, all) = session() to entries()
             if (who == null || all == null) QualificationOutcome.RulesUnavailable else editor.saveLibraryEntry(who, id, name, all)
         },
         deleteEntry = { id -> session()?.let { editor.deleteLibraryEntry(it, id) } ?: QualificationOutcome.RulesUnavailable },
+        refusalTitle = editor::refusalTitle,
     )
 }
 
-/** The library as a page: the "No qualifications match" and "in this list" texts tell a search from an empty list. */
-internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String): PageState<LibraryUi> = when (state) {
+/** The server holds no entry at all: nothing in it, not nothing found, and not the phone's own copy. */
+internal fun libraryEmpty(state: ReadState<QualificationLibrary>): Boolean = state is ReadState.Ready && state.value.total == 0 && state.failedSources == 0 && !state.fromCache
+
+/**
+ * The library as a page: the "No qualifications match" and "in this list" texts tell a search from an empty list. [filling]
+ * ([StarterLibrary.filling]): an empty library is still loading until the ready-made entries are in.
+ */
+internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String, filling: Boolean = false): PageState<LibraryUi> = when (state) {
     ReadState.Loading -> PageState.Loading
     ReadState.RulesUnavailable -> PageState.RulesUnavailable
-    is ReadState.Ready -> {
+    is ReadState.Ready -> if (filling && libraryEmpty(state)) PageState.Loading else {
         val lib = state.value
         PageState.Ready(
             LibraryUi(
@@ -159,6 +175,56 @@ internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
     return LibraryRowUi(row.id, r.text("name").orEmpty(), line("awardingBody", "code"), line("section", "awardingBody", "code"))
 }
 
+/** How long an empty library may stay on its loading state for [StarterLibrary]: a slow fill goes on behind the empty page. */
+internal const val STARTER_LOADING_MS = 10_000L
+
+/**
+ * The company's ready-made qualifications (P751), for the library page and the picker: [fill] each time the page is opened, by
+ * somebody who keeps the library and nobody else, and only while it is open: what is left is for the next opening. Whether it
+ * could be filled is never said (web and the iPhone too).
+ */
+internal class StarterLibrary(private val scope: CoroutineScope, private val fill: suspend () -> Unit) {
+    private val mutableFilling = MutableStateFlow(true)
+
+    /** Until the fill has ended or has taken [STARTER_LOADING_MS], or it is known that this person fills nothing. */
+    val filling: StateFlow<Boolean> = mutableFilling.asStateFlow()
+    private var open = false
+    private var keeps = false
+    private var running: Job? = null
+
+    /** The page is opened, the first time or again. */
+    fun opened() {
+        open = true
+        start()
+    }
+
+    /** `canManageOrganisationQualifications` has answered [allowed] (null: no answer), perhaps after the page has closed. */
+    fun answered(allowed: Boolean?) {
+        keeps = allowed == true
+        if (!keeps) mutableFilling.value = false
+        start()
+    }
+
+    private fun start() {
+        if (!open || !keeps || running?.isActive == true) return
+        mutableFilling.value = true
+        running = scope.launch {
+            val limit = launch {
+                delay(STARTER_LOADING_MS)
+                mutableFilling.value = false
+            }
+            fill()
+            limit.cancel()
+            mutableFilling.value = false
+        }
+    }
+
+    fun closed() {
+        open = false
+        running?.cancel()
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class QualificationLibraryViewModel @Inject constructor(
@@ -168,20 +234,25 @@ class QualificationLibraryViewModel @Inject constructor(
     private val data = MutableStateFlow<QualificationLibraryData?>(null)
     val query = MutableStateFlow("")
     private val section = MutableStateFlow<String?>(null)
+    private var session: Session? = null
+    private val starter = StarterLibrary(viewModelScope) { editor.fillStarterLibrary(session ?: return@StarterLibrary, data.value?.serverIds ?: return@StarterLibrary) }
 
     val ui: StateFlow<PageState<LibraryUi>> = combine(data, query, section) { d, q, s -> Triple(d, q, s) }
-        .flatMapLatest { (d, q, s) -> d?.state(q, s)?.map { libraryPage(it, q) } ?: flowOf(PageState.Loading) }
+        .flatMapLatest { (d, q, s) -> d?.state(q, s)?.combine(starter.filling) { state, filling -> libraryPage(state, q, filling) } ?: flowOf(PageState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
+        starter.opened()
         if (data.value != null) return
         this.session = session
         data.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
+        val asked = shared.listener.retryAsks
         viewModelScope.launch {
-            val allowed = shared.engine.canManageOrganisationQualifications(session.userDocument)
-            keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
-            if (allowed != true) return@launch
-            editor.online.collect { keeping.value = libraryKeeper(editor.gate(QUALIFICATIONS_LIBRARY_ACTION), context.getString(R.string.engine_failed)) }
+            flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { allowed ->
+                keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
+                starter.answered(allowed)
+                if (allowed == true) editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { keeping.value = libraryKeeper(it, context.getString(R.string.engine_failed)) }
+            }
         }
     }
 
@@ -189,7 +260,6 @@ class QualificationLibraryViewModel @Inject constructor(
     private val keeper = MutableStateFlow<PageState<Boolean>>(PageState.Loading)
     val hub: StateFlow<PageState<Boolean>> = keeper.asStateFlow()
 
-    private var session: Session? = null
     private val keeping = MutableStateFlow(LibraryKeeperUi())
     internal val library: StateFlow<LibraryKeeperUi> = keeping.asStateFlow()
 
@@ -209,6 +279,7 @@ class QualificationLibraryViewModel @Inject constructor(
         query.value = ""
         section.value = null
         entry.close()
+        starter.closed()
     }
 }
 
@@ -285,17 +356,21 @@ internal fun QualificationLibraryContent(
                         }
                     }
                 }
-                keeper.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
+                keeper.message?.let { item { QualificationsReason(it, "qualifications.message", PPInk.RedText) } }
                 return@stateItems
             }
-            keeper.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
+            keeper.message?.let { item { QualificationsReason(it, "qualifications.message", PPInk.RedText) } }
             libraryBrowser(lib, query, "qualifications", onSearch, onChip) { row ->
                 PPCard(tag = "qualifications.card.${row.key}") {
-                    LibraryRowText(
-                        row,
+                    Row(
                         Modifier.fillMaxWidth().then(if (keeper.allowed) Modifier.clickable(enabled = keeper.enabled, role = Role.Button) { onEdit(row) } else Modifier)
                             .testTag("qualifications.row.${row.key}").padding(horizontal = 14.dp, vertical = 12.dp),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LibraryRowText(row, Modifier.weight(1f))
+                        // iOS `QualificationLibraryBrowser.row`: a chevron, as the row opens the entry's form.
+                        if (keeper.allowed) Box(Modifier.padding(start = 10.dp).testTag("qualifications.row.${row.key}.chevron")) { IosRowChevron() }
+                    }
                 }
             }
         }
@@ -315,6 +390,11 @@ internal fun QualificationsNote(text: String, tag: String, color: Color = PPInk.
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
 }
 
+/** [QualificationsNote] for why nothing can be pressed now: with no answer from the rulebook it has a Try again. */
+@Composable
+internal fun QualificationsReason(text: String, tag: String, color: Color = PPInk.Ink2) =
+    ReasonOrRetry(text, tag, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), color, MaterialTheme.typography.bodySmall)
+
 /** iOS `QualificationLibraryBrowser`: the search, the section chips and the rows, for the library page and the picker. */
 internal fun LazyListScope.libraryBrowser(
     lib: LibraryUi,
@@ -322,9 +402,11 @@ internal fun LazyListScope.libraryBrowser(
     tag: String,
     onSearch: (String) -> Unit,
     onChip: (String) -> Unit,
+    /** A line between the chips and the rows (iOS `AssignQualificationsPickerView`'s hint). */
+    hint: (@Composable () -> Unit)? = null,
     row: @Composable (LibraryRowUi) -> Unit,
 ) {
-    item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", onChange = onSearch) }
+    item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", asTyped = true, onChange = onSearch) }
     if (lib.chips.size > 1) {
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,13 +417,14 @@ internal fun LazyListScope.libraryBrowser(
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                         color = if (selected) Color.White else PPInk.Ink,
                         modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BlueFill else PPInk.SlateTint)
-                            .clickable(role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
+                            .selectable(selected, role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
                             .testTag("$tag.chip.${chip.key}"),
                     )
                 }
             }
         }
     }
+    hint?.let { item { it() } }
     if (lib.rows.isEmpty()) {
         item {
             Text(

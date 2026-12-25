@@ -35,9 +35,11 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.QualificationOutcome
 import us.projectplanner.android.rulebook.QualificationNameCheck
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -66,6 +68,9 @@ internal interface LibraryEntryActions {
     fun delete() = Unit
 }
 
+/** The entry called [name] was not saved or deleted, told once its form had closed. [title]: the rulebook's, else [LibraryEntryWords.rules] with no name after it. */
+internal data class LibraryEntryProblem(val name: String, val message: String, val title: String)
+
 /** The words the form says when a save or delete did not go through. */
 internal class LibraryEntryWords(val rules: String, val tryAgain: String)
 
@@ -76,14 +81,16 @@ internal class LibraryEntryController(
     private val nameCheck: suspend (name: String, id: String?) -> QualificationNameCheck?,
     private val saveEntry: suspend (id: String?, name: String) -> QualificationOutcome,
     private val deleteEntry: suspend (id: String) -> QualificationOutcome,
+    /** `LATE_REFUSAL_TITLE` ("Change not saved"); null without an answer. */
+    private val refusalTitle: suspend () -> String?,
 ) : LibraryEntryActions {
     private val form = MutableStateFlow<LibraryEntryUi?>(null)
     val ui: StateFlow<LibraryEntryUi?> = form.asStateFlow()
     private var checking: Job? = null
 
-    private val late = MutableStateFlow<String?>(null)
-    /** Why a save or delete did not go through once its form had closed: an alert over the page. */
-    val notSaved: StateFlow<String?> = late.asStateFlow()
+    private val late = MutableStateFlow<LibraryEntryProblem?>(null)
+    /** Which entry's save or delete did not go through once its form had closed, and why: an alert over the page. */
+    val notSaved: StateFlow<LibraryEntryProblem?> = late.asStateFlow()
 
     /** Counts forms opened and closed, so a late answer changes only the form that asked. */
     private var opened = 0
@@ -142,7 +149,7 @@ internal class LibraryEntryController(
                 }
             }
             if (outcome == null && opened == mine) form.value = now.copy(canSave = false)
-            else finish(outcome ?: QualificationOutcome.Failed(null), mine)
+            else finish(outcome ?: QualificationOutcome.Failed(null), mine, now.name)
         }
     }
 
@@ -152,14 +159,14 @@ internal class LibraryEntryController(
 
     override fun delete() {
         val now = form.value?.takeIf { it.asking && !it.busy } ?: return
-        val id = now.entry?.key ?: return
+        val entry = now.entry ?: return
         form.value = now.copy(asking = false, deleting = true, message = null)
         val mine = opened
-        scope.launch { finish(withContext(NonCancellable) { deleteEntry(id) }, mine) }
+        scope.launch { finish(withContext(NonCancellable) { deleteEntry(entry.key) }, mine, entry.name) }
     }
 
-    /** Done: the form closes. Otherwise it stays, with why; closed meanwhile, why is said over the page. [mine]: the form that asked. */
-    private fun finish(outcome: QualificationOutcome, mine: Int) {
+    /** Done: the form closes. Otherwise it stays, with why; closed meanwhile, why is said over the page, naming [name]. [mine]: the form that asked. */
+    private suspend fun finish(outcome: QualificationOutcome, mine: Int, name: String) {
         val message = when (outcome) {
             QualificationOutcome.Saved, is QualificationOutcome.SavedExcept, is QualificationOutcome.Waiting -> null
             is QualificationOutcome.Offline -> outcome.message
@@ -169,18 +176,22 @@ internal class LibraryEntryController(
         }
         Feedback.saved(message == null)
         if (opened == mine) form.update { if (message == null) null else it?.copy(saving = false, deleting = false, message = message) }
-        else if (message != null) late.value = message
+        else if (message != null) {
+            val title = refusalTitle()
+            late.value = if (title == null) LibraryEntryProblem("", message, words.rules) else LibraryEntryProblem(name.trim(), message, title)
+        }
     }
 }
 
 /** A save or delete that did not go through once its form had closed ([LibraryEntryController.notSaved]). */
 @Composable
-internal fun LibraryEntryNotSaved(message: String?, onDismiss: () -> Unit) {
-    if (message == null) return
+internal fun LibraryEntryNotSaved(problem: LibraryEntryProblem?, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    if (problem == null) return
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sync_refused_title)) },
-        text = { Text(message, modifier = Modifier.testTag("qualificationEntry.notSaved")) },
+        title = { Text(namedAlertTitle(problem.title, problem.name)) },
+        text = { Text(problem.message, modifier = Modifier.testTag("qualificationEntry.notSaved")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("qualificationEntry.notSaved.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )
 }

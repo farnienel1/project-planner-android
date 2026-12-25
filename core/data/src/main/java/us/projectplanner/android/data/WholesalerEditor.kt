@@ -114,6 +114,8 @@ interface WholesalerEditing {
      * null for a new one).
      */
     suspend fun formCheck(opened: WholesalerOpened?, input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave?
+    /** `WHOLESALER_CONTACT_REQUIRED_MESSAGE`: what the sheet says while it has no contact; null without an answer. */
+    suspend fun contactRequiredMessage(): String?
     /** A new contact's id (iOS `WholesalerContact()`'s `UUID()`). */
     fun newContactId(): String
     /** [opened] null: Add Wholesaler; otherwise Edit Wholesaler of that firm, as the editor opened it. */
@@ -164,6 +166,8 @@ class WholesalerEditor(
     override val connection: StateFlow<Boolean> get() = online
 
     override fun newContactId(): String = newId()
+
+    override suspend fun contactRequiredMessage(): String? = engine.textConstant("WHOLESALER_CONTACT_REQUIRED_MESSAGE")
 
     override suspend fun mayManage(session: Session): Boolean? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null

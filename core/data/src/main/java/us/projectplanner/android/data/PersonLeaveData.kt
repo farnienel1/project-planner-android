@@ -162,6 +162,13 @@ internal data class PersonBalanceAccess(
     }
 }
 
+/** What a person's leave page reads: [PersonLeaveData], or a stand-in in its tests. */
+interface PersonLeaveReads {
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the page itself asks the rulebook. */
+    val asked: Flow<Unit>?
+    fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState>
+}
+
 /**
  * A Team person's leave calendar (iOS `OperativeAnnualLeaveCalendarView`), read only: the person's records under every id
  * they go by (`leaveRecordsForAccount`, as iOS `holidayStore.myBookings(account:)`), and the month's `leaveDayKind`.
@@ -211,7 +218,7 @@ class PersonLeaveData(
      * the viewer see their leave history. Without that the leave read may be short, so nothing is shown for them.
      */
     private val beyondTeam: Boolean = false,
-) {
+) : PersonLeaveReads {
     private val reads = LeavePayRecords(engine, listener, session.organizationId, platformConfig, scope, waitMs)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
@@ -288,6 +295,8 @@ class PersonLeaveData(
         return PersonBalanceAccess.of(engine, team.viewer, session.user, person, account, users.items)?.let(Access::Open) ?: Access.RulesUnavailable
     }
 
+    override val asked: Flow<Unit>? get() = org.asked
+
     /** The calendar years whose bank holidays the page has asked for (the months shown and the person's records). */
     private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
 
@@ -296,7 +305,7 @@ class PersonLeaveData(
         .watch(organizationDocument, holidayYears)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
-    fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> {
+    override fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> {
         val balance = balanceReads(personId)
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, org.users, org.operatives, org.leave, holidays, midnight,
@@ -377,8 +386,9 @@ class PersonLeaveData(
         val row = TeamLeave.rows(engine, listOf(person), users.items, operatives.items)?.single()?.row ?: return unavailable
         val recordWords = engine.leaveRecordWords(records, zone, nonWorking) ?: return unavailable
 
-        // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
-        val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
+        // Never a figure before the pay record has answered or could not be read, nor without the balance years' bank
+        // holidays or (when read) the adjustments.
+        val balance = LeaveBalanceInputs.decide(balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
             // The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`, shown when
             // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, kept by every id they go by
             // (`personIdSet`, iOS `rows(for: ownerIds)`), each with who made it.

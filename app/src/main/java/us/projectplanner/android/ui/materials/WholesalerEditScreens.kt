@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apartment
@@ -57,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerInput
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -127,7 +127,7 @@ internal fun WholesalerEditorContent(
         },
     ) {
         ui.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "wholesalerEditor.offline") } } }
-        if (ui.rulesUnavailable || ui.formUnavailable) item { RulesRetry("wholesalerEditor", onRetry) }
+        if (ui.rulesUnavailable || ui.formUnavailable || (ui.needContactUnavailable && input.contacts.isEmpty())) item { RulesRetry("wholesalerEditor", onRetry) }
         ui.serverWait?.let { item { ServerWaitNote(it, "wholesalerEditor", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         item { EditorSection(stringResource(R.string.wholesaler_editor_details)) }
         item {
@@ -142,8 +142,10 @@ internal fun WholesalerEditorContent(
         item {
             PPCard(tag = "wholesalerEditor.contacts") {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (input.contacts.isEmpty()) {
-                        Text(stringResource(R.string.wholesaler_editor_need_contact), fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(4.dp).testTag("wholesalerEditor.needContact"))
+                    // Nothing while the sentence is still on its way.
+                    val needContact = ui.needContact ?: stringResource(R.string.engine_failed).takeIf { ui.needContactUnavailable }
+                    if (input.contacts.isEmpty() && needContact != null) {
+                        Text(needContact, fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(4.dp).testTag("wholesalerEditor.needContact"))
                     }
                     input.contacts.forEach { contact ->
                         ContactEditRow(contact, canRemove = input.contacts.size > 1, onContact = onContact, onMakePrimary = onMakePrimary, onRemove = onRemoveContact)
@@ -210,7 +212,7 @@ private fun EditorTextField(value: String, placeholder: String, tag: String, key
         onValueChange = onChange,
         placeholder = { Text(placeholder) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        keyboardOptions = materialKeyboard(keyboard),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().testTag(tag),
@@ -296,6 +298,7 @@ internal fun WholesalerDeleteConfirm(name: String, onDelete: () -> Unit, onCance
 /** "Could not save wholesaler" / "Could not delete wholesaler" (OK), or "Couldn't load the rules — try again". */
 @Composable
 internal fun WholesalerAlertDialog(alert: WholesalerAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         is WholesalerAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,

@@ -132,6 +132,7 @@
     <string name="variation_editor_edit_line">Edit %1$s</string>
     <string name="variation_editor_remove_line">Remove %1$s</string>
     <string name="variation_editor_choose_trade">Choose a trade</string>
+    <string name="variation_editor_change_the_trade">Change %1$s</string>
     <string name="variation_editor_change_trade">Change ›</string>
     <string name="variation_editor_all_trades">All trades</string>
     <string name="variation_editor_operatives">Operatives</string>
@@ -150,6 +151,7 @@
     <string name="variation_editor_new_material">New material</string>
     <string name="variation_editor_material_name">Material name</string>
     <string name="variation_editor_quantity_short">Qty</string>
+    <string name="variation_editor_quantity_spoken">Quantity or length</string>
     <string name="variation_editor_unit">Unit %1$s</string>
     <string name="variation_editor_add_material">Add material</string>
     <plurals name="variation_editor_lines">
@@ -195,6 +197,12 @@
     <string name="variation_editor_search_trades">Search trades</string>
     <string name="variation_editor_custom_trade">+ Custom trade</string>
     <string name="variation_editor_trade_name">Trade name</string>
-    <string name="variation_editor_trade_note">Used on this variation only. It isn\'t added to your organisation\'s trade list.</string>
-    <string name="variation_editor_no_saved_trades">Your organisation has no saved trades yet. Add one with Custom trade.</string>
+    <string name="variation_editor_trade_name_spoken">Custom trade name</string>
+    <string name="variation_editor_trade_note">Saved to your organisation’s trade list for next time.</string>
+    <string name="variation_editor_trade_not_saved">“%1$s” was not saved to your trade list. %2$s It is still used on this line.</string>
+    <string name="variation_editor_same_trade">%1$s is already on this variation</string>
+    <string name="variation_editor_same_trade_choice">at %1$s hrs each. Merge them into one line, or add a second line if this was a separate visit.</string>
+    <string name="variation_editor_add_separate">Add separate</string>
+    <string name="variation_editor_merge">Merge</string>
+    <string name="variation_editor_merged">%1$s merged — %2$s hrs</string>
 </resources>

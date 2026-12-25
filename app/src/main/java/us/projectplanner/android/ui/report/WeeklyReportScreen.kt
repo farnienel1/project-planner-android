@@ -116,7 +116,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
         inlineTitle = true,
         header = { ready?.let { WeeklyReportHeading(it.heading, it.selected) } },
     ) {
-        stateItems(state, "report", loadingText = opening) { r ->
+        stateItems(state, "report", loadingText = opening, readOnlyOffline = true) { r ->
             item { ReportCardTitle(stringResource(R.string.report_quick_select), Icons.Rounded.Bolt, ReportCyan) }
             item {
                 PPCard(tag = "report.quick") {

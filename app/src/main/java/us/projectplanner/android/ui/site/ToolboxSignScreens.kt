@@ -44,9 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -76,6 +79,9 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.rulebook.PackVerifier
+import us.projectplanner.android.rulebook.ToolboxSignerCopy
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -123,10 +129,11 @@ internal fun ToSignBanner(count: Int) {
 @Composable
 internal fun MyTalkCard(
     issue: HsIssueView,
+    copy: ToolboxSignerCopy,
     onSign: () -> Unit,
     onViewSigned: () -> Unit,
     tagPrefix: String = "healthSafety.mine",
-    signLabel: Int = R.string.hs_open_to_sign,
+    signLabel: String = copy.openToSign,
     showProgress: Boolean = false,
     onDetails: (() -> Unit)? = null,
 ) {
@@ -165,7 +172,7 @@ internal fun MyTalkCard(
                     TalkCardButton(stringResource(R.string.hs_details), PPInk.Ink2, PPInk.SlateTint, "$tag.details", details)
                 }
                 TalkCardButton(
-                    stringResource(if (signed) R.string.hs_view_signed else signLabel),
+                    if (signed) copy.viewSigned else signLabel,
                     if (signed) HS.Blue else HS.Green,
                     if (signed) HS.BlueBg else HS.GreenBg,
                     if (signed) "$tag.viewSigned" else "$tag.openToSign",
@@ -221,8 +228,10 @@ internal fun SignTalkDialog(
     onSubmit: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    var readConfirmed by remember { mutableStateOf(false) }
-    val pad = remember { SignaturePadState() }
+    // Kept as [rememberSignaturePad] says, and only for this talk as it was sent to this person: what was ticked and drawn for
+    // one never comes back on another, nor when they are taken off the talk and sent it again.
+    var readConfirmed by key(issue.id, issue.mine?.id) { rememberSaveable { mutableStateOf(false) } }
+    val pad = rememberSignaturePad(issue.id, issue.mine?.id)
     val density = LocalDensity.current.density
     val canSubmit = readConfirmed && pad.hasDrawing
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -400,6 +409,46 @@ internal class SignaturePadState {
     }
 
     fun clear() = strokes.clear()
+
+    companion object {
+        /**
+         * The most points kept, 200 KB: Android stops an app whose open page keeps too much (1 MB at most, everything counted).
+         * That is minutes of drawing without lifting the finger; a signature is a few hundred points.
+         */
+        const val MAX_KEPT_POINTS = 25_000
+
+        /**
+         * The [mark] of what is signed, then each stroke as x, y, x, y… A drawing made for another mark is not given back, nor
+         * one of more than [MAX_KEPT_POINTS]: part of a signature is never kept.
+         */
+        fun saver(mark: String): Saver<SignaturePadState, ArrayList<Any>> = Saver(
+            save = { pad ->
+                val kept = arrayListOf<Any>(mark)
+                if (pad.strokes.sumOf { it.size } > MAX_KEPT_POINTS) kept
+                else pad.strokes.mapTo(kept) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
+            },
+            restore = { kept ->
+                if (kept.firstOrNull() != mark) null else SignaturePadState().apply {
+                    kept.filterIsInstance<FloatArray>().forEach { stroke ->
+                        stroke.indices.step(2).forEach { i -> Offset(stroke[i], stroke[i + 1]).let { if (i == 0) start(it) else extend(it) } }
+                    }
+                }
+            },
+        )
+    }
+}
+
+/**
+ * The pad for signing what [signed] tells apart from anything else (a talk; a sheet and its figures): empty as soon as one of
+ * them is another. The drawing stays when the phone turns (sideways is how people make room to sign), as on the iPhone. It
+ * also stays when Android closes the app behind the page and opens it there again, where the iPhone loses it (known issue
+ * #952). It is kept with the open page only and goes when that closes; [signed] is kept as a mark, never the figures.
+ */
+@Composable
+internal fun rememberSignaturePad(vararg signed: Any?): SignaturePadState {
+    val what = signed.toList()
+    val mark = remember(what) { PackVerifier.sha256Hex(what.toString().toByteArray()) }
+    return rememberSaveable(mark, saver = SignaturePadState.saver(mark)) { SignaturePadState() }
 }
 
 /**
@@ -601,6 +650,7 @@ private fun decodeSignature(base64: String) = try {
  */
 @Composable
 internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val message = when (outcome) {
         is ToolboxSignOutcome.Offline -> outcome.message
         is ToolboxSignOutcome.Failed -> stringResource(R.string.hs_sign_failed, outcome.message)

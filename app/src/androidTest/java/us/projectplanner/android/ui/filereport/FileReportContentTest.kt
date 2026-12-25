@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -56,6 +57,10 @@ import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.deadlines.DeadlineCardUi
 import us.projectplanner.android.ui.deadlines.DeadlineFiltersUi
@@ -64,6 +69,8 @@ import us.projectplanner.android.ui.deadlines.DeadlineTimelineUi
 import us.projectplanner.android.ui.deadlines.DeadlineDetailContent
 import us.projectplanner.android.ui.deadlines.DeadlinesUi
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.site.HealthSafetyContent
 import us.projectplanner.android.ui.site.SiteAuditDetailContent
 import us.projectplanner.android.ui.site.VariationDetailContent
@@ -146,6 +153,31 @@ class FileReportContentTest {
         rule.onNodeWithTag("fileReport.reason.other").performClick()
         rule.onNodeWithTag("fileReport.send").assertIsEnabled().performClick()
         assertEquals(listOf("other", "send"), pressed)
+    }
+
+    /** Launch checklist 6.7: the bar's title and buttons never run into each other, and each reason can be reached. */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val pressed = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            FileReportContent(
+                formPhase(reason = "wrong_file"),
+                FileReportActions(onCancel = { pressed += "cancel" }, onSend = { pressed += "send" }, onChoose = { pressed += it }),
+            )
+        }) { condition ->
+            fun bounds(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            listOf("cancel", "title", "send").forEach {
+                rule.onNodeWithTag("fileReport.$it").assertUsable()
+                rule.textOf("fileReport.$it").assertTextNotCut()
+            }
+            val title = bounds("fileReport.title")
+            assertTrue("Cancel runs into the title", bounds("fileReport.cancel").right <= title.left)
+            assertTrue("Send report runs into the title", title.right <= bounds("fileReport.send").left)
+            if (condition.dark) rule.textOf("fileReport.title").assertStandsOutInDark()
+            rule.onNodeWithTag("fileReport.reason.other").assertUsable().performClick()
+            rule.onNodeWithTag("fileReport.send").performClick()
+            rule.onNodeWithTag("fileReport.cancel").performClick()
+        }
+        assertEquals(PhoneCondition.entries.flatMap { listOf("other", "send", "cancel") }, pressed)
     }
 
     @Test fun whileSendingNothingCanBePressed() {
@@ -245,12 +277,12 @@ class FileReportContentTest {
     private val card = TaskCardUi(
         id = "t-late", title = "Fix fuse board", details = "Board in the riser", statusLabel = "To do", statusTone = "grey",
         priorityLabel = "High", priorityTone = "amber", dueLabel = "7 days overdue", dueSecondary = "1 Dec 2026", dueTone = "red",
-        overdue = true, checklistDone = 1, checklistTotal = 2, jobLine = "P-104 · High Street", jobIsSmallWorks = false,
+        overdue = true, checklistDone = 1, checklistTotal = 2, jobLine = "P-104 High Street", jobIsSmallWorks = false,
         managers = listOf("Mo Manager"), operatives = listOf("Al Op"), createdBy = "Bo Boss",
     )
     private val task = TaskDetailUi.Ready(
         card = card, createdDay = null, removedNote = null, checklist = emptyList(), photos = 1, hasFile = true, fileName = "spec.pdf",
-        completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+        completedBy = null, completedAt = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
         fileUrl = "https://files.test/spec.pdf", imageUrls = listOf("https://files.test/p1.jpg"),
     )
 
@@ -324,6 +356,7 @@ class FileReportContentTest {
             }
         }
         rule.waitForIdle()
+        rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag("siteAuditDetail.item.i1.photo"))
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performTouchInput { longClick() }
         rule.onNodeWithTag("siteAuditDetail.item.i1.report").performClick()
         // The stored reference as written (iOS passes the raw imageURL), not the safe link the photo opens.
@@ -352,6 +385,7 @@ class FileReportContentTest {
             }
         }
         rule.waitForIdle()
+        rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag("siteAuditDetail.item.i1.photo"))
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performClick()
         rule.onNodeWithText("This file can't be opened. Check your connection and try again.").assertIsDisplayed()
         rule.onNodeWithTag("fileViewer.more").performClick()

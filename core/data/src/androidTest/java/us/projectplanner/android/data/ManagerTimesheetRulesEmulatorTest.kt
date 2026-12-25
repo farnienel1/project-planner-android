@@ -37,7 +37,6 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.StoredDocument
-import us.projectplanner.android.rulebook.TIMESHEET_SIGNED_NOTICE_TYPE
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetCorrection
 import us.projectplanner.android.rulebook.notificationDocumentId
@@ -51,7 +50,7 @@ import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesConfirmMessage
 import us.projectplanner.android.rulebook.timesheetRevisionCancelOutcome
-import us.projectplanner.android.rulebook.timesheetSignedNoticeKey
+import us.projectplanner.android.rulebook.timesheetSignedNotices
 import java.time.Instant
 
 /**
@@ -263,8 +262,12 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals("the amount agreed", listOf<Double?>(10.0), paid("expenses"))
         // Sam is told, in the row the rulebook names for this signature: the security rules took it.
         val signedAt = (saved["managerSignedAt"] as Timestamp).toDate().time
-        val key = engine.timesheetSignedNoticeKey(engine.textConstant(TIMESHEET_SIGNED_NOTICE_TYPE)!!, sam.uid, period.start, WriterRulesRig.ZONE, 0, signedAt)!!.value!!
-        val told = rig().stored(sam.db, "organizations/${rig().org}/notifications/${engine.notificationDocumentId(key)}")
+        val row = engine.timesheetSignedNotices(
+            subject = rigObj("id" to sam.uid), signer = rigObj("id" to pat.uid), signedByName = "Pat Tester",
+            periodStartDayKey = period.start, periodEndDayKey = period.end, timeZone = WriterRulesRig.ZONE, revision = 0, signedAtMs = signedAt,
+            changedByReviewer = false, payChanged = false, roster = emptyList(), otherLineManagersOpenSheet = false,
+        )!!.single()
+        val told = rig().stored(sam.db, "organizations/${rig().org}/notifications/${row.text("id")}")
         assertNotNull("the notice is in Sam's inbox", told)
         assertEquals(
             listOf("timesheet_signed_by_manager", "Timesheet signed", "Pat Tester signed your timesheet. Next: generate your timesheet.", sam.uid, pat.uid, rig().org),

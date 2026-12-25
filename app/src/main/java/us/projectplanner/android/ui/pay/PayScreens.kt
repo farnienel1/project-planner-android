@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -238,10 +239,13 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             OpensVersion(page, version, onOpened = vm::versionOpened)
             val correcting by vm.correcting.collectAsStateWithLifecycle()
             val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
-            OwnEntryFormRoute(vm, doc, (read as? PageState.Ready)?.value?.ownEntries)
+            // The document is the person's own: a reviewer's page has no use for it.
+            val document = if (person == session.uid) rememberOwnDocument(session, doc) else OwnDocumentActions()
+            OwnEntryFormRoute(vm, doc, read)
             SheetContent(
                 state,
                 onBack = nav::back,
+                someoneElses = person != session.uid,
                 refresh = PageRefresh(asking) { refresher.refresh() },
                 sign = SheetSignActions(
                     ui = signing.forSheet(doc),
@@ -261,6 +265,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     // The update takes this page's place, as the iPhone's page becomes the new version.
                     vm.startRevision(doc, exported, page.visit)
                 },
+                document = document,
                 note = note,
                 review = SheetReviewActions(
                     ui = review.forSheet(doc),
@@ -794,7 +799,8 @@ internal fun UserTimesheetsContent(
     val exportedUi = rememberExportedListUi()
     TimesheetRebuildQuestion(export)
     PPPage(
-        title = stringResource(if (ready?.seesEvery == false) R.string.pay_operative_timesheets else R.string.pay_user_timesheets),
+        // iOS `.navigationTitle("User Timesheets")` for a line manager too, whose tile says "Operative Timesheets" (InvoicingView.swift:5319, 500).
+        title = stringResource(R.string.pay_user_timesheets),
         tag = "pay.users",
         onBack = onBack,
         header = {
@@ -827,7 +833,8 @@ internal fun UserTimesheetsContent(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.users.section.${tab.name.lowercase()}"),
                 )
             }
-            timesheetExportMessage(export)
+            // `timesheetExportSection` draws the button under Signed off once it knows whether it may be pressed.
+            timesheetExportMessage(export, buttonSaysSo = tab == UserTimesheetsTab.Signed && rows.isNotEmpty() && export?.options != null)
             if (tab == UserTimesheetsTab.Exported) {
                 exportedList(users, exportedUi, timeZone, export) { UserSheetRow(it, timeZone, users.todayKey, onOpen) }
             } else if (rows.isEmpty()) item {
@@ -911,13 +918,17 @@ internal fun OpensVersion(page: Page, version: VersionToOpen?, onOpened: () -> U
  * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review
  * Timesheet: with the pay run's labour read ([SheetDetail.manager]) all of it through [manager] ([managerReviewItems]),
  * else ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off section
- * ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]).
+ * ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]). [someoneElses]
+ * sheet is called Review Timesheet from the start, before it is read (iOS `OperativeTimesheetReviewView`); the viewer's own
+ * under an older login id ([SheetDetail.signElsewhere]) is not, once that is known.
  */
 @Composable
 internal fun SheetContent(
     state: PageState<SheetDetail>, onBack: () -> Unit, refresh: PageRefresh? = null, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
     manager: ManagerReviewActions = ManagerReviewActions(),
-    entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(), note: OwnNoteActions = OwnNoteActions(),
+    entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(),
+    document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
+    someoneElses: Boolean = false,
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
     var viewing by rememberFileViewerRequest()
@@ -927,10 +938,11 @@ internal fun SheetContent(
     ready?.let { ReviewAmountEdit(it, review) }
     SignTimesheetSheet(state, sign)
     ManagerReviewSheets(state, review.ui, manager)
+    OwnDocumentDialogs(ready?.ownDocument, document)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     PPPage(
         systemBar = true,
-        title = stringResource(if (ready?.review != null) R.string.pay_review_title else R.string.pay_timesheet_title),
+        title = stringResource(if (ready?.review != null || someoneElses && ready?.signElsewhere != true) R.string.pay_review_title else R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
         subtitle = ready?.personName,
@@ -967,7 +979,7 @@ internal fun SheetContent(
             val labour = sheet.labour
             if (labour != null) {
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
-                ownSheetTopCards(sheet, correct) { kind -> ask = EntryAsk.Add(kind, late = true) }
+                ownSheetTopCards(sheet, correct, document) { kind -> ask = EntryAsk.Add(kind, late = true) }
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item {
                     SheetLabourCard(
@@ -985,7 +997,7 @@ internal fun SheetContent(
             if (labour == null && sheet.total != null) item {
                 PPCard(radius = 16.dp, tag = "pay.sheet.totals") {
                     InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
-                    InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
+                    sheet.extrasLabel?.let { InfoRow(it, sheet.extrasTotal, "pay.sheet.extras") }
                     InfoRow(stringResource(R.string.pay_total), sheet.total, "pay.sheet.total")
                 }
             }
@@ -993,7 +1005,7 @@ internal fun SheetContent(
                 reviewEntries(sheet, reviewing)
                 sheet.managerNote?.let { note ->
                     item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
-                    item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
+                    item { PPCard(radius = 14.dp, tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
                 }
                 reviewSignatures(sheet)
                 reviewSignOff(sheet)
@@ -1003,30 +1015,24 @@ internal fun SheetContent(
             if (titles != null) {
                 ownEntries(sheet, titles, entries.ui.busy, onOpen = { viewing = it }) { ask = it }
                 sheet.ownEntries?.let { own -> ownEntriesAdding(own, entries.ui, onOpen = { viewing = it }) { ask = it } }
-            } else {
-                val reviewed = sheet.managerSigned
-                entriesCard(
-                    if (reviewed) R.string.pay_price_work_after_review else R.string.pay_price_work,
-                    sheet.priceWork, "pay.sheet.priceWork",
-                )
-                entriesCard(
-                    if (reviewed) R.string.pay_expenses_after_review else R.string.pay_expenses,
-                    sheet.expenses, "pay.sheet.expenses",
-                )
+            } else sheet.listTitles?.let {
+                entriesCard(it.priceWork, sheet.priceWork, "pay.sheet.priceWork")
+                entriesCard(it.expenses, sheet.expenses, "pay.sheet.expenses")
             }
             val own = sheet.note
             if (own != null) item(key = "note") { OwnNoteCard(own, note) }
             else sheet.managerNote?.let { note ->
                 item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
-                item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
+                item { PPCard(radius = 14.dp, tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
             }
             sheet.signing?.let { signing ->
                 ownSheetSigning(sheet, signing, sign)
+                ownDocument(sheet, document)
                 return@stateItems
             }
             item { GroupTitle(stringResource(R.string.pay_signatures)) }
             item {
-                PPCard(tag = "pay.sheet.signatures") {
+                PPCard(radius = 14.dp, tag = "pay.sheet.signatures") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (sheet.operativeSigned) {
                             Text(
@@ -1058,14 +1064,18 @@ internal fun PageState<SheetDetail>.making(signedOff: String?): PageState<SheetD
     return PageState.Ready(ready.value.copy(manager = managed.making(signedOff)), ready.offline)
 }
 
-/** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
+/** iOS `TimesheetNoticesCard`: bookings changed since signing, overlapping bookings: a small coloured dot, then plain words. */
 @Composable
 internal fun SheetNoticesCard(notices: List<SheetNotice>) {
-    PPCard(tag = "pay.sheet.notices") {
+    SheetPartCard(radius = 12.dp, tag = "pay.sheet.notices") {
         notices.forEachIndexed { i, notice ->
-            if (i > 0) RowDivider()
-            Row(Modifier.fillMaxWidth().background(if (notice.info) PPInk.BlueTint else PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {
-                Text(notice.text, color = if (notice.info) PPInk.BlueText else PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            if (i > 0) RowDivider(0.dp)
+            Row(
+                Modifier.fillMaxWidth().testTag("pay.sheet.notice.${notice.id}").padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.padding(top = 5.dp).size(8.dp).clip(CircleShape).background(if (notice.info) PPInk.Blue else PPSystem.Orange))
+                Text(notice.text, color = PPInk.Ink, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -1298,8 +1308,8 @@ internal fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value:
     }
 }
 
-private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String) {
-    item { GroupTitle(stringResource(title)) }
+private fun LazyListScope.entriesCard(title: String, entries: List<SheetEntry>, tag: String) {
+    item { GroupTitle(title) }
     item {
         PPCard(radius = 16.dp, tag = tag) {
             if (entries.isEmpty()) Text(stringResource(R.string.pay_no_entries), color = PPInk.Ink2, modifier = Modifier.padding(14.dp))
@@ -1561,8 +1571,8 @@ internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): Lazy
     var sharing by remember { mutableStateOf<OvertimeReportShare?>(null) }
     var shareFailed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
-    LaunchedEffect(sharing) {
-        val file = vm.overtimeReportPdf(sharing ?: return@LaunchedEffect)
+    ShareOnceUnlocked(sharing) { report ->
+        val file = vm.overtimeReportPdf(report)
         shareFailed = file == null
         if (file != null) OvertimeReportPdf.share(context, file)
         sharing = null
@@ -1693,7 +1703,8 @@ internal fun PayCustomRangeContent(
                     )
                 }
             }
-            if (rulesMissing) item { Note(stringResource(R.string.engine_failed), "pay.custom.rulesUnavailable") }
+            // The button above asked for these days: Try again asks the same.
+            if (rulesMissing) item { RulesUnavailableRow("pay.custom", onRetry = onView, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         }
     }
     picking?.let { which ->

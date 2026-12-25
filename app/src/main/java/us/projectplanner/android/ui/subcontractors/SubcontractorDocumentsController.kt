@@ -35,8 +35,6 @@ data class DocumentWords(
     val notUploadedPrefix: String,
     /** An `invalid` add answer, or a platform failure with no words of its own. */
     val notSaved: String,
-    /** Edit expiry of a document removed on another device (`missing`). */
-    val documentGone: String,
     /** "Couldn't load the rules — try again". */
     val rulesUnavailable: String,
     /** A JPEG, PNG or WebP whose location could not be removed: never uploaded (Android only, known issue #76). */
@@ -275,7 +273,7 @@ class SubcontractorDocumentsController(
         DocumentOutcome.RulesUnavailable -> words.rulesUnavailable
         is DocumentOutcome.Refused -> outcome.message
         DocumentOutcome.NotSaved -> words.notSaved
-        DocumentOutcome.DocumentGone -> words.documentGone
+        is DocumentOutcome.DocumentGone -> outcome.message
         is DocumentOutcome.Failed -> outcome.message ?: words.notSaved
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -161,6 +162,7 @@ internal fun ClientDeleteConfirm(name: String, onDelete: () -> Unit, onCancel: (
 
 @Composable
 internal fun ClientAlertDialog(alert: ClientAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val (title, message) = when (alert) {
         is ClientAlert.Created -> stringResource(R.string.client_created_title) to stringResource(R.string.client_created_message, alert.name)
         is ClientAlert.NotSaved -> namedAlertTitle(stringResource(R.string.client_not_saved), alert.client) to alert.message

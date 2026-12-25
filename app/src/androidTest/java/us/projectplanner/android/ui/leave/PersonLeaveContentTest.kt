@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -32,6 +33,7 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -147,7 +149,6 @@ class PersonLeaveContentTest {
             BalanceUi.RulesUnavailable to ("personLeave.balance.rulesUnavailable" to "Couldn't load the rules — try again"),
             BalanceUi.AdjustmentsFailed to ("personLeave.balance.adjustmentsFailed" to "Could not load the leave adjustments, so the balance is not shown. Try again."),
             BalanceUi.HolidaysMissing to ("personLeave.balance.holidaysMissing" to "Bank holidays could not be loaded, so the balance is not shown. Check your connection and try again."),
-            BalanceUi.PayRecordUnavailable to ("personLeave.balance.payUnavailable" to "Their pay record could not be loaded, so the balance is not shown. Check your connection and try again."),
         )
         var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(cases.first().first)
         rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }
@@ -239,7 +240,7 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.report").assertDoesNotExist()
     }
 
-    /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page says so. */
+    /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page works without them and says nothing. */
     @Test fun theBankHolidaysOnThePersonsCalendar() {
         // The day's colour is the rulebook's (`leaveCalendarDayColour`, "bankHoliday"), and the violet dot goes with it.
         val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day", colours = LeaveDayColours("bankHoliday", "selected")) else it }
@@ -247,14 +248,19 @@ class PersonLeaveContentTest {
         show(PageState.Ready(shown.copy(days = withHoliday)))
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-25"))
         rule.onNodeWithTag("personLeave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("personLeave.holidaysMissing").assertDoesNotExist()
     }
 
-    @Test fun missingBankHolidaysOnThePersonsCalendarSaySo() {
+    /** Q149, as the website and the iPhone: the page works, and says nothing between the calendar and the lists. */
+    @Test fun missingBankHolidaysOnThePersonsCalendarLeaveThePageUsable() {
         val shown = person().value
         show(PageState.Ready(shown.copy(holidaysMissing = true)))
-        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.holidaysMissing"))
-        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
+        for (tag in listOf("personLeave.day.2026-12-25", "personLeave.upcoming.h1", "personLeave.record.h1")) {
+            rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        }
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.report"))
+        rule.onNodeWithTag("personLeave.report").performClick()
+        assertEquals(1, reports.size)
     }
 
     @Test fun someoneOffTheTeamIsNotShown() {
@@ -306,9 +312,10 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("1 day").assertIsDisplayed()
     }
 
-    @Test fun missingBankHolidaysOnTheReportSaySo() {
+    /** Q149, as the website and the iPhone: the report counts without them and says nothing of it. */
+    @Test fun missingBankHolidaysOnTheReportStillGiveTheTotal() {
         showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))
-        rule.onNodeWithTag("leaveReport.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
         rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
     }
 
@@ -481,5 +488,18 @@ class PersonLeaveContentTest {
         rule.setContent { PersonLeaveContent(withForm(form.copy(copy = null, title = null, wordsMissing = true)), onBack = {}, onMonth = {}, onReport = {}) }
         rule.onNodeWithTag("personLeave.adjust.open").assertDoesNotExist()
         rule.onNodeWithTag("personLeave.adjust.rulesMissing").assertTextContains("Couldn't load the rules — try again")
+    }
+
+    /** Known issue #792: the adjustment form's words have a Try again under them, closed and open. */
+    @Test fun theAdjustmentFormHasATryAgain() {
+        var asks = 0
+        var ui by androidx.compose.runtime.mutableStateOf(withForm(form.copy(maySave = null, availabilityMissing = true)))
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { PersonLeaveContent(ui, onBack = {}, onMonth = {}, onReport = {}) } }
+        scrollTo("personLeave.adjust.retry")
+        rule.onNodeWithTag("personLeave.adjust.retry").performClick()
+        ui = withForm(form.copy(open = true, previewMissing = true))
+        scrollTo("personLeave.adjust.save")
+        rule.onNodeWithTag("personLeave.adjust.preview.retry").performClick()
+        assertEquals(2, asks)
     }
 }

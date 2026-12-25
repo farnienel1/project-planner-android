@@ -190,6 +190,32 @@ class QuickAddContentTest {
         rule.onNodeWithTag("scheduleQuickAdd.save").assertIsNotEnabled()
     }
 
+    /** The sheet is worked out again after each letter and answers later: until then what was typed stays, and is what is kept. */
+    @Test fun lettersTypedBeforeTheSheetAnswersAreKept() {
+        val notes = mutableListOf<String>()
+        rule.setContent { QuickAddContent(weekday, QuickAddActions(onNotes = { notes += it })) }
+        rule.onNodeWithTag("scheduleQuickAdd.notes").performScrollTo().performTextInput("Bring ")
+        rule.onNodeWithTag("scheduleQuickAdd.notes").performTextInput("ladder")
+        rule.waitForIdle()
+        assertEquals("Bring ladder", notes.last())
+        rule.onNodeWithText("Bring ladder").assertExists()
+    }
+
+    /** Save is off while the day's bookings are still coming, and says why. */
+    @Test fun saveSaysTheBookingsAreStillComing() {
+        rule.setContent { QuickAddContent(weekday.copy(loadingBookings = true, canSave = false), QuickAddActions()) }
+        rule.onNodeWithTag("scheduleQuickAdd.save").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Loading bookings…").assertIsDisplayed()
+    }
+
+    /** 48 half hours: the list opens at the time chosen now, not at 00:00. */
+    @Test fun aTimeListOpensAtTheChosenTime() {
+        val day = (0 until 48).map { QuickAddTime(it * 30, "%02d:%02d".format(java.util.Locale.ROOT, it / 2, it % 2 * 30)) }
+        rule.setContent { QuickAddContent(saturday.copy(times = day, end = day[33]), QuickAddActions()) }
+        rule.onNodeWithTag("scheduleQuickAdd.end").performClick()
+        rule.onNodeWithTag("scheduleQuickAdd.end.990").assertIsDisplayed()
+    }
+
     @Test fun aWeekdayUnderEachCondition() {
         rule.showUnderEachCondition(content = { QuickAddContent(weekday, QuickAddActions()) }) { condition ->
             rule.onNodeWithTag("scheduleQuickAdd.cancel").assertUsable()

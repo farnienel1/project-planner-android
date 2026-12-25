@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.people
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -24,6 +26,7 @@ import us.projectplanner.android.data.LeaveEntitlementChange
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.PreviousRate
+import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TradePick
@@ -34,7 +37,9 @@ import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.payRateRequired
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.LeaveYearMonths
 import us.projectplanner.android.rulebook.LinkedRowActor
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -43,6 +48,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.leaveYearFrom
 import us.projectplanner.android.rulebook.leaveYearTo
@@ -61,6 +67,8 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.person
 import us.projectplanner.android.ui.feedback.personDelete
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.profile.SensitiveDraft
 import java.time.Instant
 import java.util.Locale
@@ -117,6 +125,9 @@ sealed interface PayQuestion {
 
     /** Nothing left to save: the same pay was stored by somebody else while the question was open. */
     data object AlreadySaved : PayQuestion
+
+    /** Entered when Android closed the app and not kept with the page, as they are private ([EditUserController.filled]): to be entered again. */
+    data class NotKept(val vat: Boolean, val utr: Boolean, val employmentType: Boolean, val rate: Boolean) : PayQuestion
 }
 
 /** The organisation's today and the day after (`YYYY-MM-DD`), the two days a pay change is offered from. */
@@ -149,6 +160,8 @@ data class TypeSheet(
     val confirmPromote: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
+    /** Another type was tapped and its rows are not here yet: Apply waits, or it would save the type before it. */
+    val asking: Boolean = false,
 ) {
     /** iOS `changeUserTypeIsNoOp`: the same type with every toggle as stored. */
     val isNoOp: Boolean
@@ -156,6 +169,8 @@ data class TypeSheet(
 
     /** iOS `isPromotingToAdministrator`. */
     val promotes: Boolean get() = kind == ADMIN && storedKind != ADMIN
+
+    val canApply: Boolean get() = !busy && !asking && !isNoOp && rows != null
 
     fun value(row: PermissionToggleRow): Boolean = toggles[row.field] ?: row.value
 
@@ -215,10 +230,15 @@ interface EditUserRules {
 
     /** `payRateRequiredError` for the person as [change] would leave them ([payRateRequired]). */
     suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = Answered(null)
+
+    /** `deleteUserQuestion(person)`: the words asked before a delete; null without an answer. */
+    suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = null
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs: () -> Long = System::currentTimeMillis) : EditUserRules {
     override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = engine.lineManagerSummaryLabel(person, roster)
+
+    override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = engine.deleteUserQuestion(person)
 
     override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = engine.lineManagerRequiredError(person, roster)
 
@@ -271,6 +291,8 @@ data class EditUserUi(
     val saving: Boolean,
     /** Red above Save: a refused save's message, else `lineManagerRequiredError` for the draft. */
     val blockingMessage: String?,
+    /** `lineManagerRequiredError` for the draft, or null: said inside the page too (iOS `lineManagerValidationMessage`). */
+    val lineManagerMessage: String? = null,
     /** The person was saved, their own roster row not ([EditUserDraft.rowLeft]): shown, and Save stays on to retry. */
     val rowNotice: String? = null,
     /**
@@ -285,8 +307,9 @@ data class EditUserUi(
     val confirmDeactivate: Boolean,
     /** The organisation's zone, for "Last active" (never the phone's). */
     val zone: String,
-    /** iOS "Delete user?" is open. */
+    /** The question before the delete is open, in the rulebook's words ([deleteQuestion]); null words: it gave none, and there is no Delete. */
     val confirmDelete: Boolean = false,
+    val deleteQuestion: DeleteUserQuestion? = null,
     /** The trade as the draft leaves it (the stored one until changed). */
     val trade: TradePick = TradePick("", ""),
     /** `staffTradeLabel` of [trade]: the trade row's value. */
@@ -312,8 +335,8 @@ data class EditUserUi(
      */
     val showsDelete: Boolean get() = loaded.canDelete
 
-    /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, or offline. */
-    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked
+    /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, offline, or before the pay is read. */
+    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked && loaded.summary.pay !is ProfilePay.Loading
 }
 
 /** What Edit user's buttons, switches and sheets do ([EditUserController]; a no-op set in tests). */
@@ -403,6 +426,8 @@ class EditUserController(
     private val deleteNotices: UserDeleteNotices? = null,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
+    /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
+    asked: Flow<Unit>? = null,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -417,7 +442,7 @@ class EditUserController(
 
     private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
 
-    private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false)
+    private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val question: DeleteUserQuestion? = null)
 
     /** The open [PayQuestion], and the message under the rate field from the last Save. */
     private data class PayChrome(val question: PayQuestion? = null, val rateError: String? = null)
@@ -428,18 +453,24 @@ class EditUserController(
         .combine(asking) { c, pay -> c.copy(pay = pay) }
 
     val ui: StateFlow<PageState<EditUserUi>?> = combine(states, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
-        .mapLatest { (state, d, c, online, del) ->
+        .mapLatest<_, PageState<EditUserUi>?> { (state, d, c, online, del) ->
             latest.value = state
             when (state) {
                 EditUserState.Loading -> PageState.Loading
                 EditUserState.RulesUnavailable -> PageState.RulesUnavailable
                 is EditUserState.NotFound -> null
                 is EditUserState.Ready -> present(state, d, c, online)
-                    ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleting = del.busy) }
+                    ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleteQuestion = del.question, deleting = del.busy) }
                     ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
             }
         }
+        .startedAgain(asked) { it == PageState.RulesUnavailable || (it is PageState.Ready && it.value.lineManagerLabel == null) }
         .stateIn(scope, sharing, PageState.Loading)
+
+    init {
+        // The Change user type sheet's rows, while they had no answer.
+        if (asked != null) scope.launch { asked.collect { askRowsAgain() } }
+    }
 
     private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
 
@@ -468,6 +499,7 @@ class EditUserController(
             online = online,
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
+            lineManagerMessage = required.value,
             rowNotice = d.rowLeft,
             saveBlocked = required.value != null || (c.pay.rateError != null && d.rowLeft == null),
             note = c.note,
@@ -564,6 +596,50 @@ class EditUserController(
     }
 
     private fun sameName(a: NameEdit, b: NameEdit) = a.firstName.trim() == b.firstName.trim() && a.surname.trim() == b.surname.trim()
+
+    /**
+     * The unsaved changes as the page keeps them for when Android closes the app behind the photo's camera or library (known
+     * issue #810). Never the VAT and UTR numbers and the rate, which would be written to the phone, nor the employment type,
+     * which is saved with its rate: only that they were entered.
+     */
+    @Serializable
+    private data class Filled(
+        val lineManagers: List<String>?, val noLineManager: Boolean, val toggles: Map<String, Boolean>, val annualLeave: Boolean?, val active: Boolean?,
+        val trade: String?, val tradeWords: String, val leaveDays: String?, val leaveStart: Int?, val leaveEnd: Int?, val carriesOver: Boolean?,
+        val startDayPicked: Boolean, val startDay: String?, val firstName: String?, val surname: String?, val mobile: String?, val rowLeft: String?,
+        val vatRemoved: Boolean, val utrRemoved: Boolean, val vat: Boolean, val utr: Boolean, val employmentType: Boolean, val rate: Boolean,
+    )
+
+    /** What the page keeps; null while nothing is changed, and while it is being saved or saved. */
+    fun filled(): String? {
+        val lost = asking.value.question as? PayQuestion.NotKept
+        if (saving.value || _closed.value || (draft.value == EditUserDraft() && lost == null)) return null
+        return draft.value.run {
+            Filled(
+                lineManagers?.ids, lineManagers?.none == true, toggles, annualLeave, active, trade?.preset, trade?.custom.orEmpty(),
+                leave.daysText, leave.startMonth, leave.endMonth, leave.carriesOver, leave.startDay != null, leave.startDay?.value, firstName, surname, mobile, rowLeft,
+                vatRemoved = vat.removed, utrRemoved = utr.removed, vat = vat.typed.isNotBlank() || lost?.vat == true, utr = utr.typed.isNotBlank() || lost?.utr == true,
+                employmentType = employmentType != null || lost?.employmentType == true, rate = rateText != null || lost?.rate == true,
+            ).asFilled()
+        }
+    }
+
+    /** [filled] back, saying what was not kept. What was changed since stays as it is (the phone was only turned). */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled) ?: return
+        if (saving.value || draft.value != EditUserDraft()) return
+        draft.value = before.run {
+            EditUserDraft(
+                lineManagers = lineManagers?.let { LineManagerPick(it, noLineManager) }, toggles = toggles, annualLeave = annualLeave, active = active,
+                vat = SensitiveDraft(removed = vatRemoved), utr = SensitiveDraft(removed = utrRemoved), trade = trade?.let { TradePick(it, tradeWords) },
+                leave = LeaveEntitlementChange(leaveDays, leaveStart, leaveEnd, carriesOver, if (startDayPicked) Answered(startDay) else null),
+                firstName = firstName, surname = surname, mobile = mobile, rowLeft = rowLeft,
+            )
+        }
+        if (before.run { vat || utr || employmentType || rate }) {
+            asking.update { it.copy(question = before.run { PayQuestion.NotKept(vat, utr, employmentType, rate) }) }
+        }
+    }
 
     private fun edited(change: (EditUserDraft) -> EditUserDraft) {
         refusal.value = null
@@ -758,12 +834,24 @@ class EditUserController(
 
     override fun askDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
-        if (deleting == null || !loaded.canDelete || !editing.connection.value) return
+        // Try again in the open question asks the rulebook only, so it needs no connection.
+        if (deleting == null || !loaded.canDelete || !(editing.connection.value || delete.value.confirm)) return
         refusal.value = null
-        delete.update { it.copy(confirm = true) }
+        questionJob?.cancel()
+        questionJob = scope.launch {
+            val question = rules.deleteQuestion(loaded.person)
+            ensureActive()
+            delete.update { it.copy(confirm = true, question = question) }
+        }
     }
 
-    override fun cancelDelete() = delete.update { it.copy(confirm = false) }
+    /** The words for the delete question, on their way; none once it is cancelled. */
+    private var questionJob: Job? = null
+
+    override fun cancelDelete() {
+        questionJob?.cancel()
+        delete.update { it.copy(confirm = false, question = null) }
+    }
 
     /**
      * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
@@ -774,7 +862,7 @@ class EditUserController(
     override fun confirmDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
         val deleter = deleting ?: return
-        if (delete.value.busy || !loaded.canDelete || !editing.connection.value) return
+        if (delete.value.busy || delete.value.question == null || !loaded.canDelete || !editing.connection.value) return
         delete.value = DeleteChrome(confirm = false, busy = true)
         scope.launch {
             val result = deleter.delete(session, loaded)
@@ -803,19 +891,48 @@ class EditUserController(
     override fun chooseKind(kind: String) {
         val loaded = latest.value as? EditUserState.Ready ?: return
         val current = sheet.value ?: return
-        if (current.kind == kind) return
-        chooseKind(loaded, current.storedKind, kind)
+        if (current.busy) return
+        if (current.kind != kind) return chooseKind(loaded, current.storedKind, kind)
+        // Back to the type on the screen before the other one's rows came: they are not waited for any more.
+        if (current.asking) {
+            rowsJob?.cancel()
+            sheet.value = current.copy(asking = false)
+        }
     }
 
+    /** The question for the sheet's rows under way: only the last one counts, and none once the sheet has closed. */
+    private var rowsJob: Job? = null
+
     private fun chooseKind(loaded: EditUserState.Ready, storedKind: String, kind: String) {
-        scope.launch {
+        rowsJob?.cancel()
+        sheet.update { it?.copy(asking = true) }
+        rowsJob = scope.launch {
             val rows = rules.typeRows(kind, loaded.stored, loaded.isSelf)
+            ensureActive()
             sheet.value = TypeSheet(storedKind = storedKind, kind = kind, rows = rows)
         }
     }
 
+    /**
+     * Try again on the open sheet while it has no rows: asked for the type it shows, and written only while it still shows that
+     * type without rows. A question already under way (another type was just picked, or a second tap) is left to answer.
+     */
+    private fun askRowsAgain() {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        val open = sheet.value?.takeIf { it.rows == null } ?: return
+        if (rowsJob?.isActive == true) return
+        rowsJob = scope.launch {
+            val rows = rules.typeRows(open.kind, loaded.stored, loaded.isSelf)
+            ensureActive()
+            sheet.update { if (it != null && it.kind == open.kind && it.rows == null) it.copy(rows = rows) else it }
+        }
+    }
+
     override fun setTypeToggle(field: String, on: Boolean) = sheet.update { it?.copy(toggles = it.toggles + (field to on), message = null) }
-    override fun closeTypeSheet() { sheet.value = null }
+    override fun closeTypeSheet() {
+        rowsJob?.cancel()
+        sheet.value = null
+    }
     override fun cancelPromote() = sheet.update { it?.copy(confirmPromote = false) }
 
     /** Apply: an administrator promotion asks first ("Make this user an administrator?"). */
@@ -824,7 +941,7 @@ class EditUserController(
         if (!loaded.sections.changeUserType) return
         val current = sheet.value ?: return
         val rows = current.rows ?: return
-        if (current.busy || current.isNoOp) return
+        if (!current.canApply) return
         if (current.promotes && !confirmed) { sheet.value = current.copy(confirmPromote = true); return }
         sheet.value = current.copy(busy = true, confirmPromote = false, message = null)
         scope.launch {

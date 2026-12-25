@@ -163,7 +163,9 @@ class NotificationsCheckCardTest {
         show(NotificationPermission.TurnedOff, largeFont = true)
         val label = rule.onNodeWithText("Permission").assertIsDisplayed().getUnclippedBoundsInRoot()
         val value = rule.onNodeWithTag("notificationsCheck.permission.value").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("\"Permission\" ($label) runs into its value ($value)", label.right <= value.left)
+        // The value goes under its label when their longest words have no room side by side (`TwoSides`).
+        assertTrue("\"Permission\" ($label) runs into its value ($value)", label.right <= value.left || label.bottom <= value.top)
+        rule.onNodeWithTag("notificationsCheck.permission.value").assertTextNotCut()
         rule.onNodeWithTag("notificationsCheck.openSettings").assertIsDisplayed().performClick()
         assertEquals(1, opened)
     }

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.orgsettings
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsOn
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
@@ -15,6 +16,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -25,9 +31,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import us.projectplanner.android.data.PayRunChoices
 import us.projectplanner.android.data.PayRunsDraft
 import org.junit.Before
@@ -41,8 +50,12 @@ import us.projectplanner.android.data.CompanyDetailsView
 import us.projectplanner.android.data.CurrencyView
 import us.projectplanner.android.data.CutOffDraft
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LineManagerReminderWords
+import us.projectplanner.android.rulebook.PaymentRunCoverage
+import us.projectplanner.android.rulebook.PaymentRunDay
 import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.OrgSettingsSave
@@ -54,12 +67,14 @@ import us.projectplanner.android.data.LeaveDefaultsView
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.PayRunsView
+import us.projectplanner.android.data.PaydayPending
 import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.CoverDraft
@@ -67,6 +82,7 @@ import us.projectplanner.android.data.ExcludablePerson
 import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WarningsPreview
 import us.projectplanner.android.data.WeekendCoverDraft
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.assertIsNamedRadioButton
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -285,6 +301,34 @@ class OrgSettingsContentTest {
     ))
     private val warningsState = OrgEditState(mayEdit = true, warningsPreview = warningsPreview)
 
+    /** iOS `onSaved`: opened from the Warnings page, a save goes back to it; a refusal stays, and so does the same page opened from Organisation settings. */
+    @Test fun warningsOpenedFromTheWarningsPageClosesOnceSaved() {
+        var closed = 0
+        val changed = warningsState.copy(gates = mapOf(OrgSettingsSave.Warnings to us.projectplanner.android.data.offline.ActionGate.Enabled), warnings = warningsBase.warnings!!.copy(days = 14))
+        var fromWarnings by mutableStateOf(true)
+        var edit by mutableStateOf(changed)
+        rule.setContent {
+            androidx.compose.runtime.key(fromWarnings) {
+                OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), edit, OrgEditActions(), onBack = { closed++ }, closesWhenSaved = fromWarnings)
+            }
+        }
+        rule.onNodeWithTag("orgSettings.warnings.save").performClick()
+        rule.runOnIdle { edit = changed.copy(notes = mapOf(OrgSettingsSave.Warnings to OrgNote.Failed("No signal"))) }
+        rule.waitForIdle()
+        assertEquals("a refused save stays", 0, closed)
+        val saved = changed.copy(warnings = null, notes = mapOf(OrgSettingsSave.Warnings to OrgNote.Saved))
+        rule.runOnIdle { edit = saved }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { closed == 1 }
+        rule.runOnIdle { fromWarnings = false; edit = changed }
+        rule.onNodeWithTag("orgSettings.warnings.save").performClick()
+        rule.runOnIdle { edit = saved }
+        rule.waitForIdle()
+        assertEquals("from Organisation settings it stays, saying so", 1, closed)
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.note"))
+        rule.onNodeWithTag("orgSettings.warnings.note").assertTextEquals("Settings saved. Warnings have been updated.")
+    }
+
     /** iOS `WarningCoverageTimeField`: a time is kept as "08:15"; anything else puts the last time back. */
     @Test fun aWeekendTimeThatIsNotOneIsPutBack() {
         val times = mutableListOf<Triple<String, Boolean, String>>()
@@ -386,6 +430,23 @@ class OrgSettingsContentTest {
         assertEquals(false, editable(OrgSection.Warnings, settings.copy(edit = warningsBase), OrgEditState(mayEdit = false)))
     }
 
+    /** iOS: "Hours to cover", then the two times 72 wide, on one line of an ordinary phone (360 dp). */
+    @Test fun theHoursToCoverStandBesideTheirWords() {
+        rule.setContent {
+            OnPhone(1f, dark = false, size = DpSize(360.dp, 740.dp)) {
+                OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
+            }
+        }
+        val saturday = "orgSettings.warnings.saturday"
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("$saturday.coverStart"))
+        val words = rule.onNodeWithTag("$saturday.coverHours", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val start = rule.onNodeWithTag("$saturday.coverStart").assertContentDescriptionEquals("From").getUnclippedBoundsInRoot()
+        val end = rule.onNodeWithTag("$saturday.coverEnd").assertContentDescriptionEquals("To").getUnclippedBoundsInRoot()
+        assertTrue("the times follow the words on the same line: $words, $start", start.left >= words.right && start.top < words.bottom && start.bottom > words.top)
+        assertTrue("and each other: $start, $end", end.left > start.right && end.top == start.top)
+        assertEquals(72f, (start.right - start.left).value, 1f)
+    }
+
     @Test fun theWarningsEditorFitsEveryPhone() = rule.showUnderEachCondition(content = {
         OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
     }) { _ ->
@@ -394,6 +455,8 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.warnings.days.plus").assertUsable()
         rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.saturday.coverStart"))
         rule.onNodeWithTag("orgSettings.warnings.saturday.coverStart").assertUsable()
+        // Beside the two times there was room for a letter or two on a small phone.
+        rule.onNodeWithTag("orgSettings.warnings.saturday.coverHours", useUnmergedTree = true).assertTextNotCut()
         rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.high"))
         rule.onNodeWithTag("orgSettings.warnings.high").assertUsable()
         rule.assertTextsNotCut("orgSettings.warnings.high")
@@ -413,7 +476,7 @@ class OrgSettingsContentTest {
                 "Admins get one for people with no line manager. Nobody is reminded when nothing is waiting.",
             "Admins are also reminded about people with no line manager, and about any timesheet still not signed off 24 hours before payday.",
         ),
-        payeLabel = "Set PAYE payday", payeDays = (1..31).toList(),
+        payeLabel = "Set PAYE payday", payeDays = (1..31).toList(), payeShortMonthNotes = (29..31).associateWith { SHORT_MONTHS },
     )
     private val payRunsState = OrgEditState(mayEdit = true, payChoices = payChoices)
 
@@ -553,6 +616,23 @@ class OrgSettingsContentTest {
         assertEquals(listOf("thursday"), picked)
     }
 
+    /** iOS `paymentDateModePicker`: both choices show; the one the run mode does not use cannot be picked. */
+    @Test fun stepThreeOffersThePaymentDateTheRunModeUses() {
+        val picked = mutableListOf<String>()
+        var runs by mutableStateOf(payRunsBase.payRuns!!.copy(payDateMode = "recurring_date"))
+        rule.setContent { payPage(runs = runs, actions = OrgEditActions(payDateMode = { picked += it }))() }
+        val specific = "orgSettings.payRuns.dateMode.specific_dates"
+        val recurring = "orgSettings.payRuns.dateMode.recurring_date"
+        scrollPay(specific)
+        rule.onNodeWithTag(recurring).assertIsNamedRadioButton("Recurring payment date").assertIsNotEnabled()
+        rule.onNodeWithTag(specific).assertIsNamedRadioButton("Set payment date/s").assertIsNotSelected().performClick()
+        assertEquals(listOf("specific_dates"), picked)
+        rule.runOnIdle { runs = payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date") }
+        scrollPay(specific)
+        rule.onNodeWithTag(specific).assertIsNotEnabled()
+        rule.onNodeWithTag(recurring).assertIsEnabled().assertIsSelected()
+    }
+
     /** iOS `lineManagerReminderSection`: the days, the rulebook's summary and its note to admins. */
     @Test fun theReminderCardHasTheRulebooksWords() {
         rule.setContent(payPage(payRunsState.copy(reminderSummary = "Sent at 08:00, 2 days before payday.")))
@@ -591,15 +671,80 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.payRuns.paye.25").assertIsSelected()
     }
 
+    /** The month strip from a letter for each day, as `paymentRunMonthCoverage` answers (its real answers: OrganisationSettingsRulesTest). */
+    private fun strip(days: String, text: String, complete: Boolean = false) = PayRunStrip.Days(
+        PaymentRunCoverage(days.mapIndexed { i, c -> PaymentRunDay(i + 1, mapOf('1' to "one", '2' to "two", 'b' to "both", '-' to "none").getValue(c)) }, text, complete),
+    )
+    private val wholeMonth = strip("1111111111111112222222222222222", "✓ Every day covered once", complete = true)
+    private val brokenMonth = strip("11111111bb2222222222-----------", "11 days not covered · 2 days in both runs")
+
+    /** iOS `PaymentRunMonthStrip`: each day in its run's colour, then the rulebook's words, which TalkBack reads instead of the days. */
+    @Test fun theMonthStripShowsWhichRunEachDayIsIn() {
+        var edit by mutableStateOf(payRunsState.copy(payRunStrip = wholeMonth))
+        rule.setContent { payPage(edit)() }
+        fun day(name: String) = rule.onNodeWithTag("orgSettings.payRuns.strip.$name", useUnmergedTree = true)
+        // Above the number, which stands in the middle.
+        fun fill(name: String): Color = day(name).captureToImage().toPixelMap().let { it[it.width / 2, it.height / 8] }
+        scrollPay("orgSettings.payRuns.strip.text")
+        rule.onNodeWithTag("orgSettings.payRuns.strip.text").assertTextEquals("✓ Every day covered once")
+        for (name in listOf("1.one", "15.one", "16.two", "31.two")) day(name).assertExists()
+        rule.onNodeWithTag("orgSettings.payRuns.strip.1.one").assertDoesNotExist()
+
+        rule.runOnIdle { edit = edit.copy(payRunStrip = brokenMonth) }
+        scrollPay("orgSettings.payRuns.strip.text")
+        rule.onNodeWithTag("orgSettings.payRuns.strip.text").assertTextEquals("11 days not covered · 2 days in both runs")
+        for (name in listOf("9.both", "10.both", "20.two", "21.none", "31.none")) day(name).assertExists()
+        assertEquals("one run, one colour", fill("1.one"), fill("8.one"))
+        assertEquals("a colour for each of run 1, run 2 and both", 3, setOf(fill("8.one"), fill("9.both"), fill("11.two")).size)
+    }
+
+    /** No answer yet, none at all, and a weekly run: the days stay usable, and an old strip never stands under a week. */
+    @Test fun withoutAStripTheRunsAreStillPicked() {
+        var edit by mutableStateOf(payRunsState)
+        var runs by mutableStateOf(payRunsBase.payRuns!!)
+        rule.setContent { payPage(edit, runs)() }
+        scrollPay("orgSettings.payRuns.run.1")
+        rule.onNodeWithTag("orgSettings.payRuns.strip").assertDoesNotExist()
+        rule.runOnIdle { edit = edit.copy(payRunStrip = PayRunStrip.RulesUnavailable) }
+        scrollPay("orgSettings.payRuns.strip.noRules")
+        rule.onNodeWithTag("orgSettings.payRuns.strip.noRules").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("orgSettings.payRuns.run.1.end").assertIsEnabled()
+        rule.runOnIdle { edit = edit.copy(payRunStrip = wholeMonth); runs = runs.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date") }
+        scrollPay("orgSettings.payRuns.end")
+        rule.onNodeWithTag("orgSettings.payRuns.strip").assertDoesNotExist()
+    }
+
+    /** iOS `payePaydaySection`: a change still to start under the payrun, and what a late payday means in a short month. */
+    @Test fun aPaydayToComeAndAShortMonthAreSaid() {
+        var edit by mutableStateOf(payRunsState)
+        var runs by mutableStateOf(payRunsBase.payRuns!!.copy(payePayday = "25"))
+        var view by mutableStateOf(settings.payRuns.copy(paye = "PAYE payrun: 17 Nov – 16 Dec · paid 16 Dec", payePending = PaydayPending(25, "17 Dec")))
+        rule.setContent { payPage(edit, runs, view, OrgEditActions(payRuns = { edit = edit.copy(payRuns = it) }))() }
+        scrollPay("orgSettings.payRuns.paye")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.pending").assertTextEquals("Changes to day 25 from 17 Dec.")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.shortMonths").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.31").performScrollTo().performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.shortMonths").performScrollTo().assertTextEquals(SHORT_MONTHS)
+        rule.onNodeWithTag("orgSettings.payRuns.paye.28").performScrollTo().performClick()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.shortMonths").assertDoesNotExist()
+        // A saved payday has the line too, with nothing to save.
+        rule.runOnIdle { edit = payRunsState; runs = runs.copy(payePayday = "31"); view = view.copy(payePending = null) }
+        rule.onNodeWithTag("orgSettings.payRuns.paye.pending").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.payRuns.paye.shortMonths").performScrollTo().assertTextEquals(SHORT_MONTHS)
+        rule.onNodeWithTag("orgSettings.payRuns.paye.next").assertDoesNotExist()
+    }
+
     /** iOS `inlineValidationError`: said while the choices are changed, and only until a save has said something itself. */
     @Test fun whatStopsASaveIsSaidOnThePage() {
         val refused = "Payment run 2 must end on day 31 so all days of the month are covered."
         var edit by mutableStateOf(payRunsState.copy(payRunCheck = PayRunCheck.Refused(refused)))
         rule.setContent { payPage(edit)() }
         scrollPay("orgSettings.payRuns.check")
-        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals(refused)
+        // TalkBack reads the words out when they come or change.
+        val readOut = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals(refused).assert(readOut)
         rule.runOnIdle { edit = edit.copy(payRunCheck = PayRunCheck.RulesUnavailable) }
-        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals("Couldn't load the rules — try again").assert(readOut)
         rule.runOnIdle { edit = edit.copy(notes = mapOf(OrgSettingsSave.PayRuns to OrgNote.Failed(refused))) }
         rule.onNodeWithTag("orgSettings.payRuns.check").assertDoesNotExist()
     }
@@ -616,20 +761,20 @@ class OrgSettingsContentTest {
     @Test fun thePaymentRunsPageFitsEveryPhone() = rule.showUnderEachCondition(content = {
         payPage(
             payRunsState.copy(
-                payRuns = payRunsBase.payRuns!!.copy(payePayday = "28"), payRunGlance = PayRunGlance.Current("Wed 16 Dec – Thu 31 Dec · paid Wed 20 Jan", runLines),
+                payRuns = payRunsBase.payRuns!!.copy(payePayday = "31"), payRunStrip = brokenMonth, payRunGlance = PayRunGlance.Current("Wed 16 Dec – Thu 31 Dec · paid Wed 20 Jan", runLines),
                 reminderSummary = "Sent at 08:00, 2 days before payday.", payRunCheck = PayRunCheck.Refused("Payment runs must not overlap — run 2 should start the day after run 1 ends (e.g. 1–15 then 16–31)."),
             ),
-            view = settings.payRuns.copy(payeBanner = PAYE_BANNER, paye = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
+            view = settings.payRuns.copy(payeBanner = PAYE_BANNER, paye = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec", payePending = PaydayPending(31, "26 Dec")),
         )()
     }) {
         val steps = (1..7).map { "step.$it" }
-        for (part in steps + listOf("glance.0", "glance.1", "current", "run.0", "run.1", "payDate.0", "reminder", "reminderSummary", "reminderNote", "paye", "paye.banner", "paye.payrun", "paye.1", "paye.28", "paye.31", "paye.drop", "paye.next", "check")) {
+        for (part in steps + listOf("glance.0", "glance.1", "current", "run.0", "run.1", "strip", "strip.text", "payDate.0", "reminder", "reminderSummary", "reminderNote", "paye", "paye.banner", "paye.payrun", "paye.pending", "paye.1", "paye.28", "paye.31", "paye.drop", "paye.shortMonths", "paye.next", "check")) {
             val tag = "orgSettings.payRuns.$part"
             scrollPay(tag)
             rule.onNodeWithTag(tag).assertUsable()
             rule.assertTextsNotCut(tag)
         }
-        for (box in listOf("run.0.start", "run.0.end", "payDate.1")) {
+        for (box in listOf("run.0.start", "run.0.end", "dateMode", "dateMode.specific_dates", "payDate.1")) {
             scrollPay("orgSettings.payRuns.$box")
             rule.onNodeWithTag("orgSettings.payRuns.$box").assertUsable()
         }
@@ -654,6 +799,57 @@ class OrgSettingsContentTest {
             regions = listOf(OrgChoice("GB-ENG-WLS", "England & Wales"), OrgChoice("GB-SCT", "Scotland")), savedRegionTitle = "England & Wales", suggestedMaxCarry = "5",
         ),
     )
+
+    /**
+     * iOS `SettingsStickySaveBar`: what Save does, above it, until something is changed; then that it would be lost; and
+     * "Saving…" on the button. Not while the server has not answered (the page's amber note says that), and not on
+     * Working hours and Currency, whose Save on the iPhone is their own.
+     */
+    @Test fun theBarSaysWhatSaveDoesAsIos() {
+        val base = leaveBase.copy(payRuns = payRunsBase.payRuns)
+        val clean = payRunsState.copy(warningsPreview = warningsPreview)
+        val changed = mapOf(
+            OrgSection.Company to clean.copy(company = base.company.copy(name = "Acme Two")),
+            OrgSection.Schedule to clean.copy(schedule = base.scheduleOptions.copy(customItems = listOf("Yard"))),
+            OrgSection.CutOff to clean.copy(cutOff = base.cutOff.copy(saturday = true)),
+            OrgSection.PayRuns to clean.copy(payRuns = base.payRuns!!.copy(note = "Send price work by Thursday")),
+            OrgSection.Warnings to clean.copy(warnings = base.warnings!!.copy(days = 14)),
+            OrgSection.Leave to clean.copy(leave = base.leave!!.draft.copy(days = "30")),
+        )
+        var shown by mutableStateOf(OrgSection.Company to clean)
+        rule.setContent {
+            val (section, edit) = shown
+            androidx.compose.runtime.key(section) { OrgSettingsEditContent(section, settings.copy(edit = base), edit, OrgEditActions(), onBack = {}) }
+        }
+        for ((section, edit) in changed) {
+            val save = "orgSettings.${section.id}.save"
+            rule.runOnIdle { shown = section to clean }
+            rule.onNodeWithTag("$save.sentence").assertTextEquals("Changes are only saved when you press Save.")
+            rule.runOnIdle { shown = section to edit }
+            rule.onNodeWithTag("$save.sentence").assertTextEquals("Save your changes, or they will be lost if you leave.")
+            rule.runOnIdle { shown = section to edit.copy(saving = section.save) }
+            rule.onNodeWithTag(save).assertTextEquals("Saving…")
+            rule.runOnIdle { shown = section to edit.copy(saving = section.save, notes = mapOf(section.save to OrgNote.WaitingForServer(red = false))) }
+            rule.onNodeWithTag("$save.sentence").assertDoesNotExist()
+        }
+        for (section in listOf(OrgSection.Hours, OrgSection.Currency)) {
+            rule.runOnIdle { shown = section to clean }
+            rule.onNodeWithTag("orgSettings.${section.id}.save.sentence").assertDoesNotExist()
+        }
+    }
+
+    /** iOS `MyScheduleGeneralOptionsView`: "Schedule options were not saved." and why; what was added stays. */
+    @Test fun refusedScheduleOptionsSaySoAndKeepWhatWasAdded() {
+        val edit = OrgEditState(mayEdit = true, schedule = leaveBase.scheduleOptions.copy(customItems = listOf("Yard")), notes = mapOf(OrgSettingsSave.Schedule to OrgNote.Failed("No signal")))
+        rule.showUnderEachCondition(content = {
+            OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase), edit, OrgEditActions(), onBack = {})
+        }) { _ ->
+            rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasTestTag("orgSettings.schedule.note"))
+            rule.onNodeWithTag("orgSettings.schedule.note").assertTextEquals("Schedule options were not saved. No signal").assertTextNotCut()
+            rule.onNodeWithTag("orgSettings.schedule.save.sentence").assertTextNotCut()
+            rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasText("Yard"))
+        }
+    }
 
     private fun scrollLeave(tag: String) = rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasTestTag(tag))
 
@@ -692,6 +888,22 @@ class OrgSettingsContentTest {
         assertEquals("GB-SCT", drafts.last().regionId)
     }
 
+    /** iOS `TextField("e.g. 25")` with "days" after it, and the usual limit in the empty "Most days carried over" box. */
+    @Test fun theLeaveBoxesShowTheirExamplesAndDays() {
+        var draft by mutableStateOf(leaveBase.leave!!.draft)
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true, leave = draft), OrgEditActions(leave = { draft = it }), onBack = {})
+        }
+        scrollLeave("orgSettings.leave.days")
+        rule.onNodeWithText("days", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.leave.days").performTextReplacement("")
+        rule.onNodeWithTag("orgSettings.leave.days").performClick()
+        rule.onNodeWithText("e.g. 25", useUnmergedTree = true).assertIsDisplayed()
+        scrollLeave("orgSettings.leave.carryMax")
+        rule.onNodeWithTag("orgSettings.leave.carryMax").performClick()
+        rule.onNodeWithText("5", useUnmergedTree = true).assertIsDisplayed()
+    }
+
     /** The rulebook's sentence for days it refuses (P678), whole on every phone, with what was typed still in the box. */
     @Test fun leaveDaysThatAreRefusedAreExplained() {
         val refused = "Enter a valid annual leave allowance (a positive number of days, up to 365)."
@@ -712,6 +924,7 @@ class OrgSettingsContentTest {
         listOf("days", "start", "end", "carry", "carryMax", "region").forEach { name ->
             scrollLeave("orgSettings.leave.$name")
             rule.onNodeWithTag("orgSettings.leave.$name").assertUsable()
+            if (name in listOf("start", "end", "region")) rule.assertTextsNotCut("orgSettings.leave.$name")
         }
     }
 
@@ -862,8 +1075,21 @@ class OrgSettingsContentTest {
     @Test fun theDeadlinesFitEveryPhone() = deadlinesFit(payRunsBase.payRuns!!, monthlyDeadlines)
 
     @Test fun theWeeklyDeadlineFitsEveryPhone() = deadlinesFit(payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringPayDay = "wednesday"), weeklyDeadlines)
+
+    /** Known issue #792: the working hours history has a Try again under its words. */
+    @Test fun aHistoryWithNoAnswerHasATryAgain() {
+        var asks = 0
+        val none = settings.copy(hours = settings.hours.copy(history = null))
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(none), onBack = {}, mayEdit = true) }
+        }
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithTag("orgSettings.hours.history.retry", useUnmergedTree = true).performScrollTo().performClick()
+        assertEquals(1, asks)
+    }
 }
 
-/** The rulebook's `PAYE_PAYDAY_HELP` and `PAYE_PAYDAY_MISSING_BANNER`, word for word: a shorter stand-in hides a text that does not fit. */
+/** The rulebook's `PAYE_PAYDAY_HELP`, `payePaydayShortMonthNote` and `PAYE_PAYDAY_MISSING_BANNER`, word for word: a shorter stand-in hides a text that does not fit. */
 private const val PAYE_HELP = "The day of the month PAYE staff are paid. A payday of the 29th–31st is the last day of shorter months; paydays never move off weekends. A change applies from the next payrun."
+private const val SHORT_MONTHS = "In shorter months the payday is the last day of the month."
 private const val PAYE_BANNER = "No PAYE payday is set. Set it in Settings → Payment runs and timesheets so PAYE overtime, price work and expenses can use payruns."

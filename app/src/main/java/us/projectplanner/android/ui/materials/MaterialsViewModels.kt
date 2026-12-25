@@ -41,6 +41,7 @@ import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.fromServer
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
@@ -137,6 +138,8 @@ data class MaterialLineUi(
     val quantity: String,
     /** The reader's `status`: `draft`, `sentForQuote` or `ordered`. */
     val status: String,
+    /** What that status is called (`MATERIAL_STATUS_LABELS`). */
+    val statusLabel: String,
     /** Who last edited or added it, and when it was last sent, for the meta line of a sent line. */
     val who: String,
     val sent: SentAgo?,
@@ -188,7 +191,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         val lines = JobMaterialsData(shared.engine, shared.organization(session), shared.listener, session, jobId, viewModelScope)
         data.value = lines
         val suggestions = MaterialSuggestions(shared.engine)
-        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId, onSaved = ::show, jobKind = kind)
+        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId, onSaved = ::show, jobKind = kind, asked = shared.listener.retryAsks)
         _controller.value = controller
         openOnNearestDay()
         // The predictions (iOS reads the catalogue and the job's lines when the sheet opens): read only while the sheet
@@ -197,7 +200,8 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         viewModelScope.launch {
             controller.editor.map { it != null }.distinctUntilChanged().flatMapLatest { open ->
                 if (!open) flowOf<Pair<MaterialSuggestionPool?, Boolean>>(null to false)
-                else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) to true }
+                else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) }
+                    .startedAgain(shared.listener.retryAsks) { it == null }.map { it to true }
             }.collect { (pool, open) -> if (open) controller.setPool(pool) }
         }
         // The catalogue a typed material is checked against and joins, and the categories to suggest (iOS: the
@@ -296,7 +300,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
                     },
                     selectedDayMonth = MaterialsFormat.dayMonth(m.selectedDay),
                     selectedMedium = MaterialsFormat.medium(m.selectedDay),
-                    lines = m.dayLines.map { line(it, now) },
+                    lines = m.dayLines.map { line(it, m.statusLabels, now) },
                     canViewHistory = m.canViewHistory,
                     operativeMode = m.operativeMode,
                     draftDay = m.draftDay,
@@ -307,7 +311,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         }
     }
 
-    private fun line(line: MaterialLine, now: Long): MaterialLineUi {
+    private fun line(line: MaterialLine, statusLabels: Map<String, String>, now: Long): MaterialLineUi {
         val row = line.row
         fun t(name: String) = row.text(name)?.trim().orEmpty()
         val sentMs = MaterialsFormat.number(row, "lastSentAtMs")?.toLong()
@@ -324,6 +328,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
             fromCatalogue = t("catalogueItemId").isNotEmpty(),
             quantity = t("quantityText"),
             status = t("status"),
+            statusLabel = statusLabels[t("status")].orEmpty(),
             who = t("editedBy").ifEmpty { t("addedBy") },
             sent = if (sentMs != null && sentDay != null && daysAgo != null) MaterialsFormat.sentAgo(sentMs, now, sentDay, daysAgo) else null,
             mayManage = line.mayManage,

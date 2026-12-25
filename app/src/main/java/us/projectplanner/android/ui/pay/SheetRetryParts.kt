@@ -67,10 +67,14 @@ internal fun sheetFailure(sheet: SheetDetail): SheetFailure? {
         payFailed != null -> SheetFailure.Pay(payFailed)
         bookingsFailed || wait?.failed == true -> SheetFailure.Said(message)
         sheet.noSignal == SheetNoSignal.BOOKINGS -> SheetFailure.BookingCheck
-        sheet.noSignal == SheetNoSignal.PAY -> SheetFailure.Said(message)
+        // The rulebook has only its loading words for it, and it will not load without a signal.
+        sheet.noSignal == SheetNoSignal.PAY -> SheetFailure.Pay(PayInputFailed.PROFILE)
         else -> null
     }
 }
+
+/** Why [message], what the own sheet's labour waits for, will not come by itself: its words stand in the place of "Loading…" (#793). Else null. */
+internal fun failureBehind(sheet: SheetDetail, message: String): SheetFailure? = if (message == sheet.waitingLabour()?.message) sheetFailure(sheet) else null
 
 /** What the person's own labour still waits for, with or without the phone's last bookings under it. */
 internal fun SheetDetail.waitingLabour(): SheetLabour.Waiting? = labour as? SheetLabour.Waiting ?: (labour as? SheetLabour.Ready)?.held

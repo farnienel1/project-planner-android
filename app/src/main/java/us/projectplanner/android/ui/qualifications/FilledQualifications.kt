@@ -7,8 +7,13 @@ import us.projectplanner.android.ui.files.FilledFile
 /** The unsaved presses and picked certificates as the page keeps them for when Android closes the app (known issue #810). */
 @Serializable
 internal data class FilledQualifications(val draft: QualificationsDraft, val files: Map<String, FilledFile>) {
-    /** A certificate's copy is gone from the phone. */
-    val someGone: Boolean get() = files.values.any { it.source() == null }
+    /** What to say when a certificate's copy is gone from the phone; null: none is. */
+    val gone: Gone? get() = files.values.filter { it.source() == null }.let { gone -> if (gone.isEmpty()) null else if (gone.all { it.isPhoto }) Gone.Photo else Gone.File }
+
+    enum class Gone { Photo, File }
+
+    /** Picked from Files, a photo is known by its type. */
+    private val FilledFile.isPhoto: Boolean get() = photo || type?.startsWith("image/") == true
 
     /** As it was; a certificate whose copy is gone from the phone is left out. */
     fun back(): QualificationsDraft = files.entries.fold(draft) { all, (id, file) -> file.source()?.let { all.attach(id, it) } ?: all }

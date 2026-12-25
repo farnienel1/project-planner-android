@@ -81,6 +81,20 @@ class DeadlineScopeRulesTest {
         assertEquals(emptyList<List<DeadlineHistoryLine>>(), engine.deadlineHistoryLines(emptyList(), "Europe/London"))
     }
 
+    /** The badge on a deadline's page: its stored status as the contract words it, an unknown one as "Not started". */
+    @Test fun everyStatusSampleReadsAsTheContract() = runTest {
+        val all = samples("deadlineStatusLabel")
+        assertTrue("the contract has samples", all.size >= 2)
+        assertEquals(
+            all.map { it.getValue("expected").jsonPrimitive.content } + "Not started",
+            engine.deadlineStatusLabels(all.map { JsonObject(mapOf("status" to it.getValue("input"))) } + JsonObject(emptyMap())),
+        )
+        // The four the app draws (iOS `DLStatus`); the contract samples two of its own.
+        val drawn = listOf("notStarted" to "Not started", "inProgress" to "In progress", "blocked" to "Blocked", "complete" to "Complete")
+        assertEquals(drawn.map { it.second }, engine.deadlineStatusLabels(drawn.map { (status, _) -> JsonObject(mapOf("status" to JsonPrimitive(status))) }))
+        assertEquals(emptyList<String>(), engine.deadlineStatusLabels(emptyList()))
+    }
+
     /** What waits on a deadline (1.169.0, P634): sent thin, answered as the contract answers for the whole items. */
     @Test fun everyDependantsSampleReadsAsTheContract() = runTest {
         val all = samples("deadlineDependants")

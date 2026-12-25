@@ -35,6 +35,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performScrollToNode
 
 @RunWith(AndroidJUnit4::class)
@@ -267,6 +268,16 @@ class WorksListContentTest {
     @Test fun anEmptyOtherTabHasNoChooseButton() {
         show(ready(tab = "active", rows = emptyList()))
         rule.onNodeWithTag("projects.myList.choose").assertDoesNotExist()
+    }
+
+    /** iOS `WorksDashboardSearchRow`: 13 above and below the words, about 48 high, with the menu's icon 15 from the edge. */
+    @Test fun theSearchFieldIsAsLowAsOnTheIPhone() {
+        show(ready())
+        val row = rule.onNodeWithTag("projects.searchRow").getUnclippedBoundsInRoot()
+        val menu = rule.onNodeWithTag("projects.menu").getUnclippedBoundsInRoot()
+        val height = (row.bottom - row.top).value
+        assertTrue("the search field is $height high", height in 47f..56f)
+        assertEquals("the menu's icon from the edge", 15f, (row.right - (menu.left + menu.right) / 2).value - 12f, 1f)
     }
 
     /**

@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.pay.TotalsRow
 import us.projectplanner.android.ui.components.EqualOrStacked
@@ -185,7 +186,7 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
                             onClick = actions.onSave,
                             enabled = ui.review?.saving != true,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("bookingEditor.save"),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(15.dp), // iOS `PPBottomActionBar`
                         ) {
                             Text(ui.saveLabel ?: stringResource(if (ui.review != null) R.string.booking_review_save else R.string.booking_edit_save), fontWeight = FontWeight.SemiBold)
                         }
@@ -429,10 +430,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
             ui.loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
-            ui.rulesUnavailable -> Text(
-                stringResource(R.string.engine_failed),
-                modifier = Modifier.testTag("bookingEditor.rulesUnavailable"),
-            )
+            ui.rulesUnavailable -> RulesUnavailableRow("bookingEditor", modifier = Modifier, color = MaterialTheme.colorScheme.onSurface)
             else -> {
                 ui.onSite?.let { OnSiteSection(it, actions) }
                 ui.weekendNotes.forEach { note ->
@@ -887,7 +885,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
         Button(
             onClick = actions.onRateSheetUse,
             modifier = Modifier.fillMaxWidth().height(50.dp).testTag("bookingEditor.rateSheet.use"),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(15.dp), // iOS `PPBottomActionBar`
         ) {
             Text(
                 if (sheet.useTotal != null) stringResource(R.string.booking_edit_rate_use_total, sheet.useTitle, sheet.useTotal)

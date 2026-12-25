@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
@@ -9,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.ui.assertNoUnnamedToggles
@@ -363,5 +365,17 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.breakCaption", useUnmergedTree = true).performClick()
         assertEquals(listOf("break:false"), presses)
         rule.assertNoUnnamedToggles()
+    }
+
+    /** Known issue #792: the words have a Try again under them. */
+    @Test fun anEditorWithNoRulesAnswerHasATryAgain() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                BookingHoursEditorContent(BookingEditorUi(personName = "Ollie Op", initials = "OO", subtitle = "", canDelete = true, rulesUnavailable = true), actions)
+            }
+        }
+        rule.onNodeWithTag("bookingEditor.retry").assertIsDisplayed().performClick()
+        assertEquals(1, asks)
     }
 }

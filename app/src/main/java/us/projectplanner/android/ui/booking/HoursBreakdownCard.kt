@@ -55,6 +55,16 @@ internal object RevampColors {
     val ActiveGreen: Color get() = ppDynamic(Color(0xFF0F6E56), Color(0xFF4AD3A7))
     /** iOS `requiredPillFg` (#A32D2D / #F88181): Quick Add's error line. */
     val RequiredPillFg: Color get() = ppDynamic(Color(0xFFA32D2D), Color(0xFFF88181))
+    /** iOS `requiredPillBg`: the tint under [RequiredPillFg]. */
+    val RequiredPillBg: Color get() = ppDynamic(Color(0xFFFCEBEB), Color(0xFF3D2023))
+    /** iOS `jobTypePillInk` on `jobTypePillBg`: the person before "Created by" on a task's page. */
+    val JobTypePillInk: Color get() = ppDynamic(Color(0xFF3C3489), Color(0xFFC4B7FD))
+    val JobTypePillBg: Color get() = ppDynamic(Color(0xFFEEEDFE), Color(0xFF2C2950))
+    /** iOS `endDateFg` on `endDateBg`: the flag before "Due" on a task's page. */
+    val EndDateFg: Color get() = ppDynamic(Color(0xFF993C1D), Color(0xFFF0A882))
+    val EndDateBg: Color get() = ppDynamic(Color(0xFFFAECE7), Color(0xFF3D2820))
+    /** iOS `blueLight` (#378ADD / #7AB8F0): the far end of a progress bar. */
+    val BlueLight: Color get() = ppDynamic(Color(0xFF378ADD), Color(0xFF7AB8F0))
     /** iOS `blueFill` (#185FA5 / #2968B0): Quick Add's Save, white words. */
     val BlueFill: Color get() = ppDynamic(Color(0xFF185FA5), Color(0xFF2968B0))
     /**

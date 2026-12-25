@@ -83,12 +83,9 @@
     <string name="pay_rate_per_day">%1$s/day</string>
     <string name="pay_rate_per_hour">%1$s/hr</string>
     <string name="pay_hours_rate_line">%1$s · %2$s</string>
-    <string name="pay_approved_extras">Approved extras</string>
     <string name="pay_total">Total</string>
     <string name="pay_price_work">Price Work</string>
-    <string name="pay_price_work_after_review">Price work (after review)</string>
     <string name="pay_expenses">Expenses</string>
-    <string name="pay_expenses_after_review">Expenses (after review)</string>
     <string name="pay_no_entries">None</string>
     <string name="pay_note_to_manager">Note to manager</string>
     <string name="pay_signatures">Signatures</string>
@@ -160,8 +157,6 @@
     <string name="pay_claims_cannot_see">You cannot see this person\'s %1$s.</string>
     <string name="pay_claims_total">Total %1$s</string>
     <string name="pay_claims_adds_themselves">%1$s adds these themselves.</string>
-    <string name="pay_claims_empty_price_work">No price work in this range.</string>
-    <string name="pay_claims_empty_expenses">No expenses in this range.</string>
 
     <!-- A69 price work and expenses: the screen's own words, copied from iOS PayeClaimsViews / ClaimEvidenceEditor.
          Rule words (labels, messages, evidence words, the report) come from the rulebook. -->
@@ -230,6 +225,11 @@
     <string name="pay_claims_no_audits">You have no personal site audits. Create one in Site audits → Personal.</string>
     <string name="pay_claims_audit_copy_failed">The site audit copy could not be made. Try again.</string>
     <string name="pay_claims_file_unreadable">This file could not be read. Try again.</string>
+    <!-- Android's own words: a form that came back after Android closed the app, without a file picked before that (known issue #810). -->
+    <plurals name="files_picked_gone">
+        <item quantity="one">A photo or file you picked is no longer on this phone, so it is not on this form. Add it again.</item>
+        <item quantity="other">%d photos or files you picked are no longer on this phone, so they are not on this form. Add them again.</item>
+    </plurals>
     <!-- iOS's exact words for a file the rulebook could not check (`uploadNoAnswerMessage`, ClaimEvidenceEditor.swift:183/195): no retry button on either app; "Try again" means pick the file again. -->
     <string name="pay_claims_photo_unreadable">This photo could not be read.</string>
     <string name="pay_claims_file_not_checked">This file could not be checked. Try again.</string>
@@ -243,7 +243,6 @@
     <string name="pay_sign_note_counter_signed">If you don\'t agree with the hours shown, contact your line manager to amend your booking schedule before signing. Agreed changes appear on a new timesheet.</string>
     <string name="pay_sign_note_self_signed">If you don\'t agree with the hours shown, amend your booking schedule before signing. Agreed changes appear on a new timesheet.</string>
     <string name="pay_sign_continue">Continue to sign</string>
-    <string name="pay_sign_again">Review and sign again</string>
     <string name="pay_sign_title">Sign Timesheet</string>
     <string name="pay_sign_approving">You\'re approving</string>
     <string name="pay_sign_period">Period</string>

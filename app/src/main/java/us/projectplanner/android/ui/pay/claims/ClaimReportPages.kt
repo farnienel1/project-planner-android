@@ -66,6 +66,10 @@ data class ClaimReportContent(
             )
         }
 
+        /** For the evidence pages after a document that is no claim report ([ClaimReportPages.drawAfter]): they show nothing else of it. */
+        fun evidenceOnly(footer: String, captions: PayeClaimReportCaptions) =
+            ClaimReportContent(false, "", "", "", "", "", emptyList(), emptyList(), "", 0, 0, "", "", footer, captions)
+
         fun heading(page: JsonObject): ClaimEvidenceHeading {
             fun word(key: String) = page.text(key).orEmpty()
             return ClaimEvidenceHeading(
@@ -102,7 +106,7 @@ internal class ClaimReportPages(
     private val brand: PayReportBrand?,
     /** `siteAuditReportPageLabel` of each page; empty while measuring. */
     private val labels: List<String>,
-    private val words: ClaimWords,
+    private val words: EvidenceNotes,
     private val page: (number: Int, width: Int, height: Int) -> Canvas?,
 ) {
     var number = 0
@@ -118,7 +122,17 @@ internal class ClaimReportPages(
 
     fun draw(evidence: List<Pair<ClaimEvidenceHeading, ClaimEvidenceContent>>) {
         summary()
-        evidence.forEach { (heading, piece) -> evidencePage(heading, piece) }
+        val approver = content.captions.approvedBy.takeIf { content.priceWork }
+        evidence.forEach { (heading, piece) -> evidencePage(heading, piece, approver) }
+    }
+
+    /**
+     * Only the evidence, numbered on after the [before] pages of a timesheet (iOS `appendTimesheetEvidence`): "Agreed with" stands on
+     * the page of an entry that names who agreed it.
+     */
+    fun drawAfter(before: Int, evidence: List<Pair<ClaimEvidenceHeading, ClaimEvidenceContent>>) {
+        number = before
+        evidence.forEach { (heading, piece) -> evidencePage(heading, piece, content.captions.agreedWith.takeIf { heading.approvedBy.isNotBlank() }) }
     }
 
     private fun newPage() {
@@ -298,12 +312,13 @@ internal class ClaimReportPages(
 
     // MARK: Evidence
 
-    private fun evidencePage(heading: ClaimEvidenceHeading, piece: ClaimEvidenceContent) {
+    /** [approver]: the caption over who approved or agreed it; null: no place for it. */
+    private fun evidencePage(heading: ClaimEvidenceHeading, piece: ClaimEvidenceContent, approver: String?) {
         newPage()
         val c = content.captions
         val meta = listOf(c.date to heading.date, c.jobNumber to heading.jobNumber, c.amount to heading.amount) +
-            if (content.priceWork) listOf(c.approvedBy to heading.approvedBy) else emptyList()
-        heading(eyebrow = heading.title, title = heading.itemName, titleSize = 22f, brandLine = null, meta = meta, columns = if (content.priceWork) 4 else 3)
+            listOfNotNull(approver?.let { it to heading.approvedBy })
+        heading(eyebrow = heading.title, title = heading.itemName, titleSize = 22f, brandLine = null, meta = meta, columns = if (approver == null) 3 else 4)
         val style = PdfPages.text(10f, PdfPages.SLATE)
         heading.notes.forEach { note ->
             flow(layout(note, style, WIDTH), note, MARGIN, style, ::newPage)

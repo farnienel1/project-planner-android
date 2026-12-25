@@ -74,8 +74,7 @@ class MainActivity : FragmentActivity() {
      * The saved mode and the phone's own mode, read on every create. The phone switching between light and dark
      * recreates this activity, so "System" follows it at once (iOS `.unspecified`). From here on the window behind
      * Compose and the system bars follow the app's mode. The starting window (and the Android 12+ splash) is drawn by
-     * the system before this runs, from the phone's own mode (`values` / `values-night`), so a phone in the other mode
-     * can show its own colour for a moment at launch (known issue #83).
+     * the system before this runs, dark in both modes as the start page is (`Theme.ProjectPlanner.Start`).
      */
     private fun applyAppearance() {
         PPAppearance.systemDark =

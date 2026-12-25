@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,8 +39,10 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -65,9 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +79,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -87,6 +89,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -98,6 +101,8 @@ import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.AttachedRow
+import us.projectplanner.android.ui.components.BesideOrUnder
+import us.projectplanner.android.ui.components.DashedRing
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.GroupTitle
@@ -155,18 +160,41 @@ internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
     else -> PPInk.Slate to PPInk.SlateTint
 }
 
+/** A capsule of a task's page; [lead] comes before the words, in the tone's colour (iOS `statusCapsule`'s symbol, `priorityPill`'s dot, ProjectDetailView.swift:6832–6876). */
 @Composable
-private fun Capsule(text: String, tone: String, tag: String? = null) {
+private fun Capsule(text: String, tone: String, tag: String, lead: @Composable (Color) -> Unit) {
     val (ink, tint) = toneColour(tone)
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        color = PPInk.textFor(ink),
-        maxLines = 1,
-        modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 9.dp, vertical = 3.dp)
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
-    )
+    Row(
+        Modifier.clip(CircleShape).background(tint).padding(horizontal = 9.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.testTag("$tag.lead")) { lead(ink) }
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), maxLines = 1, modifier = Modifier.testTag(tag))
+    }
+}
+
+/**
+ * A row of a task's details (iOS `detailRow` and `assignedRow`, ProjectDetailView.swift:6909–6951): the row's icon on a
+ * 30 pt tile, then the label over the value. [end]: the people's circles, under the names where a name needs the room.
+ */
+@Composable
+private fun DetailRow(icon: ImageVector, ink: Color, tint: Color, label: String, value: String, tag: String, end: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(tint).testTag("$tag.icon"), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+        }
+        val words: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.label"))
+                Text(value.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("$tag.value"))
+            }
+        }
+        if (end == null) Box(Modifier.weight(1f)) { words() }
+        else BesideOrUnder(12.dp, Modifier.weight(1f), atEdge = true) { words(); end() }
+    }
 }
 
 /**
@@ -175,22 +203,26 @@ private fun Capsule(text: String, tone: String, tag: String? = null) {
  * bar's `BarName`; 7 either side and 2 above and below. The status capsule leads with its symbol, a fixed 10 pt, 3 from
  * the words (`statusCapsule`, :925–948: `circle.dashed` To do, `chart.line.uptrend.xyaxis` In progress,
  * `checkmark.circle.fill` Completed, here by the rulebook's tone of that status, `taskStatusTone`); the priority pill
- * its 6 pt dot (:951–954). Layout only.
+ * its 6 pt dot (:951–954). [capitals]: a job's card's priority badge (ProjectDetailView.swift:3522–3543): bold capitals,
+ * 0.3 apart, 3 above and below, in the rulebook's tone (white on iOS's own amber is too faint, #23). Layout only.
  */
 @Composable
-private fun CardCapsule(text: String, tone: String, tag: String? = null, dot: Boolean = false, statusSymbol: Boolean = false) {
+private fun CardCapsule(text: String, tone: String, tag: String? = null, dot: Boolean = false, statusSymbol: Boolean = false, capitals: Boolean = false) {
     val (ink, tint) = toneColour(tone)
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
         Row(
-            Modifier.clip(CircleShape).background(tint).padding(horizontal = 7.dp, vertical = 2.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+            Modifier.clip(CircleShape).background(tint).padding(horizontal = 7.dp, vertical = if (capitals) 3.dp else 2.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             if (dot) Box(Modifier.size(6.dp).clip(CircleShape).background(ink))
             if (statusSymbol) StatusSymbol(tone, ink)
             // No line limit, as iOS (TasksDetailView.swift:940–941, :956–957).
-            Text(text, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(ink))
+            Text(
+                if (capitals) text.uppercase() else text, fontSize = 9.sp, lineHeight = 11.sp, color = PPInk.textFor(ink),
+                fontWeight = if (capitals) FontWeight.Bold else FontWeight.Medium, letterSpacing = if (capitals) 0.3.sp else TextUnit.Unspecified,
+            )
         }
     }
 }
@@ -202,13 +234,7 @@ private fun StatusSymbol(tone: String, ink: Color) {
     when (tone) {
         "green" -> Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ink, modifier = size)
         "blue" -> Icon(Icons.Rounded.ShowChart, contentDescription = null, tint = ink, modifier = size)
-        // `circle.dashed`: no Material symbol, so a dashed ring.
-        else -> Canvas(size) {
-            val stroke = 1.2.dp.toPx()
-            drawCircle(
-                ink, radius = this.size.minDimension / 2 - stroke, style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.6.dp.toPx(), 1.4.dp.toPx()))),
-            )
-        }
+        else -> DashedRing(ink, size)
     }
 }
 
@@ -226,17 +252,18 @@ private fun PeopleLine(icon: ImageVector, names: List<String>) {
 /**
  * iOS `assigneeInitialsRow` (TasksDetailView.swift:979–1012): the first three people on the task in 22 pt circles, each 6
  * over the one before, white initials at a fixed 9 pt ([nameInitials]; "?" for somebody removed, the rulebook's answer to
- * no name). TalkBack reads everybody's name instead, those past the third too.
+ * no name). TalkBack reads everybody's name instead, those past the third too. A task's page has the first four, 24 pt
+ * (`assigneeAvatarStack`, ProjectDetailView.swift:6953), beside the names: [namesWritten], nothing is read twice.
  */
 @Composable
-private fun AssigneeCircles(people: List<Pair<String, Boolean>>, tag: String) {
+private fun AssigneeCircles(people: List<Pair<String, Boolean>>, tag: String, most: Int = 3, size: Dp = 22.dp, namesWritten: Boolean = false) {
     if (people.isEmpty()) return
     val everybody = people.joinToString(", ") { it.first }
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
-        Row(Modifier.semantics { contentDescription = everybody }.testTag(tag), horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-            people.take(3).forEachIndexed { index, (name, removed) ->
-                Box(Modifier.size(22.dp).clip(CircleShape).background(RevampColors.InitialsFill).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+        Row(Modifier.semantics { if (namesWritten) { hideFromAccessibility() } else { contentDescription = everybody } }.testTag(tag), horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+            people.take(most).forEachIndexed { index, (name, removed) ->
+                Box(Modifier.size(size).clip(CircleShape).background(RevampColors.InitialsFill).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
                     Text(
                         nameInitials(if (removed) "" else name), fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, color = Color.White,
                         modifier = Modifier.semantics { hideFromAccessibility() }.testTag("$tag.$index"),
@@ -258,57 +285,34 @@ internal data class TaskCardButton(val label: String, val saving: Boolean, val r
 internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, button: TaskCardButton? = null, onEdit: (() -> Unit)? = null, onOpen: () -> Unit) {
     val stripe = if (task.overdue) PPInk.Red else toneColour(task.statusTone).first
     StripeCard(stripe, tag = "$tag.${task.id}", onClick = onOpen) {
+        if (!showJob) {
+            JobTaskCardBody(task, "$tag.${task.id}", onEdit)
+            return@StripeCard
+        }
         // iOS `MyTasksRedesignTaskCard` (TasksDetailView.swift:665–733), rows 8 apart (`VStack(spacing: 8)`, :672, :674):
         // the title (`.body.weight(.semibold)`, no line limit, :676–679) with the status capsule, top-aligned
         // (`HStack(alignment: .top, spacing: 8)` around `Spacer(minLength: 0)`, so 16 between them, :675–681); the job
         // line (no limit, :683–690); the due date on its own line on the right, after a calendar symbol (:692–703); the
         // checklist line (:711, :805–836); the progress bar once an item is ticked (:713–724); and last the people's
         // initials on the left and the priority pill on the right (:727–731). Both capsules are a fixed 9 pt (:936–960).
-        // The job's row (iOS `ProjectTaskRow`, ProjectDetailView.swift:3522–3543) centres its title line on the pencil.
-        Row(verticalAlignment = if (onEdit == null) Alignment.Top else Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             Text(
                 task.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
                 fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
             )
-            if (onEdit == null) Spacer(Modifier.width(16.dp)) else {
-                Spacer(Modifier.width(8.dp))
-                // iOS: the `pencil` symbol in blue at `.caption`, on a 44 pt square; 48 is Android's smallest.
-                IconButton(onClick = onEdit, modifier = Modifier.size(48.dp).testTag("$tag.${task.id}.edit")) {
-                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.task_card_edit), tint = PPInk.Blue, modifier = Modifier.size(16.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-            }
+            Spacer(Modifier.width(16.dp))
             CardCapsule(task.statusLabel, task.statusTone, "$tag.${task.id}.status", statusSymbol = true)
         }
-        if (showJob) {
-            // iOS `projectLineText` (:857–867); web's list says the same for a job that is not there.
-            val line = task.jobLine ?: stringResource(R.string.tasks_unknown_job)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                Icon(if (task.jobIsSmallWorks) Icons.Rounded.Construction else Icons.Rounded.Folder, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-            }
-        }
-        if (!showJob) {
-            // iOS `ProjectTaskRow` (ProjectDetailView.swift:3544–3572): the details whole, then the operatives, then the managers.
-            task.details?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp)) }
-            PeopleLine(Icons.Rounded.Person, task.operatives)
-            PeopleLine(Icons.Rounded.Badge, task.managers)
+        // iOS `projectLineText` (:857–867); web's list says the same for a job that is not there.
+        val line = task.jobLine ?: stringResource(R.string.tasks_unknown_job)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            Icon(if (task.jobIsSmallWorks) Icons.Rounded.Construction else Icons.Rounded.Folder, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
         // iOS due line (:692–703): `HStack { Spacer(); HStack(spacing: 5) { calendar; due } }`, the symbol a fixed 12 pt
         // and the words `.footnote` (13 pt), medium when overdue (`dueWeight`, :911–913), both in the due colour.
-        val dueColour = toneColour(task.dueTone).first
-        Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = dueColour, modifier = Modifier.size(12.dp))
-            Text(
-                task.dueLabel,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
-                fontWeight = if (task.dueTone == "red") FontWeight.Medium else FontWeight.Normal,
-                color = PPInk.textFor(dueColour),
-                textAlign = TextAlign.End,
-                modifier = Modifier.testTag("$tag.${task.id}.due"),
-            )
-        }
+        DueLine(task, "$tag.${task.id}", Alignment.End)
         // iOS `checklistRow` (:791–822): `HStack(spacing: 5)` of the `checklist` symbol (a fixed 12 pt) and the count at a
         // fixed 11 pt (`.system(size: 11)`), in the muted grey. Here the symbol is Slate and the words Ink2, the
         // nearest tokens that read at 4.5:1 (known issue #23). On the right the button (:798–817): `.footnote` semibold and
@@ -353,14 +357,62 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, button: T
             }
         }
         Row(Modifier.padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (showJob) AssigneeCircles(task.assignees, "$tag.${task.id}.people")
+            AssigneeCircles(task.assignees, "$tag.${task.id}.people")
             Spacer(Modifier.weight(1f))
             CardCapsule(task.priorityLabel, task.priorityTone, dot = true)
         }
-        if (!showJob) task.createdBy?.let {
-            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(PPInk.Line))
-            Text(stringResource(R.string.task_created_by, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** A card's due day after a calendar symbol, both in the rulebook's tone: on the right of the hub's card, on the left of a job's. */
+@Composable
+private fun DueLine(task: TaskCardUi, tag: String, side: Alignment.Horizontal) {
+    val colour = toneColour(task.dueTone).first
+    Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, side), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = colour, modifier = Modifier.size(12.dp))
+        Text(
+            task.dueLabel,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
+            fontWeight = if (task.dueTone == "red") FontWeight.Medium else FontWeight.Normal,
+            color = PPInk.textFor(colour),
+            textAlign = if (side == Alignment.End) TextAlign.End else TextAlign.Start,
+            modifier = Modifier.testTag("$tag.due"),
+        )
+    }
+}
+
+/**
+ * What a job's card holds, in the order of iOS `ProjectTaskRow` (ProjectDetailView.swift:3522–3603): the title with its
+ * priority in capitals beside it, the pencil and the status; the details whole; the operatives, then the managers; the due
+ * day on the left; a line, and who created it. No checklist line and no progress bar.
+ */
+@Composable
+private fun JobTaskCardBody(task: TaskCardUi, tag: String, onEdit: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BesideOrUnder(8.dp, Modifier.weight(1f)) {
+            Text(
+                task.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
+                fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.title"),
+            )
+            CardCapsule(task.priorityLabel, task.priorityTone, "$tag.priority", capitals = true)
         }
+        Spacer(Modifier.width(8.dp))
+        // iOS: the `pencil` symbol in blue at `.caption`, on a 44 pt square; 48 is Android's smallest.
+        if (onEdit != null) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp).testTag("$tag.edit")) {
+                Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.task_card_edit), tint = PPInk.Blue, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        CardCapsule(task.statusLabel, task.statusTone, "$tag.status")
+    }
+    task.details?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp)) }
+    PeopleLine(Icons.Rounded.Person, task.operatives)
+    PeopleLine(Icons.Rounded.Badge, task.managers)
+    DueLine(task, tag, Alignment.Start)
+    task.createdBy?.let {
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(PPInk.Line))
+        Text(stringResource(R.string.task_created_by, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -605,11 +657,11 @@ internal fun TasksHubContent(
                 NavyStats(ready.tabs.map { (key, label, count) -> NavyStat("$count", label, "tasks.stat.$key", tint = statTint(key == "overdue" && count > 0)) }, Modifier.padding(top = 16.dp))
                 ready.search?.let { HubSearch(search, it.placeholder, onSearch) }
                 if (ready.scopes.isNotEmpty()) {
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.padding(top = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ready.scopes.forEach { (key, label) -> HeaderChip(label, ready.scope == key, "tasks.scope.$key") { onScope(key) } }
                     }
                 }
-                Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ready.tabs.forEach { (key, label, count) ->
                         HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), ready.tab == key, "tasks.tab.$key") { onTab(key) }
                     }
@@ -626,16 +678,9 @@ internal fun TasksHubContent(
                 tasksNotLoaded(refresh, "tasks")
             } else if (hub.tasks.isEmpty()) {
                 item {
-                    val mine = hub.scope == "mine"
-                    val (title, body) = when (hub.tab) {
-                        "completed" -> R.string.tasks_empty_completed to if (mine) R.string.tasks_empty_completed_mine_body else R.string.tasks_empty_completed_everyone_body
-                        "overdue" -> R.string.tasks_empty_overdue to R.string.tasks_empty_overdue_body
-                        else -> if (mine) R.string.tasks_empty_active_mine to R.string.tasks_empty_active_mine_body
-                        else R.string.tasks_empty_active_everyone to R.string.tasks_empty_active_everyone_body
-                    }
-                    val noMatch = hub.search?.noMatch
+                    val words = hub.search?.emptyWords(hub.tab, mine = hub.scope == "mine")
                     Spacer(Modifier.height(12.dp))
-                    EmptyTasks(noMatch?.title ?: stringResource(title), noMatch?.body ?: stringResource(body), "tasks.empty", icon = true)
+                    EmptyTasks(words?.title ?: stringResource(R.string.engine_failed), words?.body.orEmpty(), "tasks.empty", icon = true)
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -728,7 +773,7 @@ internal fun JobTasksContent(
         tag = "jobTasks",
         onBack = onBack,
         // iOS `ProjectDetailView` tasks "+" (AddProjectTaskView), where `taskAccess.canCreate` (parity A42).
-        actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
+        actions = { if (ready?.canCreate == true) NewTaskButton(ready.search?.newTask.orEmpty(), onNewTask) },
         header = {
             if (ready != null) {
                 EqualOrStacked(8.dp, Modifier.fillMaxWidth().padding(top = 16.dp)) {
@@ -750,7 +795,7 @@ internal fun JobTasksContent(
             job.filter?.let { filter -> item { TaskFilterSortBar(filter, "jobTasks", { showingFilters = true }, onSort, onFilters) } }
             // Under the filters, as iOS (ProjectDetailView.swift:3115–3136).
             item {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HeaderChip(stringResource(R.string.job_tasks_assigned_to_me), job.pill == "mine", "jobTasks.pill.mine") { onPill("mine") }
                     job.counts.forEach { (key, label, count) ->
                         // iOS: "Active · n" always; Overdue and Completed show their count only above 0.
@@ -763,15 +808,9 @@ internal fun JobTasksContent(
                 tasksNotLoaded(refresh, "jobTasks")
             } else if (job.tasks.isEmpty()) {
                 item {
-                    val (title, body) = when (job.pill) {
-                        "completed" -> R.string.job_tasks_empty_completed to R.string.job_tasks_empty_completed_body
-                        "mine" -> R.string.job_tasks_empty_mine to R.string.job_tasks_empty_mine_body
-                        "overdue" -> R.string.job_tasks_empty_overdue to R.string.job_tasks_empty_overdue_body
-                        else -> R.string.job_tasks_empty_active to R.string.job_tasks_empty_active_body
-                    }
-                    val noMatch = job.search?.noMatch
+                    val words = job.search?.emptyWords(job.pill, mine = job.pill == "mine")
                     Spacer(Modifier.height(12.dp))
-                    EmptyJobTasks(noMatch?.title ?: stringResource(title), noMatch?.body ?: stringResource(body), onNewTask.takeIf { job.canCreate && job.pill == "active" })
+                    EmptyJobTasks(words?.title ?: stringResource(R.string.engine_failed), words?.body.orEmpty(), onNewTask.takeIf { job.canCreate && job.pill == "active" })
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -827,19 +866,18 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
     CompositionLocalProvider(LocalFileReports provides reports) {
-        TaskToastHost(c) {
-            TaskDetailContent(
-                ui, onBack,
-                onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
-                onReportFile = { reporting = it },
-                actions = actions,
-                busy = busy,
-                onAction = viewModel::act,
-                onEdit = viewModel::edit,
-                onDelete = viewModel::askDelete,
-                onRetryActions = viewModel::retryActions,
-            )
-        }
+        TaskDetailContent(
+            ui, onBack,
+            onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
+            onReportFile = { reporting = it },
+            actions = actions,
+            busy = busy,
+            onAction = viewModel::act,
+            onEdit = viewModel::edit,
+            onDelete = viewModel::askDelete,
+            onRetryActions = viewModel::retryActions,
+            message = { page -> TaskToastHost(c, page) },
+        )
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
@@ -857,24 +895,36 @@ internal fun TaskDetailContent(
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {},
     onRetryActions: () -> Unit = {},
+    /** Puts what the last write says ("Task started") over the page, above the fixed buttons ([TaskToastHost]). */
+    message: @Composable (page: @Composable () -> Unit) -> Unit = { page -> page() },
 ) {
     val ready = ui as? TaskDetailUi.Ready
-    PPPage(
+    val buttons = (actions as? TaskActionsState.Ready)?.ui?.takeIf { ready != null }
+    PageWithBar(bar = { _ -> buttons?.let { TaskActionBar(it, busy, onAction) } }) { message { PPPage(
         systemBar = true,
         // iOS's bar says "Task" (ProjectDetailView.swift:6663); the task's own title is the first line, whole.
         systemBarTitle = stringResource(R.string.task_title),
         title = ready?.card?.title ?: stringResource(R.string.task_title),
+        // The status at the title's right, top-aligned, then the details, then the priority and the job (`summaryHeroCard`, :6795–6830).
+        titleEnd = ready?.card?.let { card -> { Capsule(card.statusLabel, card.statusTone, "task.status") { ink -> StatusSymbol(card.statusTone, ink) } } },
+        titleCard = ready != null,
         tag = "task",
         onBack = onBack,
         subtitle = ready?.card?.details,
+        actions = { buttons?.let { TaskMoreMenu(it, busy, onEdit, onDelete) } },
         header = {
-            if (ready != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Capsule(ready.card.statusLabel, ready.card.statusTone, "task.status")
-                Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority")
+            if (ready != null) BesideOrUnder(6.dp, Modifier.padding(top = 10.dp), endWraps = true) {
+                Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority") { ink -> Box(Modifier.size(6.dp).clip(CircleShape).background(ink)) }
                 val line = ready.card.jobLine ?: stringResource(R.string.tasks_unknown_job)
                 // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6797): the job line has no line limit.
                 // Off the navy (iOS has the system bar here): blue words on the blue tint, as iOS (:6791–6795).
-                Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.BlueText, modifier = Modifier.clip(CircleShape).background(PPInk.BlueTint).padding(horizontal = 9.dp, vertical = 3.dp))
+                Row(
+                    Modifier.clip(CircleShape).background(PPInk.BlueTint).padding(horizontal = 9.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Folder, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(12.dp))
+                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.BlueText)
+                }
             }
         },
     ) {
@@ -884,19 +934,21 @@ internal fun TaskDetailContent(
         }
         stateItems(ui.pageState(), "task") { task ->
             val card = task.card
-            // The rulebook's actions, Edit and Delete task (parity A42; iOS `CompletedTaskDetailView` buttons).
-            when (actions) {
-                TaskActionsState.Loading -> Unit
-                TaskActionsState.RulesUnavailable -> item { RulesRetry("task.actions", onRetryActions) }
-                is TaskActionsState.Ready -> item { TaskActionBar(actions.ui, busy, onAction, onEdit, onDelete) }
-            }
+            // The rulebook's actions stand fixed at the bottom ([TaskActionBar]), Edit and Delete task in the bar's "…" menu.
+            if (actions == TaskActionsState.RulesUnavailable) item { RulesRetry("task.actions", onRetryActions) }
             item { GroupTitle(stringResource(R.string.task_details_caps)) }
             item {
                 PPCard(radius = 16.dp, tag = "task.details") {
-                    InfoRow(stringResource(R.string.task_created_by_label), listOfNotNull(card.createdBy, task.createdDay).joinToString(" · "), tag = "task.createdBy")
-                    InfoRow(stringResource(R.string.task_due), listOfNotNull(card.dueLabel, card.dueSecondary).joinToString(" · "), tag = "task.due")
+                    DetailRow(Icons.Rounded.Person, RevampColors.JobTypePillInk, RevampColors.JobTypePillBg, stringResource(R.string.task_created_by_label), listOfNotNull(card.createdBy, task.createdDay).joinToString(" · "), "task.createdBy")
+                    Box(Modifier.padding(end = 14.dp)) { RowDivider(start = 14.dp) }
+                    DetailRow(Icons.Rounded.Flag, RevampColors.EndDateFg, RevampColors.EndDateBg, stringResource(R.string.task_due), listOfNotNull(card.dueLabel, card.dueSecondary).joinToString(" · "), "task.due")
+                    Box(Modifier.padding(end = 14.dp)) { RowDivider(start = 14.dp) }
                     val people = card.managers + card.operatives
-                    InfoRow(stringResource(R.string.task_assigned_to), people.joinToString(", ").ifBlank { stringResource(R.string.task_nobody_assigned) }, tag = "task.assigned")
+                    DetailRow(
+                        Icons.Rounded.Group, RevampColors.Blue, RevampColors.BlueTint, stringResource(R.string.task_assigned_to),
+                        people.joinToString(", ").ifBlank { stringResource(R.string.task_nobody_assigned) }, "task.assigned",
+                        end = if (card.assignees.isEmpty()) null else { { AssigneeCircles(card.assignees, "task.assigned.people", most = 4, size = 24.dp, namesWritten = true) } },
+                    )
                 }
             }
             task.removedNote?.let { note -> item {
@@ -908,15 +960,21 @@ internal fun TaskDetailContent(
                 )
             } }
             if (task.checklist.isNotEmpty()) {
-                item { GroupTitle(stringResource(R.string.task_checklist_caps) + " · " + stringResource(R.string.task_checklist_done, card.checklistDone, card.checklistTotal)) }
+                item { ChecklistHeader(stringResource(R.string.task_checklist_done, card.checklistDone, card.checklistTotal), "task.checklist.header", PPInk.BlueText) }
                 // iOS `checklistCarryOutButton` (:7002–7021): the list opens the complete step for whoever may complete the task.
                 val offered = (actions as? TaskActionsState.Ready)?.ui?.takeIf { it.blocked == null && !busy }
                 val complete = offered?.actions?.firstOrNull { it.first == "complete" }
                 item {
                     PPCard(radius = 16.dp, tag = "task.checklist", onClick = complete?.let { { onAction(it.first) } }) {
+                        ChecklistBar(card.checklistDone, card.checklistTotal, "task.checklist.bar", Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp))
                         task.checklist.forEachIndexed { index, (title, ticked) ->
                             if (index > 0) RowDivider(start = 44.dp)
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("task.checklist.$index"), verticalAlignment = Alignment.CenterVertically) {
+                            // A tap on the card makes it one button for TalkBack and takes its lines into it: each line stays its
+                            // own, and says whether it is ticked.
+                            Row(
+                                Modifier.semantics(mergeDescendants = true) { toggleableState = ToggleableState(ticked) }.padding(horizontal = 14.dp, vertical = 10.dp).testTag("task.checklist.$index"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Icon(
                                     if (ticked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                     contentDescription = null,
@@ -938,34 +996,36 @@ internal fun TaskDetailContent(
             }
             val files = task.photos + if (task.hasFile) 1 else 0
             if (files > 0) {
-                item { GroupTitle(pluralStringResource(R.plurals.task_attachments_caps, files, files)) }
+                item { GroupTitle(stringResource(R.string.task_attachments_caps), plainEnd = pluralStringResource(R.plurals.task_attachments_files, files, files)) }
                 item {
+                    // iOS `attachmentRow` (:7124–7170): "Tap to view" under the name, and an eye.
+                    val view = stringResource(R.string.task_attachment_view)
                     PPCard(radius = 16.dp, tag = "task.attachments") {
                         // The file, then the photos, as iOS (`attachmentsSection`, :7116–7121).
                         if (task.hasFile) {
                             val title = task.fileName ?: stringResource(R.string.task_file)
                             val report = task.fileUrl?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it, task.fileName.orEmpty()) }
-                            AttachmentRow(task.fileUrl, title, title, Icons.Rounded.Description, "task.attachment.file", onOpenAttachment, report, onReportFile)
+                            AttachmentRow(task.fileUrl, title, title, Icons.Rounded.Description, "task.attachment.file", onOpenAttachment, report, onReportFile, view)
                         }
                         (1..task.photos).forEach { number ->
                             val label = stringResource(R.string.task_photo, number)
                             val url = task.imageUrls.getOrNull(number - 1)
                             // iOS passes no file name for an attached image (`reportFileName: ""`).
                             val report = url?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it) }
-                            AttachmentRow(url, label, label, Icons.Rounded.Image, "task.attachment.image.$number", onOpenAttachment, report, onReportFile)
+                            AttachmentRow(url, label, label, Icons.Rounded.Image, "task.attachment.image.$number", onOpenAttachment, report, onReportFile, view)
                         }
                     }
                 }
             }
             val proof = task.completionPhotos.isNotEmpty() || task.completionFiles.isNotEmpty()
-            if (task.completedBy != null || task.completedDay != null || task.completionNotes != null || proof) {
+            if (task.completedBy != null || task.completedAt != null || task.completionNotes != null || proof) {
                 item { GroupTitle(stringResource(R.string.task_completion_caps)) }
                 item {
                     PPCard(radius = 16.dp, tag = "task.completion") {
                         // iOS draws "Completed by <name>" only when there is a name, and the completion date as its own line
                         // only when there is one; neither shows an empty placeholder.
                         task.completedBy?.let { InfoRow(stringResource(R.string.task_completed_by), it, tag = "task.completedBy") }
-                        task.completedDay?.let { InfoRow(stringResource(R.string.task_completed_on), it, tag = "task.completedDay") }
+                        task.completedAt?.let { InfoRow(stringResource(R.string.task_completed_on), it, tag = "task.completedDay") }
                         task.completionNotes?.let { InfoRow(stringResource(R.string.task_completion_notes), it) }
                         // iOS `completionSummarySection`: each proof photo opens `TaskAttachmentViewerItem(url:, title: "Proof
                         // photo")` and each file the viewer too, with `completionReportTarget(url)` (surface "task_attachment",
@@ -983,13 +1043,36 @@ internal fun TaskDetailContent(
                     }
                 }
             }
+            // iOS `activityCard` (:7219–7250): who created the task and when. Its "Task updated" line is the iPhone's own rule
+            // (more than a minute after), so it waits for web.
+            card.createdBy?.let { name ->
+                item { GroupTitle(stringResource(R.string.task_activity)) }
+                item { PPCard(radius = 16.dp, tag = "task.activity") { CreatedLine(name, task.createdAt) } }
+            }
+        }
+    } } }
+}
+
+/** iOS `activityRow` (:7230–7250): the creator's initials in a 28 pt circle, "X created this task", and when. */
+@Composable
+private fun CreatedLine(name: String, at: String?) {
+    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(RevampColors.InitialsFill), contentAlignment = Alignment.Center) {
+                Text(nameInitials(name), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.semantics { hideFromAccessibility() }.testTag("task.activity.initials"))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.task_activity_created, name), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.testTag("task.activity.created"))
+            at?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("task.activity.createdAt")) }
         }
     }
 }
 
 /**
  * One attachment row ([AttachedRow], as the deadline's Attached card): [label] with no value placeholder, and a chevron
- * only when there is a link to open. A tap opens the attachment viewer with the stored link and [title] (the viewer asks
+ * (with [viewNote], those words and an eye) only when there is a link to open. A tap opens the attachment viewer with the stored link and [title] (the viewer asks
  * `safeExternalUrl`); a long press offers "Report a problem with this file" when the rulebook allows it for [report]
  * (iOS `.fileReportContextMenu`).
  */
@@ -1003,10 +1086,11 @@ private fun AttachmentRow(
     onOpen: (String, String) -> Unit,
     report: FileReportTarget?,
     onReport: (FileReportTarget) -> Unit,
+    viewNote: String? = null,
 ) {
     val menu = rememberFileReportMenu(report)
     Box {
-        AttachedRow(icon, PPInk.Blue, null, label, chevron = url != null, tag = tag, menu = menu, onClick = url?.let { { onOpen(it, title) } })
+        AttachedRow(icon, PPInk.Blue, null, label, chevron = url != null, tag = tag, menu = menu, onClick = url?.let { { onOpen(it, title) } }, viewNote = viewNote)
         FileReportMenu(menu, tag, onReport)
     }
 }

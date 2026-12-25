@@ -71,7 +71,7 @@ class WarningCardRulesTest {
     }
 
     @Test fun theCardsButtonsHaveTheRulebooksWords() = runTest {
-        assertEquals(WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline"), engine.warningCardActionLabels())
+        assertEquals(WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline", "Approve for weekly report", "Open daily overview"), engine.warningCardActionLabels())
     }
 
     /** P598 (owner, 23 Dec): a person whose account was erased is never a warning; the same bookings of a kept person are. */

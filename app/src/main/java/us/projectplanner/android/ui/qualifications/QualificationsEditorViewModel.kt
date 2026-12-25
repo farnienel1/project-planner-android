@@ -12,10 +12,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -40,6 +42,7 @@ import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.qualificationsFiltered
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -137,10 +140,13 @@ class QualificationsEditorViewModel @Inject constructor(
     private val mutableSaved = MutableStateFlow(0)
     val saved: StateFlow<Int> = mutableSaved.asStateFlow()
 
+    /** The picker's library, as the library page's own: whoever keeps it fills it from here too. */
+    private val starter = StarterLibrary(viewModelScope) { editor.fillStarterLibrary(session ?: return@StarterLibrary, library.value?.serverIds ?: return@StarterLibrary) }
+
     private val everything = library.filterNotNull().flatMapLatest { it.state("", null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
-    val ui: StateFlow<PageState<QualificationsFormUi>> = combine(stored, working, everything, listFilter) { state, now, templates, filter ->
+    val ui: StateFlow<PageState<QualificationsFormUi>> = combine(stored, working, everything, listFilter, starter.filling) { state, now, templates, filter, filling ->
         when (state) {
             ReadState.Loading -> PageState.Loading
             ReadState.RulesUnavailable -> PageState.RulesUnavailable
@@ -151,7 +157,7 @@ class QualificationsEditorViewModel @Inject constructor(
                         QualificationsForm(
                             engine?.qualificationsFiltered(now.draft.rows(value.items), filter) ?: return@combine PageState.RulesUnavailable,
                             now.draft.hasChanges, now.saving, now.waiting,
-                            libraryEmpty = (templates as? ReadState.Ready)?.let { it.value.total == 0 && it.failedSources == 0 && !it.fromCache } == true,
+                            libraryEmpty = !filling && libraryEmpty(templates),
                             keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
                             certificatePeople = certificatePeople,
                         ),
@@ -168,12 +174,13 @@ class QualificationsEditorViewModel @Inject constructor(
         combine(source, search, held) { data, (query, section), had -> data.state(query, section, had) }.flatMapLatest { it }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
-    val picker: StateFlow<QualificationPickerUi> = combine(shown, working, search) { state, now, (query, _) ->
-        QualificationPickerUi(libraryPage(state, query), now.draft.changes.added.map { it.id }.toSet(), query, now.keeper)
+    val picker: StateFlow<QualificationPickerUi> = combine(shown, working, search, starter.filling) { state, now, (query, _), filling ->
+        QualificationPickerUi(libraryPage(state, query, filling), now.draft.changes.added.map { it.id }.toSet(), query, now.keeper)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QualificationPickerUi(PageState.Loading, emptySet(), ""))
 
     /** [personId] null: the signed-in person. */
     fun open(session: Session, shared: SessionDataViewModel, personId: String? = null) {
+        starter.opened()
         if (mine.value != null) return
         this.session = session
         engine = shared.engine
@@ -184,14 +191,18 @@ class QualificationsEditorViewModel @Inject constructor(
             val hint = shared.engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
             working.update { it.copy(hint = hint) }
         }
+        val asked = shared.listener.retryAsks
         viewModelScope.launch {
-            when (shared.engine.canManageOrganisationQualifications(session.userDocument)) {
-                true -> editor.online.collect { val keeper = libraryKeeper(editor.gate(QUALIFICATIONS_LIBRARY_ACTION), context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
-                null -> working.update { it.copy(keeper = LibraryKeeperUi(message = context.getString(R.string.engine_failed))) }
-                false -> Unit
+            flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { keeps ->
+                starter.answered(keeps)
+                when (keeps) {
+                    true -> editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { gate -> val keeper = libraryKeeper(gate, context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
+                    null -> working.update { it.copy(keeper = LibraryKeeperUi(message = context.getString(R.string.engine_failed))) }
+                    false -> working.update { it.copy(keeper = LibraryKeeperUi()) }
+                }
             }
         }
-        viewModelScope.launch { editor.online.collect { val gate = editor.gate(QUALIFICATIONS_SAVE_ACTION); working.update { it.copy(gate = gate) } } }
+        viewModelScope.launch { editor.gates(QUALIFICATIONS_SAVE_ACTION, asked).collect { gate -> working.update { it.copy(gate = gate) } } }
         viewModelScope.launch(Dispatchers.IO) {
             // Copies a crash or a killed process left behind.
             val cutoff = System.currentTimeMillis() - PICK_COPY_MAX_AGE_MS
@@ -246,7 +257,11 @@ class QualificationsEditorViewModel @Inject constructor(
     /** [filled] back after Android closed the app; a certificate whose copy has gone from the phone is said to be missing. */
     fun reopen(filled: String) {
         val before = readFilled<FilledQualifications>(filled) ?: return
-        val gone = if (before.someGone) context.getString(R.string.qualifications_edit_unreadable) else null
+        val gone = when (before.gone) {
+            FilledQualifications.Gone.Photo -> context.getString(R.string.qualifications_edit_unreadable)
+            FilledQualifications.Gone.File -> context.getString(R.string.qualifications_edit_file_unreadable)
+            null -> null
+        }
         working.update { if (it.saving || it.draft.hasChanges) it else it.copy(draft = before.back(), problem = gone) }
     }
 
@@ -260,6 +275,7 @@ class QualificationsEditorViewModel @Inject constructor(
         listFilter.value = ""
         search.value = "" to null
         entry.close()
+        starter.closed()
     }
 
     /** Counts the times the page was opened anew: a file still being made ready for the last one is not this one's. */

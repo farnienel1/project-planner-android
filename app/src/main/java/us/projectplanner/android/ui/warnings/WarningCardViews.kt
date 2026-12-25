@@ -51,9 +51,11 @@ import us.projectplanner.android.data.NoticeCard
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.ClashTimeline
+import us.projectplanner.android.rulebook.WarningActionLabels
 import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 
@@ -79,6 +81,9 @@ internal fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, actions: Warnin
     // The drawing only when it is of these bookings, one bar each.
     val timeline = r.cards.timelines[card.cardId]?.takeIf { it.lanes.size == card.bookings.size }
     var open by rememberSaveable(card.cardId) { mutableStateOf(false) }
+    val labels = r.cards.labels
+    // Without the button's words nothing can be approved here, and the card says so.
+    val approve = if (labels == null) ActionGate.RulesUnavailable else r.approveGate
     WarningCardShell(tag) {
         WarningCardHeader(card.title, card.severity, badgeWords(card.severity), warningHeader(card.severity, null), tag)
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -91,19 +96,19 @@ internal fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, actions: Warnin
             timeline?.let { ClashStrip(it, r.cards.hourLabels, "$tag.strip") }
             ClashBookings(card, r, timeline != null, open, tag, onToggle = { open = !open }, onDelete = { actions.onDeleteBooking(card.cardId, it) })
             if (open && timeline != null) FullTimeline(card, timeline, r.cards.hourLabels, "$tag.fullTimeline")
-            if (r.approveGate !is ActionGate.RulesUnavailable) {
+            if (labels != null && approve !is ActionGate.RulesUnavailable) {
                 val busy = card.cardId in r.approving
                 WarningFilledButton(
-                    stringResource(R.string.warnings_approve), Icons.Rounded.Check, WarningApproveFill, "$tag.approve",
-                    onClick = { actions.onApprove(card.cardId) }, enabled = r.approveGate == ActionGate.Enabled && !busy, busy = busy,
+                    labels.approveClash, Icons.Rounded.Check, WarningApproveFill, "$tag.approve",
+                    onClick = { actions.onApprove(card.cardId) }, enabled = approve == ActionGate.Enabled && !busy, busy = busy,
                 )
             }
-            GateReason(r.approveGate, "$tag.approve")
+            GateReason(approve, "$tag.approve")
         }
         CardFooter(
-            r, tag, dismissible = card.dismiss != null, reasonGiven = r.approveGate, onDismiss = { actions.onDismiss(card.cardId) },
+            r, tag, dismissible = card.dismiss != null, reasonGiven = approve, onDismiss = { actions.onDismiss(card.cardId) },
             // Not for a clash with no day (iOS `occurrenceDate` nil opens nothing).
-            links = listOfNotNull(openDayButton(tag, card.dayKey, actions)),
+            links = listOfNotNull(openDayButton(tag, card.dayKey, labels, actions)),
         )
     }
 }
@@ -242,15 +247,17 @@ internal fun NoticeCardView(card: NoticeCard, r: WarningsUi.Ready, actions: Warn
         val labels = r.cards.labels
         val leave = r.links.leave[card.key]
         val operative = r.links.operatives[card.key]
+        val opensDay = card.kind in OPENS_DAY && card.dayKey.isNotEmpty()
         CardFooter(
             r, tag, dismissible = card.dismiss != null, busy = card.key in r.dismissing, onDismiss = { actions.onDismiss(card.key) },
             book = card.bookLabel?.takeIf { r.links.canBook && card.dayKey.isNotEmpty() },
             onBook = { actions.open.bookLabour(card.dayKey, card.personIds) },
             links = listOfNotNull(
-                if (card.kind in OPENS_DAY) openDayButton(tag, card.dayKey, actions) else null,
+                if (opensDay) openDayButton(tag, card.dayKey, labels, actions) else null,
                 if (labels != null && leave != null) FooterButton(labels.annualLeave, "$tag.annualLeave") { actions.open.annualLeave(leave) } else null,
                 if (labels != null && operative != null) FooterButton(labels.openOperative, "$tag.openOperative") { actions.open.operative(operative) } else null,
             ),
+            linksUnanswered = labels == null && (opensDay || leave != null || operative != null),
         )
     }
 }
@@ -305,18 +312,18 @@ private val AVATARS = listOf(Color(0xFF2C5BBF), Color(0xFF4B7A5C), Color(0xFF7A4
 /** iOS's blue for a clash's person, deep enough for the white initials. */
 private val CLASH_AVATAR = Color(0xFF1F6FD0)
 
-/** "Open daily overview" on the card's day; none for a card with no day. */
-@Composable
-private fun openDayButton(tag: String, dayKey: String, actions: WarningsContentActions): FooterButton? {
-    if (dayKey.isEmpty()) return null
-    return FooterButton(stringResource(R.string.warnings_open_daily_overview), "$tag.openDailyOverview") { actions.open.day(dayKey) }
+/** "Open daily overview" on the card's day; none for a card with no day, or without the button's words. */
+private fun openDayButton(tag: String, dayKey: String, labels: WarningActionLabels?, actions: WarningsContentActions): FooterButton? {
+    if (dayKey.isEmpty() || labels == null) return null
+    return FooterButton(labels.openDailyOverview, "$tag.openDailyOverview") { actions.open.day(dayKey) }
 }
 
 /**
  * iOS's card footer: the blue [book] button, then [links] and Dismiss side by side. Dismiss only where the rulebook gives
  * one ([dismissible]) and its action is known; greyed with the rulebook's words offline, and "Couldn't load the rules —
  * try again" in its place when the rulebook had no answer for it. The reason is not said again when it is the
- * one just above ([reasonGiven], a clash's Approve). [busy]: "Dismissing…" (a qualification, which asks no question).
+ * one just above ([reasonGiven], a clash's Approve). [linksUnanswered]: the card has [links] but the rulebook gave no
+ * words for them, said once for the card. [busy]: "Dismissing…" (a qualification, which asks no question).
  */
 @Composable
 private fun CardFooter(
@@ -329,11 +336,12 @@ private fun CardFooter(
     book: String? = null,
     onBook: () -> Unit = {},
     reasonGiven: ActionGate? = null,
+    linksUnanswered: Boolean = false,
 ) {
     // Without the question's words there is nothing to ask with, as with no answer for the action itself.
     val gate = if (r.cards.copy == null) ActionGate.RulesUnavailable else r.dismissGate
     val copy = r.cards.copy?.takeIf { dismissible && gate !is ActionGate.RulesUnavailable }
-    if (book == null && links.isEmpty() && !dismissible) return
+    if (book == null && links.isEmpty() && !dismissible && !linksUnanswered) return
     val dismiss = copy?.let {
         FooterButton(if (busy) it.confirming else it.button, "$tag.dismiss", quiet = true, enabled = r.dismissGate == ActionGate.Enabled && !busy, onClick = onDismiss)
     }
@@ -341,7 +349,9 @@ private fun CardFooter(
     Column(Modifier.fillMaxWidth().background(WarningFooterFill).padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         book?.let { WarningFilledButton(it, Icons.Rounded.EditCalendar, WarningBookFill, "$tag.book", onClick = onBook) }
         WarningFooterButtons(links + listOfNotNull(dismiss))
-        if (dismissible && gate != reasonGiven) GateReason(gate, "$tag.dismiss")
+        val said = gate.takeIf { dismissible && it != reasonGiven }
+        said?.let { GateReason(it, "$tag.dismiss") }
+        if (linksUnanswered && said != ActionGate.RulesUnavailable) GateReason(ActionGate.RulesUnavailable, "$tag.links")
     }
 }
 
@@ -351,7 +361,7 @@ private val OPENS_DAY = setOf(NoticeRow.UNBOOKED, NoticeRow.LEAVE)
 /**
  * A row whose card the rulebook did not answer for: the row's own title (an unbooked row has none) and message, a
  * material row's job (`projectLabel`), the day when it has one, and "Couldn't load the rules — try again" where Dismiss
- * would be. TalkBack reads the card as one item.
+ * would be. TalkBack reads the card as one item, then its Try again.
  */
 @Composable
 internal fun NoticeRowView(row: NoticeRow) {
@@ -367,8 +377,9 @@ internal fun NoticeRowView(row: NoticeRow) {
                 if (row.dayKey.isNotEmpty()) {
                     Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.day"))
                 }
-                if (row.rule != null) ControlReason(stringResource(R.string.engine_failed), "$tag.noRules")
             }
         }
+        // Outside the item read as one, so the button can be reached.
+        if (row.rule != null) RulesUnavailableRow(tag, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, wordsTag = "$tag.noRules")
     }
 }

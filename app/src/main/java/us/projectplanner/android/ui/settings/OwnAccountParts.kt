@@ -4,9 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.nav.LocalDraftSlot
 
 /*
@@ -53,6 +57,7 @@ fun WithSaveBar(bar: @Composable () -> Unit, page: @Composable () -> Unit) {
  * iOS `SettingsStickySaveBar`: one full-width Save, greyed while nothing changed, while saving, or when [blockedMessage]
  * (the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`) says it needs the internet; that message shows above it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StickySaveBar(
     dirty: Boolean,
@@ -61,10 +66,22 @@ fun StickySaveBar(
     tag: String,
     blockedMessage: String? = null,
     title: String = stringResource(R.string.own_save),
+    /**
+     * iOS: the sentence above Save, and "Saving…" beside the wheel while it saves. The sentence steps aside while the
+     * keyboard is open: at the largest text on a small phone it would leave next to nothing of the page being typed in.
+     * False only for a page whose Save on the iPhone is its own (Working hours, Currency).
+     */
+    tellsWhatSaveDoes: Boolean = true,
 ) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        if (tellsWhatSaveDoes && !WindowInsets.isImeVisible) {
+            Text(
+                stringResource(if (dirty) R.string.save_bar_unsaved else R.string.save_bar_nothing_to_save),
+                style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.sentence"),
+            )
+        }
         blockedMessage?.let {
-            Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
+            ReasonOrRetry(it, "$tag.offline", Modifier.padding(bottom = 6.dp), style = SettingsText.Footnote)
         }
         Button(
             onClick = onSave,
@@ -75,6 +92,7 @@ fun StickySaveBar(
         ) {
             if (saving) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                if (tellsWhatSaveDoes) Text(stringResource(R.string.own_saving), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
             } else {
                 Text(title, fontWeight = FontWeight.SemiBold)
             }

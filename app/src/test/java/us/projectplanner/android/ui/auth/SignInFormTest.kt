@@ -185,6 +185,14 @@ class SignInFormTest {
         assertEquals(ResetUi(sentTo = "sam@example.test"), form.reset.value)
     }
 
+    /** No answer in time: the email may be on its way. The page says just that, and the link can be asked for again. */
+    @Test fun aResetTheWebsiteDidNotConfirmIsSaidAsItIs() = test {
+        val form = form()
+        auth.result = AuthResult.Failed("It may be on its way.", unconfirmed = true)
+        form.sendReset("sam@example.test")
+        assertEquals(ResetUi(error = "It may be on its way."), form.reset.value)
+    }
+
     @Test fun aSendStillRunningWhenThePageIsOpenedAgainIsDropped() = test {
         val form = form()
         auth.hold = CompletableDeferred()

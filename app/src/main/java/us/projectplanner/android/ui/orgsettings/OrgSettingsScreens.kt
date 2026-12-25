@@ -60,6 +60,7 @@ import us.projectplanner.android.data.OrganisationHubData
 import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -95,6 +96,7 @@ import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.Routes
@@ -105,6 +107,7 @@ import us.projectplanner.android.ui.settings.ReadOnlySwitchRow
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
+import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.ui.settings.asPageState
@@ -187,10 +190,12 @@ class OrgSettingsViewModel @Inject constructor(
         users.value = shared.organization(session).users
         hubData.value = OrganisationHubData(
             shared.engine, account.organizationDocument, shared.organization(session).users, session,
-            claimedEmails = claimedEmailsOf(shared.listener, session.organizationId),
+            claimedEmails = claimedEmailsOf(shared.listener, session.organizationId), asked = shared.listener.retryAsks,
         )
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
+        // Try again on an editing page: each of its answers is asked again while it had none.
+        viewModelScope.launch { shared.listener.retryAsks?.collect { editor.askAgain() } }
         // Logo picks left by a page closed mid-way, or a crash (as Insurance & accreditations): anything older than a
         // day, never the pick this page holds.
         viewModelScope.launch(Dispatchers.IO) {
@@ -388,7 +393,8 @@ internal fun OrgWarningsHeading(tag: String) =
 private fun OrgHero(s: OrganisationSettings) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(17.dp)
-        val initials = s.company.abbreviation ?: s.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+        // The saved abbreviation (iOS `documentAbbreviation`); with none, the rulebook's `nameInitials` of the company's name.
+        val initials = s.company.abbreviation ?: nameInitials(s.name)
         // iOS `orgLogoBadge`: the whole logo, 6 in from the edges, on white.
         RemotePhoto(
             s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp,
@@ -402,7 +408,8 @@ private fun OrgHero(s: OrganisationSettings) {
                     initials, style = style, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1,
                     // iOS stops at 0.7, where three wide letters are cut at the largest text; here they shrink until they are whole.
                     autoSize = IosLineLimitShrink(style.fontSize, minScale = 0.5f),
-                    modifier = Modifier.testTag("organisationSettingsHub.initials").semantics { contentDescription = spoken },
+                    // Until the rulebook has answered there are no letters, and nothing to read out.
+                    modifier = Modifier.testTag("organisationSettingsHub.initials").then(if (initials.isEmpty()) Modifier else Modifier.semantics { contentDescription = spoken }),
                 )
             }
         }
@@ -420,6 +427,8 @@ fun OrgSettingsPageScreen(
     onBack: () -> Unit,
     /** Opens another page of the hub (Warnings' "Set up payment runs", iOS `showingPaymentRunsSetUp`). */
     onOpenSection: (OrgSection) -> Unit = {},
+    /** Opened from the Warnings page: a save goes back to it (iOS `onSaved`). */
+    closesWhenSaved: Boolean = false,
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(visit) { viewModel.enter(visit) }
@@ -464,6 +473,7 @@ fun OrgSettingsPageScreen(
                 paymentDate = e::paymentDate,
                 recurringPayDay = e::recurringPayDay,
                 payRunMode = e::payRunMode,
+                payDateMode = e::payDateMode,
                 deadline = e::deadline,
                 deadlineReset = e::deadlineReset,
                 save = e::save,
@@ -484,6 +494,7 @@ fun OrgSettingsPageScreen(
             onBack,
             people = people,
             onOpenSection = onOpenSection,
+            closesWhenSaved = closesWhenSaved,
         )
     } else {
         OrgSettingsPageContent(section, settings, onBack, edit.mayEdit)
@@ -525,7 +536,7 @@ internal fun OrgSettingsPageContent(
         stateItems(settings.asPageState(), tag) { s ->
             // An admin sees this page only when its editor's starting values have no rulebook answer: why nothing can be pressed.
             if (mayEdit == true && !editable(section, s, OrgEditState(mayEdit = true))) {
-                item { SettingsFooter(stringResource(R.string.engine_failed), "$tag.editUnavailable") }
+                item { RulesUnavailableRow(tag, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), style = SettingsText.Footnote, wordsTag = "$tag.editUnavailable") }
             }
             when (section) {
                 OrgSection.Company -> item {
@@ -542,8 +553,9 @@ internal fun OrgSettingsPageContent(
                     }
                 }
                 OrgSection.Currency -> {
-                    item { GroupTitle(stringResource(R.string.org_currency_section)) }
+                    item { GroupTitle(stringResource(R.string.org_currency_organisation)) }
                     item { SettingsCard { ValueRow("${s.currency.symbol} ${s.currency.code} — ${s.currency.title}", "", "$tag.option") } }
+                    item { SettingsFooter(stringResource(R.string.org_currency_footer), "$tag.footer") }
                     item { GroupTitle(stringResource(R.string.org_currency_preview)) }
                     item {
                         SettingsCard {
@@ -778,15 +790,12 @@ internal fun LazyListScope.workingHoursHistory(card: HistoryCard, tag: String) {
  */
 @Composable
 private fun WorkingHoursHistoryCard(card: HistoryCard, tag: String) {
-    PPCard(tag = tag) {
+    PPCard(radius = 16.dp, tag = tag) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.org_hours_history), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             when (card) {
                 HistoryCard.Hidden -> Unit
-                HistoryCard.RulesUnavailable -> Text(
-                    stringResource(R.string.engine_failed),
-                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"),
-                )
+                HistoryCard.RulesUnavailable -> RulesUnavailableRow(tag, modifier = Modifier, style = MaterialTheme.typography.bodySmall)
                 is HistoryCard.Rows -> card.rows.forEach { row -> HistoryRow(row, "$tag.${row.effectiveFrom}") }
             }
         }

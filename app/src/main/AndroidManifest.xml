@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- No permissions of our own. Firebase adds INTERNET and ACCESS_NETWORK_STATE through its libraries.
          Each feature slice adds only what it needs, with the reason in its PR. -->
@@ -53,8 +54,24 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Older phones (Android 10, and some of 11 and 12) have no photo picker of their own. This asks Google Play services
+             to add its one, as developer.android.com "Photo picker" says; without it they open the Files app. It is a note to
+             Play services, never started: off, not exported, and the class is not in the app. -->
+        <service
+            android:name="com.google.android.gms.metadata.ModuleDependencies"
+            android:enabled="false"
+            android:exported="false"
+            tools:ignore="MissingClass">
+            <intent-filter>
+                <action android:name="com.google.android.gms.metadata.MODULE_DEPENDENCIES" />
+            </intent-filter>
+            <meta-data
+                android:name="photopicker_activity:0:required"
+                android:value="" />
+        </service>
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.ProjectPlanner.Start"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

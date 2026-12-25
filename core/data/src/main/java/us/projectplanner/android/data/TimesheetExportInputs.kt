@@ -29,6 +29,7 @@ import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.rateHistoryQueryPlan
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 
 /** How a person's pay details stand, as `timesheetExportPayWait` and `timesheetExportPayRefusal` take them. */
 object ExportPayStatus {
@@ -222,10 +223,11 @@ class TimesheetExportReads(
 
         val ids = engine.overtimePersonIds(person, b.users, b.operatives) ?: return none
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), roster, privatePay = profiles !is RosterPayProfiles.Off) ?: return none
+        val history = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return none
         val rates = when (plan.text("kind")) {
-            "all" -> whole(wholeHistory)
+            "all" -> whole(history, wholeHistory)
             "people" -> server(
-                queries("userId", plan.texts("userIds")) + queries("operativeId", plan.texts("operativeIds")),
+                this.pay.live(history, "userId", plan.texts("userIds")) + this.pay.live(history, "operativeId", plan.texts("operativeIds")),
             )
             else -> return none
         }
@@ -247,11 +249,9 @@ class TimesheetExportReads(
         ))
     }
 
-    private fun queries(field: String, ids: List<String>): List<PlannedQuery> = this.pay.live(RATE_HISTORY, field, ids)
-
-    /** The organisation's whole rate history, read once for everyone in the export. */
-    private suspend fun whole(once: CompletableDeferred<PlannedRows?>): PlannedRows? {
-        historyRead.withLock { if (!once.isCompleted) once.complete(server(listOf(PlannedQuery.All(RATE_HISTORY)))) }
+    /** The organisation's whole rate [history] (`PAY_RATE_HISTORY_COLLECTION`), read once for everyone in the export. */
+    private suspend fun whole(history: String, once: CompletableDeferred<PlannedRows?>): PlannedRows? {
+        historyRead.withLock { if (!once.isCompleted) once.complete(server(listOf(PlannedQuery.All(history)))) }
         return once.await()
     }
 
@@ -270,8 +270,5 @@ class TimesheetExportReads(
 
         /** How many people's bookings are read side by side. */
         private const val PEOPLE_AT_ONCE = 4
-
-        /** The pay-rate history collection, as [PayData] reads it (the rulebook names no constant for it). */
-        private const val RATE_HISTORY = "operativeDayRateHistory"
     }
 }

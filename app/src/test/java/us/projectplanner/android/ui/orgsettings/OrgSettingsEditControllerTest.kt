@@ -3,6 +3,9 @@ package us.projectplanner.android.ui.orgsettings
 import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LineManagerReminderWords
+import us.projectplanner.android.rulebook.PaymentRunCoverage
+import us.projectplanner.android.rulebook.PaymentRunDay
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -54,6 +57,7 @@ class OrgSettingsEditControllerTest {
     private class FakeSaves : OrgSettingsSaves {
         override val online = MutableStateFlow(true)
         var admin: Boolean? = true
+        var gateAnswers = true
         var answer: SettingsSave = SettingsSave.Saved
         var hold: CompletableDeferred<Unit>? = null
         val calls = mutableListOf<String>()
@@ -61,7 +65,7 @@ class OrgSettingsEditControllerTest {
         var payRunsCall: Triple<PayRunsDraft, Boolean, Boolean>? = null
 
         override suspend fun saveGate(page: OrgSettingsSave, online: Boolean): ActionGate =
-            if (online) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
+            if (!gateAnswers) ActionGate.RulesUnavailable else if (online) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
         override suspend fun mayEdit(session: Session) = admin
         override suspend fun companyChoices(saved: JsonObject, draft: CompanyDraft) =
             CompanyChoices(listOf(OrgChoice("GB", "United Kingdom"), OrgChoice("IE", "Ireland")), emptyList(), if (draft.countryCode == "IE") "Choose a region" else null)
@@ -97,7 +101,15 @@ class OrgSettingsEditControllerTest {
         override suspend fun payRunChoices() = PayRunChoices(
             weekdays = listOf(OrgChoice("friday", "Friday")), reminderDays = listOf(1, 2, 3), monthDays = listOf(OrgChoice("1", "1st")),
             reminder = LineManagerReminderWords("label", "days", "help", "note"), payeLabel = "Set PAYE payday", payeDays = (1..31).toList(),
+            payeShortMonthNotes = mapOf(31 to "short months"),
         )
+        /** As `paymentRunMonthCoverage`, its words the runs it was asked about; a weekly run has no strip. False: no answer. */
+        var stripAnswers = true
+        var stripHold: CompletableDeferred<Unit>? = null
+        override suspend fun payRunCoverage(draft: PayRunsDraft): Answered<PaymentRunCoverage>? {
+            stripHold?.await()
+            return if (!stripAnswers) null else Answered(stripOf(draft).coverage.takeIf { draft.runMode == "date_ranges" })
+        }
         /** As `validateInvoicingSettings` refuses a run 2 that does not end on day 31; null: no answer. */
         var checkAnswers = true
         val checkAsks = mutableListOf<PayRunsDraft>()
@@ -476,6 +488,108 @@ class OrgSettingsEditControllerTest {
         assertEquals(listOf("schedule:2027-01-04", "cancel"), saves.calls)
     }
 
+    /** iOS goes back once the hours are saved or scheduled; never after a refusal, "Cancel scheduled change" or another page's save. */
+    @Test fun onlyHoursSavedOrScheduledGoBack() = scope {
+        val (c, saves) = controller()
+        c.hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false))
+        saves.answer = SettingsSave.Failed("Not saved")
+        c.save(OrgSettingsSave.Hours)
+        saves.answer = SettingsSave.Saved
+        c.cancelScheduledHours()
+        c.currency("EUR")
+        c.save(OrgSettingsSave.Currency)
+        assertEquals(3, saves.calls.size)
+        assertEquals(0, c.state.value.hoursSaves)
+        c.save(OrgSettingsSave.Hours)
+        assertEquals(1, c.state.value.hoursSaves)
+        // The page opened again starts from here: an earlier save never closes it.
+        c.discard()
+        assertEquals(1, c.state.value.hoursSaves)
+        c.hoursFrom("2027-01-04")
+        c.scheduleHours()
+        assertEquals(2, c.state.value.hoursSaves)
+    }
+
+    /** iOS `cancelScheduledChange` says nothing once cancelled, at once or late; a refusal is still said, and hours being changed stay. */
+    @Test fun cancellingAScheduledChangeNeverSaysTheHoursWereSaved() = scope {
+        val (c, saves) = controller()
+        c.hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false))
+        val typed = c.state.value.hours
+        c.cancelScheduledHours()
+        assertEquals(listOf("cancel"), saves.calls)
+        assertEquals(null, c.state.value.saving)
+        assertEquals(null, c.state.value.notes[OrgSettingsSave.Hours])
+        saves.answer = SettingsSave.Failed("No signal")
+        c.cancelScheduledHours()
+        assertEquals(OrgNote.Failed("No signal"), c.state.value.notes[OrgSettingsSave.Hours])
+        val late = CompletableDeferred<SettingsSave>()
+        saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+        c.cancelScheduledHours()
+        assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Hours])
+        late.complete(SettingsSave.Saved)
+        assertEquals(null, c.state.value.notes[OrgSettingsSave.Hours])
+        assertEquals(typed, c.state.value.hours)
+    }
+
+    /** Hours waiting for the server stay on the page with what was typed; only the server's late yes goes back. */
+    @Test fun hoursWaitingForTheServerGoBackOnlyOnceItSaysYes() = scope {
+        for ((answer, backs) in listOf(SettingsSave.Saved to 1, SettingsSave.Failed("Not saved") to 0)) {
+            val (c, saves) = controller()
+            val late = CompletableDeferred<SettingsSave>()
+            saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+            c.hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false))
+            c.save(OrgSettingsSave.Hours)
+            assertEquals("still waiting", 0, c.state.value.hoursSaves)
+            assertEquals(OrgSettingsSave.Hours, c.state.value.saving)
+            val typed = c.state.value.hours
+            assertTrue("what was typed is kept", typed != null)
+            late.complete(answer)
+            assertNull(c.state.value.saving)
+            assertEquals("$answer", backs, c.state.value.hoursSaves)
+            assertEquals("$answer", if (backs == 0) typed else null, c.state.value.hours)
+        }
+    }
+
+    /** A late refusal of "Cancel scheduled change" is said: on the page still open, and on the page left and opened again. */
+    @Test fun aLateRefusalOfACancelIsSaid() = scope {
+        for (left in listOf(false, true)) {
+            val (c, saves) = controller()
+            val late = CompletableDeferred<SettingsSave>()
+            saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+            c.cancelScheduledHours()
+            if (left) c.discard()
+            assertEquals("left $left", OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Hours])
+            late.complete(SettingsSave.Failed("Not allowed"))
+            assertEquals("left $left", OrgNote.Failed("Not allowed"), c.state.value.notes[OrgSettingsSave.Hours])
+            assertEquals("left $left", null, c.state.value.saving)
+            assertEquals("left $left", 0, c.state.value.hoursSaves)
+        }
+    }
+
+    /**
+     * Hours scheduled for a later date, the page left before the server answered: opened again it does not say "New
+     * bookings will use these rules", untrue until that day. A refusal is said, and so are hours that apply now.
+     */
+    @Test fun scheduledHoursSavedAfterThePageWasLeftSayNothing() = scope {
+        fun lateAnswer(answer: SettingsSave, act: OrgSettingsEditController.() -> Unit): OrgEditState {
+            val (c, saves) = controller()
+            val late = CompletableDeferred<SettingsSave>()
+            saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+            c.act()
+            c.discard()
+            assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Hours])
+            late.complete(answer)
+            return c.state.value
+        }
+        val schedule: OrgSettingsEditController.() -> Unit = { hoursFrom("2027-01-04"); scheduleHours() }
+        val saved = lateAnswer(SettingsSave.Saved, schedule)
+        assertEquals(null, saved.notes[OrgSettingsSave.Hours])
+        assertEquals(null, saved.saving)
+        assertEquals(OrgNote.Failed("Not allowed"), lateAnswer(SettingsSave.Failed("Not allowed"), schedule).notes[OrgSettingsSave.Hours])
+        val now = lateAnswer(SettingsSave.Saved) { hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false)); save(OrgSettingsSave.Hours) }
+        assertEquals(OrgNote.Saved, now.notes[OrgSettingsSave.Hours])
+    }
+
     @Test fun scheduleItemsAreAddedAsTheRulebookCleansThem() = scope {
         val (c, saves) = controller()
         c.newItem(" Yard ")
@@ -603,6 +717,17 @@ class OrgSettingsEditControllerTest {
         assertEquals("x", saves.payRunsCall!!.first.note)
     }
 
+    /** Step 3's own choice (iOS `dateModeButton`): the run mode stays, and a stored pair that does not fit can be put right. */
+    @Test fun theChosenPaymentDateIsSavedWithTheSameRunMode() = scope {
+        val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), payDateMode = "recurring_date")))
+        c.payDateMode("recurring_date")
+        assertNull("the choice already in use changes nothing", c.state.value.payRuns)
+        c.payDateMode("specific_dates")
+        assertTrue(saves.modeAsks.isEmpty())
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals("date_ranges" to "specific_dates", saves.payRunsCall!!.first.runMode to saves.payRunsCall!!.first.payDateMode)
+    }
+
     @Test fun atAGlanceFollowsTheUnsavedChoices() = scope {
         // Review of #372 (M3): iOS `currentRunLine` over the draft, in the organisation's zone.
         val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"))))
@@ -632,6 +757,52 @@ class OrgSettingsEditControllerTest {
     }
 
     private val twoRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), payePayday = "25")
+
+    /** P788, iOS `PaymentRunMonthStrip`: the days of the month follow the choices, saved or not. */
+    @Test fun theStripFollowsTheUnsavedDays() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        assertEquals(stripOf(twoRuns), c.state.value.payRunStrip)
+        val short = twoRuns.copy(ranges = listOf("1" to "15", "16" to "30"))
+        c.payRuns(short)
+        assertEquals(stripOf(short), c.state.value.payRunStrip)
+        // An answer that comes once the days were changed again is not theirs.
+        val hold = CompletableDeferred<Unit>().also { saves.stripHold = it }
+        c.payRuns(twoRuns.copy(ranges = listOf("1" to "10", "11" to "31")))
+        saves.stripHold = null
+        c.payRuns(short)
+        hold.complete(Unit)
+        assertEquals(stripOf(short), c.state.value.payRunStrip)
+        c.discard()
+        assertEquals("back to what is saved", stripOf(twoRuns), c.state.value.payRunStrip)
+    }
+
+    /** 16 days to a row as on the iPhone; 8 on a phone too narrow for two figures in 16, all 31 on a wide screen. */
+    @Test fun theStripHasRoomForItsNumbers() =
+        assertEquals(listOf(8, 16, 16, 31), listOf(232, 272, 323, 600).map { stripDaysPerRow(it.dp) })
+
+    @Test fun aWeeklyRunHasNoStrip() = scope {
+        val (c, _) = controller(edit = base(payRuns = twoRuns))
+        c.payRunMode("recurring_timeframe")
+        assertNull(c.state.value.payRunStrip)
+        c.payRunMode("date_ranges")
+        assertEquals(stripOf(twoRuns), c.state.value.payRunStrip)
+    }
+
+    /** No answer for the strip: it says so, the days can still be changed and saved, and "Try again" asks for it. */
+    @Test fun noAnswerLeavesTheFieldsUsable() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        saves.stripAnswers = false
+        val other = twoRuns.copy(ranges = listOf("1" to "10", "11" to "31"))
+        c.payRuns(other)
+        assertEquals(PayRunStrip.RulesUnavailable, c.state.value.payRunStrip)
+        assertNull("nothing else is held back", c.state.value.payRunCheck)
+        assertEquals(other, c.currentPayRuns())
+        saves.stripAnswers = true
+        c.askAgain()
+        assertEquals(stripOf(other), c.state.value.payRunStrip)
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(other.ranges, saves.payRunsCall!!.first.ranges)
+    }
 
     /** iOS `inlineValidationError`: the check of the unsaved payment runs, never of the saved ones or of a PAYE pick alone. */
     @Test fun thePageSaysWhatStopsASaveWhileItIsChanged() = scope {
@@ -1328,7 +1499,45 @@ class OrgSettingsEditControllerTest {
         assertEquals(before, c.currentPayRuns())
         assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.PayRuns])
     }
+
+    /** Known issue #792: Try again asks what the hours come to again, and nothing when it has its answer. */
+    @Test fun tryAgainAsksForTheHoursPreviewAgain() = scope {
+        val (c, saves) = controller()
+        saves.hoursAnswer = false
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:15"))
+        assertTrue(c.state.value.hoursUnanswered)
+        c.askAgain()
+        assertTrue("still no answer", c.state.value.hoursUnanswered)
+        saves.hoursAnswer = true
+        c.askAgain()
+        assertFalse(c.state.value.hoursUnanswered)
+        assertEquals(JsonPrimitive("07:15"), c.currentHours()!!["standardDayStart"])
+    }
+
+    /** Known issue #792: and whether a page may be saved, the choices offered and the pay run at a glance. */
+    @Test fun tryAgainAsksForTheGatesTheChoicesAndTheGlanceAgain() = scope {
+        val (c, saves) = controller()
+        assertEquals(ActionGate.Enabled, c.state.value.gates[OrgSettingsSave.PayRuns])
+        saves.gateAnswers = false
+        saves.online.value = false
+        saves.glanceAnswers = false
+        c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
+        assertEquals(ActionGate.RulesUnavailable, c.state.value.gates[OrgSettingsSave.PayRuns])
+        assertEquals(PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
+        saves.gateAnswers = true
+        saves.glanceAnswers = true
+        c.askAgain()
+        assertEquals(ActionGate.Disabled("Connect to the internet to change this"), c.state.value.gates[OrgSettingsSave.PayRuns])
+        assertFalse(c.state.value.payRunGlance == PayRunGlance.RulesUnavailable)
+        val asked = saves.glanceAsks.size
+        c.askAgain()
+        assertEquals("it has its answer", asked, saves.glanceAsks.size)
+    }
 }
 
 /** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */
 private const val REFUSED = "Payment run 2 must end on day 31 so all days of the month are covered."
+
+/** The fake rulebook's month strip for [draft]: its words name the runs, so a strip of other days is seen. */
+private fun stripOf(draft: PayRunsDraft) =
+    PayRunStrip.Days(PaymentRunCoverage(listOf(PaymentRunDay(1, "one")), draft.ranges.joinToString { (start, end) -> "$start to $end" }, complete = true))

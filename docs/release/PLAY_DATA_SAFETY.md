@@ -1,6 +1,6 @@
 # Google Play Data safety answers (Android)
 
-**Corrected:** 24 Dec 2026, against the code at batch 11 (9763be2c), iOS cd9b924 and web c6b7e82 (both read only). First written 11 Dec (wave 8 slice 4).
+**Corrected:** 24 Dec 2026, against the code at batch 11 (9763be2c), iOS cd9b924 and web c6b7e82 (both read only). First written 11 Dec (wave 8 slice 4). **Checked again 25 Dec** at batch 22 (0bb33936): no answer changes. Every Android line named below was found again and its number brought up to date, and the app has no new permission or Google library. The iPhone's lines were not opened again.
 
 **How to use this page:** O5 in `docs/release/RELEASE_GUIDE.md` tells you where to click. This page tells you what to answer, in the order Play Console asks. The app collects the data below to do its job; nothing is sold, shared, or used for ads or tracking.
 
@@ -15,11 +15,11 @@
 | # | Play's question | Answer | Evidence | Tag |
 |---|---|---|---|---|
 | 1.1 | Does your app collect or share any of the required user data types? | **Yes** | Sign-in with email and password (`data/AuthRepository.kt:72`); saves to our database (`data/write/FirestoreWriter.kt:255`); uploads (`data/FirebaseObjectStore.kt:25`) | [Certain] |
-| 1.2 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Firebase uses HTTPS. So do the app's own calls: account deletion (`data/FirebaseAccountDeletionBackend.kt:131`), email (`data/MaterialRequestEmail.kt:191`, `data/TimesheetExportEmail.kt:103`, `data/FirebaseInviteEmailSender.kt:62`), password reset (`data/PasswordResetSender.kt:115`), bank holidays (`data/BankHolidays.kt:90`), the map (`data/MapTiles.kt:85`) and postcodes (`data/PostcodeLookup.kt:85`, at the rulebook's `POSTCODES_IO_BULK_URL`). Android blocks anything else for this app (`targetSdk = 37`, `app/build.gradle.kts:64`), and `scripts/check-release-manifest.sh` fails a release that turns that off | [Certain] |
+| 1.2 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Firebase uses HTTPS. So do the app's own calls: account deletion (`data/FirebaseAccountDeletionBackend.kt:131`), email (`data/MaterialRequestEmail.kt:191`, `data/TimesheetExportEmail.kt:103`, `data/FirebaseInviteEmailSender.kt:62`), password reset (`data/PasswordResetSender.kt:115`), bank holidays (`data/BankHolidays.kt:100`), the map (`data/MapTiles.kt:85`) and postcodes (`data/PostcodeLookup.kt:85`, at the rulebook's `POSTCODES_IO_BULK_URL`). Android blocks anything else for this app (`targetSdk = 37`, `app/build.gradle.kts:64`), and `scripts/check-release-manifest.sh` fails a release that turns that off | [Certain] |
 | 1.3 | Which account creation methods does your app support? | **My app does not allow users to create an account.** If Play then asks whether people can sign in with accounts created outside the app: **Yes** | The app only signs in (`data/AuthRepository.kt:72`) and resets passwords (`data/PasswordResetSender.kt:115`). It has no sign-up and no link to one (sign-in's only links are privacy and terms, `ui/auth/SignInScreen.kt:106`, :107). Accounts start on the website. Google counts account creation as making an account in the app, or being sent from the app to a page that makes one | [Certain] for the app; [Likely] for Play's choice |
-| 1.4 | Delete account URL (if Play shows the box) | **`https://projectplanner.us/account/delete`** | The page is live (opened 24 Dec 2026). It names Project Planner, gives the steps, an email address for people who can't sign in, what is deleted, and what is kept and for how long (web `lib/legal/accountDeletionPage.ts:18`). In the app: Settings, Delete my account (`ui/settings/DeleteMyAccountScreen.kt:217`) | [Certain] |
-| 1.5 | Do you provide a way for users to request that some or all of their data is deleted, without deleting their account? (optional) | **No** | People can clear their own phone number (`data/OwnAccountWriter.kt:120`) and VAT and UTR numbers (:167), but the public page offers only whole-account deletion. Answering Yes promises a request process we don't have | [Likely] |
-| 1.6 | Does your app use an advertising ID? (App content, Advertising ID: a separate form) | **No** | No ad or analytics library (`gradle/libs.versions.toml:63` to :66 are the only Google services besides sign-in, database and files). `scripts/check-release-manifest.sh` fails a release that holds the advertising ID permission | [Certain] |
+| 1.4 | Delete account URL (if Play shows the box) | **`https://projectplanner.us/account/delete`** | The page is live (opened 24 Dec 2026). It names Project Planner, gives the steps, an email address for people who can't sign in, what is deleted, and what is kept and for how long (web `lib/legal/accountDeletionPage.ts:18`). In the app: Settings, Delete my account (`ui/settings/DeleteMyAccountScreen.kt:218`) | [Certain] |
+| 1.5 | Do you provide a way for users to request that some or all of their data is deleted, without deleting their account? (optional) | **No** | People can clear their own phone number (`data/OwnAccountWriter.kt:120`) and VAT and UTR numbers (:168), but the public page offers only whole-account deletion. Answering Yes promises a request process we don't have | [Likely] |
+| 1.6 | Does your app use an advertising ID? (App content, Advertising ID: a separate form) | **No** | No ad or analytics library (`gradle/libs.versions.toml:67` to :70 are the only Google services besides sign-in, database and files). `scripts/check-release-manifest.sh` fails a release that holds the advertising ID permission | [Certain] |
 
 ## 2. Data types, one by one
 
@@ -37,7 +37,7 @@ For every type marked **Collected**, Play asks the same follow-up questions. Ans
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
 | Approximate location | **Not collected** | The app has no location permission (the only ones it asks for: `app/src/main/AndroidManifest.xml:8`, :11, `core/data/src/main/AndroidManifest.xml:5`) and never reads the phone's location. The site map shows where the jobs are, not where the phone is, and opens on the office or London (section 5) | [Certain] | Same |
-| Precise location | **Collected, optional** | Only through photos. A photo can carry the place it was taken. The app removes that from JPEG, PNG and WebP photos, but not from **HEIC** photos, which it uploads as they are (`ui/pay/claims/PhotoLocation.kt:50`, types :22). This can happen in: Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:149`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:77`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:114`), site audits (`ui/site/SiteAuditCreateScreens.kt:155`), Health & Safety files (`ui/site/HealthSafetyScreen.kt:294`) and sub contractor documents (`ui/subcontractors/SubcontractorDocumentsController.kt:130`). It can't happen with claim photos (`ui/pay/claims/ClaimEvidencePhotoDrawing.kt:52`), the profile photo (`ui/profile/ProfilePhotoJpeg.kt:57`), certificates (`ui/qualifications/CertificatePick.kt:47`) or the company logo (`ui/orgsettings/OrgSettingsEditController.kt:363`): those are redrawn, which drops the location | [Certain] that a HEIC keeps it; [Likely] that Play counts it | **Different:** not declared; the iPhone redraws photos |
+| Precise location | **Collected, optional** | Only through photos. A photo can carry the place it was taken. The app removes that from JPEG, PNG and WebP photos, but not from **HEIC** photos, which it uploads as they are (`ui/pay/claims/PhotoLocation.kt:50`, types :22). This can happen in: Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:152`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:77`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:116`), site audits (`ui/site/SiteAuditCreateScreens.kt:191`), Health & Safety files (`ui/site/HealthSafetyScreen.kt:323`) and sub contractor documents (`ui/subcontractors/SubcontractorDocumentsController.kt:136`). It can't happen with claim photos (`ui/pay/claims/ClaimEvidencePhotoDrawing.kt:53`), the profile photo (`ui/profile/ProfilePhotoJpeg.kt:58`), certificates (`ui/qualifications/CertificatePick.kt:47`) or the company logo (`ui/orgsettings/OrgSettingsEditController.kt:408`): those are redrawn, which drops the location | [Certain] that a HEIC keeps it; [Likely] that Play counts it | **Different:** not declared; the iPhone redraws photos |
 
 When every photo is redrawn (P92), Precise location becomes **Not collected**, in its own PR.
 
@@ -45,15 +45,15 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Name | **Collected, required** | People's names, including colleagues you invite (`data/AddUserData.kt:407`) | [Certain] | Same |
-| Email address | **Collected, required** | Sign-in (`data/AuthRepository.kt:72`), password reset, sent to the website (`data/PasswordResetSender.kt:115`), which sends the email; Firebase sends it only when the website says it can't (:55), a colleague's email in Add user (`data/AddUserData.kt:404`) and in their invitation (`data/FirebaseInviteEmailSender.kt:57`) | [Certain] | Same |
+| Name | **Collected, required** | People's names, including colleagues you invite (`data/AddUserData.kt:412`) | [Certain] | Same |
+| Email address | **Collected, required** | Sign-in (`data/AuthRepository.kt:72`), password reset, sent to the website (`data/PasswordResetSender.kt:115`), which sends the email; Firebase sends it only when the website says it can't (:55), a colleague's email in Add user (`data/AddUserData.kt:409`) and in their invitation (`data/FirebaseInviteEmailSender.kt:57`) | [Certain] | Same |
 | User IDs | **Collected, required** | The account's id is saved with every change (`data/write/FirestoreWriter.kt:225`) | [Certain] | Same |
 | Address | **Not collected** | Not the address of the person using the app. The addresses in it belong to jobs (a small work can be at a customer's home), companies and wholesalers | [Likely] | Same |
-| Phone number | **Collected, optional** | My Profile (`data/OwnAccountWriter.kt:120`), a colleague's number in Add user (`data/AddUserData.kt:413`), and the sender's number in a material email (`data/MaterialRequestEmail.kt:112`) | [Certain] | Same |
+| Phone number | **Collected, optional** | My Profile (`data/OwnAccountWriter.kt:120`), a colleague's number in Add user (`data/AddUserData.kt:418`), and the sender's number in a material email (`data/MaterialRequestEmail.kt:112`) | [Certain] | Same |
 | Race and ethnicity | **Not collected** | No such field | [Certain] | Same |
 | Political or religious beliefs | **Not collected** | No such field | [Certain] | Same |
 | Sexual orientation | **Not collected** | No such field | [Certain] | Same |
-| Other info | **Collected, optional** | Work details about a person: PAYE or self-employed (`data/AddUserData.kt:409`), trade (:420), line manager (:414), leave allowance and leave year (`data/LeaveEntitlementEdit.kt:72`); and a drawn signature on a timesheet (`data/OwnTimesheetSaver.kt:155`, `data/ManagerTimesheetSaver.kt:46`) or a toolbox talk (`data/ToolboxSigner.kt:171`). No date of birth, no national insurance number | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
+| Other info | **Collected, optional** | Work details about a person: PAYE or self-employed (`data/AddUserData.kt:414`), trade (:425), line manager (:419), leave allowance and leave year (`data/LeaveEntitlementEdit.kt:72`); and a drawn signature on a timesheet (`data/OwnTimesheetSaver.kt:179`, `data/ManagerTimesheetSaver.kt:46`) or a toolbox talk (`data/ToolboxSigner.kt:188`). No date of birth, no national insurance number | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
 
 ### Financial info
 
@@ -62,7 +62,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 | User payment info | **Not collected** | No card or bank details anywhere in the app | [Certain] | Same |
 | Purchase history | **Not collected** | Nothing is sold in the app | [Certain] | Same |
 | Credit score | **Not collected** | None | [Certain] | Same |
-| Other financial info | **Collected, optional** | Google's own example is a person's salary. A colleague's day rate in Add user (`data/AddUserData.kt:418`), VAT and UTR numbers (`data/OwnAccountWriter.kt:167`, `data/UserEditor.kt:279`), price work and expense claims (`data/PayeClaimEditor.kt:447`, :448), an overtime rate (`data/BookingEditor.kt:305`) and amounts on timesheets (`data/TimesheetEntryAmountEditor.kt:142`) | [Certain] | **Different:** not declared |
+| Other financial info | **Collected, optional** | Google's own example is a person's salary. A colleague's day rate in Add user (`data/AddUserData.kt:423`), VAT and UTR numbers (`data/OwnAccountWriter.kt:168`, `data/UserEditor.kt:348`), price work and expense claims (`data/PayeClaimEditor.kt:447`, :448), an overtime rate (`data/BookingEditor.kt:305`) and amounts on timesheets (`data/TimesheetEntryAmountEditor.kt:117`) | [Certain] | **Different:** not declared |
 
 ### Health and fitness
 
@@ -75,7 +75,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Emails | **Collected, optional** | The app sends three emails through our own server when a person presses the button: a material quote or order, with who it goes to and the items (`data/MaterialRequestEmail.kt:119` to :123), a timesheet export with its PDFs attached (`data/TimesheetExportEmail.kt:65` to :78), and an invitation (`data/FirebaseInviteEmailSender.kt:53` to :58). The app never reads anyone's inbox. "Email" on a wholesaler only opens the phone's mail app (`ui/materials/WholesalersScreens.kt:431`) | [Certain] that they are sent; [Likely] that Play counts them | **Different:** not declared |
+| Emails | **Collected, optional** | The app sends three emails through our own server when a person presses the button: a material quote or order, with who it goes to and the items (`data/MaterialRequestEmail.kt:119` to :123), a timesheet export with its PDFs attached (`data/TimesheetExportEmail.kt:65` to :78), and an invitation (`data/FirebaseInviteEmailSender.kt:53` to :58). The app never reads anyone's inbox. "Email" on a wholesaler only opens the phone's mail app (`ui/materials/WholesalersScreens.kt:432`) | [Certain] that they are sent; [Likely] that Play counts them | **Different:** not declared |
 | SMS or MMS | **Not collected** | None. "Send via WhatsApp" opens WhatsApp, and the person sends it there (`ui/materials/MaterialSendListScreens.kt:298`) | [Certain] | Same |
 | Other in-app messages | **Not collected** | There is no chat. Notes and comments are counted under Other user-generated content | [Likely] | Same |
 
@@ -83,8 +83,8 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Photos | **Collected, optional** | A person takes or picks each photo: profile photo (`ui/profile/MyProfileScreen.kt:522`, :528; uploaded at `data/ProfilePhotoSaver.kt:96`), claim evidence (`ui/pay/ClaimsScreens.kt:553`, :601; `data/ClaimEvidenceFiles.kt:47`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:138`, :168; `data/AttachmentUploader.kt:106`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:174`, :208; `data/PersonalSiteAuditEditor.kt:208`), site audits (`ui/site/SiteAuditCreateScreens.kt:243`, :276; `data/SiteAuditSender.kt:298`) and the company logo (`ui/orgsettings/OrgSettingsScreens.kt:412`; `data/OrganisationSettingsEditor.kt:1030`). The document buttons below take photos too. The app has no camera or photo library permission: the phone's own camera and picker hand over only what the person chose | [Certain] | Same |
-| Videos | **Not collected** | The photo picker offers images only (`ui/files/AttachmentIntake.kt:186`, `ui/site/SiteAuditCreateScreens.kt:285`) | [Certain] | Apple has one type for both |
+| Photos | **Collected, optional** | A person takes or picks each photo: profile photo (`ui/profile/ProfilePhotoChange.kt:249`, :255; uploaded at `data/ProfilePhotoSaver.kt:122`), claim evidence (`ui/pay/ClaimsScreens.kt:573`, :621; `data/ClaimEvidenceFiles.kt:47`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:138`, :168; `data/AttachmentUploader.kt:108`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:183`, :217; `data/PersonalSiteAuditEditor.kt:208`), site audits (`ui/site/SiteAuditCreateScreens.kt:303`, :336; `data/SiteAuditSender.kt:317`) and the company logo (`ui/orgsettings/OrgSettingsScreens.kt:433`; `data/OrganisationSettingsEditor.kt:1077`). The document buttons below take photos too. The app has no camera or photo library permission: the phone's own camera and picker hand over only what the person chose | [Certain] | Same |
+| Videos | **Not collected** | The photo picker offers images only (`ui/files/AttachmentIntake.kt:186`, `ui/site/SiteAuditCreateScreens.kt:345`) | [Certain] | Apple has one type for both |
 
 ### Audio files
 
@@ -98,7 +98,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Files and docs | **Collected, optional** | Files a person picks: claim evidence (`ui/pay/ClaimsScreens.kt:667`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:187`), Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:319`; `data/ComplianceEditor.kt:176`), certificates (`ui/qualifications/QualificationsEditorScreen.kt:196`; `data/QualificationsEditor.kt:184`), RAMS, Health & Safety documents and toolbox talks (`ui/site/HealthSafetyUploadScreens.kt:147`; `data/HealthSafetyUploads.kt:158`), sub contractor documents (`ui/subcontractors/SubcontractorDocumentsSection.kt:203`; `data/SubcontractorDocumentEditor.kt:161`). The app also stores a copy of each exported timesheet PDF (`data/TimesheetExporter.kt:685`) | [Certain] | Counted there under "Other user content" |
+| Files and docs | **Collected, optional** | Files a person picks: claim evidence (`ui/pay/ClaimsScreens.kt:689`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:187`), Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:333`; `data/ComplianceEditor.kt:176`), certificates (`ui/qualifications/QualificationsEditorScreen.kt:202`; `data/QualificationsEditor.kt:230`), RAMS, Health & Safety documents and toolbox talks (`ui/site/HealthSafetyUploadScreens.kt:156`; `data/HealthSafetyUploads.kt:158`), sub contractor documents (`ui/subcontractors/SubcontractorDocumentsSection.kt:207`; `data/SubcontractorDocumentEditor.kt:161`). The app also stores a copy of each exported timesheet PDF (`data/TimesheetExporter.kt:687`) | [Certain] | Counted there under "Other user content" |
 
 ### Calendar
 
@@ -110,16 +110,16 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Contacts | **Not collected** | No contacts permission. Names and emails of colleagues are typed in, not read from the phone (`data/AddUserData.kt:404`) | [Certain] | Same |
+| Contacts | **Not collected** | No contacts permission. Names and emails of colleagues are typed in, not read from the phone (`data/AddUserData.kt:409`) | [Certain] | Same |
 
 ### App activity
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| App interactions | **Collected, required** | "Last active". The app saves the time a person last had it open: when it starts, at sign-in, on return, and about every 15 minutes while it is open (`data/LastSeenHeartbeat.kt:119`, started at `ProjectPlannerApp.kt:86`). Their company sees it on the person's page (`ui/people/EditUserScreen.kt:345`). It can't be switched off. The app records no screens, taps or page views, and has no analytics library | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
+| App interactions | **Collected, required** | "Last active". The app saves the time a person last had it open: when it starts, at sign-in, on return, and about every 15 minutes while it is open (`data/LastSeenHeartbeat.kt:119`, started at `ProjectPlannerApp.kt:88`). Their company sees it on the person's page (`ui/people/EditUserScreen.kt:426`). It can't be switched off. The app records no screens, taps or page views, and has no analytics library | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
 | In-app search history | **Not collected** | Searches are not saved | [Likely] | Same |
 | Installed apps | **Not collected** | None | [Certain] | Same |
-| Other user-generated content | **Collected, required** | Bookings, timesheets, leave, claims, audits, tasks, variations, material lists, notes and comments (`data/write/FirestoreWriter.kt:255`), and a report about a file with its details (`data/FileReporter.kt:147`) | [Certain] | Same |
+| Other user-generated content | **Collected, required** | Bookings, timesheets, leave, claims, audits, tasks, variations, material lists, notes and comments (`data/write/FirestoreWriter.kt:255`), and a report about a file with its details (`data/FileReporter.kt:154`) | [Certain] | Same |
 | Other actions | **Not collected** | None | [Likely] | Same |
 
 ### Web browsing
@@ -132,8 +132,8 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Crash logs | **Collected, required** | Firebase Crashlytics, in release builds only (`app/build.gradle.kts:93`; off everywhere else, :72, :106; read at `app/src/main/AndroidManifest.xml:26`). A report holds the kind of error and where in the code it happened, the phone's model, the Android and app versions, and a random install number. The error's own message is removed first, because it could hold a name or an amount (`crash/CrashReportScrub.kt:17`, installed at `ProjectPlannerApp.kt:59`). The app adds no name, email or account id. People can't switch it off | [Certain] | **Different:** the iPhone sends its own error reports (`Project Planner/Core/ClientErrorReporter.swift:5`) but does not declare them |
-| Diagnostics | **Collected, required** | The same library (`app/build.gradle.kts:153`) adds the phone's state at the moment of the crash, such as free memory and whether the app was open | [Likely] | **Different:** not declared |
+| Crash logs | **Collected, required** | Firebase Crashlytics, in release builds only (`app/build.gradle.kts:93`; off everywhere else, :72, :106; read at `app/src/main/AndroidManifest.xml:26`). A report holds the kind of error and where in the code it happened, the phone's model, the Android and app versions, and a random install number. The error's own message is removed first, because it could hold a name or an amount (`crash/CrashReportScrub.kt:17`, installed at `ProjectPlannerApp.kt:61`). The app adds no name, email or account id. People can't switch it off | [Certain] | **Different:** the iPhone sends its own error reports (`Project Planner/Core/ClientErrorReporter.swift:5`) but does not declare them |
+| Diagnostics | **Collected, required** | The same library (`app/build.gradle.kts:192`) adds the phone's state at the moment of the crash, such as free memory and whether the app was open | [Likely] | **Different:** not declared |
 | Other app performance data | **Not collected** | None | [Certain] | Same |
 
 **You switch Crashlytics on yourself** in the Firebase console (O8 in `docs/release/RELEASE_GUIDE.md`). Answer as above even before you do: the signed app is built to send the reports either way [Likely].
@@ -182,7 +182,7 @@ P146 asks web for one list of what the apps collect, so both stores are answered
 The website's page (`https://projectplanner.us/processors`, web `lib/legal/processors.ts`) now names Android for sign-in, database and files (:24), notifications (:38) and App Check (:45). Three lines need a web session [Certain]:
 
 1. It still says the list "does not include … Crashlytics" (:101). Android now uses it, so the page should name it **before** the app is on Play.
-2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:90`). That service gets only a country and a year, so it changes no answer here.
+2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:100`). That service gets only a country and a year, so it changes no answer here.
 3. It gives the map to the website only (:86: "OpenStreetMap tiles, Nominatim, Photon, and postcodes.io", "Web"). Android's site map uses two of those four, so that line should name Android too.
 
 **What the maps send** [Certain] (branch `site-map`, 24 Dec). There are three: the site map, the small map on a job's Location page, and the pin picker ("Set pin on map" on Create project, Create small works and Edit job, and "Set pin" on the site map):

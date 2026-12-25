@@ -9,10 +9,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -28,6 +30,7 @@ import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.MyScheduleState
 import us.projectplanner.android.data.MyScheduleWeeks
 import us.projectplanner.android.data.PersonTimesheetReads
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.WeekBookings
@@ -62,6 +65,8 @@ class MyScheduleCalendarWiringTest {
     private class Engine : RulebookEngine {
         val calendarInputs = mutableListOf<JsonObject>()
         val names = mutableListOf<JsonElement>()
+        /** False: no answer for the words on "Add this week to Calendar". */
+        var calendarWords = true
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
@@ -81,7 +86,7 @@ class MyScheduleCalendarWiringTest {
                 "scheduleCalendarName" -> JsonPrimitive("Acme – My Schedule").also { names += args[0] }
                 "scheduleCalendarIcs" -> JsonPrimitive("BEGIN:VCALENDAR")
                 "scheduleCalendarFileName" -> JsonPrimitive("week-${(args[0] as JsonPrimitive).content}.ics")
-                "SCHEDULE_CALENDAR_COPY" -> JsonObject(mapOf("button" to JsonPrimitive("Add this week to Calendar"), "noBookings" to JsonPrimitive("No bookings this week to add.")))
+                "SCHEDULE_CALENDAR_COPY" -> if (!calendarWords) JsonNull else JsonObject(mapOf("button" to JsonPrimitive("Add this week to Calendar"), "noBookings" to JsonPrimitive("No bookings this week to add.")))
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             }
             return RuleAnswer.Value(value)
@@ -146,7 +151,7 @@ class MyScheduleCalendarWiringTest {
             test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.ui.collect {} }
         }
 
-        fun open() = model.open(session, "visit-1", null, need = { needed += it }) { weeks }
+        fun open(asked: Flow<Unit>? = null) = model.open(session, "visit-1", null, need = { needed += it }, asked = asked) { weeks }
         val page get() = model.ui.value as MyScheduleUi.Ready
         val calendar get() = model.calendarExport.value
     }
@@ -167,6 +172,21 @@ class MyScheduleCalendarWiringTest {
         assertEquals(listOf<JsonElement>(JsonPrimitive("Acme")), rig.engine.names)
         // The page asks for the day before the week too.
         assertTrue("2026-12-20" in rig.needed.last())
+    }
+
+    /** Known issue #792: the button's words are asked for again on a Try again; the week on the screen stays. */
+    @Test fun tryAgainAsksForTheCalendarButtonAgain() = runTest {
+        val rig = Rig(this)
+        val retries = ReadRetries()
+        rig.engine.calendarWords = false
+        rig.weeks.of("2026-12-21").value = week("2026-12-21")
+        rig.open(retries.asked)
+        assertNull(rig.page.calendarButton)
+        rig.engine.calendarWords = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals("Add this week to Calendar", rig.page.calendarButton)
+        assertEquals("2026-12-21", rig.page.weekStartKey)
     }
 
     @Test fun aPressFromTheLastWeeksPageNeverSharesTheNextWeek() = runTest {

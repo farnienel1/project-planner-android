@@ -1,14 +1,17 @@
 package us.projectplanner.android.ui.people
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -16,10 +19,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountTypeSyncNotice
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PayRateNotice
+import us.projectplanner.android.data.PeopleAnswer
 import us.projectplanner.android.data.PeopleData
 import us.projectplanner.android.data.PeopleState
 import us.projectplanner.android.data.PersonState
@@ -29,13 +34,19 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignUpEmailResender
+import us.projectplanner.android.data.StaffPasswordResetSender
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.startedAgain
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
+import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostToggleVisible
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -65,6 +76,10 @@ data class PersonRowUi(
     val segment: RosterSegment,
     val trade: String?,
     val mobile: String?,
+    /** The reader's `isActive`: a purple avatar, else a grey one (iOS `user.isActive ? .people : .system`). */
+    val isActive: Boolean = true,
+    /** The reader's `passwordSet` (Manage Users' "Verified"). */
+    val passwordSet: Boolean = false,
 )
 
 /** A Managers or Operatives page (iOS tabs 3 and 4). */
@@ -74,6 +89,8 @@ data class RosterUi(
     val rows: List<PersonRowUi>,
     /** Nobody on this list in any segment (iOS "No Managers Added Yet"). */
     val listEmpty: Boolean,
+    /** What the search and the filter came to; [rows] are what they left. */
+    val find: PeopleFindUi = PeopleFindUi(),
 )
 
 /**
@@ -133,6 +150,8 @@ sealed interface ManageUsersUi {
         val missingLevelMessage: String,
         val accountTypeSync: AccountTypeSyncUi = AccountTypeSyncUi.Hidden,
         val payRate: PayRateUi = PayRateUi.Hidden,
+        /** What the search came to; [rows] are what it left. */
+        val find: PeopleFindUi = PeopleFindUi(),
     ) : ManageUsersUi
 }
 
@@ -203,51 +222,90 @@ private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.
     is PeopleState.Ready -> PageState.Ready(ready(this), offline(this))
 }
 
+/** A page's state from what its search and filter found; offline too when the filter had only the phone's copy to look at. */
+private fun <T> PeopleAnswer.page(ready: (PeopleState.Ready) -> T): PageState<T> = people.page({ it.failedSources > 0 || foundOffline(this) }, ready)
+
 /**
- * Managers or Operatives (`kind` "managers" / "operatives"), read only. Reads [PeopleData.rosterLists]: these pages show
+ * Managers or Operatives (`kind` "managers" / "operatives"), read only. Reads [PeopleData.roster]: these pages show
  * no Manage Users notice (as iOS `ManagersView` / `OperativesView`), so no notice is worked out for them (known issue #107).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class RosterViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel(), StartsAgain {
-    private val data = MutableStateFlow<Pair<PeopleData, String>?>(null)
+class RosterViewModel @Inject constructor(
+    private val config: PlatformConfigRepository,
+    connectivity: Connectivity,
+    private val deleteNotices: UserDeleteNotices,
+    private val deleter: UserDeleter,
+) : ViewModel(), StartsAgain {
+    private val data = MutableStateFlow<PeopleData?>(null)
+
+    /** The Operatives row Delete (iOS `OperativesView` `.swipeActions`): online only, and by Manage users' own delete (RULEBOOK §11, [ManageUsersDeleteController]). */
+    val online: StateFlow<Boolean> = connectivity.isOnline
+    private val rowDelete = MutableStateFlow<ManageUsersDeleteController?>(null)
+    val deleteUi: StateFlow<RowDeleteUi> = rowDelete.flatMapLatest { it?.ui ?: flowOf(RowDeleteUi()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RowDeleteUi())
+
+    /** The row Delete's actions; null on Managers, which has none, and until [open]. */
+    val deleteActions: ManageUsersDeleteController? get() = rowDelete.value
+
+    /** What a delete could not keep (iOS `operativeStore.deleteNotice`), for the page that has the row Delete. */
+    private val organizationId = MutableStateFlow<String?>(null)
+    val deleteNotice: StateFlow<String?> = organizationId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else deleteNotices.noticeFor(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun deleteNoticeShown() = deleteNotices.shown()
     private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
 
     /** The Operatives "+" shows ([addEntryAvailable]). */
     val canAdd: StateFlow<Boolean> = addEntry.flatMapLatest { it ?: flowOf(false) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    private val segment = MutableStateFlow(RosterSegment.Active)
+
+    /** The tab, the search box (Operatives) and the filter sheet. */
+    val find = PeopleFindState()
 
     val ui: StateFlow<PageState<RosterUi>> = data
-        .flatMapLatest { d -> d?.first?.rosterLists?.map { it to d.second } ?: flowOf(null) }
-        .let { flow -> combine(flow, segment) { state, seg -> state to seg } }
-        .map { (state, seg) ->
-            val (people, kind) = state ?: return@map PageState.Loading
-            people.page { ready ->
-                val all = ready.lists[kind].orEmpty()
-                RosterUi(
-                    counts = RosterSegment.entries.associateWith { s -> all.count { it.segment == s.key } },
-                    segment = seg,
-                    rows = all.filter { it.segment == seg.key }.map(::rowUi),
-                    listEmpty = all.isEmpty(),
-                )
-            }
-        }
+        .flatMapLatest { it?.roster(find.ask) ?: flowOf(null) }
+        .map { answer -> answer?.page { rosterUi(answer, it) } ?: PageState.Loading }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, kind: String) {
         if (data.value != null) return
-        data.value = peopleData(session, shared, config, this) to kind
+        // iOS: Operatives has the search box and a filter, Managers its filter alone.
+        val operatives = kind == RoleTab.Operatives.kind
+        find.open(kind, searches = operatives)
+        val people = peopleData(session, shared, config, this)
+        if (operatives) {
+            val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
+            rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
+            organizationId.value = session.organizationId
+        }
+        data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
     }
 
-    fun show(next: RosterSegment) {
-        segment.value = next
-    }
+    fun show(next: RosterSegment) = find.showSegment(next)
 
-    /** iOS `OperativesView` and `ManagersView`: `rosterSegment` is the view's own, Active. */
-    override fun startAgain() = show(RosterSegment.Active)
+    /** iOS `OperativesView` and `ManagersView`: `rosterSegment` (Active), the search, the filter and the delete question are the view's own. */
+    override fun startAgain() {
+        find.startAgain()
+        rowDelete.value?.close()
+    }
 }
+
+/** Display only: a Managers or Operatives page for the people found. The counts are the whole list's, whatever is searched for. */
+internal fun rosterUi(answer: PeopleAnswer, ready: PeopleState.Ready): RosterUi {
+    val all = ready.lists[answer.kind].orEmpty()
+    return RosterUi(
+        counts = segmentCounts(all),
+        segment = segmentOf(answer.ask.segment),
+        rows = foundRows(answer),
+        listEmpty = all.isEmpty(),
+        find = findUi(answer),
+    )
+}
+
+private fun segmentCounts(all: List<RosterRow>): Map<RosterSegment, Int> = RosterSegment.entries.associateWith { s -> all.count { it.segment == s.key } }
 
 /** Manage Users, read only. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -257,6 +315,10 @@ class ManageUsersViewModel @Inject constructor(
     connectivity: Connectivity,
     private val deleteNotices: UserDeleteNotices,
     private val deleter: UserDeleter,
+    private val passwordResets: StaffPasswordResetSender,
+    private val signUpEmails: SignUpEmailResender,
+    private val lateInvitations: LateInvitations,
+    @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
     private val organizationId = MutableStateFlow<String?>(null)
@@ -273,6 +335,18 @@ class ManageUsersViewModel @Inject constructor(
 
     /** iOS `ManageUsersView`: "Add" is disabled offline (RULEBOOK §2: invites are online only). */
     val online: StateFlow<Boolean> = connectivity.isOnline
+    private val rules = MutableStateFlow<RulebookEngine?>(null)
+
+    /** Somebody pressed Try again (`PlannedListener.retryAsks`), from [open]. */
+    private val retryAsks = MutableStateFlow<Flow<Unit>?>(null)
+
+    /**
+     * Offline: the rulebook's online-only line at the top of the list (iOS `OfflinePolicy.onlineOnlyMessage`); empty when
+     * the rules gave no answer, and a Try again asks for it again. Null while online.
+     */
+    val offlineMessage: StateFlow<String?> = combine(rules, online) { engine, isOnline ->
+        if (isOnline || engine == null) null else engine.offlineOnlineOnlyMessage().orEmpty()
+    }.startedAgain(retryAsks.flatMapLatest { it ?: emptyFlow() }) { it == "" }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val data = MutableStateFlow<PeopleData?>(null)
     private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
 
@@ -286,64 +360,87 @@ class ManageUsersViewModel @Inject constructor(
     /** The row Delete's actions; null until [open]. */
     val deleteActions: ManageUsersDeleteController? get() = rowDelete.value
 
+    /** A row's key, "Send password reset email", set up in [open]. */
+    private val rowReset = MutableStateFlow<ManageUsersResetController?>(null)
+    val resetUi: StateFlow<RowResetUi> = rowReset.flatMapLatest { it?.ui ?: flowOf(RowResetUi()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RowResetUi())
+
+    /** The key's actions; null until [open]. */
+    val resetActions: ManageUsersResetController? get() = rowReset.value
+
     /** "Add" shows ([addEntryAvailable]). */
     val canAdd: StateFlow<Boolean> = addEntry.flatMapLatest { it ?: flowOf(false) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    private val tab = MutableStateFlow(RoleTab.Admins)
-    private val segment = MutableStateFlow(RosterSegment.Active)
 
-    val ui: StateFlow<PageState<ManageUsersUi>> = combine(
-        data.flatMapLatest { it?.people ?: flowOf(null) }, tab, segment,
-    ) { state, t, seg ->
-        state?.page { ready -> present(ready, t, seg) } ?: PageState.Loading
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+    /** The role tab, the Active / Inactive / Pending tab and the search box. */
+    val find = PeopleFindState().apply { open(RoleTab.Admins.kind, searches = true) }
 
-    fun open(session: Session, shared: SessionDataViewModel) {
+    val ui: StateFlow<PageState<ManageUsersUi>> = data
+        .flatMapLatest { it?.manageUsers(find.ask) ?: flowOf(null) }
+        .map { answer -> answer?.page { manageUsersUi(answer, it) } ?: PageState.Loading }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    /** [pageOpen]: false once the page has closed. This view model is found again at the next visit ([StartsAgain]). */
+    fun open(session: Session, shared: SessionDataViewModel, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (data.value != null) return
         organizationId.value = session.organizationId
+        retryAsks.value = shared.listener.retryAsks
+        rules.value = shared.engine
         val people = peopleData(session, shared, config, this)
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, deleter, deleteNotices, online)
-    }
-
-    /** iOS: changing tab resets the segment to Active. */
-    fun showTab(next: RoleTab) {
-        if (tab.value != next) segment.value = RosterSegment.Active
-        tab.value = next
-    }
-
-    fun showSegment(next: RosterSegment) {
-        segment.value = next
-    }
-
-    /** iOS `ManageUsersView`: `selectedTab` (Admins), `rosterSegment` (Active) and "Delete User" are the view's own. */
-    override fun startAgain() {
-        tab.value = RoleTab.Admins
-        segment.value = RosterSegment.Active
-        rowDelete.value?.close()
-    }
-
-    private fun present(ready: PeopleState.Ready, chosen: RoleTab, seg: RosterSegment): ManageUsersUi {
-        if (!ready.viewerIsAdmin && !ready.viewerManagesOperatives) return ManageUsersUi.AccessDenied
-        if (ready.viewerIsAdmin && ready.organizationHasNoUsers) return ManageUsersUi.NoUsers
-        // Manage Operatives mode always lists operatives.
-        val t = if (ready.viewerIsAdmin) chosen else RoleTab.Operatives
-        val all = ready.lists[t.kind].orEmpty()
-        return ManageUsersUi.Ready(
-            admin = ready.viewerIsAdmin,
-            tab = t,
-            segment = seg,
-            counts = RosterSegment.entries.associateWith { s -> all.count { it.segment == s.key } },
-            rows = all.filter { it.segment == seg.key }.map(::rowUi),
-            missingLineManager = if (ready.viewerIsAdmin) ready.missingLineManager.map(::noticePersonOf) else emptyList(),
-            missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::noticePersonOf) else emptyList(),
-            missingLevelMessage = ready.missingLevelMessage,
-            accountTypeSync = if (ready.viewerIsAdmin) accountTypeSyncUi(ready.accountTypeSync) else AccountTypeSyncUi.Hidden,
-            payRate = if (ready.viewerIsAdmin) payRateUi(ready.payRate) else PayRateUi.Hidden,
+        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
+        val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        rowReset.value = ManageUsersResetController(
+            viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable,
+            { email, passedOn -> signUpEmails.resendSignUpEmail(session, email, passedOn) }, online, rowEmailWords(shared.engine),
+            pageOpen = { stillOpen.value },
+            late = { person, why, passwordReset -> lateInvitations.failed(session, person, why, unsent = null, passwordReset = passwordReset) },
         )
     }
+
+    private fun rowEmailWords(engine: RulebookEngine) = object : RowResetWords {
+        override fun sent(email: String) = context.getString(R.string.manage_users_reset_sent, email)
+        override fun notSent(why: String) = context.getString(R.string.account_actions_reset_not_sent, why)
+        override fun signUpSent(email: String) = context.getString(R.string.manage_users_sign_up_sent, email)
+        override fun signUpNotSent(why: String) = context.getString(R.string.account_actions_sign_up_not_sent, why)
+        override val signUpUnconfirmed get() = context.getString(R.string.account_actions_sign_up_unconfirmed)
+        override val rules get() = context.getString(R.string.engine_failed)
+        override suspend fun offline() = engine.offlineOnlineOnlyMessage() ?: rules
+    }
+
+    /** iOS: changing tab resets the segment to Active and empties the search. */
+    fun showTab(next: RoleTab) = find.showList(next.kind)
+
+    fun showSegment(next: RosterSegment) = find.showSegment(next)
+
+    /** iOS `ManageUsersView`: `selectedTab` (Admins), `rosterSegment` (Active), the search and the delete question are the view's own. */
+    override fun startAgain() {
+        find.showList(RoleTab.Admins.kind)
+        find.startAgain()
+        rowDelete.value?.close()
+    }
+}
+
+/** Display only: Manage Users for the people found. The counts are the whole list's, whatever is searched for (iOS). */
+internal fun manageUsersUi(answer: PeopleAnswer, ready: PeopleState.Ready): ManageUsersUi {
+    if (!ready.viewerIsAdmin && !ready.viewerManagesOperatives) return ManageUsersUi.AccessDenied
+    if (ready.viewerIsAdmin && ready.organizationHasNoUsers) return ManageUsersUi.NoUsers
+    return ManageUsersUi.Ready(
+        admin = ready.viewerIsAdmin,
+        // Manage Operatives mode always lists operatives ([PeopleData.manageUsers]).
+        tab = RoleTab.entries.firstOrNull { it.kind == answer.kind } ?: RoleTab.Operatives,
+        segment = segmentOf(answer.ask.segment),
+        counts = segmentCounts(ready.lists[answer.kind].orEmpty()),
+        rows = foundRows(answer),
+        missingLineManager = if (ready.viewerIsAdmin) ready.missingLineManager.map(::noticePersonOf) else emptyList(),
+        missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::noticePersonOf) else emptyList(),
+        missingLevelMessage = ready.missingLevelMessage,
+        accountTypeSync = if (ready.viewerIsAdmin) accountTypeSyncUi(ready.accountTypeSync) else AccountTypeSyncUi.Hidden,
+        payRate = if (ready.viewerIsAdmin) payRateUi(ready.payRate) else PayRateUi.Hidden,
+        find = findUi(answer),
+    )
 }
 
 /** Display only: the data layer's [AccountTypeSyncNotice] with each person's name. */
@@ -453,6 +550,8 @@ internal fun rowUi(row: RosterRow): PersonRowUi {
         // As iOS rows (`if displayTradeType != "—"`): the rulebook's "no trade" is not shown on a list row.
         trade = row.trade.takeUnless { it == NO_TRADE },
         mobile = p.text("mobileNumber")?.trim()?.ifEmpty { null },
+        isActive = (p["isActive"] as? JsonPrimitive)?.content != "false",
+        passwordSet = (p["passwordSet"] as? JsonPrimitive)?.content == "true",
     )
 }
 

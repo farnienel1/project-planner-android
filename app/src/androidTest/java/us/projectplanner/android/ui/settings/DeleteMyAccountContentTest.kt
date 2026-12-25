@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -25,6 +29,7 @@ import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -96,6 +101,23 @@ class DeleteMyAccountContentTest {
         rule.onNodeWithTag("deleteMyAccount.rulesUnavailable").assertIsDisplayed()
         rule.onNodeWithText(text(R.string.engine_failed)).assertIsDisplayed()
         rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+    }
+
+    /** Known issue #792: Try again under the words asks again; the answer takes them away and brings the button. */
+    @Test fun theWordsGoOnceTryAgainIsAnswered() {
+        var form by mutableStateOf(DeleteAccountForm().withStart(DeletionStart.RulesUnavailable))
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) { DeleteMyAccountContent(form, blocked = null, onBack = {}) }
+        }
+        scrollTo("deleteMyAccount.retry")
+        rule.onNodeWithTag("deleteMyAccount.rulesUnavailable").assertExists()
+        rule.onNodeWithTag("deleteMyAccount.retry").performClick()
+        assertEquals(1, asks)
+        rule.runOnIdle { form = form.withStart(DeletionStart.Delete) }
+        rule.onNodeWithTag("deleteMyAccount.rulesUnavailable").assertDoesNotExist()
+        scrollTo("deleteMyAccount.submit")
+        rule.onNodeWithTag("deleteMyAccount.submit").assertIsEnabled()
     }
 
     @Test fun aRefusalIsRedUnderTheForm() {
