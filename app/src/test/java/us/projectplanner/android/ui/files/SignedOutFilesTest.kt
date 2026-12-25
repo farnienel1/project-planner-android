@@ -15,7 +15,7 @@ class SignedOutFilesTest {
     private val cache get() = File(temp.root, "cache")
 
     private val theirs = listOf(
-        "overtime/1f/Overtime.pdf", "viewer/price-work-Ada-2026-11-01-2026-11-30.pdf", "viewer/expenses-Ada-2026-11-01-2026-11-30.pdf",
+        "overtime/1f/Overtime.pdf", "catalogue/Catalogue.csv", "viewer/price-work-Ada-2026-11-01-2026-11-30.pdf", "viewer/expenses-Ada-2026-11-01-2026-11-30.pdf",
         "attachments/a.jpg", "claims/b.jpg", "company-logo-picks/c.png", "compliance-picks/d.pdf", "health-safety/e.pdf", "personalAudits/f.jpg",
         "profile-photo/g.jpg", "qualification-certificates/h/card.pdf", "siteAudits/i.jpg", "subcontractor-documents/j.pdf",
     )
@@ -65,7 +65,7 @@ class SignedOutFilesTest {
         val named = File("src/main").walk().filter { it.extension == "kt" }
             .flatMap { Regex("""cacheDir, "([\w-]+)"""").findAll(it.readText()).map { found -> found.groupValues[1] } }.toSet()
         assertTrue("no folder was read", named.size > 5)
-        // viewer: each kind of file has its own clean-up; compliance-zip: emptied as each zip ends; catalogue: price lists.
-        assertEquals(emptySet<String>(), named - SignedOutFiles.FOLDERS.toSet() - setOf("viewer", "compliance-zip", "catalogue"))
+        // viewer: each kind of file has its own clean-up; compliance-zip: emptied as each zip ends.
+        assertEquals(emptySet<String>(), named - SignedOutFiles.FOLDERS.toSet() - setOf("viewer", "compliance-zip"))
     }
 }

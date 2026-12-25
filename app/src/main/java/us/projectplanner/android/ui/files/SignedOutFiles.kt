@@ -9,7 +9,8 @@ import us.projectplanner.android.data.StoredFileFetcher
 
 /**
  * What a person leaves in the app's temporary folder (`cache/`) that goes when they sign out: the overtime report and the
- * price work and expense reports, which hold pay, and the app's copies of the photos and documents they picked for a form.
+ * price work and expense reports, which hold pay, the last price list downloaded, and the app's copies of the photos and
+ * documents they picked for a form.
  * The other reports and the exported timesheets have a clean-up of their own (`ProjectPlannerApp`).
  *
  * No save is waiting for one of these files. A change kept to be sent later holds no file, and the one save with files that
@@ -17,9 +18,9 @@ import us.projectplanner.android.data.StoredFileFetcher
  * (`SiteAuditDraftStore`), which is not touched here.
  */
 object SignedOutFiles {
-    /** Everything in these goes: the overtime report's folder, then the folders the forms copy their picked files to. */
+    /** Everything in these goes: the overtime report's folder, the materials catalogue's, then the picked files' folders. */
     internal val FOLDERS = listOf(
-        "overtime",
+        "overtime", "catalogue",
         "attachments", "claims", "company-logo-picks", "compliance-picks", "health-safety", "personalAudits", "profile-photo",
         "qualification-certificates", "siteAudits", "subcontractor-documents",
     )
