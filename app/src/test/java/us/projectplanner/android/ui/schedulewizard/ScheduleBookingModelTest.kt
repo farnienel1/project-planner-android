@@ -156,8 +156,11 @@ open class ScheduleBookingModelTest {
                 else -> ScheduleHoursPrefill("none", "07:30", "16:00")
             },
         )
+        /** The page takes a while to be worked out: when set, it waits for this. */
+        var slow: CompletableDeferred<Unit>? = null
         override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? {
             coverageAsked += dayKeys
+            slow?.await()
             return coverage
         }
         override suspend fun input(snapshot: ScheduleBookingSnapshot, session: Session, selection: ScheduleBookingSelection, decisions: Map<String, String>, saver: BookingSaving): BookingSaveInput? {
@@ -851,6 +854,37 @@ open class ScheduleBookingModelTest {
         h.model.removePerson(ann.key)
         advanceUntilIdle()
         assertNull(h.model.ready().blocked)
+    }
+
+    /** Confirm tapped while the page still shows the booking as it was: whoever or whatever day it does not show yet is not booked unseen. */
+    @Test
+    fun confirmBooksOnlyWhoAndWhenThePageShows() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        for (change in listOf(
+            { h.model.openPicker(); h.model.togglePicked(max.key); h.model.closePicker() },
+            { h.model.toggleDay(TUESDAY) },
+        )) {
+            val before = h.model.ready()
+            assertNull(before.blocked)
+            val slow = CompletableDeferred<Unit>()
+            source.slow = slow
+            change()
+            advanceUntilIdle()
+            assertEquals("the page has not followed yet", before, h.model.ready())
+            h.model.confirm()
+            advanceUntilIdle()
+            assertTrue(saver.saved.isEmpty())
+            slow.complete(Unit)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf("Ann Ay", "Max Mo"), h.model.ready().people.map { it.name })
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), saver.saved.single().requests.map { it.dayKey }.distinct())
+        assertEquals(listOf("OP-1", "U-2"), saver.saved.single().requests.map { it.personId }.distinct())
     }
 
     @Test
