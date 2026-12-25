@@ -15,6 +15,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -262,20 +265,31 @@ internal fun NotificationPermissionPrompt() {
 
 /**
  * When to show the prompt ([request]): once per phone, only while the permission is not [granted], and never under the
- * app lock; again only after it was put away without an answer ([notificationPromptClosed]). Split from the system launcher
- * so a screen test can see whether it asks (`NotificationPermissionPromptTest`).
+ * app lock; again only after it was put away without an answer ([notificationPromptClosed]), and then not before the
+ * signed-in app is opened anew. Split from the system launcher so a screen test can see whether it asks
+ * (`NotificationPermissionPromptTest`).
  */
 @Composable
 internal fun NotificationPermissionPrompt(
     granted: (Context) -> Boolean = { ContextCompat.checkSelfPermission(it, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED },
     request: () -> Unit,
 ) {
+    // Looked at once. The phone's prompt pauses the app, so with the app lock on the privacy cover comes and goes around it:
+    // without this, a prompt put away with Back would come straight back, each time. A turned phone doesn't ask again either.
+    var looked by rememberSaveable { mutableStateOf(false) }
     // The system's prompt waits until the app is unlocked (it would otherwise open over the lock screen).
     if (LocalAppLockCovering.current) return
     val context = LocalContext.current
     LaunchedEffect(Unit) {
+        if (looked) return@LaunchedEffect
+        looked = true
         val prefs = context.getSharedPreferences(PROMPT_PREFS, Context.MODE_PRIVATE)
-        if (granted(context) || (prefs.getBoolean(PROMPT_ASKED, false) && !prefs.getBoolean(PROMPT_PUT_AWAY, false))) return@LaunchedEffect
+        if (granted(context)) {
+            // Allowed since, in the phone's settings: turned off there later, that is the person's answer.
+            prefs.edit().remove(PROMPT_PUT_AWAY).apply()
+            return@LaunchedEffect
+        }
+        if (prefs.getBoolean(PROMPT_ASKED, false) && !prefs.getBoolean(PROMPT_PUT_AWAY, false)) return@LaunchedEffect
         prefs.edit().putBoolean(PROMPT_ASKED, true).remove(PROMPT_PUT_AWAY).apply()
         request()
     }
@@ -284,7 +298,7 @@ internal fun NotificationPermissionPrompt(
 /**
  * The prompt closed. Put away with Back nothing was chosen: the phone then says neither allowed ([granted]) nor refused
  * ([refused]: `shouldShowRequestPermissionRationale`, true after "Don't allow"), and the prompt shows again the next time the
- * signed-in app is drawn. The iPhone's prompt can't be put away.
+ * signed-in app is opened anew. The iPhone's prompt can't be put away.
  */
 internal fun notificationPromptClosed(context: Context, granted: Boolean, refused: Boolean) {
     if (granted || refused) return
