@@ -284,7 +284,8 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
     val ready = ui as? ScheduleBookingUi.Ready
     var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     // iOS `reconcileMainConflictExpansion`: whoever has a clash or leave to answer opens to those days by themselves, when they are
-    // added and when new days or hours cause it. Folded by hand, they stay folded until there is something new to answer.
+    // added and when new days or hours cause it. The iPhone opens them again at any change of days, hours or people; here, folded
+    // by hand, they stay folded until there is something new to answer.
     var seen by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     val marks = ready?.people?.map { it.key to clashMarks(it.rows) }
     LaunchedEffect(marks) {

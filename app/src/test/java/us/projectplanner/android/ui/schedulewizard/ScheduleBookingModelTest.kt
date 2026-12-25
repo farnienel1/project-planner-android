@@ -700,6 +700,63 @@ open class ScheduleBookingModelTest {
         assertNull(h.model.ready().blocked)
     }
 
+    /** Back keeps whoever is ticked, also with a clash that has no answer yet: the booking page asks, and books nothing until then. */
+    @Test
+    fun backWithAClashStillOpenIsAskedAboutBeforeConfirm() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(
+            plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" }.map { clash(input, it.dayKey) }) },
+            report = { BookingSaveReport(CONFIRMED) },
+        )
+        val h = backgroundScope.harness(Source().apply { existing = listOf(b9) }, saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.canSave)
+        h.model.closePicker()
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay"), h.model.ready().people.map { it.name })
+        assertEquals(ConfirmBlocked.ACKNOWLEDGE, h.model.ready().blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        h.model.decide(ScheduleBookingModel.requestId(ann.key, MONDAY), BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+    }
+
+    /** The same for two people of whom one is already booked that day: they have to be taken off first. */
+    @Test
+    fun backWithSomeoneAlreadyBookedWaitsUntilTheyAreRemoved() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(
+            plan = { input ->
+                val both = input.requests.map { it.personId }.distinct().size > 1
+                plan(input, blocks = if (both) listOf(MultiPersonBookingBlock(ann.key, "Ann Ay", listOf(MONDAY), "Already booked")) else emptyList())
+            },
+            report = { BookingSaveReport(CONFIRMED) },
+        )
+        val h = backgroundScope.harness(Source(), saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        h.model.togglePicked(max.key)
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.canSave)
+        h.model.closePicker()
+        advanceUntilIdle()
+        assertEquals(ConfirmBlocked.REMOVE_BOOKED, h.model.ready().blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        h.model.removePerson(ann.key)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+    }
+
     @Test
     fun aDroppedDayLeavesThatPersonsShiftOut() = runTest(UnconfinedTestDispatcher()) {
         val saver = Saver(
@@ -767,8 +824,14 @@ open class ScheduleBookingModelTest {
         val picker = h.model.picker.value!!
         assertTrue(picker.planUnavailable)
         assertFalse(picker.canSave)
-        // Back keeps Ann ticked: the booking page has no answer for her either.
+        // Back keeps Ann ticked. The booking page asks for itself: with an answer it can be confirmed, and when the next one
+        // does not come, not any more.
         h.model.closePicker()
+        saver.plan = { input -> plan(input) }
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+        saver.plan = { null }
         h.model.toggleDay(TUESDAY)
         advanceUntilIdle()
         val ui = h.model.ready()

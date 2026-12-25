@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,8 +91,16 @@ internal fun SelectPeopleContent(
     onTrade: (String) -> Unit = {},
 ) {
     // Whose days are open. Somebody ticked with a clash or leave opens at once, because Save waits for an answer to each day,
-    // and folds again when unticked (iOS `toggleSelection`). Whoever is ticked already is open when the page opens.
-    var expanded by rememberSaveable { mutableStateOf(ArrayList(picker.rows.filter { it.selected && it.rows.isNotEmpty() }.map { it.person.key })) }
+    // and folds again when unticked (iOS `toggleSelection`). Whoever is ticked already opens with the page, once its bookings
+    // are here: until then nobody has a day to answer.
+    var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    val known = !picker.loading && !picker.planUnavailable
+    LaunchedEffect(known) {
+        if (!known || opened) return@LaunchedEffect
+        opened = true
+        expanded = ArrayList(picker.rows.filter { it.selected && it.rows.isNotEmpty() }.map { it.person.key })
+    }
     PPPage(
         title = stringResource(R.string.select_people_title),
         tag = "selectOperatives",
