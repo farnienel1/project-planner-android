@@ -657,8 +657,9 @@ internal fun ClaimFormDialog(
                     item { RulesUnavailableRow("pay.claims.form", form::startAgain) }
                     return@PPPage
                 }
-                // Said before anything is typed, and again beside Save.
-                ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offlineTop", PPInk.Ink2) } }
+                // Said before anything is typed, and again beside Save. The row is always there: one that comes and goes with the
+                // signal takes the keyboard from the field being typed in.
+                item { ui.offlineMessage?.let { ClaimNote(it, "pay.claims.form.offlineTop", PPInk.Ink2) } }
                 // The Add / Save in the bar is in sight before anything below is: a receipt that is gone is said here first.
                 if (bar && ui.picksGone > 0) item { PicksGone(ui.picksGone, "pay.claims.form.goneTop") }
                 if (timesheet != null) ownEntryFields(ui, priceWork, words, form) else claimFields(ui, ui.approvers, priceWork, words, form)
