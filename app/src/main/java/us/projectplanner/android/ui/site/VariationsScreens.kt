@@ -549,6 +549,7 @@ private fun Modifier.quieter(opacity: Float): Modifier = if (opacity == 1f) this
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
     val opacity = when (variation.status) {
@@ -576,14 +577,16 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
             if (variation.description.isNotEmpty()) {
                 Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // On to a second line where they do not fit beside each other (large text, a small phone): the cost and the files are not cut.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 SiteChip(stringResource(R.string.variations_hrs_chip, SiteText.hours(variation.hours)))
-                SiteChip(stringResource(R.string.variations_materials_chip, variation.materialsCount))
+                SiteChip(pluralStringResource(R.plurals.variation_editor_materials, variation.materialsCount, variation.materialsCount))
                 variation.cost?.let { SiteChip(it) }
                 val files = pluralStringResource(R.plurals.variation_editor_evidence_files, variation.evidenceCount, variation.evidenceCount)
                 Row(
-                    Modifier.clip(CircleShape).background(PPInk.SlateTint).padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clearAndSetSemantics { contentDescription = files; testTag = "variations.row.${variation.id}.files" },
+                    Modifier.clip(CircleShape).background(PPInk.SlateTint)
+                        .clearAndSetSemantics { contentDescription = files; testTag = "variations.row.${variation.id}.files" }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))

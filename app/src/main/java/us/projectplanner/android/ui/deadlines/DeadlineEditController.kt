@@ -375,14 +375,17 @@ class DeadlineEditController(
     /**
      * Somebody else changed or deleted the deadline while the form was open ([result]): what was typed is kept over theirs
      * and the form says so in the rulebook's words (`deadlineFormOverNewer`); saving again is made on theirs. One deleted
-     * can't be saved: what was typed stays to be copied. The picked file stays, up or not. No answer: nothing changes, that
-     * copy is never sent again, and it can be asked again ([refreshForm]).
+     * can't be saved: what was typed stays to be copied. The picked file stays, up or not, and is named when they attached
+     * another one, which saving again replaces (P793). No answer: nothing changes, that copy is never sent again, and it can
+     * be asked again ([refreshForm]).
      */
     private suspend fun keepTyped(result: DeadlineSave) {
         val ui = _form.value ?: return
         val mine = formsClosed
         val newer = result.newer
-        val over = engine.deadlineFormOverNewer(ui.opened?.item, ui.draft.values(), newer?.item, session.timeZone)
+        val over = engine.deadlineFormOverNewer(
+            ui.opened?.item, ui.draft.values(), newer?.item, session.timeZone, pickedFileName = ui.picked?.name, pickedFileURL = ui.stored?.url,
+        )
         val next = when {
             over == null -> null
             newer == null -> ui.copy(overtaken = result, said = over.message)

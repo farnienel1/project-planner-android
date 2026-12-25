@@ -117,8 +117,8 @@ sealed interface MyScheduleState {
         val bookings: WeekBookings = WeekBookings.Loading,
         /**
          * The week's bank holidays: still loading (the leave marks are worked out with those already loaded, then again
-         * as each year arrives), loaded, or missing (worked out without them; the page shows the bank holiday notice,
-         * Q149, known issue #23).
+         * as each year arrives), loaded, or missing (worked out without them; the page says nothing of it, as the
+         * website and iOS: Q149, known issue #23).
          */
         val bankHolidayStatus: HolidayStatus = HolidayStatus.Loaded,
     ) : MyScheduleState
@@ -171,8 +171,8 @@ interface MyScheduleWeeks {
  * shown only. iOS `MyScheduleView` (`myHolidayBookings(on:)` and `holiday(on:)` → `LeaveRecordDays.covers` →
  * `leaveRecordDayKeys(..., OrganizationBankHolidays.dayKeys)`) counts with the holidays loaded so far and never waits;
  * so does this: the week shows at once and is worked out again as each year arrives. A year that could not be loaded
- * is left out and [MyScheduleState.Ready.bankHolidayStatus] says so; the page then shows the bank holiday notice
- * (built on owner question Q149's recommended answer, as the person calendar and the leave report; iOS shows none).
+ * is left out and [MyScheduleState.Ready.bankHolidayStatus] says so; the page says nothing of it, as the
+ * website and iOS (Q149).
  *
  * Not here (Swift-only on iPhone, so left out for a web proposal): the day's total hours and the week's "days booked"
  * count (iOS sums the bookings in Swift, `mergedDaySegments`), the timeline bar.

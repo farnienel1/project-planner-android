@@ -22,7 +22,6 @@ import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
-import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.organizationWarningDetection
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.withoutDismissedQualificationRows
@@ -174,6 +173,8 @@ internal sealed interface MaterialReads {
         val loadedJobIds: Set<String>,
         /** Only this phone's cache has answered some job's lines or send records so far (Warnings waits for the server). */
         val fromCache: Boolean = false,
+        /** Some job's lines could not be read: its rows are missing, so the check counts as not run ([WarningsData.materialsNotRead]). */
+        val unread: Boolean = false,
     ) : MaterialReads
 }
 
@@ -200,7 +201,8 @@ sealed interface WarningsState {
         /**
          * The checks that could not run this time (their rule had no answer), in developer words
          * ([WarningsData.CHECK_QUALIFICATIONS] …): their rows are left out, never guessed, and the page says some checks
-         * could not run. iOS leaves such a family out too (`WarningsComputation.generate`).
+         * could not run. iOS leaves such a family out too (`WarningsComputation.generate`). [WarningsData.CHECK_MATERIALS] also
+         * when the lines of one of tomorrow's jobs could not be read: the other jobs' rows stay listed.
          */
         val skipped: List<String> = emptyList(),
         /**
@@ -347,24 +349,7 @@ class WarningsData(
                 listener.readRows(organizationId, jobQueries(engine, "materialSendRecords", id)) { engine.parseMaterialSendRecords(it, zone) },
             ) { lines, records -> Triple(id, lines, records) }
         }
-        return combine(perJob) { reads ->
-            if (reads.any { it.second is Live.RulesUnavailable || it.third is Live.RulesUnavailable }) return@combine MaterialReads.RulesUnavailable
-            val lines = ArrayList<Pair<String, JsonObject>>()
-            val records = ArrayList<JsonObject>()
-            val loaded = LinkedHashSet<String>()
-            var cached = false
-            for ((id, l, r) in reads) {
-                l as Live.Rows
-                r as Live.Rows
-                if ((l.fromCache && l.failedSources == 0) || (r.fromCache && r.failedSources == 0)) cached = true
-                // A job whose lines could not be read gets no row: a failed read is never "nothing ordered" (iOS).
-                if (l.failedSources > 0) continue
-                loaded += id
-                l.items.forEach { lines += id to it }
-                if (r.failedSources == 0) records += r.items
-            }
-            MaterialReads.Ready(lines, records, loaded, cached)
-        }
+        return combine(perJob) { reads -> materialReadsOf(reads.asList()) }
     }
 
     private val materials: Flow<MaterialReads> =
@@ -513,7 +498,7 @@ class WarningsData(
             .mapLatest { now -> materialRows(input, decisions, now) }
             .distinctUntilChanged()
             .mapLatest { rows ->
-                rows ?: return@mapLatest state.copy(skipped = state.skipped + CHECK_MATERIALS)
+                rows ?: return@mapLatest state.copy(skipped = (state.skipped + CHECK_MATERIALS).distinct())
                 if (rows.isEmpty()) return@mapLatest state
                 val merged = sorted((state.active + rows).map { it to it }, direction)
                     ?: return@mapLatest WarningsState.RulesUnavailable("sortWarningsByDate")
@@ -610,9 +595,10 @@ class WarningsData(
             is RowFamily.Rows -> family.rows
         }
         val notices = qualifications + unverified + unbooked + onLeave
-        // Tomorrow's material lines could not be read through the rulebook: no material rows, as iOS.
+        // Tomorrow's material lines could not be read through the rulebook: no material rows, as iOS. One job's that could not
+        // be read: the others' rows are listed, but the check is not a whole one.
         val materialInput = (materialReads as? MaterialReads.Ready)?.let { materialInput(orgData, jobs.items, labour.items, it, scope, today) }
-        if (materialInput == null) skipped += CHECK_MATERIALS
+        if (materialInput == null || materialsNotRead(materialReads)) skipped += CHECK_MATERIALS
 
         suspend fun ready(active: List<WarningRow>, approved: List<ClashCard>) = Built(
             WarningsState.Ready(
@@ -852,16 +838,7 @@ class WarningsData(
         decisions: JsonObject,
         now: Long,
     ): List<NoticeRow>? {
-        val input = operatives.map { row ->
-            val expiries = engine.assignedQualificationExpiries(row) ?: return null
-            JsonObject(mapOf(
-                "id" to (row["id"] ?: JsonNull),
-                "isActive" to (row["isActive"] ?: JsonPrimitive(true)),
-                "email" to JsonPrimitive(row.text("email").orEmpty().lowercase()),
-                "name" to (row["name"] ?: JsonPrimitive("")),
-                "expiries" to JsonArray(expiries),
-            ))
-        }
+        val input = operatives.map { engine.qualificationExpiryOperative(it) ?: return null }
         val rows = engine.qualificationExpiryRows(JsonObject(mapOf(
             "referenceIso" to JsonPrimitive(DailyOverviewInput.iso(now)),
             "timeZone" to JsonPrimitive(zone),
@@ -896,6 +873,32 @@ class WarningsData(
         const val CHECK_OPERATIVE_CLASHES = "operative clashes"
         const val CHECK_MANAGER_CLASHES = "manager clashes"
         const val CHECK_MATERIALS = "material cut-off"
+
+        /** What was read for each job: its id, its `materials` lines and its `materialSendRecords`. */
+        internal fun materialReadsOf(reads: List<Triple<String, Live, Live>>): MaterialReads {
+            if (reads.any { it.second is Live.RulesUnavailable || it.third is Live.RulesUnavailable }) return MaterialReads.RulesUnavailable
+            val lines = ArrayList<Pair<String, JsonObject>>()
+            val records = ArrayList<JsonObject>()
+            val loaded = LinkedHashSet<String>()
+            var cached = false
+            for ((id, l, r) in reads) {
+                l as Live.Rows
+                r as Live.Rows
+                if ((l.fromCache && l.failedSources == 0) || (r.fromCache && r.failedSources == 0)) cached = true
+                // A job whose lines could not be read gets no row: a failed read is never "nothing ordered" (iOS).
+                if (l.failedSources > 0) continue
+                loaded += id
+                l.items.forEach { lines += id to it }
+                if (r.failedSources == 0) records += r.items
+            }
+            return MaterialReads.Ready(lines, records, loaded, cached, unread = loaded.size < reads.size)
+        }
+
+        /**
+         * Some job's lines could not be read, so nobody knows whether it has a warning: [CHECK_MATERIALS] is named in
+         * [WarningsState.Ready.skipped], and the chip and Home say "–" instead of 0. Read state only, no rule.
+         */
+        internal fun materialsNotRead(reads: MaterialReads): Boolean = (reads as? MaterialReads.Ready)?.unread == true
 
         /**
          * The last step: the High / Medium / Low figures (`warningSeverityCounts` over every active row with its `severity`

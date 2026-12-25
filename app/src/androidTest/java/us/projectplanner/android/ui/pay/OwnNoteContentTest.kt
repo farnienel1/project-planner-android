@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -62,6 +63,14 @@ class OwnNoteContentTest {
         ui = null
         rule.waitForIdle()
         box().assertTextContains("Another")
+    }
+
+    /** TalkBack says the note after the box's label, as it stands while it is typed. */
+    @Test fun theNoteIsSaidWithItsLabel() {
+        rule.setContent { OwnNoteCard(OwnNote(request, "Late on Monday", open = true), OwnNoteActions(null)) }
+        box().assertContentDescriptionEquals("Note to manager, Late on Monday")
+        box().performTextReplacement("Late")
+        box().assertContentDescriptionEquals("Note to manager, Late")
     }
 
     @Test fun whyItIsNotSavedAndWhatCanBeDoneIsSaid() {

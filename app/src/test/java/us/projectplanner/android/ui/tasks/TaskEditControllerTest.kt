@@ -206,6 +206,26 @@ class TaskEditControllerTest {
         assertEquals(listOf("Electrician", "Plumber"), tradeChoices(people))
     }
 
+    /** Refused twice for the same thing: the second counts too, so the page goes there again. A new form starts at none. */
+    @Test fun aSaveRefusedForTheSameThingAgainCountsAgain() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertEquals(0, c.form.value!!.refusals)
+        repeat(2) {
+            editing.answers += TaskSave.Invalid(mapOf("title" to "Add a task name."))
+            c.saveForm()
+            advanceUntilIdle()
+        }
+        assertEquals(mapOf("title" to "Add a task name."), c.form.value!!.errors)
+        assertEquals(2, c.form.value!!.refusals)
+        c.discard()
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertEquals(0, c.form.value!!.refusals)
+    }
+
     @Test fun savingWithErrorsKeepsThePageAndShowsThem() = runTest {
         val editing = FakeEditing()
         val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
@@ -296,6 +316,7 @@ class TaskEditControllerTest {
         c.saveForm()
         runCurrent()
         assertEquals(mapOf("title" to "Add a task name."), c.form.value!!.errors)
+        assertEquals("a refusal before the files counts as well", 1, c.form.value!!.refusals)
         assertTrue("nothing goes up for a form that can't be saved", uploads.sent.isEmpty())
         editing.refusal = null
         uploads.answers["one.jpg"] = ArrayDeque(listOf(AttachmentOutcome.Failed()))

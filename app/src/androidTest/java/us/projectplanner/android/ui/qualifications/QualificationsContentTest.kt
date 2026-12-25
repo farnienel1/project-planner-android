@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -320,6 +321,19 @@ class QualificationsContentTest {
         rule.onNodeWithTag("myQualifications.page").performScrollToIndex(0)
         shown = form(gold).copy(gate = ActionGate.RulesUnavailable)
         rule.onNodeWithTag("myQualifications.gate").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    /** A certificate picked from a cloud drive takes a while to copy: Save pressed meanwhile went without it. */
+    @Test fun aCertificateStillBeingCopiedIsSaidAndSaveWaitsForIt() {
+        var shown by mutableStateOf(form(gold, ipaf).copy(hasChanges = true, preparing = setOf("Q1")))
+        rule.setContent { MyQualificationsContent(listed(shown), onBack = {}) }
+        rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
+        reach("myQualifications", "row.Q1.preparing").assertIsDisplayed()
+        rule.onNodeWithTag("myQualifications.row.Q1.upload").assertIsNotEnabled()
+        rule.onNodeWithTag("myQualifications.row.Q2.preparing").assertDoesNotExist()
+        shown = shown.copy(preparing = emptySet())
+        rule.onNodeWithTag("myQualifications.row.Q1.preparing").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.save").assertIsEnabled()
     }
 
     @Test fun fromEditUserItIsThePersonsAndCancelLeaves() {

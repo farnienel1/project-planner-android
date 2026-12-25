@@ -21,7 +21,6 @@
     <string name="variations_from_tracker">From tracker</string>
     <string name="variations_was">was %1$s</string>
     <string name="variations_hrs_chip">%1$s hrs</string>
-    <string name="variations_materials_chip">%1$d materials</string>
     <string name="variations_raised_by">Raised by %1$s · %2$s</string>
     <string name="variations_not_allowed">Variations are for admins and managers.</string>
     <string name="variation_title">Variation</string>
@@ -76,7 +75,7 @@
         <item quantity="one">variation</item>
         <item quantity="other">variations</item>
     </plurals>
-    <string name="variation_tracker_totals">%1$s hrs · %2$d materials · %3$d evidence</string>
+    <string name="variation_tracker_totals">%1$s hrs · %2$s · %3$d evidence</string>
     <string name="variation_tracker_group">Variations</string>
     <string name="variation_tracker_untitled">Untitled</string>
     <string name="variation_tracker_info_managers">Admins and this job\'s managers change the order of the variations.</string>

@@ -46,9 +46,10 @@ class NoDeadEndsTest {
     }
 
     /**
-     * A handler given as `{ }` is a button that does nothing. The eight left are not buttons anyone can press: five
+     * A handler given as `{ }` is a button that does nothing. The nine left are not buttons anyone can press: five
      * dialogs that must be answered (two of them hold a form brought back without the rules: Try again or Cancel, known
-     * issue #810), a switch that is off, a list with no button, and a PDF already made (its page has no Try again).
+     * issue #810), the box over the page while somebody signs out, a switch that is off, a list with no button, and a PDF
+     * already made (its page has no Try again).
      */
     @Test fun noButtonIsGivenNothingToDo() {
         assertTrue("no code was read", code.size > 200)
@@ -56,6 +57,7 @@ class NoDeadEndsTest {
         assertEquals(
             listOf(
                 "ui/applock/AppLockScreens.kt onDismissRequest", "ui/booking/BookingSaveSheets.kt onDismissRequest", "ui/gates/GateScreens.kt onDismissRequest",
+                "ui/gates/SigningOut.kt onDismissRequest",
                 "ui/pay/OwnEntryFormParts.kt onDismissRequest", "ui/settings/SettingsParts.kt onValueChange", "ui/site/ToolboxTalkPdfs.kt onRetry",
                 "ui/tasks/TaskEditScreens.kt onDismissRequest", "ui/works/WorksListScreen.kt onButton",
             ),

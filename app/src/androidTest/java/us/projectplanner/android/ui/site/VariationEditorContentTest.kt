@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsFocused
 import us.projectplanner.android.ui.assertTextsNotCut
 import androidx.activity.ComponentActivity
@@ -250,6 +251,20 @@ class VariationEditorContentTest {
         show(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
         reach("variationEditor.labour.trade").assertContentDescriptionContains("Change Plumber")
         reach("variationEditor.material.quantity").assertContentDescriptionContains("Quantity or length")
+    }
+
+    /** TalkBack says what stands in a box after what the box is for. */
+    @Test fun aFieldIsSaidWithWhatStandsInIt() {
+        show(empty.copy(materialComposer = MaterialComposer("Cable", "2", "m")))
+        reach("variationEditor.material.name").assertContentDescriptionEquals("Material name, Cable")
+        reach("variationEditor.material.quantity").assertContentDescriptionEquals("Quantity or length, 2")
+    }
+
+    /** The same for the numbers between − and +. */
+    @Test fun aSteppedNumberIsSaidWithItsLabel() {
+        show(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", operatives = "2", hours = "8")))
+        reach("variationEditor.labour.operatives").assertContentDescriptionEquals("Number of operatives, 2")
+        reach("variationEditor.labour.hours").assertContentDescriptionEquals("Hours per operative, 8")
     }
 
     /** iOS `focusedField`: the keyboard goes to the field the form names, once. */

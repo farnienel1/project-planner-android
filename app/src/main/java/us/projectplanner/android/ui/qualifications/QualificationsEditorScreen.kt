@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.CircularProgressIndicator
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -443,7 +445,15 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = form.canEdit, role = Role.Button) { picking = true }.padding(vertical = 13.dp).testTag("$tag.expiry"),
             )
         }
-        TextButton(onClick = { actions.upload(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.upload")) { Text(stringResource(R.string.qualifications_edit_upload)) }
+        val preparing = row.id in form.preparing
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { actions.upload(row.id) }, enabled = form.canEdit && !preparing, modifier = Modifier.testTag("$tag.upload")) { Text(stringResource(R.string.qualifications_edit_upload)) }
+            // A large file from a cloud drive takes a while to copy: until it is ready, this says it is coming.
+            if (preparing) {
+                val words = stringResource(R.string.hsu_reading)
+                CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = words }.testTag("$tag.preparing"), strokeWidth = 2.dp)
+            }
+        }
         form.hint?.let { Text(it, style = small, color = PPInk.Ink2) }
         val pending = row.pending
         if (pending != null) {

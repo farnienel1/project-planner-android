@@ -104,18 +104,26 @@ suspend fun RulebookEngine.deadlineFormValues(item: JsonObject?, nowMs: Long, ti
 data class DeadlineFormOver(val form: JsonObject, val both: List<String>, val message: String)
 
 /**
- * `deadlineFormOverNewer({ opened, typed, newer, timeZone })` (1.169.0, P636): what was [typed] laid over the deadline as
- * somebody else left it. [opened] is the deadline as the form was opened on it (null: a new one), [typed] the form as
- * `deadlineFormValues` gives one, [newer] null when the deadline was deleted: it can't be saved then. The next save is
- * made on [newer]. Web `lib/deadlines/editForm.ts`; the iPhone keeps nothing yet.
+ * `deadlineFormOverNewer({ opened, typed, newer, pickedFileName, pickedFileURL, timeZone })` (1.169.0, P636): what was
+ * [typed] laid over the deadline as somebody else left it. [opened] is the deadline as the form was opened on it (null: a
+ * new one), [typed] the form as `deadlineFormValues` gives one, [newer] null when the deadline was deleted: it can't be
+ * saved then. The next save is made on [newer]. Web `lib/deadlines/editForm.ts`; the iPhone keeps nothing yet.
+ *
+ * [pickedFileName] (1.179.0, P793): the file picked on the form, null for none (left out of the call, which is the same);
+ * then "file" is in [DeadlineFormOver.both] when somebody else has attached another one. [pickedFileURL]: the `fileURL` it
+ * is stored under, once this form has uploaded it, so an earlier save of the form itself is not taken for theirs.
  */
-suspend fun RulebookEngine.deadlineFormOverNewer(opened: JsonObject?, typed: JsonObject, newer: JsonObject?, timeZone: String): DeadlineFormOver? {
-    val answer = call("deadlineFormOverNewer", args(JsonObject(mapOf(
-        "opened" to (opened ?: JsonNull),
-        "typed" to typed,
-        "newer" to (newer ?: JsonNull),
-        "timeZone" to JsonPrimitive(timeZone),
-    )))).valueOrNull() as? JsonObject ?: return null
+suspend fun RulebookEngine.deadlineFormOverNewer(
+    opened: JsonObject?, typed: JsonObject, newer: JsonObject?, timeZone: String, pickedFileName: String? = null, pickedFileURL: String? = null,
+): DeadlineFormOver? {
+    val answer = call("deadlineFormOverNewer", args(JsonObject(buildMap {
+        put("opened", opened ?: JsonNull)
+        put("typed", typed)
+        put("newer", newer ?: JsonNull)
+        put("timeZone", JsonPrimitive(timeZone))
+        pickedFileName?.let { put("pickedFileName", JsonPrimitive(it)) }
+        pickedFileURL?.let { put("pickedFileURL", JsonPrimitive(it)) }
+    }))).valueOrNull() as? JsonObject ?: return null
     return DeadlineFormOver(
         form = answer["form"] as? JsonObject ?: return null,
         both = (answer["both"] as? JsonArray ?: return null).map { it.asText() ?: return null },

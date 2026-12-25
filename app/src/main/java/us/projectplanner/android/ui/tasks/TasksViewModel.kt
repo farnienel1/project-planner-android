@@ -25,6 +25,8 @@ import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.LeaveApprovalsData
 import us.projectplanner.android.data.LeaveApprovalsState
 import us.projectplanner.android.data.LeaveDecider
+import us.projectplanner.android.data.OwnQualificationReminders
+import us.projectplanner.android.data.OwnQualificationRemindersData
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.data.TaskBoardState
@@ -144,6 +146,7 @@ class TasksHubViewModel @Inject constructor(
     private val source = MutableStateFlow<((Flow<String?>) -> Flow<TaskHubState>)?>(null)
     private val engine = MutableStateFlow<RulebookEngine?>(null)
     private val leave = MutableStateFlow<Flow<LeaveApprovalsState>?>(null)
+    private val qualifications = MutableStateFlow<Flow<OwnQualificationReminders>?>(null)
 
     /** Each "Try again" on the cards' buttons: a new value, so they are asked of the rulebook again. */
     private val retries = MutableStateFlow(0)
@@ -168,7 +171,10 @@ class TasksHubViewModel @Inject constructor(
 
     /** The search is its own step after the filters, so a letter typed asks the rulebook only for the search. */
     val ui: StateFlow<TasksHubUi> = combine(hub, choices.state, filtering) { h, r, f -> Triple(h, r, f) }
-        .mapLatest { (h, r, f) -> Listed(h, r, f, filtered(h, r, f)) }
+        .mapLatest { (h, stored, f) ->
+            val r = choices.keepOffered((h as? TaskHubState.Ready)?.board, stored, f)
+            Listed(h, r, f, filtered(h, r, f))
+        }
         .let { listed -> combine(listed, tab, _search) { l, t, q -> Triple(l, t, q) } }
         .mapLatest { (l, t, q) -> build(l, t, q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksHubUi.Loading)
@@ -194,6 +200,11 @@ class TasksHubViewModel @Inject constructor(
         .onEach { if (it is LeaveApprovalsUi.Shown) _decisions.value?.controller?.check(it.records) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveApprovalsUi.None)
 
+    /** "Qualification reminders" above the tasks of somebody in operative mode: on its own, as [approvals]. */
+    val reminders: StateFlow<OwnQualificationReminders> = qualifications
+        .flatMapLatest { it ?: flowOf(OwnQualificationReminders.None) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OwnQualificationReminders.None)
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (source.value != null) return
         val org = shared.organization(session)
@@ -202,10 +213,11 @@ class TasksHubViewModel @Inject constructor(
             session, shared.engine, TasksData(shared.engine, org, session, viewModelScope)::hub, LeaveApprovalsData(shared.engine, org, session).state,
             TaskEditController(shared.engine, editing.get(), viewModelScope, session, attaching = attaching.get().of(shared.engine, shared.listener, session, org.viewer)),
             LeaveDecisionsController(decider, viewModelScope, session) { decider.basis(session, org) },
+            OwnQualificationRemindersData(shared.engine, org, session).state,
         )
     }
 
-    /** [open] with its parts given: the tasks, the leave waiting, and what a card's button and a decision go through. */
+    /** [open] with its parts given: the tasks, the leave waiting, what a card's button and a decision go through, and the reminders. */
     internal fun open(
         session: Session,
         engine: RulebookEngine,
@@ -213,12 +225,14 @@ class TasksHubViewModel @Inject constructor(
         leave: Flow<LeaveApprovalsState>,
         cards: TaskEditController,
         decisions: LeaveDecisionsController,
+        reminders: Flow<OwnQualificationReminders> = flowOf(OwnQualificationReminders.None),
     ) {
         this.engine.value = engine
         _controller.value = cards
         _decisions.value = HubLeaveDecisions(decisions)
         source.value = tasks
         this.leave.value = leave
+        qualifications.value = reminders
         filtering.value = TaskListFilters(engine, session.timeZone)
         val preference = TaskFilterPreference(engine, filterStore)
         this.preference = preference
@@ -392,7 +406,10 @@ class JobTasksViewModel @Inject constructor(
     val ui: StateFlow<JobTasksUi> = source
         .flatMapLatest { it?.tasks?.job(it.jobId, it.kind) ?: flowOf(JobTasksState.Loading) }
         .let { job -> combine(job, choices.state, filtering) { j, r, f -> Triple(j, r, f) } }
-        .mapLatest { (j, r, f) -> Listed(j, r, f, filtered(j, r, f)) }
+        .mapLatest { (j, stored, f) ->
+            val r = choices.keepOffered((j as? JobTasksState.Ready)?.board, stored, f)
+            Listed(j, r, f, filtered(j, r, f))
+        }
         .let { listed -> combine(listed, pill, _search) { l, p, q -> Triple(l, p, q) } }
         .mapLatest { (l, p, q) -> build(l, p, q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobTasksUi.Loading)

@@ -70,6 +70,22 @@ class MyTimesheetsContentTest {
         )
     }
 
+    /**
+     * Known issue #819: somebody whose login was replaced. The page has one card for each pay run, and the card of a run whose
+     * only sheet is under the old login opens that sheet, never an empty one of the new login's.
+     */
+    @Test fun aSheetUnderAnOlderLoginOpensFromItsOnePayRunsCard() {
+        val now = row("2026-11-30", "2026-12-06", "timesheet_sam_30", "signed")
+        val before = row("2026-11-23", "2026-11-29", "timesheet_sam-old_23", "exported")
+        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(pending = emptyList(), past = listOf(now, before))), onBack = {}, onOpen = { doc, start, end -> opened += "$doc $start $end" }) }
+        rule.onNodeWithTag("pay.mine.pastCount", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("2").assertIsDisplayed()
+        status(now).assertTextEquals("Signed off")
+        status(before).assertTextEquals("Exported")
+        for (run in listOf(now, before)) to("pay.mine.past.${run.key}").performClick()
+        assertEquals(listOf("timesheet_sam_30 2026-11-30 2026-12-06", "timesheet_sam-old_23 2026-11-23 2026-11-29"), opened)
+    }
+
     /** A past run's page has no "Generate Timesheet" on Android yet (known issue #699): its row does not promise one (#866). */
     @Test fun aPastPayRunDoesNotPromiseToMakeTheTimesheetAgain() {
         rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(past = listOf(untouched))), onBack = {}, onOpen = { _, _, _ -> }) }

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.activity.ComponentActivity
@@ -79,6 +80,12 @@ class SiteAuditContentTest {
         rule.onNodeWithText("Bo Boss").assertIsDisplayed()
         rule.onNodeWithTag("siteAudits.row.a1").performClick()
         assertEquals(listOf("a1"), opened)
+    }
+
+    /** The iPhone's card says "1 items". */
+    @Test fun oneItemIsNotOneItems() {
+        rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(audits = listOf(audit.copy(items = audit.items.take(1))))), onBack = {}, onOpen = {}) }
+        rule.onNode(hasText("1 item") and hasAnyAncestor(hasTestTag("siteAudits.row.a1")), useUnmergedTree = true).assertExists()
     }
 
     @Test fun noAudits() {

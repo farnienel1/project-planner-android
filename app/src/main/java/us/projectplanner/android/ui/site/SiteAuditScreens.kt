@@ -122,6 +122,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.personalSiteAuditSectionLabel
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GradientIconTile
@@ -626,7 +627,7 @@ private fun AuditCard(audit: SiteAuditView, onClick: (() -> Unit)? = null) {
                 Text(listOf(audit.jobNumber, audit.jobName).filter { it.isNotEmpty() }.joinToString(" "), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconWords(Icons.Rounded.Person, audit.authorName)
-                    IconWords(Icons.Rounded.ViewInAr, stringResource(R.string.site_audit_items_count, audit.items.size))
+                    IconWords(Icons.Rounded.ViewInAr, pluralStringResource(R.plurals.site_audit_item_total, audit.items.size, audit.items.size))
                     if (onClick != null) IconWords(Icons.Rounded.CalendarToday, audit.dayText)
                 }
             }
@@ -754,9 +755,10 @@ internal fun SiteAuditDetailContent(
     report.missingPhotos?.let { MissingPhotosQuestion(it, onShareAnyway, onCancelShare) }
 }
 
-/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPhotosNotLoadedText`. */
+/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPhotosNotLoadedText`. It opens once the PDF is made: after the unlock. */
 @Composable
 internal fun MissingPhotosQuestion(message: String, onShareAnyway: () -> Unit, onCancel: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.site_audit_photos_missing)) },

@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.MyQualifications
 import us.projectplanner.android.data.MyQualificationsData
+import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.QUALIFICATIONS_LIBRARY_ACTION
 import us.projectplanner.android.data.QUALIFICATIONS_SAVE_ACTION
 import us.projectplanner.android.data.QUALIFICATION_CERTIFICATE_UPLOAD_KIND
@@ -85,10 +87,12 @@ data class QualificationsForm(
     val operativeId: String = "",
     /** Whose certificates these are and who looks at them (sign-in ids): one's own is not one's own to report. */
     val certificatePeople: FileReportPeople? = null,
+    /** The qualifications whose picked certificate is still being copied and checked: Save waits, so it is not left behind. */
+    val preparing: Set<String> = emptySet(),
 ) {
     /** iOS `canEditAssignments`: not while it saves, and only when the rulebook lets a change be made now. */
     val canEdit: Boolean get() = !saving && gate == ActionGate.Enabled
-    val canSave: Boolean get() = canEdit && hasChanges
+    val canSave: Boolean get() = canEdit && hasChanges && preparing.isEmpty()
 }
 
 sealed interface QualificationsFormUi {
@@ -111,13 +115,13 @@ class QualificationsEditorViewModel @Inject constructor(
     private val editor: QualificationsEditor,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
-    private val mine = MutableStateFlow<MyQualificationsData?>(null)
+    private val mine = MutableStateFlow<Flow<ReadState<MyQualifications>>?>(null)
     private val library = MutableStateFlow<QualificationLibraryData?>(null)
     private var engine: RulebookEngine? = null
     private var session: Session? = null
     private var certificatePeople: FileReportPeople? = null
 
-    private val stored: StateFlow<ReadState<MyQualifications>> = mine.flatMapLatest { it?.state ?: flowOf(ReadState.Loading) }
+    private val stored: StateFlow<ReadState<MyQualifications>> = mine.flatMapLatest { it ?: flowOf(ReadState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
     private data class Working(
@@ -128,6 +132,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
         val keeper: LibraryKeeperUi = LibraryKeeperUi(),
+        val preparing: Set<String> = emptySet(),
     )
 
     private val working = MutableStateFlow(Working())
@@ -159,7 +164,7 @@ class QualificationsEditorViewModel @Inject constructor(
                             now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = !filling && libraryEmpty(templates),
                             keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
-                            certificatePeople = certificatePeople,
+                            certificatePeople = certificatePeople, preparing = now.preparing,
                         ),
                     )
                 },
@@ -180,20 +185,25 @@ class QualificationsEditorViewModel @Inject constructor(
 
     /** [personId] null: the signed-in person. */
     fun open(session: Session, shared: SessionDataViewModel, personId: String? = null) {
+        open(session, shared.engine, shared.listener, personId) { MyQualificationsData(shared.engine, shared.organization(session), session, personId ?: session.uid).state }
+    }
+
+    /** [open] over the person's qualifications as [qualifications] gives them: asked for once, when the page first opens. */
+    internal fun open(session: Session, engine: RulebookEngine, listener: PlannedListener, personId: String?, qualifications: () -> Flow<ReadState<MyQualifications>>) {
         starter.opened()
         if (mine.value != null) return
         this.session = session
-        engine = shared.engine
+        this.engine = engine
         certificatePeople = FileReportPeople(session.uid, ownerUserId = personId ?: session.uid)
-        mine.value = MyQualificationsData(shared.engine, shared.organization(session), session, personId ?: session.uid)
-        library.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
+        mine.value = qualifications()
+        library.value = QualificationLibraryData(engine, listener, session, viewModelScope)
         viewModelScope.launch {
-            val hint = shared.engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
+            val hint = engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
             working.update { it.copy(hint = hint) }
         }
-        val asked = shared.listener.retryAsks
+        val asked = listener.retryAsks
         viewModelScope.launch {
-            flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { keeps ->
+            flow { emit(engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { keeps ->
                 starter.answered(keeps)
                 when (keeps) {
                     true -> editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { gate -> val keeper = libraryKeeper(gate, context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
@@ -246,7 +256,12 @@ class QualificationsEditorViewModel @Inject constructor(
 
     fun removeCertificate(id: String) = change { it.removeCertificate(id, stored = !storedRow(id)?.row?.text("certificateUrl").isNullOrBlank()) }
 
-    fun cancel() = change { QualificationsDraft() }
+    /** The form as saved again; a file still being made ready is dropped with the rest. */
+    fun cancel() {
+        visit++
+        working.update { it.copy(preparing = emptySet()) }
+        change { QualificationsDraft() }
+    }
 
     /**
      * What is pressed and picked and not saved, for `KeepFilledForm`; null while there is nothing, and while it is saved.
@@ -270,7 +285,6 @@ class QualificationsEditorViewModel @Inject constructor(
      * are the view's own. Changes being saved stay until their answer, and are shown again if some of them did not go.
      */
     override fun startAgain() {
-        visit++
         cancel()
         listFilter.value = ""
         search.value = "" to null
@@ -278,31 +292,40 @@ class QualificationsEditorViewModel @Inject constructor(
         starter.closed()
     }
 
-    /** Counts the times the page was opened anew: a file still being made ready for the last one is not this one's. */
+    /** Counts the times the page was opened anew or put back as saved: a file still being made ready for the last one is not this one's. */
     private var visit = 0
 
     /** A file picked for [id]: copied, a photo redrawn, checked with `uploadAllowed`, then offered with Save. */
     fun attach(id: String, uri: Uri) {
         val pickedOn = visit
+        working.update { it.copy(preparing = it.preparing + id) }
         viewModelScope.launch {
-            val facts = pickedFacts(context, uri)
-            val name = facts?.name.orEmpty()
-            when (val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }) {
-                is UploadCheckResult.Refused -> return@launch refuse(early.message)
-                UploadCheckResult.RulesUnavailable -> return@launch refuse(context.getString(R.string.engine_failed))
-                null, is UploadCheckResult.Allowed -> Unit
-            }
-            // A file that cannot be copied is checked as an empty one: the rulebook has the words.
-            val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
-            val picked = UploadSource(copy, name, facts?.type, photo = false)
-            val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
-            if (visit != pickedOn) return@launch
-            when (val ready = prepared) {
-                is CertificatePick.Ready -> change { it.attach(id, ready.source) }
-                is CertificatePick.Refused -> refuse(ready.message)
-                CertificatePick.Unreadable -> refuse(context.getString(R.string.qualifications_edit_unreadable))
-                CertificatePick.RulesUnavailable -> refuse(context.getString(R.string.engine_failed))
-            }
+            makeReady(id, uri, pickedOn)
+            if (visit == pickedOn) working.update { it.copy(preparing = it.preparing - id) }
+        }
+    }
+
+    private suspend fun makeReady(id: String, uri: Uri, pickedOn: Int) {
+        val facts = pickedFacts(context, uri)
+        val name = facts?.name.orEmpty()
+        when (val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }) {
+            is UploadCheckResult.Refused -> return refuse(early.message)
+            UploadCheckResult.RulesUnavailable -> return refuse(context.getString(R.string.engine_failed))
+            null, is UploadCheckResult.Allowed -> Unit
+        }
+        // A file that cannot be copied is checked as an empty one: the rulebook has the words.
+        val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
+        val picked = UploadSource(copy, name, facts?.type, photo = false)
+        val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
+        if (visit != pickedOn) {
+            if (prepared is CertificatePick.Ready) prepared.source.file.delete()
+            return
+        }
+        when (val ready = prepared) {
+            is CertificatePick.Ready -> change { it.attach(id, ready.source) }
+            is CertificatePick.Refused -> refuse(ready.message)
+            CertificatePick.Unreadable -> refuse(context.getString(R.string.qualifications_edit_unreadable))
+            CertificatePick.RulesUnavailable -> refuse(context.getString(R.string.engine_failed))
         }
     }
 
@@ -315,7 +338,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val listed = (before as? ReadState.Ready)?.value as? MyQualifications.Listed ?: return
         val row = listed.operativeId
         val start = working.value
-        if (start.saving || !start.draft.hasChanges) return
+        if (start.saving || !start.draft.hasChanges || start.preparing.isNotEmpty()) return
         working.value = start.copy(saving = true, problem = null)
         viewModelScope.launch {
             val names = start.draft.rows(listed.items).associate { it.id to it.name }

@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -170,6 +171,13 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("operativeEditor.save").assertIsNotEnabled()
         rule.onNodeWithTag("operativeEditor.cancel").assertIsEnabled().performClick()
         assertEquals(2, cancels)
+    }
+
+    /** TalkBack says what stands in a field after its label; an empty one is its label alone, not its hint. */
+    @Test fun aFieldIsSaidWithItsLabel() {
+        rule.setContent { FirmEditorContent(editor, FirmSaveState(), {}, {}, {}, {}, {}, {}) }
+        rule.onNodeWithTag("firmEditor.name").performScrollTo().assertContentDescriptionEquals("Sub Contractor Name *, Bolt Ltd")
+        rule.onNodeWithTag("firmEditor.website").performScrollTo().assertContentDescriptionEquals("Website · optional")
     }
 
     @Test fun theOperativeSheet() {

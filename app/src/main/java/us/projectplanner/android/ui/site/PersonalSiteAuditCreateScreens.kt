@@ -61,7 +61,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -82,7 +85,6 @@ import us.projectplanner.android.data.PersonalAuditProgress
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredFileFetcher
-import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.ui.components.PPCard
@@ -216,18 +218,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
     }
     fun adopt(uri: Uri?) {
         uri ?: return
-        form.addPhoto { refused ->
-            val picked = pickedFacts(context, uri)
-            if (picked == null) {
-                refused(unreadable)
-                return@addPhoto null
-            }
-            // The picker's size first: a photo over the cap is refused before it is copied (never shrunk: P92, Q92).
-            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@addPhoto null
-            val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
-            if (copied == null) refused(unreadable)
-            copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
-        }
+        form.libraryPhoto(unreadable, facts = { pickedFacts(context, uri) }) { name -> copyPicked(context, uri, viewModel::folder, "audit", name) }
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
 
@@ -395,6 +386,8 @@ internal fun AuditField(
     singleLine: Boolean = true,
     /** iOS `siteAuditClearButton`: a cross that empties the field, while there is something in it. */
     clearable: Boolean = false,
+    /** iOS `fieldBlock(required: true)`: a red star after the label. */
+    required: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     val clear = stringResource(R.string.site_audit_clear, label.lowercase())
@@ -402,12 +395,16 @@ internal fun AuditField(
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
-            label = { Text(label) },
+            label = {
+                val star = PPInk.RedText
+                Text(buildAnnotatedString { append(label); if (required) withStyle(SpanStyle(color = star)) { append("*") } })
+            },
             placeholder = hint?.let { { Text(it) } },
             singleLine = singleLine,
             minLines = if (singleLine) 1 else 2,
             maxLines = if (singleLine) 1 else 5,
             enabled = enabled,
+            keyboardOptions = siteKeyboard(),
             trailingIcon = if (!clearable || !enabled || value.isEmpty()) null else {
                 { IconButton(onClick = { onChange("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = clear, tint = PPInk.Ink3) } }
             },

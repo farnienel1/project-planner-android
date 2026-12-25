@@ -67,6 +67,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SaveNoteLine
@@ -398,7 +399,7 @@ private fun MultiplierBox(d: HoursDraft, title: String, note: String?, tag: Stri
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-            modifier = Modifier.width(104.dp).semantics { contentDescription = title }.testTag("${d.tag}.$tag"),
+            modifier = Modifier.width(104.dp).spokenField(title, text).testTag("${d.tag}.$tag"),
         )
     }
 }

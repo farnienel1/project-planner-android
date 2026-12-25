@@ -308,6 +308,47 @@ class ComplianceControllerTest {
         assertFalse(bad.source.file.exists())
     }
 
+    /** "Change file", then Save before the new one had been copied: the file picked first was saved and the new one lost. */
+    @Test
+    fun saveWaitsForAFileStillBeingCopied() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        val first = pick("first.pdf")
+        r.controller.pick(first, r.controller.pickStarted()!!)
+        advanceUntilIdle()
+        assertEquals(0, r.controller.ui.value.form!!.reading)
+        val form = r.controller.pickStarted()!!
+        assertFalse(r.controller.ui.value.form!!.mayPressSave)
+        r.controller.save()
+        advanceUntilIdle()
+        assertTrue("nothing was sent", r.store.puts.isEmpty())
+        val second = pick("second.pdf")
+        r.controller.pick(second, form)
+        advanceUntilIdle()
+        assertEquals(second, r.controller.ui.value.form!!.file)
+        assertTrue(r.controller.ui.value.form!!.mayPressSave)
+        r.controller.pickFailed(ComplianceProblem.ChooseFile, r.controller.pickStarted()!!)
+        assertTrue("a refused one is waited for no longer", r.controller.ui.value.form!!.mayPressSave)
+    }
+
+    /** Cancelled while its file was still being copied, then another document's form: the file is not that one's. */
+    @Test
+    fun aFileCopiedForAClosedFormNeverReachesTheNextOne() = runTest {
+        val r = rig()
+        assertNull("no form, no pick", r.controller.pickStarted())
+        r.controller.openAdd(insurance, "2026-12-11")
+        val form = r.controller.pickStarted()!!
+        r.controller.closeForm()
+        r.controller.openReplace(insurance, pl, "2026-12-11")
+        val late = pick("late.pdf")
+        r.controller.pick(late, form)
+        r.controller.pickFailed(ComplianceProblem.ChooseFile, form)
+        advanceUntilIdle()
+        assertNull(r.controller.ui.value.form!!.file)
+        assertNull(r.controller.ui.value.form!!.problem)
+        assertFalse("and its copy is gone", late.source.file.exists())
+    }
+
     @Test
     fun aPhotoWhoseLocationCannotBeRemovedIsRefusedAndDeleted() = runTest {
         val r = rig()

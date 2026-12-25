@@ -72,9 +72,6 @@ internal fun OverviewBody(
 ) {
     val bookLabour = onBookLabour?.takeIf { view.canBookLabour }
     LastUpdatedLabel(Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"), stale = view.offline || view.fromCache, readOnlyOffline = true)
-    if (view.holidaysMissing) {
-        Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.holidaysMissing"))
-    }
     if (view.unbookedNames.isNotEmpty()) UnbookedCard(view, bookLabour)
     if (view.leaveCover.isNotEmpty()) HalfDayCard(view, bookLabour)
     AnnualLeaveSection(view)

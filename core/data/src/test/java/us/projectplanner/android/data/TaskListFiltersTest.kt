@@ -86,6 +86,8 @@ class TaskListFiltersTest {
             "taskCopyText" -> s(args[0].jsonPrimitive.content.replace("{query}", args[1].jsonObject["query"]!!.jsonPrimitive.content))
             // The stand-in keeps a row whose title is the words typed; the real matching is checked on the emulator.
             "taskSearch" -> JsonArray(args[0].jsonArray.filter { it.jsonObject["title"] == args[1] })
+            // The stand-in drops the project once everything has loaded; the real judging is checked on the emulator.
+            "pruneTaskFilters" -> if (args[1].jsonObject["loaded"] == JsonPrimitive(true)) JsonObject(args[0].jsonObject + ("projectId" to s(""))) else args[0]
             else -> null
         }
 
@@ -184,10 +186,42 @@ class TaskListFiltersTest {
     }
 
     @Test fun aRememberedIdTheRulebookNoLongerKnowsIsPassedAsStored() = runTest {
-        // No pruning in Kotlin (web proposal P154): a stale project id goes to `filterTasks` unchanged.
+        // What goes is `pruneTaskFilters`' to say ([offered]): `apply` passes a stale project id to `filterTasks` unchanged.
         val engine = Recording()
         TaskListFilters(engine, zone).apply(board, tasks, TaskFilterSet(projectId = "gone"), "overdue_first", location = false)!!
         assertTrue(engine.argsOf("filterTasks").any { it[1].jsonObject["projectId"] == JsonPrimitive("gone") })
+    }
+
+    /** RULEBOOK 1.179.0 §34 (P154), as the website: every job, and whoever assigned any task the person can see; no person keys. */
+    @Test fun whatIsNoLongerOfferedIsTheRulebooksAnswer() = runTest {
+        val engine = Recording()
+        val stored = TaskFilterSet(projectId = "gone", creatorKey = "p:bo", assigneeKey = "p:left", due = "week")
+        assertEquals(stored.copy(projectId = ""), TaskListFilters(engine, zone).offered(board.copy(listsLoaded = true), stored))
+        val (filters, offered) = engine.argsOf("pruneTaskFilters").single().map { it.jsonObject }
+        assertEquals(stored.json(), filters)
+        assertEquals(setOf("loaded", "locations", "creators"), offered.keys)
+        assertEquals(JsonPrimitive(true), offered["loaded"])
+        assertEquals(mapOf("j1" to "project", "s1" to "smallWorks"), offered.getValue("locations").jsonArray.associate { it.jsonObject.text("id") to it.jsonObject.text("kind") })
+        assertEquals(listOf("p:bo"), offered.getValue("creators").jsonArray.map { it.jsonObject.text("value") })
+        val asked = engine.argsOf("taskFilterOptions").single()[0].jsonObject.getValue("tasks").jsonArray
+        assertEquals("over every task they can see", board.visible.map { it.text("id") }, asked.map { it.jsonObject.text("id") })
+    }
+
+    @Test fun beforeEverythingHasLoadedNothingIsDropped() = runTest {
+        val engine = Recording()
+        val stored = TaskFilterSet(projectId = "gone", creatorKey = "p:gone")
+        assertEquals(stored, TaskListFilters(engine, zone).offered(board, stored))
+        assertEquals(JsonPrimitive(false), engine.argsOf("pruneTaskFilters").single()[1].jsonObject["loaded"])
+        assertTrue(engine.argsOf("taskFilterOptions").isEmpty())
+    }
+
+    @Test fun withNoFilterOnNothingIsAskedAndNoAnswerIsNoAnswer() = runTest {
+        val engine = Recording()
+        assertEquals(TaskFilterSet(), TaskListFilters(engine, zone).offered(board.copy(listsLoaded = true), TaskFilterSet()))
+        assertTrue(engine.calls.isEmpty())
+        for (silent in listOf("pruneTaskFilters", "taskFilterOptions")) {
+            assertNull(silent, TaskListFilters(Recording(setOf(silent)), zone).offered(board.copy(listsLoaded = true), TaskFilterSet(creatorKey = "p:bo")))
+        }
     }
 
     @Test fun theSheetsChoicesAreTheRulebooks() = runTest {

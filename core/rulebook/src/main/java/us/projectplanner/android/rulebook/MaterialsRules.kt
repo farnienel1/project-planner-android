@@ -49,7 +49,11 @@ suspend fun RulebookEngine.canManageMaterialCatalogue(role: JsonElement): Boolea
 
 // MARK: - Document readers (§1)
 
-/** `parseMaterialLineDocument(id, data, { timeZone })` for each line; a line the reader rejects is left out. */
+/**
+ * `parseMaterialLineDocument(id, data, { timeZone })` for each line; a line the reader rejects is left out. Its `dayKey` is
+ * the stored day, else the day of `date`, else the day it was added (1.179.0, P782), all in [timeZone], the organisation's;
+ * null for a line with none of them. iOS: `CanonicalBusinessEngine.parseMaterialLineDocument`.
+ */
 suspend fun RulebookEngine.parseMaterialLines(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
     readEach("parseMaterialLineDocument", documents, listOf(zone(timeZone)), leaveOutOdd = true)
 

@@ -194,6 +194,11 @@ sealed interface TaskBoardState {
         val everyJob: List<JsonObject> = jobs.values.toList(),
         /** [Live.Rows.moreToCome] of the jobs: one that is not loaded may still be on its way. */
         val moreJobsToCome: Boolean = false,
+        /**
+         * The server answered for the tasks, the jobs, the users, the Operatives and the Managers rows, and every job is here:
+         * only then may a remembered filter be dropped (`pruneTaskFilters`' `loaded`).
+         */
+        val listsLoaded: Boolean = false,
     ) : TaskBoardState {
         /**
          * The job with this [id], of [kind] (`projects` or `smallWorks`) when the page knows it: a small work whose id a
@@ -361,6 +366,7 @@ class TasksData(
             jobs = jobs.items.associateBy { it.text("id").orEmpty() },
             everyJob = jobs.everyJob,
             moreJobsToCome = jobs.moreToCome,
+            listsLoaded = rows.all { it.serverAnswered && it.failedSources == 0 } && !jobs.moreToCome,
             nowMs = now,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },

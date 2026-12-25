@@ -151,6 +151,20 @@ suspend fun RulebookEngine.latestTimesheetVersions(documents: List<StoredDocumen
 suspend fun RulebookEngine.timesheetStoredDayKeys(values: List<JsonElement?>, timeZone: String): List<String>? =
     each("timesheetStoredStartDayKey", values.map { args(it ?: JsonNull, JsonPrimitive(timeZone)) })?.map { it.textValue() ?: return null }
 
+/** [documentInstantMs] of each of [values], in their order: a list of sheets in one call. Null in the list: no stored time there. */
+suspend fun RulebookEngine.documentInstantsMs(values: List<JsonElement?>): List<Long?>? =
+    each("documentInstantMs", values.map { args(it ?: JsonNull) })?.map { if (it is JsonNull) null else it.numberValue()?.toLong() ?: return null }
+
+/**
+ * `ownTimesheetPerPeriod(sheets, currentUserId)` (RULEBOOK §8, 1.179.0): the one of a person's stored sheets to list for each
+ * pay run, newest first, each as it was given: the one under the login they have now, else the last one read of their other
+ * ids. Each is `{ userId, weekStart, startDayKey, endDayKey, … }`, the latest version of its sheet: the id it is filed under,
+ * the stored instant in epoch ms ([documentInstantsMs]) and its pay run ([resolveTimesheetPeriod]). iOS: not called yet,
+ * `MyTimesheetsHubView`'s `ownPeriods` is its own.
+ */
+suspend fun RulebookEngine.ownTimesheetPerPeriod(sheets: List<JsonObject>, currentUserId: String): List<JsonObject>? =
+    call("ownTimesheetPerPeriod", args(JsonArray(sheets), JsonPrimitive(currentUserId))).valueOrNull().objects()
+
 /** `resolveTimesheetPeriod({ storedStartDayKey, storedEndDayKey, currentPeriod })`: `{ startDayKey, endDayKey }`. */
 suspend fun RulebookEngine.resolveTimesheetPeriod(start: String, end: String?, currentStart: String, currentEnd: String): JsonObject? =
     call(

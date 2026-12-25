@@ -92,6 +92,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -276,11 +277,11 @@ private fun Field(
         placeholder = { Text(label, color = PPInk.Ink2) },
         singleLine = true,
         textStyle = TextStyle(fontSize = 16.sp, color = PPInk.Ink),
-        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next),
+        keyboardOptions = siteKeyboard(decimal, if (onDone != null) ImeAction.Done else ImeAction.Next),
         keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.fillMaxWidth().takesFocus(focus, onFocused).semantics { contentDescription = spoken }.testTag(tag),
+        modifier = Modifier.fillMaxWidth().takesFocus(focus, onFocused).spokenField(spoken, value).testTag(tag),
     )
 }
 
@@ -409,6 +410,7 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
                 placeholder = { Text(stringResource(R.string.variation_editor_heading), fontSize = 21.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink2) },
                 textStyle = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink),
                 singleLine = true,
+                keyboardOptions = siteKeyboard(),
                 colors = bareFieldColours(),
                 modifier = Modifier.fillMaxWidth().testTag("variationEditor.heading"),
             )
@@ -419,6 +421,7 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
                 textStyle = TextStyle(fontSize = 15.sp, color = PPInk.Ink2),
                 minLines = if (expanded) 8 else 3,
                 maxLines = if (expanded) 8 else 3,
+                keyboardOptions = siteKeyboard(),
                 colors = bareFieldColours(),
                 modifier = Modifier.fillMaxWidth().testTag("variationEditor.description"),
             )
@@ -600,7 +603,7 @@ private fun Stepper(
                 keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
                 shape = RoundedCornerShape(11.dp),
                 colors = bareFieldColours(),
-                modifier = Modifier.weight(1f).takesFocus(focus, onFocused).semantics { contentDescription = field }.testTag(tag),
+                modifier = Modifier.weight(1f).takesFocus(focus, onFocused).spokenField(field, value).testTag(tag),
             )
             StepButton("+", more, "$tag.more", true, onRaise)
         }
