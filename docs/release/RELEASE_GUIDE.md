@@ -1,6 +1,6 @@
 # Release guide for the owner: Google Play, upload key, Firebase
 
-**Corrected:** 25 Dec 2026, against the app at batch 22 (0bb33936, rulebook 1.176.0) and Google's help pages of that day. **Short of time? [OWNER_MORNING.md](OWNER_MORNING.md) is the one-page version**, in the order that unblocks the most. This page has the reasons and what comes after. It replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
+**Corrected:** 25 Dec 2026, against the app at batch 22 (0bb33936, rulebook 1.176.0) and Google's help pages of that day. **Short of time? [OWNER_FIRST_30_MINUTES.md](OWNER_FIRST_30_MINUTES.md) has the fewest steps before a test build can go out, and [OWNER_MORNING.md](OWNER_MORNING.md) is the one-page version of the rest**, in the order that unblocks the most. This page has the reasons and what comes after. It replaces the steps in `docs/reports/WAVE8_PLAN.md`: if they disagree, follow this page. The section numbers O1 to O7 are the same as before; O8 is new.
 
 **Who does what.** You do every step here, in your own accounts, when you choose to. Claude never opens Play Console, never changes Firebase or Google Cloud settings, and never uploads a build.
 
@@ -35,6 +35,7 @@
 | When | Steps |
 |---|---|
 | Now (nothing is uploaded) | O1, O2, O3 steps 1, 2 and 4, O4 steps 1 to 4, O5, O8 steps 1 to 4: all on one page in [OWNER_MORNING.md](OWNER_MORNING.md) |
+| Any day before testers start | O7 step 1: one push function |
 | Before the first test build | "Before the first internal build", below |
 | The first test build, when you say yes | O6 steps 1 to 5 |
 | Each later build | O6 step 6 |
@@ -192,8 +193,8 @@ Still to do, in this order:
    5. Lock the phone.
    6. On the website, signed in to the test organisation as a manager, book that person for tomorrow. A notification should appear on the phone within a minute or so [Likely].
    7. Tap the notification. Project Planner should open on the page it is about, not just on Home.
-   8. Try each thing you would do in a normal week, and the app lock. The list is `docs/release/PHONE_WALKTHROUGH.md` (60 steps; the three steps above are its steps 1, 4 and 5). Tell me anything that looks wrong.
-4. Do the walkthrough's steps 57 to 60 on the oldest phone you can borrow with Android 10, and on a cheap one: neither has been tried (known issues #3 and #5). Home should open within a few seconds.
+   8. Try each thing you would do in a normal week, and the app lock. The list is `docs/release/PHONE_WALKTHROUGH.md` (70 steps; the three steps above are its steps 1, 4 and 5). Tell me anything that looks wrong.
+4. Do the walkthrough's steps 57 and 64 to 70 on the oldest phone you can borrow with Android 10, and steps 58 to 60 on a cheap one: neither has been tried (known issues #3 and #5). Home should open within a few seconds.
 5. Look at the app's icon on the phone. It is the iPhone's icon now (known issue #6). Send me another only if you want to change it.
 6. Sign in once as the reviewer account from O1 step 5, on the phone, and accept anything it asks. You should see Home. Google's reviewer must land there too, with no other code or email to wait for.
 7. Tell me you are ready to upload. You do the upload yourself, in O6, and nothing goes to Google before that.
@@ -231,7 +232,12 @@ Still to do, in this order:
 
 ## O7 — Firebase steps that follow web changes
 
-1. **Nothing to do**, and nothing to deploy (checklist line 3.7 still names it). This was the rules change for Android's own error reports (P8). You chose Crashlytics instead, so it is no longer needed.
+1. **Publish one push function, unless you know you did it after 22 December** (checklist line 3.7). Until it is published, a cancelled booking is in Notifications but sends no push. Doing it twice does no harm. In Terminal, in your `project-planner-web` folder:
+   1. Run `git checkout main`. This moves to the main version. You should see "Already on 'main'" or "Switched to branch 'main'".
+   2. Run `git pull`. This fetches the newest files. You should see "Already up to date" or a list of files.
+   3. Run `firebase deploy --only functions:inbox-push:sendDevicePushOnNotificationCreate --project project-planner-f986c`. This updates that one function. You should see `Deploy complete!`.
+
+   If you think it was done, tell me the day and I tick it off. What was checked, and why nothing else needs publishing today, is in [FIREBASE_CHECK_25DEC.md](../reports/FIREBASE_CHECK_25DEC.md) (these are its steps B). New Firestore rules come later, with their own steps.
 2. To make testers update, **only after every step of "Before raising `minimumAndroidBuild`"**:
    1. In the Firebase console, click **Firestore Database**. You should see a list of collections.
    2. Click `platformConfig`, then `app`. You should see its fields.
