@@ -72,9 +72,10 @@ class RosterPayOverlay(
 
     /**
      * The profiles for [users] (parsed `users` rows) of the open organisation ([organization], its document, `{}` when
-     * none), live.
+     * none), live. [only]: the ids of the people whose pay is wanted, so a viewer who may not see everybody's asks for no more
+     * than theirs; null: everybody `payProfileReadPlan` names.
      */
-    fun profiles(users: List<JsonObject>, organization: JsonObject): Flow<RosterPayProfiles> {
+    fun profiles(users: List<JsonObject>, organization: JsonObject, only: Set<String>? = null): Flow<RosterPayProfiles> {
         val switch: Flow<Any?> = combine(
             platformConfig.runningFold<PlatformConfigSnapshot, ConfigRead>(ConfigRead.Unread(failed = false)) { held, snap ->
                 when {
@@ -99,7 +100,7 @@ class RosterPayOverlay(
                 is RosterPayProfiles.Unavailable -> flowOf(on)
                 null -> flowOf(RosterPayProfiles.RulesUnavailable)
                 false -> flowOf(RosterPayProfiles.Off)
-                else -> flow { emit(RosterPayProfiles.Loading); emitAll(readProfiles(users, organization)) }
+                else -> flow { emit(RosterPayProfiles.Loading); emitAll(readProfiles(users, organization, only)) }
             }
         }.distinctUntilChanged()
     }
@@ -111,7 +112,7 @@ class RosterPayOverlay(
 
     private data object Unknown
 
-    private suspend fun readProfiles(users: List<JsonObject>, organization: JsonObject): Flow<RosterPayProfiles> {
+    private suspend fun readProfiles(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): Flow<RosterPayProfiles> {
         val creator = organization.text("creatorUserId")
         // The users reader takes the organisation's leave defaults, as iOS (known issue #119).
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(organization)
@@ -119,7 +120,7 @@ class RosterPayOverlay(
         val viewer = people.firstOrNull { it.text("id") == session.uid }
             ?: builder.people(listOf(session.user), null, orgId, creator, leaveDefaults)?.singleOrNull()
             ?: return flowOf(RosterPayProfiles.RulesUnavailable)
-        val plan = engine.payProfileReadPlan(viewer, people, people) ?: return flowOf(RosterPayProfiles.RulesUnavailable)
+        val plan = engine.payProfileReadPlan(viewer, if (only == null) people else people.filter { it.text("id") in only }, people) ?: return flowOf(RosterPayProfiles.RulesUnavailable)
         val collection = engine.textConstant("PAY_PROFILES_COLLECTION") ?: return flowOf(RosterPayProfiles.RulesUnavailable)
         val rows: Flow<PlannedRows> = when (plan.text("kind")) {
             "all" -> listener.listen(orgId, listOf(PlannedQuery.All(collection)))

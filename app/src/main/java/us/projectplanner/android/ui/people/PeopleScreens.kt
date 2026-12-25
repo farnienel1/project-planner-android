@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CurrencyPound
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hardware
 import androidx.compose.material.icons.rounded.Key
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Work
@@ -60,6 +62,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +93,8 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -159,11 +165,23 @@ fun RosterScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     // "+" only when the rulebook says this viewer can add here (`addEntryAvailable`).
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
+    val rowDelete by viewModel.deleteUi.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    val deleteNotice by viewModel.deleteNotice.collectAsStateWithLifecycle()
     RosterContent(
         ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() },
-        onAdd = onAdd?.takeIf { canAdd },
+        onAdd = onAdd?.takeIf { canAdd }, find = viewModel.find, rowDelete = viewModel.deleteActions?.binding(rowDelete, online),
     )
+    deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
 }
+
+/** The controller's answers and actions for a page's rows; no menu while offline (iOS `smartCache.isOnline`). */
+private fun ManageUsersDeleteController.binding(ui: RowDeleteUi, online: Boolean) = RowDeleteBinding(
+    ui = ui.copy(menuFor = ui.menuFor?.takeIf { online }),
+    online = online,
+    onLongPress = this::longPress, onDismissMenu = this::dismissMenu, onChoose = this::chooseDelete,
+    onCancel = this::cancel, onConfirm = this::confirm, onErrorShown = this::errorShown,
+)
 
 /** A Managers or Operatives page for one state, with no live data (tests). */
 @Composable
@@ -176,10 +194,21 @@ internal fun RosterContent(
     refresh: PageRefresh? = null,
     /** iOS `OperativesView` "+" (`canViewOperatives`, the same gate as the page): Add user for an operative. */
     onAdd: (() -> Unit)? = null,
+    /** What the search box and the filter sheet hold; null: neither is drawn. */
+    find: PeopleFindState? = null,
+    /** iOS `OperativesView` row `.swipeActions` "Delete" (a long press here, as on Manage users); null: no row Delete. */
+    rowDelete: RowDeleteBinding? = null,
 ) {
     val managers = kind == "managers"
     val tag = if (managers) "managers" else "operatives"
     val ready = (ui as? PageState.Ready)?.value
+    rowDelete?.let {
+        RowDeleteDialogs(it, tag, stringResource(R.string.people_delete_operative_title), it.ui.confirm?.let { target -> stringResource(R.string.people_delete_operative_message, target.name) }.orEmpty())
+    }
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    if (filtering && find != null) {
+        PeopleFilterOptions(ready?.find?.sheet, managers, find.field, find.text, find::filterField, find::filterText) { filtering = false }
+    }
     val loading = stringResource(if (managers) R.string.people_managers_loading else R.string.people_operatives_loading)
     PPPage(
         title = stringResource(if (managers) R.string.people_managers_title else R.string.people_operatives_title),
@@ -195,26 +224,53 @@ internal fun RosterContent(
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_user_add_operative), tint = Color.White)
                 }
             }
+            // Not before the page has loaded: its fields come with the list.
+            if (find != null && ready != null) FilterButton(managers, tag) { filtering = true }
         },
         header = {
             if (ready != null) {
                 StatsRow(ready.counts, Modifier.padding(top = if (managers) 18.dp else 14.dp), tag)
                 SegmentCapsule(ready.segment, onSegment, Modifier.padding(top = 20.dp), tag)
+                if (find != null && !managers) {
+                    PeopleSearchBox(
+                        find.search, stringResource(R.string.people_search_operatives), find::searchFor, "$tag.searchOperativesByName", "$tag.clearSearch",
+                        Modifier.padding(top = 12.dp),
+                    )
+                }
             }
         },
     ) {
         stateItems(ui, tag, loadingText = loading) { value ->
-            if (value.rows.isEmpty()) {
-                item { RosterEmpty(rosterEmptyTitle(managers, value), tag) }
-            } else {
-                items(value.rows, key = { it.id }) { row -> RosterRowCard(row, tag, managers) { onPerson(row.id) } }
+            value.find.filterLine?.let { line -> item(key = "filterLine") { PeopleFilterLine(line, tag) { find?.filterText("") } } }
+            foundItems(value.find, value.rows, tag, empty = { RosterEmpty(rosterEmptyTitle(managers, value), tag) }) { row ->
+                // iOS: the Active and Inactive rows swipe, a pending invite's does not.
+                RosterRowCard(row, tag, managers, rowDelete?.takeIf { !managers && value.segment != RosterSegment.Pending }) { onPerson(row.id) }
             }
         }
     }
 }
 
+/** iOS `line.3.horizontal.decrease` at the end of the bar: opens the filter sheet. On Managers a round button like its back button. */
 @Composable
-private fun rosterEmptyTitle(managers: Boolean, ui: RosterUi): String = stringResource(
+private fun FilterButton(managers: Boolean, tag: String, onClick: () -> Unit) {
+    if (managers) OnNavyCircleButton(36.dp, "$tag.filter", onClick, stringResource(R.string.people_filter), Icons.Rounded.FilterList, 20.dp)
+    else IconButton(onClick = onClick, modifier = Modifier.testTag("$tag.filter")) {
+        Icon(Icons.Rounded.FilterList, contentDescription = stringResource(R.string.people_filter), tint = Color.White)
+    }
+}
+
+/** The people found, or why there are none: still being found, no answer from the rules (never the whole list), or [empty]. */
+private fun LazyListScope.foundItems(find: PeopleFindUi, rows: List<PersonRowUi>, tag: String, empty: @Composable () -> Unit, row: @Composable (PersonRowUi) -> Unit) {
+    when {
+        find.list == PeopleListState.Loading -> item { LoadingRow("$tag.list") }
+        find.list == PeopleListState.RulesUnavailable -> item { RulesUnavailableRow("$tag.list") }
+        rows.isEmpty() -> item { empty() }
+        else -> items(rows, key = { it.id }) { row(it) }
+    }
+}
+
+@Composable
+private fun rosterEmptyTitle(managers: Boolean, ui: RosterUi): String = if (ui.find.searched.isNotEmpty()) stringResource(R.string.people_no_matches, ui.find.searched) else stringResource(
     when {
         managers && ui.listEmpty -> R.string.people_managers_none_yet
         managers && ui.segment == RosterSegment.Active -> R.string.people_managers_none_active
@@ -341,8 +397,8 @@ internal fun segmentColour(segment: RosterSegment): Color = when (segment) {
  * pending or inactive person. On both the avatar is purple, grey for somebody not active.
  */
 @Composable
-private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onClick: () -> Unit) {
-    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp) {
+private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, rowDelete: RowDeleteBinding?, onClick: () -> Unit) = Box {
+    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp, onLongClick = rowDelete?.let { binding -> { binding.onLongPress(row.id) } }) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             GradientAvatar(row.initials, if (row.isActive) PeopleColors.People else PeopleColors.System, modifier = Modifier.testTag("$tag.row.${row.id}.avatar"))
             Spacer(Modifier.width(12.dp))
@@ -368,6 +424,7 @@ private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onCl
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
         }
     }
+    if (rowDelete != null) RowDeleteMenu(row, tag, rowDelete)
 }
 
 // MARK: Manage Users (iOS ManageUsersView), read only
@@ -401,15 +458,9 @@ fun ManageUsersScreen(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson, offlineMessage = offlineMessage,
-        rowDelete = deleteActions?.let { actions ->
-            RowDeleteBinding(
-                ui = rowDelete.copy(menuFor = rowDelete.menuFor?.takeIf { online }),
-                online = online,
-                onLongPress = actions::longPress, onDismissMenu = actions::dismissMenu, onChoose = actions::chooseDelete,
-                onCancel = actions::cancel, onConfirm = actions::confirm, onErrorShown = actions::errorShown,
-            )
-        },
+        rowDelete = deleteActions?.binding(rowDelete, online),
         rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = it::send, onShown = it::saidShown) },
+        find = viewModel.find,
     )
     deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
 }
@@ -460,15 +511,14 @@ private fun ResetKey(row: PersonRowUi, binding: RowResetBinding, tag: String) {
     }
 }
 
-/** iOS `ManageUsersView` "Delete User" (its plain sentence; known issue #460) and "Could not delete" alerts. */
+/** iOS `ManageUsersView` "Delete User" (its plain sentence; known issue #460), `OperativesView` "Delete Operative", and "Could not delete" alerts. */
 @Composable
-private fun RowDeleteDialogs(binding: RowDeleteBinding) {
-    val tag = "manageUsers"
-    binding.ui.confirm?.let { target ->
+private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String, title: String, message: String) {
+    if (binding.ui.confirm != null) {
         AlertDialog(
             onDismissRequest = binding.onCancel,
-            title = { Text(stringResource(R.string.manage_users_delete_title)) },
-            text = { Text(stringResource(R.string.manage_users_delete_message, target.name), modifier = Modifier.testTag("$tag.deleteMessage")) },
+            title = { Text(title) },
+            text = { Text(message, modifier = Modifier.testTag("$tag.deleteMessage")) },
             confirmButton = {
                 TextButton(onClick = binding.onConfirm, enabled = binding.online && !binding.ui.busy, modifier = Modifier.testTag("$tag.deleteConfirm")) {
                     Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText)
@@ -533,10 +583,14 @@ internal fun ManageUsersContent(
     rowReset: RowResetBinding? = null,
     /** The online-only line at the top of the list while offline ([ManageUsersViewModel.offlineMessage]); null hides it. */
     offlineMessage: String? = null,
+    /** What the search box holds; null: no box. */
+    find: PeopleFindState? = null,
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
-    rowDelete?.let { RowDeleteDialogs(it) }
+    rowDelete?.let {
+        RowDeleteDialogs(it, tag, stringResource(R.string.manage_users_delete_title), it.ui.confirm?.let { target -> stringResource(R.string.manage_users_delete_message, target.name) }.orEmpty())
+    }
     rowReset?.let { RowResetDialog(it) }
     val title = stringResource(if (ready != null && !ready.admin) R.string.people_manage_operatives_title else R.string.people_manage_users_title)
     PPPage(
@@ -554,9 +608,14 @@ internal fun ManageUsersContent(
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
-                OverviewTitle(roleTitle(ready.tab), "${ready.rows.size}", segmentTitle(ready.segment).lowercase(), tag, Modifier.padding(top = 14.dp, bottom = 18.dp))
+                // While the people are being found, or the rules gave no answer, there is no count to show.
+                val count = if (ready.find.list == PeopleListState.Shown) "${ready.rows.size}" else "\u2014"
+                OverviewTitle(roleTitle(ready.tab), count, segmentTitle(ready.segment).lowercase(), tag, Modifier.padding(top = 14.dp, bottom = 18.dp))
                 if (ready.admin) RoleCapsule(ready.tab, onTab, tag)
+                // iOS: under the chips for an administrator, over them in Manage Operatives mode.
+                if (find != null && !ready.admin) ManageUsersSearch(ready.tab, find, tag, Modifier.padding(bottom = 14.dp))
                 StatusChips(ready, onSegment, tag)
+                if (find != null && ready.admin) ManageUsersSearch(ready.tab, find, tag, Modifier.padding(top = 14.dp))
             }
         },
     ) {
@@ -583,25 +642,47 @@ internal fun ManageUsersContent(
                             if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.listCount"))
                         }
                     }
-                    if (value.rows.isEmpty()) item {
-                        val seg = segmentTitle(value.segment).lowercase()
-                        val role = roleTitle(value.tab).lowercase()
-                        PPCard(tag = "$tag.empty") {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 58.dp, lifted = true)
-                                Spacer(Modifier.height(14.dp))
-                                Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-                                Text(
-                                    stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role),
-                                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
-                                    // iOS `manageUsersEmptyCard`: `VStack(spacing: 14)`, the words in at most 260.
-                                    modifier = Modifier.padding(top = 14.dp).widthIn(max = 260.dp),
-                                )
-                            }
-                        }
-                    } else items(value.rows, key = { it.id }) { row -> ManageUserRow(row, value.tab, tag, rowDelete, rowReset) { onPerson(row.id) } }
+                    foundItems(value.find, value.rows, tag, empty = { ManageUsersEmpty(value, tag) }) { row -> ManageUserRow(row, value.tab, tag, rowDelete, rowReset) { onPerson(row.id) } }
                 }
             }
+        }
+    }
+}
+
+/** iOS `manageUsersSearchField`: "Search managers by name", for the tab that is open. */
+@Composable
+private fun ManageUsersSearch(tab: RoleTab, find: PeopleFindState, tag: String, modifier: Modifier) = PeopleSearchBox(
+    find.search,
+    stringResource(
+        when (tab) {
+            RoleTab.Admins -> R.string.people_search_admins
+            RoleTab.Managers -> R.string.people_search_managers
+            RoleTab.Operatives -> R.string.people_search_operatives
+        },
+    ),
+    find::searchFor, "$tag.search", "$tag.clearSearch", modifier,
+)
+
+/** iOS `manageUsersEmptyCard`: nobody in this tab, or nobody the search found. */
+@Composable
+private fun ManageUsersEmpty(value: ManageUsersUi.Ready, tag: String) {
+    val seg = segmentTitle(value.segment).lowercase()
+    val role = roleTitle(value.tab).lowercase()
+    val searched = value.find.searched
+    val title = if (searched.isEmpty()) stringResource(R.string.people_empty_title, seg, role) else stringResource(R.string.people_no_matches, searched)
+    val detail = if (searched.isEmpty()) stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role)
+    else stringResource(R.string.people_no_matches_detail)
+    PPCard(tag = "$tag.empty") {
+        Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconTile(if (searched.isEmpty()) Icons.Rounded.Groups else Icons.Rounded.Search, PPFamily.People, size = 58.dp, lifted = true)
+            Spacer(Modifier.height(14.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
+                // iOS `manageUsersEmptyCard`: `VStack(spacing: 14)`, the words in at most 260.
+                modifier = Modifier.padding(top = 14.dp).widthIn(max = 260.dp),
+            )
         }
     }
 }
@@ -854,18 +935,23 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete
                 }
             }
         }
-        if (rowDelete != null) {
-            // iOS `.contextMenu { if userStore.canDeleteUser(user) && smartCache.isOnline { Button(role: .destructive) { … }
-            // label: { Label("Delete", systemImage: "trash") } } }`.
-            DropdownMenu(expanded = rowDelete.ui.menuFor == row.id, onDismissRequest = rowDelete.onDismissMenu) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText) },
-                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.RedText) },
-                    onClick = { rowDelete.onChoose(row.name) },
-                    modifier = Modifier.testTag("$tag.row.${row.id}.delete"),
-                )
-            }
-        }
+        if (rowDelete != null) RowDeleteMenu(row, tag, rowDelete)
+    }
+}
+
+/**
+ * The long press's menu. iOS `.contextMenu { if userStore.canDeleteUser(user) && smartCache.isOnline { Button(role: .destructive) { … }
+ * label: { Label("Delete", systemImage: "trash") } } }`.
+ */
+@Composable
+private fun RowDeleteMenu(row: PersonRowUi, tag: String, rowDelete: RowDeleteBinding) {
+    DropdownMenu(expanded = rowDelete.ui.menuFor == row.id, onDismissRequest = rowDelete.onDismissMenu) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText) },
+            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.RedText) },
+            onClick = { rowDelete.onChoose(row.name) },
+            modifier = Modifier.testTag("$tag.row.${row.id}.delete"),
+        )
     }
 }
 
