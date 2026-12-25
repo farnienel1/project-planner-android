@@ -1032,7 +1032,7 @@ internal fun SheetContent(
             }
             sheet.signing?.let { signing ->
                 ownSheetSigning(sheet, signing, sign)
-                ownDocument(sheet.ownDocument, document)
+                ownDocument(sheet, document)
                 return@stateItems
             }
             item { GroupTitle(stringResource(R.string.pay_signatures)) }

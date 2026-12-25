@@ -161,14 +161,17 @@ class OwnSheetCardsTest {
 
     private val entries = """"priceWorkEntries":[{"id":"p1"}],"expenseEntries":[{"id":"e1"}],"managerSignedByName":"Pat Lee""""
     private fun adjusted(vararg changed: Pair<String, JsonElement>) = answers(
-        "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,"payrollLineReviews":{"l1":{"decision":"approved"}},$entries}"""),
+        "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,$entries}"""),
         "timesheetEntryAdjustmentRows" to Json.parseToJsonElement("""[{"title":"Expense: Parking","decision":"declined","detail":null},{"title":"Price work: Extra","decision":"edited","detail":"£80.00 → £60.00"}]"""),
         "parseTimesheetStatusFields" to json("""{"managerSignedAtMs":5}"""),
         "isTimesheetManagerSigned" to JsonPrimitive(true),
         "TIMESHEET_ADJUSTMENTS_HEADING" to JsonPrimitive("Line manager adjustments"),
         "timesheetAdjustmentsSummary" to JsonPrimitive("Pat Lee reviewed your timesheet."),
+        "payrollLineReview" to json("""{"decision":"approved","revisedAmount":null}"""),
         *changed,
     )
+    /** The sheet with a stored decision on the day "l1". */
+    private val dayDecided = input().copy(data = json("""{"userId":"u1","payrollLineReviews":{"l1":{"decision":"declined","reviewedBookingFingerprint":"then"}}}"""))
 
     @Test fun theAdjustmentsAreTheRulebooks() = runTest {
         val card = OwnSheetAdjustments(
@@ -181,6 +184,7 @@ class OwnSheetCardsTest {
             json("""{"expenseEntries":[{"id":"e1"}],"priceWorkEntries":[{"id":"p1"}],"currency":"GBP"}"""), asked.getValue("timesheetEntryAdjustmentRows").single(),
         )
         assertEquals("the name they signed with", JsonPrimitive("Pat Lee"), asked.getValue("timesheetAdjustmentsSummary").single())
+        assertEquals("a day they approved changes nothing", card, build(adjusted(), dayDecided)!!.adjustments)
         assertEquals("without the other versions too", card, build(adjusted(), reads = reads.copy(versions = null))!!.adjustments)
     }
 
@@ -188,12 +192,20 @@ class OwnSheetCardsTest {
     @Test fun nothingAdjustedIsNoCard() = runTest {
         assertNull(build()!!.adjustments)
         assertNull("not signed yet", build(adjusted("isTimesheetManagerSigned" to JsonPrimitive(false)))!!.adjustments)
-        for (decision in listOf("declined", "edited")) {
-            val day = "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,"payrollLineReviews":{"l1":{"decision":"$decision"}},$entries}""")
-            assertNull(decision, build(adjusted(day))!!.adjustments)
-        }
+        for (decision in listOf("declined", "edited"))
+            assertNull(decision, build(adjusted("payrollLineReview" to json("""{"decision":"$decision","revisedAmount":null}""")), dayDecided)!!.adjustments)
         for (name in listOf("timesheetEntryAdjustmentRows", "parseTimesheetStatusFields", "isTimesheetManagerSigned", "TIMESHEET_ADJUSTMENTS_HEADING", "timesheetAdjustmentsSummary"))
             assertNull(name, build(adjusted() - name))
+        assertNull("payrollLineReview", build(adjusted() - "payrollLineReview", dayDecided))
+    }
+
+    /** A day declined before its booking changed no longer counts (`payrollLineReview` answers null): the card stays, as on the iPhone. */
+    @Test fun aDayDecisionThatNoLongerCountsHidesNothing() = runTest {
+        assertEquals(2, build(adjusted("payrollLineReview" to JsonNull), dayDecided)!!.adjustments!!.rows.size)
+        assertEquals(
+            "the stored decision against the line as it is now",
+            JsonArray(listOf(JsonObject(dayDecided.data - "userId"), JsonPrimitive("l1"), labour.payrollLines.single())), asked.getValue("payrollLineReview"),
+        )
     }
 
     @Test fun aMissingAnswerIsNeverGuessed() = runTest {

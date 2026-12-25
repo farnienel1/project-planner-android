@@ -40,6 +40,18 @@ class SheetFailureTest {
         assertNull("nothing is waited for", offline(SheetNoSignal.BOOKINGS, shown))
     }
 
+    /** What stands where they sign and under a grey "Generate Timesheet": the failure in the place of the words it is behind, never of others. */
+    @Test fun theFailureStandsInThePlaceOfTheWordsItIsBehind() {
+        val signed = sheet(SheetLabour.Waiting("Loading bookings…", failed = false), signed = true)
+        assertNull("still loading", failureBehind(signed, "Loading bookings…"))
+        val offline = signed.copy(noSignal = SheetNoSignal.BOOKINGS)
+        assertEquals(SheetFailure.BookingCheck, failureBehind(offline, "Loading bookings…"))
+        assertNull("other words stay", failureBehind(offline, "This revision is still being prepared."))
+        assertNull("the lines could not be worked out", failureBehind(sheet(SheetLabour.Failed("Not worked out")), "Not worked out"))
+        val pay = sheet(SheetLabour.Waiting("Loading pay…", failed = false, payFailed = PayInputFailed.PROFILE), signed = true)
+        assertEquals(SheetFailure.Pay(PayInputFailed.PROFILE), failureBehind(pay, "Loading pay…"))
+    }
+
     @Test fun aSignedSheetsBookingCheckComesFirstThenThePayThenTheBookings() {
         assertEquals(SheetFailure.BookingCheck, waiting(failed = true, pay = PayInputFailed.HISTORY, signed = true))
         assertEquals(SheetFailure.Pay(PayInputFailed.HISTORY), waiting(failed = true, pay = PayInputFailed.HISTORY))

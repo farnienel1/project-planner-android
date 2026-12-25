@@ -95,6 +95,15 @@ class TimesheetExportStatesTest {
         cache.deleteRecursively()
     }
 
+    /** No room, or no folder to write in: the page is told, and the app does not close. */
+    @Test fun aPdfThePhoneCannotKeepIsNoCrash() {
+        val cache = Files.createTempDirectory("export-full").toFile()
+        val kept = TimesheetExportFiles.writeOrNull(cache, "Luke.pdf", byteArrayOf(1, 2))!!
+        assertEquals("Luke.pdf" to 2L, kept.name to kept.length())
+        assertNull(TimesheetExportFiles.writeOrNull(kept, "Luke.pdf", byteArrayOf(1)))
+        cache.deleteRecursively()
+    }
+
     /**
      * A restart after an interrupted export: the sign-in arrives a moment later, and the note must still be there to show.
      * Each `emit` comes back only when what it says has been dealt with, so nothing here waits for a clock, and "ada" is
