@@ -43,6 +43,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
@@ -126,6 +127,18 @@ class HealthSafetyUploadContentTest {
             rule.onNodeWithTag("healthSafety.$name.upload").assertDoesNotExist()
             rule.onNodeWithTag("healthSafety.$name.empty.action", useUnmergedTree = true).assertDoesNotExist()
         }
+    }
+
+    /** Uploading is online only (`offlineAvailability`): said at the top before a file is picked, and Publish is off. */
+    @Test fun withoutASignalItSaysSoAtTheTopAndSendsNothing() {
+        form = form.copy(file = pdf, title = "Roof RAMS")
+        var online by mutableStateOf(false)
+        rule.setContent { WithSignal(online) { Page() } }
+        rule.onNodeWithTag("hsUpload.offline").assertUsable()
+        reach("hsUpload.save").assertIsNotEnabled()
+        rule.runOnIdle { online = true }
+        reach("hsUpload.save").assertIsEnabled()
+        rule.onNodeWithTag("hsUpload.offline").assertDoesNotExist()
     }
 
     @Test fun aRamsIsPublishedWithItsTitleTradeAndFile() {

@@ -25,13 +25,16 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.ReadRetries
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.LastSynced
+import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OfflineSyncResultRecord
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.RefusedReplay
+import us.projectplanner.android.data.offline.watch
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
@@ -166,13 +169,13 @@ sealed interface NotSyncedUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class OfflineSyncViewModel @Inject constructor(
-    connectivity: Connectivity,
+    private val connectivity: Connectivity,
     private val control: OfflineSyncControl,
     private val auth: AuthRepository,
     private val engine: RulebookEngine,
     private val opener: NotSyncedOpener,
     lateRefusals: LateRefusals,
-    retries: ReadRetries,
+    private val retries: ReadRetries,
     lastSynced: LastSynced,
     oneSignOut: OneSignOut,
 ) : ViewModel() {
@@ -259,6 +262,11 @@ class OfflineSyncViewModel @Inject constructor(
         if (who == null) flowOf(null)
         else combine(connectivity.isOnline, lastSynced.at(who.organizationId), texts) { online, at, _ -> engine.lastUpdatedText(online, at, who.timeZone) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val gate = OfflineGate(engine)
+
+    /** Whether [actionId] may be saved now, for a form that says so before anything is typed ([onlineOnlyReason]). */
+    fun onlineOnly(actionId: String): Flow<ActionGate> = gate.watch(actionId, connectivity.isOnline, retries.asked)
 
     fun openNotSynced() = opener.request()
 

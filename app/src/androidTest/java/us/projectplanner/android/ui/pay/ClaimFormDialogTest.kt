@@ -453,6 +453,17 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.saveTop").assertTextEquals("Save")
     }
 
+    /** Claims are online only (`offlineAvailability`): said at the top, before anything is typed. */
+    @Test fun withoutASignalTheFormSaysSoAtItsTop() {
+        val fake = FakeForm(form().copy(offlineMessage = "Connect to the internet to change this"))
+        show(fake)
+        rule.onNodeWithTag("pay.claims.form.offlineTop").assertUsable()
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsNotEnabled()
+        rule.runOnIdle { fake.ui = fake.ui.copy(offlineMessage = null) }
+        rule.onNodeWithTag("pay.claims.form.offlineTop").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsEnabled()
+    }
+
     /** iOS's grey words in the empty fields ("Optional", "0.00"). */
     @Test fun anEmptyFieldSaysWhatItTakes() {
         show(FakeForm(money.copy(fields = money.fields.copy(details = "", jobNumber = "", amount = ""))))

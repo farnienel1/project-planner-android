@@ -742,7 +742,8 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
         Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().imePadding().padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (ui.review && !ui.online) {
+        // From the first step, so nobody fills in the form to be told at the last one (iOS: on the last only).
+        if (!ui.online) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("offlinePolicy.onlineOnlyMessage")) {
                 Icon(Icons.Rounded.WifiOff, null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))

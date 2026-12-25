@@ -273,11 +273,6 @@ class HealthSafetyViewModel @Inject constructor(
     /** The signatures this phone has sent and the server has not confirmed ([ToolboxSigner.unconfirmed]). */
     val unconfirmed = signer.unconfirmed
 
-    init {
-        // iOS `queueOfflineSignature`: a signature kept to sync that the server refused later is told on the page.
-        viewModelScope.launch { signer.lateFailures.collect { _signOutcome.value = it } }
-    }
-
     fun dismissSignOutcome() {
         _signOutcome.value = null
     }
@@ -304,6 +299,8 @@ class HealthSafetyViewModel @Inject constructor(
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
+        // iOS `queueOfflineSignature`: a signature kept to sync that the server refused later is told on the page.
+        viewModelScope.launch { signer.lateFailures(session.uid, jobId).collect { _signOutcome.value = it } }
         val organization = shared.organization(session)
         data.value = HealthSafetyData(shared.engine, organization, shared.listener, session, jobId, kind, viewModelScope)
         _search.value = HealthSafetySearch(shared.engine, state.mapNotNull { (it as? SiteState.Ready)?.value }, viewModelScope)

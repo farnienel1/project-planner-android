@@ -273,6 +273,8 @@ internal fun PersonalSiteAuditCreateContent(
             return@PPPage
         }
         val enabled = ui.canEdit
+        // Said before anything is typed, and again beside Save.
+        ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offlineTop", PPInk.Ink2) } }
         item {
             Text(
                 "${words.note} ${stringResource(R.string.personal_audit_not_linked)}",

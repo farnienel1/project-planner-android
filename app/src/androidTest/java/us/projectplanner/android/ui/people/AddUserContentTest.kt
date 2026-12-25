@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -172,6 +173,13 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.tradeType"))
         rule.onNodeWithTag("addUser.tradeType").assertUsable()
         rule.onNodeWithTag("addUser.tradeNote").assertUsable()
+    }
+
+    /** Said on the first step already, so nobody fills in the whole form to be refused at the end. */
+    @Test fun withoutASignalTheFirstStepSaysSo() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1), online = false)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertUsable()
+        rule.onNodeWithTag("addUser.next").assertIsEnabled()
     }
 
     @Test fun reviewIsOnlineOnly() {

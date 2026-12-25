@@ -174,6 +174,8 @@ class PersonalSiteAuditCreateContentTest {
     /** `offlineAvailability("personal_site_audits.save")` is online only: the rulebook's line, and Save is off. */
     @Test fun offlineBlocksSaveWithTheRulebooksLine() {
         show(ready.copy(offlineMessage = "You're offline. This needs a connection."))
+        // At the top too, before anything is typed.
+        rule.onNodeWithTag("personalAuditCreate.offlineTop").assertUsable()
         scrollTo("personalAuditCreate.offline")
         rule.onNodeWithTag("personalAuditCreate.offline").assertIsDisplayed()
         scrollTo("personalAuditCreate.save")

@@ -4,12 +4,12 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -139,10 +139,19 @@ class ToolboxSigner(
     /** The rows being signed now: each save adds one row to `signatures`, so a second tap would add another. */
     private val signing = ConcurrentHashMap.newKeySet<ToolboxSignRequest>()
 
-    private val _lateFailures = MutableSharedFlow<ToolboxSignOutcome.LateFailed>(extraBufferCapacity = 8)
+    /** A late refusal of a signature on [jobId]'s talk or RAMS that [uid] has not been told of yet. */
+    private class Untold(val uid: String, val jobId: String, val failure: ToolboxSignOutcome.LateFailed)
 
-    /** Signatures kept to sync that the server refused later ([ToolboxSignOutcome.LateFailed]), for the open page. */
-    val lateFailures: SharedFlow<ToolboxSignOutcome.LateFailed> = _lateFailures.asSharedFlow()
+    private val untold = MutableStateFlow<List<Untold>>(emptyList())
+
+    /**
+     * [uid]'s signatures on [jobId] kept to sync that the server refused later ([ToolboxSignOutcome.LateFailed]), each told
+     * once: on that job's Health & Safety page if it is open, else when it is next opened while the app runs (iOS
+     * `PendingToolboxSignatureStore.entries(organizationId:jobId:)`, which also outlasts the app).
+     */
+    fun lateFailures(uid: String, jobId: String): Flow<ToolboxSignOutcome.LateFailed> = untold.transform { waiting ->
+        for (one in waiting) if (one.uid == uid && one.jobId == jobId && one in untold.getAndUpdate { it - one }) emit(one.failure)
+    }
 
     private val _unconfirmed = MutableStateFlow<Set<PendingSignature>>(emptySet())
 
@@ -206,7 +215,8 @@ class ToolboxSigner(
                 // Read as the writer reads any refusal (`editOfMissingDocumentIsRefused`), so a deleted document is
                 // worded by the rulebook; otherwise Firestore's own words (iOS `error.localizedDescription`).
                 val words = (writer.outcomeOf(error) as? WriteResult.Refused)?.message ?: error.localizedMessage
-                _lateFailures.emit(ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null }))
+                val failure = ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null })
+                untold.update { it + Untold(session.uid, request.jobId, failure) }
             }
         }
         val update = RulebookWrite(
@@ -221,6 +231,8 @@ class ToolboxSigner(
             trigger = SyncWriteTrigger.USER_ACTION,
             withMetadata = true,
             tokens = tokens,
+            // Without a signal nobody can answer: it is kept at once, as iOS (which waits only online).
+            wait = if (online.value) writer.waitMillis else 0,
             onSettledAfterTimeout = afterConfirmed,
         )
         if (result != WriteResult.PendingSync) _unconfirmed.update { it - sent }
