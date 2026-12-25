@@ -491,7 +491,8 @@ class WarningsData(
             .flatMapLatest { built -> withMaterialRows(built, direction) }
             .distinctUntilChanged()
             .mapLatest { state -> withCounts(engine, state) }
-            .mapLatest { state ->
+            // The cards and their Dismiss with no answer are asked for again on a Try again, not the whole scan.
+            .mapLatestAgain(listener.retryAsks, { it is WarningsState.Ready && cards && it.cards.copy == null }) { state ->
                 // Off the main thread: a payment run of a large organisation can list a thousand unbooked rows.
                 if (cards && state is WarningsState.Ready) state.copy(cards = withContext(Dispatchers.Default) { WarningCards.of(engine, state.active) }) else state
             }

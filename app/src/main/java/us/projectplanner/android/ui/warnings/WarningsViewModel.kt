@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.warnings
 
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.booking.BookingDeleteWarning
 import us.projectplanner.android.ui.booking.BookingEditRouting
@@ -182,9 +183,15 @@ class WarningsViewModel @Inject constructor(
     /** The visit shown; the screen shows Loading until its own visit has started. */
     val visit: StateFlow<String?> = visits.visit
 
+    /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), once the page is open. */
+    private val retryAsks = MutableStateFlow<Flow<Unit>?>(null)
+    private val asked: Flow<Unit> = retryAsks.flatMapLatest { it ?: emptyFlow() }
+
     private val approveGate = connectivity.isOnline.mapLatest { online -> offlineGate.gate(ClashApprovals.APPROVE_ACTION, online) }
+        .startedAgain(asked) { it == ActionGate.RulesUnavailable }
 
     private val dismissGate = connectivity.isOnline.mapLatest { online -> offlineGate.gate(WarningDismissals.DISMISS_ACTION, online) }
+        .startedAgain(asked) { it == ActionGate.RulesUnavailable }
 
     private val dismissModel = WarningDismissModel(
         dismissals,
@@ -255,6 +262,7 @@ class WarningsViewModel @Inject constructor(
         }
         if (!started) return
         this.session = session
+        retryAsks.value = shared.listener.retryAsks
         val scope = visits.scope
         scope.launch {
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) {

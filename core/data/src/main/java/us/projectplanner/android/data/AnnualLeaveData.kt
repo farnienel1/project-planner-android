@@ -434,6 +434,9 @@ class AnnualLeaveData(
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the screen itself asks the rulebook. */
+    val asked: Flow<Unit>? get() = org.asked
+
     /** The screen, with the month [monthOffset] months from the organisation's today answered by `leaveDayKind`. */
     fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState> {
         val sources: List<Flow<Any?>> = listOf(
@@ -441,7 +444,7 @@ class AnnualLeaveData(
             queue.map { entries -> entries.filter { it.operation == OutboxOperation.LEAVE_CREATE } }.distinctUntilChanged(),
         )
         return combine(sources) { it.toList() }
-            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable }) { values -> build(monthOffset, teamMonthOffset, values) }
+            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable || (it is AnnualLeaveState.Ready && it.request == null) }) { values -> build(monthOffset, teamMonthOffset, values) }
             .distinctUntilChanged()
     }
 

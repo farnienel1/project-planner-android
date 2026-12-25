@@ -66,11 +66,11 @@ internal data class TeamListActions(
  */
 internal fun LazyListScope.teamPeople(list: TeamListUi, emptyMessage: String, actions: TeamListActions, onPerson: (String) -> Unit) {
     item(key = "team.controls") { TeamListControls(list, actions) }
-    if (list.balancesUnavailable) item { Notice(stringResource(R.string.engine_failed), "leave.people.balancesUnavailable") }
+    if (list.balancesUnavailable) item { NoticeWithRetry("leave.people.balances", "leave.people.balancesUnavailable") }
     else if (list.balancesMissing) item { Notice(stringResource(R.string.leave_team_balances_missing), "leave.people.balancesMissing") }
     val people = list.people
     when {
-        list.rulesUnavailable -> item { Notice(stringResource(R.string.engine_failed), "leave.people.rulesUnavailable") }
+        list.rulesUnavailable -> item { NoticeWithRetry("leave.people") }
         people == null -> Unit
         people.isEmpty() -> item {
             EmptyCard(if (list.teamIsEmpty) emptyMessage else stringResource(R.string.leave_team_no_match), "leave.people.empty")

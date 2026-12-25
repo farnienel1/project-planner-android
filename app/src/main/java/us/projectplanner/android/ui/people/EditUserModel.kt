@@ -109,7 +109,7 @@ class EditUserViewModel @Inject constructor(
             invitations = SentInvitations(shared.engine, serverReads),
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,

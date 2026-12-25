@@ -21,6 +21,8 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 
 /**
@@ -34,7 +36,7 @@ class MaterialCatalogueCountsTest {
     private val lateOn11th = 1_797_031_800_000L
     private val session = Session("ada", "ada@test.example", "org-1", "TEST", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
 
-    private class Catalogue(ids: List<String>) : PlannedListener {
+    private class Catalogue(ids: List<String>, override val retryAsks: Flow<Unit>? = null) : PlannedListener {
         val rows = MutableStateFlow(rowsOf(ids))
         fun rowsOf(ids: List<String>) = PlannedRows(ids.map { StoredDocument(it, JsonObject(emptyMap())) }, fromCache = false, failedSources = 0)
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = rows
@@ -127,5 +129,33 @@ class MaterialCatalogueCountsTest {
         runCurrent()
         assertNull(figures(seen.last()))
         assertEquals(emptyList<Any>(), asked)
+    }
+
+    /** Known issue #792: Try again on the figures counts them again; the list stays and is not read again. */
+    @Test fun tryAgainCountsTheFiguresAgain() = runTest {
+        val retries = ReadRetries()
+        val listener = Catalogue(listOf("a", "b"), retries.asked)
+        val rules = Quiet(engine())
+        val seen = mutableListOf<ReadState<MaterialCatalogue>>()
+        MaterialCatalogueData(rules, listener, session, backgroundScope, withCounts = true) { lateOn11th + testScheduler.currentTime }
+            .state("").onEach { seen += it }.launchIn(backgroundScope)
+        runCurrent()
+        assertEquals(Answered(null), figures(seen.last()))
+        rules.answers = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(Answered(MaterialCatalogueCounts(1, 1, 2)), figures(seen.last()))
+        assertEquals(1, asked.size)
+        // They are there: another Try again does not count again.
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(1, asked.size)
+    }
+
+    /** [rules] with no answer for the figures until [answers]. */
+    private class Quiet(private val rules: RulebookEngine) : RulebookEngine by rules {
+        var answers = false
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            if (function == "materialCatalogueCounts" && !answers) RuleAnswer.NoAnswer(function) else rules.call(function, args, memo)
     }
 }

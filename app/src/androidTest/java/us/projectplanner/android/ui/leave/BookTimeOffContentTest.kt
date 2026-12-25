@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.showUnderEachCondition
 import kotlin.math.abs
 import us.projectplanner.android.data.LeaveDayColours
@@ -313,5 +315,18 @@ class BookTimeOffContentTest {
             rule.onNodeWithTag("leave.day.2026-12-14").assertUsable()
             rule.assertTextsNotCut("leave.day.2026-12-14")
         }
+    }
+
+    /** Known issue #792: the summary's words have a Try again under them. */
+    @Test fun aSummaryWithNoRulesAnswerHasATryAgain() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                AnnualLeaveContent(ready(book(preview = BookPreviewUi.Unavailable)), onPage = {}, onMonth = {}, book = actions, tooltip = null, message = null)
+            }
+        }
+        scrollTo("leave.book.retry")
+        rule.onNodeWithTag("leave.book.retry").performClick()
+        assertEquals(1, asks)
     }
 }

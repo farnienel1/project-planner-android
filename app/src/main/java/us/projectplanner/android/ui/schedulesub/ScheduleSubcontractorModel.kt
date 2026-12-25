@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.schedulesub
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,7 @@ import us.projectplanner.android.data.SubcontractorDayTimes
 import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
@@ -178,6 +180,8 @@ class ScheduleSubcontractorModel(
     private val online: StateFlow<Boolean>,
     private val scope: CoroutineScope,
     private val gate: OfflineGate = OfflineGate(engine),
+    /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
+    private val asked: Flow<Unit>? = null,
     /** The screen closes; [bookedDays] are the days kept (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -215,6 +219,7 @@ class ScheduleSubcontractorModel(
         if (started != null) return
         started = combine(source.state(), draft, online) { state, d, on -> Triple(state, d, on) }
             .mapLatest { (state, d, on) -> present(state, d, on) }
+            .startedAgain(asked) { it == ScheduleSubcontractorUi.RulesUnavailable || (it is ScheduleSubcontractorUi.Ready && it.month == null) }
             .onEach { _ui.value = it }
             .launchIn(scope)
     }

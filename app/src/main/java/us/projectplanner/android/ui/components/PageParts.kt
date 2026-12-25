@@ -37,8 +37,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,6 +70,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -640,16 +643,26 @@ private fun StartTitle(style: StartTitleStyle, title: String, subtitle: String?,
  */
 val LocalAskAgain = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-/** "Couldn't load the rules — try again" with a Try again to tap; none while [onRetry] is null (it can't be used). */
+/**
+ * "Couldn't load the rules — try again" with a Try again to tap; none while [onRetry] is null (it can't be used).
+ * [color], [style] and [wordsTag]: a part of a page keeps the look and the tag its words had.
+ */
 @Composable
 internal fun RulesUnavailableRow(
     tag: String,
     onRetry: (() -> Unit)? = LocalAskAgain.current,
     modifier: Modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+    color: Color = PPInk.Ink2,
+    style: TextStyle = LocalTextStyle.current,
+    wordsTag: String = "$tag.rulesUnavailable",
 ) {
     Column(modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"))
-        onRetry?.let { TextButton(onClick = it, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) } }
+        Text(stringResource(R.string.engine_failed), style = style, color = color, modifier = Modifier.testTag(wordsTag))
+        onRetry?.let {
+            // White words stand on a navy header: the button too.
+            val colors = if (color == Color.White) ButtonDefaults.textButtonColors(contentColor = Color.White) else ButtonDefaults.textButtonColors()
+            TextButton(onClick = it, colors = colors, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) }
+        }
     }
 }
 

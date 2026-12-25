@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.orgsettings
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsOn
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
@@ -60,6 +61,7 @@ import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.CoverDraft
@@ -862,6 +864,18 @@ class OrgSettingsContentTest {
     @Test fun theDeadlinesFitEveryPhone() = deadlinesFit(payRunsBase.payRuns!!, monthlyDeadlines)
 
     @Test fun theWeeklyDeadlineFitsEveryPhone() = deadlinesFit(payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringPayDay = "wednesday"), weeklyDeadlines)
+
+    /** Known issue #792: the working hours history has a Try again under its words. */
+    @Test fun aHistoryWithNoAnswerHasATryAgain() {
+        var asks = 0
+        val none = settings.copy(hours = settings.hours.copy(history = null))
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(none), onBack = {}, mayEdit = true) }
+        }
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithTag("orgSettings.hours.history.retry", useUnmergedTree = true).performScrollTo().performClick()
+        assertEquals(1, asks)
+    }
 }
 
 /** The rulebook's `PAYE_PAYDAY_HELP` and `PAYE_PAYDAY_MISSING_BANNER`, word for word: a shorter stand-in hides a text that does not fit. */

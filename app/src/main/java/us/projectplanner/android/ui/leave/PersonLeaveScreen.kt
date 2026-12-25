@@ -66,6 +66,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -351,7 +352,7 @@ private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
 private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustActions) {
     val canSave = form.maySave == true
     // No answer for whether it may be saved, or for the form's words: the rules' failure, never a silent disabled button.
-    val availabilityProblem = if (form.availabilityMissing || form.wordsMissing) stringResource(R.string.engine_failed) else null
+    val rulesMissing = form.availabilityMissing || form.wordsMissing
     // The rulebook's words (P281); while they are asked, nothing is drawn but the problem line.
     val copy = form.copy
     if (!form.open || copy == null) {
@@ -369,8 +370,8 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             form.onlineOnlyMessage?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personLeave.adjust.offline"))
             }
-            availabilityProblem?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.rulesMissing"))
+            if (rulesMissing) {
+                RulesUnavailableRow("personLeave.adjust", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.rulesMissing")
             }
         }
         return
@@ -420,7 +421,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.reason"),
         )
         if (form.previewMissing) {
-            Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.previewMissing"))
+            RulesUnavailableRow("personLeave.adjust.preview", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.previewMissing")
         }
         form.remaining?.let { line ->
             Text(
@@ -434,9 +435,13 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
         val error = when {
             form.notSaved -> copy.failed
             form.rulesUnavailable -> stringResource(R.string.engine_failed)
-            else -> form.error ?: availabilityProblem
+            else -> form.error
         }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error")) }
+        if (error != null) {
+            Text(error, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error"))
+        } else if (rulesMissing) {
+            RulesUnavailableRow("personLeave.adjust", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.error")
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = actions.onCancel, modifier = Modifier.testTag("personLeave.adjust.cancel")) {
                 Text(stringResource(R.string.cancel))

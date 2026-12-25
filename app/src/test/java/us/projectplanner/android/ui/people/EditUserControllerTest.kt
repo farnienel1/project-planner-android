@@ -22,6 +22,7 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TradePick
@@ -92,10 +93,14 @@ class EditUserControllerTest {
 
     private class FakeRules(var required: Answered<String>? = Answered(null)) : EditUserRules {
         val typeKinds = mutableListOf<String>()
-        override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String = "Mia Manager"
+        /** Null: no answer. */
+        var managers: String? = "Mia Manager"
+        var typesAnswer = true
+        override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = managers
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = required
-        override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow> {
+        override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? {
             typeKinds += kind
+            if (!typesAnswer) return null
             return if (kind == "admin") listOf(PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "", true, true, false, null))
             else listOf(PermissionToggleRow("materials", "Materials", "", true, true, true, null))
         }
@@ -118,9 +123,9 @@ class EditUserControllerTest {
         val ui: EditUserUi get() = (controller.ui.value as PageState.Ready).value
     }
 
-    private fun TestScope.start(state: EditUserState = ready(), editing: FakeEditing = FakeEditing(), rules: FakeRules = FakeRules()): Run {
+    private fun TestScope.start(state: EditUserState = ready(), editing: FakeEditing = FakeEditing(), rules: FakeRules = FakeRules(), retries: ReadRetries? = null): Run {
         val states = MutableStateFlow(state)
-        val controller = EditUserController(backgroundScope, session, editing, rules, states)
+        val controller = EditUserController(backgroundScope, session, editing, rules, states, asked = retries?.asked)
         runCurrent()
         return Run(controller, editing, rules, states)
     }
@@ -658,5 +663,40 @@ class EditUserControllerTest {
         assertTrue(deleting.deleted.isEmpty())
         val without = start(ready().copy(canDelete = true))
         assertFalse(without.ui.showsDelete)
+    }
+
+    /** Known issue #792: Try again asks for the line managers' names again; a change half made is kept. */
+    @Test
+    fun tryAgainAsksForTheLineManagersAgain() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { managers = null }, retries = retries)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        assertNull(run.ui.lineManagerLabel)
+        run.rules.managers = "Mia Manager"
+        retries.askAndWait()
+        runCurrent()
+        assertEquals("Mia Manager", run.ui.lineManagerLabel)
+        assertTrue(run.ui.hasChanges)
+    }
+
+    /** Known issue #792: and for the Change user type sheet's rows. */
+    @Test
+    fun tryAgainAsksForTheUserTypesRowsAgain() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        assertNull(run.ui.typeSheet!!.rows)
+        run.rules.typesAnswer = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(listOf("materials"), run.ui.typeSheet!!.rows!!.map { it.field })
+        assertEquals("operative", run.ui.typeSheet!!.kind)
+        // It has its rows: another Try again asks for nothing.
+        val asked = run.rules.typeKinds.size
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(asked, run.rules.typeKinds.size)
     }
 }

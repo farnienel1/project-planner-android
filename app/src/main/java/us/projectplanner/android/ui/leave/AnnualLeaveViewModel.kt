@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -43,6 +44,7 @@ import us.projectplanner.android.data.leavePersonName
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
@@ -399,15 +401,19 @@ class AnnualLeaveViewModel @Inject constructor(
     /** Request cancellation and the half-day slot editor (web P57; [OwnLeaveChanges]). */
     val changes = OwnLeaveChanges(changer, viewModelScope) { state.value as? AnnualLeaveState.Ready }
 
+    /** Try again, for the answers this screen asks for itself. */
+    private val asked: Flow<Unit> = data.flatMapLatest { it?.asked ?: emptyFlow() }
+
     /** The picks' summary, asked again when the picks or the person's leave change. */
     private val preview: Flow<BookPreviewUi> = combine(state.map { (it as? AnnualLeaveState.Ready)?.request }.distinctUntilChanged(), picks) { basis, p -> basis to p }
-        .mapLatest { (basis, p) ->
+        .mapLatest<_, BookPreviewUi> { (basis, p) ->
             when {
                 p.isEmpty() -> BookPreviewUi.None
                 basis == null -> BookPreviewUi.Unavailable
                 else -> requester.preview(basis, p.map { (day, slot) -> LeavePick(day, slot) })?.let(::previewUi) ?: BookPreviewUi.Unavailable
             }
         }
+        .startedAgain(asked) { it == BookPreviewUi.Unavailable }
 
     /** `OFFLINE_PENDING_SYNC_LABEL`, read once the page opens; null until then or without an answer (no badge). */
     private val pendingLabel = MutableStateFlow<String?>(null)
@@ -424,11 +430,13 @@ class AnnualLeaveViewModel @Inject constructor(
     /** The Team list for [teamQuery], asked of the rulebook again when the list or the query changes; null until it answers. */
     private val teamListing: Flow<TeamListing?> = combine(data, basis.map { it?.people }.distinctUntilChanged(), teamQuery, ::Triple)
         .mapLatest { (d, people, query) -> if (d == null || people == null) null else d.teamListing(people, query) ?: NO_LISTING }
+        .startedAgain(asked) { it === NO_LISTING }
 
     /** Everybody's balance: read only while the Team page is open. */
     private val teamFigures: Flow<TeamFigures> = combine(data, page) { d, p -> d.takeIf { p == LeavePage.Team } }
         .distinctUntilChanged()
-        .flatMapLatest { d -> d?.teamFigures(basis) ?: flowOf(TeamFigures.Loading) }
+        .flatMapLatest<_, TeamFigures> { d -> d?.teamFigures(basis) ?: flowOf(TeamFigures.Loading) }
+        .startedAgain(asked) { it == TeamFigures.RulesUnavailable }
 
     private val teamPart: Flow<TeamPart> = combine(teamQuery, teamListing.onStart { emit(null) }, teamFigures, ::TeamPart)
 

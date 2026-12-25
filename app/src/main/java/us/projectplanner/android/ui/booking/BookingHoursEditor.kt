@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.pay.TotalsRow
 import us.projectplanner.android.ui.components.EqualOrStacked
@@ -429,10 +430,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
             ui.loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
-            ui.rulesUnavailable -> Text(
-                stringResource(R.string.engine_failed),
-                modifier = Modifier.testTag("bookingEditor.rulesUnavailable"),
-            )
+            ui.rulesUnavailable -> RulesUnavailableRow("bookingEditor", modifier = Modifier, color = MaterialTheme.colorScheme.onSurface)
             else -> {
                 ui.onSite?.let { OnSiteSection(it, actions) }
                 ui.weekendNotes.forEach { note ->

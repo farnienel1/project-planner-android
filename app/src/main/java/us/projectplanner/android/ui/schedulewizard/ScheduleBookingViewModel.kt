@@ -89,6 +89,7 @@ class ScheduleBookingViewModel @Inject constructor(
             calendar = OrganizationCalendar(engine, session.timeZone),
             online = connectivity.isOnline,
             scope = scope,
+            asked = shared.listener.retryAsks,
             onClose = { days -> _closed.value = days },
         )
         model.start()

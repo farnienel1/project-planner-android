@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.works
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,6 +30,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** The ⚙ My list picker (A38, wave 3 slice 1) for fixed states. */
@@ -128,5 +130,14 @@ class MyWorksPickerContentTest {
         val times = PhoneCondition.entries.size
         assertEquals(times, saves)
         assertEquals(List(times) { "j2" to true }, toggles)
+    }
+
+    /** Known issue #792: the words have a Try again under them. */
+    @Test fun aListWithNoRulesAnswerHasATryAgain() {
+        var asks = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { MyWorksPickerContent(WorksKind.Projects, ready.copy(shown = null), "My Projects") } }
+        rule.onNodeWithTag("myWorksPicker.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("myWorksPicker.retry").assertIsDisplayed().performClick()
+        assertEquals(1, asks)
     }
 }

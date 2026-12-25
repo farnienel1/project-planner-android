@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import kotlinx.coroutines.flow.Flow
 import us.projectplanner.android.rulebook.formatPostcodeForDisplay
 import us.projectplanner.android.rulebook.jobTypeDisplay
 import us.projectplanner.android.data.BookingEditResult
@@ -229,6 +230,8 @@ class JobSchedulingViewModel @Inject constructor(
     private val collection get() = if (smallWorks) "smallWorks" else "projects"
     private var session: Session? = null
     private var need: ((List<String>) -> Unit)? = null
+    /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), for the Edit booking sheet. */
+    private var retryAsks: Flow<Unit>? = null
     private val neededDays = MutableStateFlow<List<String>>(emptyList())
     private val quickAddDays = MutableStateFlow<List<String>>(emptyList())
     private val visits = PageVisit(viewModelScope)
@@ -273,6 +276,7 @@ class JobSchedulingViewModel @Inject constructor(
             _editor.value?.let { open -> if (_editor.compareAndSet(open, null)) editorScopes.remove(open)?.cancel() }
         }
         if (!started) return
+        retryAsks = shared.listener.retryAsks
         this.session = session
         this.jobId = jobId
         smallWorks = kind == "smallWorks"
@@ -683,7 +687,7 @@ class JobSchedulingViewModel @Inject constructor(
         } else {
             null
         }
-        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace) { request -> finishEdit(controller, session, target, request) }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks) { request -> finishEdit(controller, session, target, request) }
         editorScopes[controller] = scope
         if (!_editor.compareAndSet(null, controller)) {
             editorScopes.remove(controller)

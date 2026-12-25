@@ -84,6 +84,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
@@ -376,7 +377,7 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
     PPCard(radius = BookingCardRadius, tag = "scheduleSubcontractor.calendar") {
         val month = r.month
         if (month == null) {
-            Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp), color = PPInk.Ink2)
+            RulesUnavailableRow("scheduleSubcontractor.calendar", modifier = Modifier.padding(16.dp))
             return@PPCard
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -28,6 +29,7 @@ import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.MaterialSuggestion
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.EngineState
@@ -393,5 +395,33 @@ class MaterialLineEditorControllerTest {
         assertEquals("ordered", opened.input.status)
         assertEquals("Ann", opened.editedBy)
         assertNull(opened.editedByUserId)
+    }
+
+    /** The rulebook with a search answer once [answers]. */
+    private class Ranking(private val rules: RulebookEngine) : RulebookEngine by rules {
+        var answers = false
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when {
+            function != "rankMaterialRecords" -> rules.call(function, args, memo)
+            answers -> RuleAnswer.Value(JsonArray(listOf(JsonObject(mapOf("index" to JsonPrimitive(0))))))
+            else -> RuleAnswer.NoAnswer(function)
+        }
+    }
+
+    /** Known issue #792: Try again on the suggestions ranks what is typed again. */
+    @Test fun tryAgainAsksForTheSuggestionsAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val rules = Ranking(engine())
+        val c = MaterialLineEditorController(rules, FakeEditing(), MaterialSuggestions(rules), backgroundScope, session, "job1", asked = retries.asked)
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.setPool(MaterialSuggestionPool(listOf(drumItem), emptyList()))
+        c.search("cable")
+        assertTrue(c.editor.value!!.suggestionsUnavailable)
+        rules.answers = true
+        retries.askAndWait()
+        advanceUntilIdle()
+        assertFalse(c.editor.value!!.suggestionsUnavailable)
+        assertEquals(listOf(drumItem), c.editor.value!!.suggestions)
+        assertEquals("cable", c.editor.value!!.form.query)
     }
 }

@@ -131,7 +131,7 @@ class WorksListViewModelTest {
 
     private class Harness(val engine: Engine, val sink: Sink, val online: MutableStateFlow<Boolean>, val model: WorksListViewModel)
 
-    private fun TestScope.harness(online: Boolean = true, list: Flow<WorksListState> = MutableStateFlow(this@WorksListViewModelTest.list)): Harness {
+    private fun TestScope.harness(online: Boolean = true, list: Flow<WorksListState> = MutableStateFlow(this@WorksListViewModelTest.list), retries: ReadRetries? = null): Harness {
         val engine = Engine()
         val sink = Sink()
         val isOnline = MutableStateFlow(online)
@@ -144,7 +144,7 @@ class WorksListViewModelTest {
             OfflineSyncControl(store, OutboxReplayer(store, writer, engine, backgroundScope), isOnline, backgroundScope),
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }
-        model.open(session, engine, list, "projects")
+        model.open(session, engine, list, "projects", asked = retries?.asked)
         return Harness(engine, sink, isOnline, model)
     }
 
@@ -295,5 +295,22 @@ class WorksListViewModelTest {
         // Nothing failed: an empty list stays an empty list.
         val empty = harness(list = MutableStateFlow(list.copy(counts = mapOf("all" to 0)))).model.ui.value
         assertEquals(empty, empty.whileAsking(true))
+    }
+
+    /** Known issue #792: Try again on the ⚙ sheet's "Couldn't load the rules — try again" shows the list, the ticks kept. */
+    @Test fun tryAgainOnTheSheetShowsItsList() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val h = harness(retries = retries)
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        h.engine.silent += "worksListSearch"
+        h.model.pickerSearch("")
+        assertNull(h.model.sheet.value!!.shown)
+        retries.askAndWait()
+        assertNull("still no answer", h.model.sheet.value!!.shown)
+        h.engine.silent.clear()
+        retries.askAndWait()
+        assertEquals(listOf("j1", "j2"), h.model.sheet.value!!.shown!!.map { it.id })
+        assertEquals(listOf("j1", "j2"), h.model.sheet.value!!.ids)
     }
 }

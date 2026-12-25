@@ -1,10 +1,12 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.booking.Timeline
 import us.projectplanner.android.ui.booking.Segment
@@ -535,5 +537,13 @@ class ScheduleBookingContentTest {
             rule.assertTextsNotCut("selectOperatives.page")
             if (condition.dark) on("selectOperatives.empty").let { rule.textOf("selectOperatives.empty") }.assertStandsOutInDark()
         }
+    }
+
+    /** Known issue #792: a month with no answer has a Try again. */
+    @Test fun aMonthWithNoAnswerHasATryAgain() {
+        var asks = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { ScheduleBookingContent(ready().copy(month = null), ScheduleBookingActions()) } }
+        on("scheduleOperative.calendar.retry").performClick()
+        assertEquals(1, asks)
     }
 }

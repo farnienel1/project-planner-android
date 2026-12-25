@@ -41,6 +41,7 @@ import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.fromServer
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
@@ -188,7 +189,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         val lines = JobMaterialsData(shared.engine, shared.organization(session), shared.listener, session, jobId, viewModelScope)
         data.value = lines
         val suggestions = MaterialSuggestions(shared.engine)
-        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId, onSaved = ::show, jobKind = kind)
+        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId, onSaved = ::show, jobKind = kind, asked = shared.listener.retryAsks)
         _controller.value = controller
         openOnNearestDay()
         // The predictions (iOS reads the catalogue and the job's lines when the sheet opens): read only while the sheet
@@ -197,7 +198,8 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         viewModelScope.launch {
             controller.editor.map { it != null }.distinctUntilChanged().flatMapLatest { open ->
                 if (!open) flowOf<Pair<MaterialSuggestionPool?, Boolean>>(null to false)
-                else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) to true }
+                else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) }
+                    .startedAgain(shared.listener.retryAsks) { it == null }.map { it to true }
             }.collect { (pool, open) -> if (open) controller.setPool(pool) }
         }
         // The catalogue a typed material is checked against and joins, and the categories to suggest (iOS: the

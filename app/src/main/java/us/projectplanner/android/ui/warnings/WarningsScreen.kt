@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.orgsettings.OrgSection
@@ -629,7 +630,9 @@ internal fun GateReason(gate: ActionGate, tag: String) {
     when (gate) {
         ActionGate.Enabled -> Unit
         is ActionGate.Disabled -> ControlReason(gate.message, "$tag.offline")
-        ActionGate.RulesUnavailable -> ControlReason(stringResource(R.string.engine_failed), "$tag.noRules")
+        ActionGate.RulesUnavailable -> RulesUnavailableRow(
+            tag, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, wordsTag = "$tag.noRules",
+        )
     }
 }
 
