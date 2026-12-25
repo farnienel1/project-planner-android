@@ -271,6 +271,7 @@ class ManageUsersViewModel @Inject constructor(
     private val deleter: UserDeleter,
     private val passwordResets: StaffPasswordResetSender,
     private val signUpEmails: SignUpEmailResender,
+    private val lateInvitations: LateInvitations,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
@@ -340,7 +341,9 @@ class ManageUsersViewModel @Inject constructor(
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
         rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
         rowReset.value = ManageUsersResetController(
-            viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable, { signUpEmails.resendSignUpEmail(session, it) }, online, rowEmailWords(shared.engine),
+            viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable,
+            { email, passedOn -> signUpEmails.resendSignUpEmail(session, email, passedOn) }, online, rowEmailWords(shared.engine),
+            late = { person, why -> lateInvitations.failed(session, person, why, unsent = null) },
         )
     }
 
@@ -349,6 +352,7 @@ class ManageUsersViewModel @Inject constructor(
         override fun notSent(why: String) = context.getString(R.string.account_actions_reset_not_sent, why)
         override fun signUpSent(email: String) = context.getString(R.string.manage_users_sign_up_sent, email)
         override fun signUpNotSent(why: String) = context.getString(R.string.account_actions_sign_up_not_sent, why)
+        override val signUpUnconfirmed get() = context.getString(R.string.account_actions_sign_up_unconfirmed)
         override val rules get() = context.getString(R.string.engine_failed)
         override suspend fun offline() = engine.offlineOnlineOnlyMessage() ?: rules
     }

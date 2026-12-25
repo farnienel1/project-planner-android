@@ -164,7 +164,7 @@ class PeopleContentTest {
         rule.showUnderEachCondition(content = {
             ManageUsersContent(
                 PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
-                rowReset = RowResetBinding(reset, online, { id, email -> sent += "$id $email" }, { _, _ -> error("not the envelope") }) { reset = reset.copy(said = null) },
+                rowReset = RowResetBinding(reset, online, { id, email -> sent += "$id $email" }, { error("not the envelope") }) { reset = reset.copy(said = null) },
             )
         }) { _ ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
@@ -192,7 +192,7 @@ class PeopleContentTest {
         rule.showUnderEachCondition(content = {
             ManageUsersContent(
                 PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
-                rowReset = RowResetBinding(emails, online, { _, _ -> error("not the key") }, { id, email -> sent += "$id $email" }) { emails = emails.copy(said = null) },
+                rowReset = RowResetBinding(emails, online, { _, _ -> error("not the key") }, { row -> sent += "${row.id} ${row.email}" }) { emails = emails.copy(said = null) },
             )
         }) { _ ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))

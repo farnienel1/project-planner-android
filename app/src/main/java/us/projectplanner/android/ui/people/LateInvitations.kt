@@ -44,9 +44,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Invitations of "Give app access" that did not go, or whose set-up email did not, once Edit user had been left: the person
- * who sent one is told over the page they are on, once each. Kept for who sent it in which organisation, so nobody else
- * who signs in on this phone, and no other organisation, is told. Display only: the words are the page's own.
+ * Invitations of "Give app access" that did not go, or whose set-up email did not, once Edit user had been left, and a
+ * sign-up email asked for again there or on Manage users that did not go: the person who sent one is told over the page they
+ * are on, once each. Kept for who sent it in which organisation, so nobody else who signs in on this phone, and no other
+ * organisation, is told. Display only: the words are the page's own.
  */
 @Singleton
 class LateInvitations @Inject constructor() {
