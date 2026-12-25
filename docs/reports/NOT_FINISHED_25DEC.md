@@ -23,19 +23,20 @@ Managers and Operatives are finished with it; the other seven have everything it
 | Waits for | How many | Which |
 |---|---|---|
 | An answer from you | 1 | Qualifications |
-| The website's rules only | 4 | Variations and Site audits (both version 1.181.0); Notifications; Manage users |
+| The website's rules only | 4 | Variations (version 1.181.0); Site audits (1.181.0 and a later version); Notifications; Manage users |
 | The website's rules **and** an answer from you | 8 | My Timesheets; Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
 | A step only you can do | 1 | Error reports (switch on Crashlytics in Firebase) |
 
 Two more website versions bring parts of these:
 - **1.179.0** is on the website since this morning and is built here in the next batch: parts of Tasks, Deadlines, Materials, My Timesheets and Edit user.
-- **1.181.0** is being made: the eleven things you have answered, listed at the start of part 2. It should have the last rules
-  Variations and Site audits wait for.
+- **1.181.0** is being made: nine of the eleven things you have answered, listed at the start of part 2. It should have the last rule
+  Variations waits for, and one of the three Site audits waits for. The other two come with a later website version.
 
 **In the tables below, "Waits for" says**
 - **Claude**: nothing is in the way; it still has to be built here. "Claude, 1.179.0": the website has the rule since this morning, and the next batch
   brings it.
 - **Website**: the rule must be on the website first. A version (1.181.0) means the website chat is making it; a P number is a request without a version yet.
+  "A later version": you have answered it, and it comes after 1.181.0.
 - **You, question 5**: your answer in part 2. **You, a step**: something only you can do. **You: the website chat asks**: the website and the iPhone
   differ, and that chat puts the question to you.
 - **Nobody**: it is the rule, or it can't be done on Android. It is here so that nobody is surprised.
@@ -51,7 +52,7 @@ Two more website versions bring parts of these:
 | Review Timesheet | After a sign-off the person's other line managers are not told (152) | Tell them | Website, 1.181.0 |
 | New task | The task isn't yours unless you pick your own name (782) | Pick your own name | Website, 1.181.0 |
 | Edit task | Somebody saving the same task on an iPhone can take off what you just added (154) | Look at the task again after they save | The iPhone app |
-| New site audit | Every audit made on Android can be seen by the operatives on that job (695) | To hide one, make it on the iPhone or website | Website, 1.181.0 |
+| New site audit | Every audit made on Android can be seen by the operatives on that job (695) | To hide one, make it on the iPhone or website | Website, a later version |
 | Photos in the HEIC format on tasks, deadlines, variations, personal site audits, Health & Safety, and insurance and sub contractor documents | The place where the photo was taken stays inside the file (75, 76, 78, 669, 705) | Set the phone's camera to save JPEG | Website, P131 |
 | Leave approvals | Somebody whose approved leave is taken away gets a line in Notifications and no email (850) | Tell them yourself | You, question 11 |
 | Delete user | The question before it doesn't say how many bookings go with the person, as on the website (384, 460) | Look at their bookings first | Website, 1.181.0 |
@@ -59,6 +60,7 @@ Two more website versions bring parts of these:
 | Delete user | Deleting somebody whose main company is yours deletes them in every company they work for. The question before it doesn't say so, on every app (877) | Ask them first whether they use another company | Nobody yet: taking somebody out of one company only is planned for later, on every app |
 | Manage users | Somebody whose main company is another one stays under Active after you deactivate them here (878) | Look on Edit user, which shows it right | You: the website chat asks, after launch |
 | Insurance and accreditations | Two admins changing the same document: the last to save puts back what the other changed (810) | Look at the details again before you save | Website (no request written yet) |
+| Quote or order | If it fails after you have left the page, nothing tells you; the same on the iPhone and the website (1182) | Stay on the page until it says that it was sent | You, question 27 |
 | Quote or order sent | When a supplier's address is refused, the page says so, but the send history still lists that supplier (831) | Check the address and send it again | Website, P784 |
 
 ## Home, menus and Notifications
@@ -132,7 +134,7 @@ Two more website versions bring parts of these:
 
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
-| Site audit | A saved one can't be changed; only the iPhone can (694) | Use the iPhone | Website, 1.181.0 |
+| Site audit | A saved one can't be changed; only the iPhone can (694) | Use the iPhone | Website, a later version |
 | Site audit | No date printed on the photo itself (693) | The audit and its PDF show the day | Website, 1.181.0 |
 | Personal site audit | Can't be saved without a signal, as on the iPhone (78) | Wait for a signal before you press Save | Nobody: the rule |
 
@@ -208,7 +210,7 @@ Two more website versions bring parts of these:
 
 # Part 2. Questions only you can answer
 
-## You have answered these: they come with 1.181.0
+## You have answered these: nine come with 1.181.0, two with a later website version
 
 Nothing to do for you. The website gets the rule first, then Claude builds it here. Until then Android stays as in the last column.
 
@@ -218,8 +220,8 @@ Nothing to do for you. The website gets the rule first, then Claude builds it he
 | What "Half day", "Full day" and "Day + 2" stand for (P592) | New and Edit variation | Only "Full day", the company's paid day |
 | Whether a new task starts with you on it (P767) | New task | It doesn't, and there is no "Me" button |
 | What is printed on a site audit photo (P700) | Site audits | Nothing |
-| Who may hide a site audit from operatives (P701) | Site audits | Nobody |
-| Who may change a saved site audit (P702) | Site audits | Nobody |
+| Who may hide a site audit from operatives (P701): with a later website version | Site audits | Nobody |
+| Who may change a saved site audit (P702): with a later website version | Site audits | Nobody |
 | Who comes first in the list of people, and "Select all live users" (P631, P632) | New and Edit deadline | One list by name |
 | What "Resend sign-up email" sends (P694) | Edit user, Manage users | The same invitation again, as the website |
 | What is asked before a person is deleted (P483) | Edit user, Manage users, Operatives | The website's question, with nothing about bookings |
@@ -279,3 +281,17 @@ and My Timesheets (10). The others hold up no screen.
 | 23 | Book labour on a day that is all paid at a higher rate: does it start with the unpaid break taken off? | Not checked | No: it starts with "No break" | Yes, as the rulebook has it | As the rulebook |
 | 24 | Two clashing nights in one run of night work: one warning or two? | Two | One | One in the number at the top, two in the list | One |
 | 25 | Is light or dark mode kept for the phone, or for each person and company? | For the browser | For each person and company | For the phone | For the phone |
+
+### New on 25 December, from reading each page the way a first tester would use it
+
+None of these holds up a screen. Question 27 matters most. The iPhone's side is from its newest code of 25 December.
+
+| # | Question | Website | iPhone | Android now | I recommend |
+|---|---|---|---|---|---|
+| 27 | **Quote or order.** It fails after you have left the page: does the app still tell you? (1182) | No, though its button says "Sending…" | [Likely] No; the buttons only go grey | No; the buttons only go grey | Yes: "Sending…" on the button, and a message with the job's name on whatever page is open. Today somebody can believe an order went when it didn't |
+| 28 | Does a form ask "Discard changes?" before it closes with something typed in it? (1183) | For a task, for completing one and for a site audit; not for deadlines or materials | Not for tasks, deadlines or materials | For New and Edit task only | Yes: completing a task first, because its photos are lost, then deadlines and materials |
+| 29 | A leave request can't be declined, say without a signal: does the reason you typed stay? (1163) | No | No | No | Yes: the box closes only once the decline is saved |
+| 30 | **Weekly report.** Do its Excel and PDF get an "Open" button beside Share? (1172) | It downloads them, so they open | Share only, but its share list can also show or save the file | Share only, and only to send it on | Yes, on Android: today you must send the report to yourself to look at it |
+| 31 | **Sub contractors,** four answers: (a) what does a search that finds nothing say, (b) do the dates stay when you pick the firm after them, (c) what does an empty day in a firm's row open, (d) is a refused delete of a firm's booking said in words? (1152) | (a) "No sub contractors yet"; (b) yes; (c) nothing; (d) yes | (a) the same; (b) no, only today is left; (c) the booking page, without that firm or day; (d) no, only a buzz | As the iPhone | (a) "No matches"; (b) yes; (c) the booking page with that firm and day; (d) yes |
+| 32 | **Add material.** Only the search box is filled in and Save is grey: does a line say why? (1184) | It has a box for the name, and says when that is empty | No | No | Yes: "Pick an item or use it as a custom item" |
+| 33 | How are 12.25 days of leave and £22.125 shown? (1141) | 12.3 and £22.13 | 12.2 on the leave pages; £22.12 in two boxes where an amount is changed | 12.3 and £22.13 | 12.3 and £22.13, as the rulebook: only the iPhone changes |
