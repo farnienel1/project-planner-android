@@ -114,7 +114,7 @@ class JobDetailViewModel @Inject constructor(private val lookup: PostcodeLookup)
         // Asks `canSeeVariations` before it reads anything, so an operative's page reads no variations.
         val openCount: Flow<Int?> = if (!withTiles) flowOf(null) else VariationsData(shared.engine, org, shared.listener, session, jobId, kind, viewModelScope)
             .page.map(::openVariations).onStart { emit(null) }.distinctUntilChanged()
-        data.value = Sources(JobDetailData(shared.engine, org, tasks, session, jobId, kind, viewModelScope), openCount)
+        data.value = Sources(JobDetailData(shared.engine, org, tasks, session, jobId, kind, viewModelScope, online = shared.isOnline), openCount)
     }
 
     companion object {

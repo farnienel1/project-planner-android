@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -287,6 +288,12 @@ class OperativeSheetReadsTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
     }
 
+    /** [reads], where the tasks have said nothing yet, as online on a phone that has never read them. */
+    private class SilentTasks(private val reads: PlannedListener) : PlannedListener by reads {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            if (queries.any { it.collection == "tasks" }) flow { awaitCancellation() } else reads.listen(organizationId, queries, dateFromMs)
+    }
+
     /** [reads], with the sheet [id] stored. */
     private class HasSheet(private val reads: PlannedListener, private val id: String, private val data: JsonObject) : PlannedListener by reads {
         override fun listenDocument(path: String): Flow<PlannedRows> =
@@ -413,6 +420,12 @@ class OperativeSheetReadsTest {
                 assertEquals("$uid: $wrong", PayLoad.RulesUnavailable, sheet.first { it !is PayLoad.Loading })
             }
         }
+    }
+
+    /** The jobs of the sheet are those of its bookings: it never waits for the tasks (known issue #11). */
+    @Test fun theOwnTimesheetShowsWhileTheTasksAreSilent() = switchOffAndOn { on ->
+        val labour = ownSheet(pages("sam", SilentTasks(Rules("sam", on)), on), "sam").value.labour
+        assertTrue("$labour", labour is SheetLabour.Ready)
     }
 
     /** Fails without the fix: the refused manager site bookings said "Could not load the bookings" and nobody could sign. */

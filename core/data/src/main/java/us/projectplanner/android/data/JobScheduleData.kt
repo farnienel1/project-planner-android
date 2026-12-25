@@ -191,7 +191,8 @@ class JobScheduleData(
         val labour = rows[5]; val schedule = rows[6]; val subBookings = rows[7]; val leave = rows[8]; val jobs = rows[9]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else JobScheduleState.Loading
-        val job = jobs.jobsKindFirst(collection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return JobScheduleState.NotFound
+        val job = jobs.jobsKindFirst(collection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable }
+            ?: return if (jobs.moreToCome) JobScheduleState.Loading else JobScheduleState.NotFound
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val week = engine.organizationWeek(dayKey, zone) ?: return unavailable

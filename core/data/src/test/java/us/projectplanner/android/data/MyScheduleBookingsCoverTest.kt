@@ -1,10 +1,12 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -56,6 +58,8 @@ class MyScheduleBookingsCoverTest {
 
     private class Engine : RulebookEngine {
         val missing = mutableSetOf<String>()
+        /** The person reads only the jobs somebody names, as an operative; otherwise every job. */
+        var namedJobs = false
         /** The pay rule's answers given to each `dayOvertimeIncludedText` call, one call a day. */
         val overtimeAsked = mutableListOf<List<JsonElement>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -93,7 +97,12 @@ class MyScheduleBookingsCoverTest {
             "personIdSet", "bookingIdsForAccount", "ownReadIdsForAccount" -> json(listOf("u1"))
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
             "bookingQueryPlan" -> obj("queries" to listOf(obj("collection" to "bookings", "kind" to "all"), obj("collection" to "managerSiteBookings", "kind" to "all")))
-            "jobQueryPlan" -> obj("queries" to listOf(obj("collection" to "projects", "kind" to "all"), obj("collection" to "smallWorks", "kind" to "all")))
+            "jobQueryPlan" -> if (namedJobs) a[1].jsonObject.getValue("documentIds").jsonArray.let { ids ->
+                obj("queries" to if (ids.isEmpty()) emptyList<Any>() else listOf("projects", "smallWorks").map { obj("collection" to it, "kind" to "documents", "ids" to ids) })
+            } else obj("queries" to listOf(obj("collection" to "projects", "kind" to "all"), obj("collection" to "smallWorks", "kind" to "all")))
+            "operativeJobIds" -> json(emptyList<Any>())
+            "liveCollection" -> obj("path" to "organizations/{orgId}/tasks")
+            "DEADLINE_ASSIGNMENTS_DOCUMENT_ID" -> JsonPrimitive("deadlineAssignments")
             "leaveQueryPlan" -> obj("readsEveryLeave" to true, "queries" to listOf(obj("collection" to "holidayBookings", "kind" to "all")))
             "parseBookingDocument" -> {
                 val data = a[1].jsonObject
@@ -163,6 +172,8 @@ class MyScheduleBookingsCoverTest {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             val from = dateFromMs?.let { Instant.ofEpochMilli(it).toString().take(10) }
             return when (queries.single().collection) {
+                // Only an operative's jobs ask for these: they have said nothing yet.
+                "tasks" -> flow { awaitCancellation() }
                 "bookings" -> labour.map { it[from] }.filterNotNull()
                 "managerSiteBookings" -> managers.map { all -> if (all == null) server() else all[from] }.filterNotNull()
                 "projects", "smallWorks" -> jobs.map { server(*it[queries.single().collection].orEmpty().toTypedArray()) }
@@ -171,7 +182,8 @@ class MyScheduleBookingsCoverTest {
         }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("u1", obj("role" to "operative"))), false, 0))
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("org-1", obj("name" to "TEST"))), false, 0))
-        override fun listenDocument(path: String): Flow<PlannedRows> = flowOf(PlannedRows(emptyList(), false, 0))
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            if (path.endsWith("/deadlineAssignments")) flow { awaitCancellation() } else flowOf(PlannedRows(emptyList(), false, 0))
     }
 
     private inner class Rig(private val test: TestScope) {
@@ -228,6 +240,16 @@ class MyScheduleBookingsCoverTest {
         assertEquals(listOf("mon", "fri"), rig.bookings)
         assertEquals(WeekBookings.Arrived, rig.ready.bookings)
         assertEquals(WeekCalendar.File("week.ics", "mon,fri", "", mayBeMissing = false), rig.file())
+    }
+
+    /** An operative's week needs the jobs of its bookings only: it never waits for the tasks or the deadlines (known issue #11). */
+    @Test fun anOperativesWeekShowsWhileTheirTasksAreSilent() = runTest {
+        val rig = Rig(this)
+        rig.engine.namedJobs = true
+        rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")))
+        rig.show("2026-12-24")
+        assertEquals(listOf("fri"), rig.bookings)
+        assertEquals("with its job", setOf("Kept by project"), rig.ready.places.values.toSet())
     }
 
     /** Firestore gives the phone's saved rows first, even online: the new download is there, Monday is not. */
