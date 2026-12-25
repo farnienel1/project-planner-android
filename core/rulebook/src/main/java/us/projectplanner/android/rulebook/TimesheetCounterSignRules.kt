@@ -139,31 +139,34 @@ suspend fun RulebookEngine.timesheetSnapshotNeedsRebuild(sheet: JsonObject, live
 // MARK: - The notice to the person
 
 /**
- * `timesheetSignedRecipients(subject, signer, roster)`: who is told a timesheet was signed off (the person, unless they are
- * the signer). iOS: `CanonicalBusinessEngine.timesheetSignedRecipients` (`Rulebook+NotificationRecipients.swift`).
+ * `timesheetSignedNotices({ subject, signer, signedByName, periodStartDayKey, periodEndDayKey, timeZone, revision, signedAtMs,
+ * changedByReviewer, payChanged, roster, otherLineManagersOpenSheet })` (1.178.0, P671): every inbox row a signature on a
+ * timesheet writes, whole (`{ id, type, title, message, userId, deepLinkUserId, deepLinkWeekStartMs }`): to the person
+ * ([TIMESHEET_SIGNED_NOTICE_TYPE], none when they signed it themself), then to each of their other line managers
+ * (`line_manager_peer_update`). [signedByName] is the signer's `personSignatureName`, [signedAtMs] the stored `managerSignedAt`.
+ * Null without an answer. iOS: `NotificationService.notifyTimesheetSignedByManager` (its own words until it calls this).
  */
-suspend fun RulebookEngine.timesheetSignedRecipients(subject: JsonObject, signer: JsonObject, roster: List<JsonObject>): List<String>? =
-    (call("timesheetSignedRecipients", args(subject, signer, JsonArray(roster))).valueOrNull() as? JsonArray)
-        ?.map { it.textAnswer() ?: return null }
-
-/** A notice's words. */
-data class NoticeWords(val title: String, val message: String)
-
-/**
- * `timesheetSignedNoticeText({ signedByName, changedByReviewer, payChanged })`. iOS:
- * `CanonicalBusinessEngine.timesheetSignedNoticeText`.
- */
-suspend fun RulebookEngine.timesheetSignedNoticeText(signedByName: String, changedByReviewer: Boolean, payChanged: Boolean): NoticeWords? {
-    val row = call(
-        "timesheetSignedNoticeText",
+suspend fun RulebookEngine.timesheetSignedNotices(
+    subject: JsonObject, signer: JsonObject, signedByName: String, periodStartDayKey: String, periodEndDayKey: String, timeZone: String,
+    revision: Int, signedAtMs: Long, changedByReviewer: Boolean, payChanged: Boolean, roster: List<JsonObject>, otherLineManagersOpenSheet: Boolean,
+): List<JsonObject>? =
+    (call(
+        "timesheetSignedNotices",
         args(options(
+            "subject" to subject,
+            "signer" to signer,
             "signedByName" to JsonPrimitive(signedByName),
+            "periodStartDayKey" to JsonPrimitive(periodStartDayKey),
+            "periodEndDayKey" to JsonPrimitive(periodEndDayKey),
+            "timeZone" to JsonPrimitive(timeZone),
+            "revision" to JsonPrimitive(revision),
+            "signedAtMs" to JsonPrimitive(signedAtMs),
             "changedByReviewer" to JsonPrimitive(changedByReviewer),
             "payChanged" to JsonPrimitive(payChanged),
+            "roster" to JsonArray(roster),
+            "otherLineManagersOpenSheet" to JsonPrimitive(otherLineManagersOpenSheet),
         )),
-    ).valueOrNull() as? JsonObject ?: return null
-    return NoticeWords(row["title"].textAnswer() ?: return null, row["message"].textAnswer() ?: return null)
-}
+    ).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
 
 /**
  * `timesheetSheetChangedByReviewer(sheet)`: the reviewer changed bookings from this sheet's review under the person's
@@ -172,29 +175,5 @@ suspend fun RulebookEngine.timesheetSignedNoticeText(signedByName: String, chang
 suspend fun RulebookEngine.timesheetSheetChangedByReviewer(sheet: JsonObject): Boolean? =
     call("timesheetSheetChangedByReviewer", args(sheet)).valueOrNull().flagAnswer()
 
-/** The rulebook constant with the type of the "signed off" notice (`timesheet_signed_by_manager`). */
+/** The rulebook constant with the type of the person's own row of [timesheetSignedNotices] (`timesheet_signed_by_manager`). */
 const val TIMESHEET_SIGNED_NOTICE_TYPE = "TIMESHEET_SIGNED_NOTICE_TYPE"
-
-/**
- * `timesheetNotificationDedupeKey({ type, subjectId, periodStartDayKey, timeZone, revision, signedAtMs })`: the key a signed
- * notice's row id is made from (`notificationDocumentId`), one per signature. A null [Answered.value]: no such notice. iOS:
- * `NotificationService.notifyTimesheetSignedByManager` (its own key builder).
- */
-suspend fun RulebookEngine.timesheetSignedNoticeKey(
-    type: String, subjectId: String, periodStartDayKey: String, timeZone: String, revision: Int, signedAtMs: Long,
-): Answered<String>? =
-    when (val answer = call(
-        "timesheetNotificationDedupeKey",
-        args(options(
-            "type" to JsonPrimitive(type),
-            "subjectId" to JsonPrimitive(subjectId),
-            "periodStartDayKey" to JsonPrimitive(periodStartDayKey),
-            "timeZone" to JsonPrimitive(timeZone),
-            "revision" to JsonPrimitive(revision),
-            "signedAtMs" to JsonPrimitive(signedAtMs),
-        )),
-    ).valueOrNull()) {
-        JsonNull -> Answered(null)
-        is JsonPrimitive -> if (answer.isString) Answered(answer.content) else null
-        else -> null
-    }

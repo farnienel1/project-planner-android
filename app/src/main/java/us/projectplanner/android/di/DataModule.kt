@@ -107,6 +107,7 @@ import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.FirestoreCatalogueReads
 import us.projectplanner.android.data.ManagerRemovedNotices
+import us.projectplanner.android.data.OperativeDeletedNotifier
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
@@ -868,7 +869,8 @@ object DataModule {
     /**
      * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS
      * `UserStore.deleteUser` makes, `formerPersonRecordNeeded` / `formerPersonRecordFields`, then `userDeleteWrites` step
-     * by step, and the person's jobs through [UserEditor] (`jobManagerRemovalWrites`). Online only.
+     * by step, and the person's jobs through [UserEditor] (`jobManagerRemovalWrites`), then the admins' "Operative deleted"
+     * (`operativeDeletedNotice`) from the app's scope. Online only.
      */
     @Provides @Singleton
     fun provideUserDeleter(
@@ -877,7 +879,19 @@ object DataModule {
         editor: UserEditor,
         connectivity: Connectivity,
         reads: UserDeleteReads,
-    ): UserDeleter = UserDeleter(engine, writer, reads, editor, connectivity.isOnline)
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): UserDeleter = UserDeleter(
+        engine, writer, reads, editor, connectivity.isOnline,
+        deletedNotices = OperativeDeletedNotifier(
+            engine,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            notices = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        ),
+    )
 
     /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
     @Provides @Singleton

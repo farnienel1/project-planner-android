@@ -322,6 +322,7 @@ class ManagerTimesheetSaver(
         val notice = if (!signing) null else SignedTimesheet(
             person = request.inputs.person,
             startDayKey = request.startDayKey,
+            endDayKey = request.endDayKey,
             revision = (sheet["revision"] as? JsonPrimitive)?.intOrNull ?: 0,
             signedAtMs = prepared.at,
             signedByName = prepared.signerName,
