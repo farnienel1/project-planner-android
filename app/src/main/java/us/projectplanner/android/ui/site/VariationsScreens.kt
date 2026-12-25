@@ -584,8 +584,9 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
                 variation.cost?.let { SiteChip(it) }
                 val files = pluralStringResource(R.plurals.variation_editor_evidence_files, variation.evidenceCount, variation.evidenceCount)
                 Row(
-                    Modifier.clip(CircleShape).background(PPInk.SlateTint).padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clearAndSetSemantics { contentDescription = files; testTag = "variations.row.${variation.id}.files" },
+                    Modifier.clip(CircleShape).background(PPInk.SlateTint)
+                        .clearAndSetSemantics { contentDescription = files; testTag = "variations.row.${variation.id}.files" }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))
