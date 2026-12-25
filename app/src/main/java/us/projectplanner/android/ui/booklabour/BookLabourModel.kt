@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -1146,6 +1148,8 @@ class BookLabourModel(
         // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
         val report = withContext(NonCancellable) { saver.save(session, input) }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
+        // Back, and the page opened again meanwhile: that page is another visit's, so it is left alone (it does not close).
+        if (!currentCoroutineContext().isActive) return
         val outcome = report.outcome
         // Set before Save works again, so no tap falls between the two.
         val closesNow = outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED && report.replaceWarning == null

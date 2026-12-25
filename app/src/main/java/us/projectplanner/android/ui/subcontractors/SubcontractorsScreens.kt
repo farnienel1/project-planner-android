@@ -442,12 +442,13 @@ fun SubcontractorsScreen(session: Session, shared: SessionDataViewModel, viewMod
     val ui by viewModel.list.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
-    if (controller?.let { firmEditorHost(it) } == true) return
     val mayManage = (ui as? PageState.Ready)?.value?.canManage == true
-    SubcontractorsContent(
-        ui, onBack, onFirm, query = query, onSearch = viewModel::search, onTrade = viewModel::chooseTrade,
-        onAdd = controller?.takeIf { mayManage }?.let { c -> c::openNew },
-    )
+    underFirmEditor(controller) {
+        SubcontractorsContent(
+            ui, onBack, onFirm, query = query, onSearch = viewModel::search, onTrade = viewModel::chooseTrade,
+            onAdd = controller?.takeIf { mayManage }?.let { c -> c::openNew },
+        )
+    }
 }
 
 /** The firms list for one state, with no live data (tests). */
@@ -574,22 +575,24 @@ fun FirmScreen(
     val pickFiles = rememberDocumentPicker(viewModel)
     val mayManage by viewModel.mayManage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
-    if (controller?.let { firmEditorHost(it) } == true) return
     val row = (ui as? PageState.Ready)?.value?.row
     val edit = controller.takeIf { mayManage && row != null }
-    FirmContent(
-        ui, onBack, onEdit = edit?.let { c -> { c.openFirm(row) } }, onAddOperative = edit?.let { c -> { c.openNewOperative(row) } },
-        onOperative = edit?.let { c -> { id -> firmInput(row!!).contacts.firstOrNull { it.text("id") == id }?.let { c.openOperative(row, it) } } },
-        documents = DocumentsSectionUi(
-            documents = documents,
-            state = docState,
-            onUpload = { kind, label -> pickFiles(kind, label) },
-            onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
-            onEditExpiry = viewModel.docs::editExpiry,
-            onRemove = viewModel.docs::remove,
-            onRetry = { refresher.refresh(viewModel::retryDocuments) },
-        ),
-    )
+    val covered = underFirmEditor(controller) {
+        FirmContent(
+            ui, onBack, onEdit = edit?.let { c -> { c.openFirm(row) } }, onAddOperative = edit?.let { c -> { c.openNewOperative(row) } },
+            onOperative = edit?.let { c -> { id -> firmInput(row!!).contacts.firstOrNull { it.text("id") == id }?.let { c.openOperative(row, it) } } },
+            documents = DocumentsSectionUi(
+                documents = documents,
+                state = docState,
+                onUpload = { kind, label -> pickFiles(kind, label) },
+                onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
+                onEditExpiry = viewModel.docs::editExpiry,
+                onRemove = viewModel.docs::remove,
+                onRetry = { refresher.refresh(viewModel::retryDocuments) },
+            ),
+        )
+    }
+    if (covered) return
     // The rulebook's expiry label, kept once known: the sheets stay open if the documents drop to "Couldn't load the
     // rules" (or reload) while files are picked or an expiry is being edited.
     val readyLabel = (documents as? FirmDocumentsState.Ready)?.documents?.expiryLabel

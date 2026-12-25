@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.schedulesub
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +13,9 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingSaveOutcome
@@ -232,6 +235,8 @@ class ScheduleSubcontractorModel(
             ScheduleSubcontractorState.NotFound -> return ScheduleSubcontractorUi.NotFound
             is ScheduleSubcontractorState.Ready -> state.snapshot
         }
+        // Who is booking is not read yet: the saver would refuse them ("could not be saved") for no fault of theirs.
+        if (snap.viewer == null) return ScheduleSubcontractorUi.Loading
         snapshot = snap
         val unavailable = ScheduleSubcontractorUi.RulesUnavailable
         val quick = engine.scheduleQuickSelectOptions() ?: return unavailable
@@ -500,9 +505,11 @@ class ScheduleSubcontractorModel(
             val listed = firm?.let(::firmUi)?.people.orEmpty().map { it.id }.toSet()
             val people = if (d.general) emptyList() else d.people.filter { it in listed }
             val request = SubcontractorBookingRequest(firmId, snap.job, snap.jobCollection, days, snap.viewer, snap.managers, people, firm)
-            val report = saver.save(session, request)
+            // Once started, every day is saved even if Back is pressed and the page opened again meanwhile, as Book labour.
+            val report = withContext(NonCancellable) { saver.save(session, request) }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            finished(report)
+            // This visit is over: the page opened since is left alone (its own days stay, and it does not close).
+            if (isActive) finished(report)
         }
     }
 

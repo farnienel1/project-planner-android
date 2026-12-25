@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -175,9 +178,12 @@ open class ScheduleBookingModelTest {
     /** The save plan and the save, scripted: [plan] answers each input, [report] each save. */
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
+        /** A slow connection: when set, a save waits for it. */
+        var hold: CompletableDeferred<Unit>? = null
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
         override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+            hold?.await()
             saved += input
             return report(input)
         }
@@ -288,6 +294,24 @@ open class ScheduleBookingModelTest {
         h.model.confirm()
         advanceUntilIdle()
         assertTrue(saver.saved.isEmpty())
+    }
+
+    /** On a slow connection: Back while "Booking...", then "Book people" again. The new visit ends the old one's scope (`PageVisit`). */
+    @Test
+    fun aSaveOnItsWayIsFinishedAndLeavesThePageOpenedSinceAlone() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash().apply { hold = CompletableDeferred() }
+        val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+        val h = visit.harness(Source(), saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        assertNull(h.model.ready().blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        visit.cancel()
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the booking is made", 1, saver.saved.size)
+        assertNull("nothing is said to the page opened since", h.model.confirmed.value)
+        assertTrue(h.closed.isEmpty())
     }
 
     @Test
