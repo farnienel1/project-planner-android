@@ -168,9 +168,14 @@ class OwnDocumentContentTest {
         rule.waitForIdle()
         to("pay.sheet.document.why").assertTextEquals(noSignal)
         // The bookings are here and the pay behind them is not, with no signal.
-        shown = waiting(SheetLabour.Waiting("Loading pay settings and rate history…", failed = false)).copy(noSignal = SheetNoSignal.PAY)
-        rule.waitForIdle()
-        to("pay.sheet.document.why").assertTextEquals("Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.")
+        for ((missing, said) in listOf(
+            SheetNoSignal.PAY_DETAILS to "Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.",
+            SheetNoSignal.PAY_HISTORY to "Pay history could not be loaded, so pay cannot be worked out. Check your connection and tap Retry.",
+        )) {
+            shown = waiting(SheetLabour.Waiting("Loading pay settings and rate history…", failed = false)).copy(noSignal = missing)
+            rule.waitForIdle()
+            to("pay.sheet.document.why").assertTextEquals(said)
+        }
         // The pay history, or their own pay details, could not be read: the rulebook has only its loading words for it.
         for ((input, said) in listOf(
             PayInputFailed.HISTORY to "Pay history could not be loaded, so pay cannot be worked out. Check your connection and tap Retry.",

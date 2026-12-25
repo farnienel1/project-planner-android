@@ -168,8 +168,8 @@ data class PayRun(val startDayKey: String, val endDayKey: String, val label: Str
  */
 data class OwnPayWait(val failed: Boolean, val loadingText: String, val offline: Boolean = false)
 
-/** What a timesheet still waits for once there is no signal: the pay run's bookings (and their jobs), or the pay behind them. */
-enum class SheetNoSignal { BOOKINGS, PAY }
+/** What a timesheet still waits for once there is no signal: the pay run's bookings (and their jobs), the pay history, or the person's pay details. */
+enum class SheetNoSignal { BOOKINGS, PAY_HISTORY, PAY_DETAILS }
 
 /** Whose pay type a page needed and could not read: the page says so instead of deciding (web `PayStatusNotice`). */
 enum class PayFailed { OWN, THEIRS }
@@ -1990,7 +1990,9 @@ class PayData(
                 noSignal = when {
                     read == null || !read.offline -> null
                     !read.inputs.bookingsLoaded -> SheetNoSignal.BOOKINGS
-                    !read.inputs.payProfileLoaded || !read.inputs.rateHistoryLoaded -> SheetNoSignal.PAY
+                    // The history first, as on the iPhone (`PayInputsLoad.blockMessage`) and in `payFailed`.
+                    !read.inputs.rateHistoryLoaded -> SheetNoSignal.PAY_HISTORY
+                    !read.inputs.payProfileLoaded -> SheetNoSignal.PAY_DETAILS
                     else -> null
                 },
             ),

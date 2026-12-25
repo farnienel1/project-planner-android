@@ -585,7 +585,7 @@ class OperativeSheetReadsTest {
 
     /** Known issue #793. Fails without the fix: with no signal nothing told the page that "Loading…" would never end. */
     @Test fun withNoSignalThePageKnowsWhatItWaitsForUntilTheSignalIsBack() = runTest(UnconfinedTestDispatcher()) {
-        for ((kept, waitsFor) in listOf("bookings" to SheetNoSignal.BOOKINGS, "operativeDayRateHistory" to SheetNoSignal.PAY)) {
+        for ((kept, waitsFor) in listOf("bookings" to SheetNoSignal.BOOKINGS, "operativeDayRateHistory" to SheetNoSignal.PAY_HISTORY)) {
             var workedOut = 0
             val counted = rules + ("timesheetPayrollLines" to { a: JsonArray -> workedOut++; rules.getValue("timesheetPayrollLines")(a) })
             val reads = Rules("sam", true).apply { fromPhone.value = setOf(kept) }
@@ -611,6 +611,23 @@ class OperativeSheetReadsTest {
         val stopped = pages("sam", reads, true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
             .first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
         assertEquals(listOf<Any?>(SheetNoSignal.BOOKINGS, true), listOf(stopped.value.noSignal, stopped.offline))
+    }
+
+    /** Private pay that never comes for want of a signal; the pay history missing too, that is said first, as on the iPhone. */
+    @Test fun withNoSignalForTheirPayDetailsThePageKnowsWhichIsMissing() = runTest(UnconfinedTestDispatcher()) {
+        val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "payProfileReadPlan" to { json("""{"kind":"all"}""") },
+            "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
+        )
+        for ((kept, waitsFor) in listOf(
+            setOf("payProfiles") to SheetNoSignal.PAY_DETAILS,
+            setOf("payProfiles", "operativeDayRateHistory") to SheetNoSignal.PAY_HISTORY,
+        )) {
+            val reads = Rules("sam", true).apply { fromPhone.value = kept }
+            val stopped = pages("sam", reads, true, withProfiles, privatePay = true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+                .first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
+            assertEquals("$kept", listOf<Any?>(waitsFor, true), listOf(stopped.value.noSignal, stopped.offline))
+        }
     }
 
     /** Private pay the server refused is an answer: the page says that read failed, and never that there is no signal. */

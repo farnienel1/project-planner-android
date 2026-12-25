@@ -67,8 +67,9 @@ internal fun sheetFailure(sheet: SheetDetail): SheetFailure? {
         payFailed != null -> SheetFailure.Pay(payFailed)
         bookingsFailed || wait?.failed == true -> SheetFailure.Said(message)
         sheet.noSignal == SheetNoSignal.BOOKINGS -> SheetFailure.BookingCheck
-        // The rulebook has only its loading words for it, and it will not load without a signal.
-        sheet.noSignal == SheetNoSignal.PAY -> SheetFailure.Pay(PayInputFailed.PROFILE)
+        // The rulebook has only its loading words for these two, and they will not load without a signal.
+        sheet.noSignal == SheetNoSignal.PAY_HISTORY -> SheetFailure.Pay(PayInputFailed.HISTORY)
+        sheet.noSignal == SheetNoSignal.PAY_DETAILS -> SheetFailure.Pay(PayInputFailed.PROFILE)
         else -> null
     }
 }

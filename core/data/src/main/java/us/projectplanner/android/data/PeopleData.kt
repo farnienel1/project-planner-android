@@ -53,7 +53,6 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userLevelLabel
 import us.projectplanner.android.rulebook.usersMissingLevel
 import us.projectplanner.android.rulebook.usersMissingLineManager
-import us.projectplanner.android.rulebook.valueOrNull
 
 /**
  * One person on a people list, with the rulebook's `rosterSegment`, `ghostBadgeLabel` and `staffTradeLabel` ([trade],
