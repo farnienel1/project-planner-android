@@ -5,13 +5,13 @@ import com.google.firebase.Timestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -281,8 +281,9 @@ class AccountDataTest {
                 val before = ready(shown.first { it is AccountLoad.Ready })
                 assertEquals(null, before.hours.history)
                 silent.value = false
-                // The page may still be on its way to listening for the tap.
-                while ((shown.value as? AccountLoad.Ready)?.value?.hours?.history == null) { retries.askAndWait(); delay(100) }
+                // The page may still be on its way to listening for the tap. Each tap starts the whole read again, so it gets the time to finish.
+                val answered: (AccountLoad<OrganisationSettings>) -> Boolean = { (it as? AccountLoad.Ready)?.value?.hours?.history != null }
+                while (!answered(shown.value)) { retries.askAndWait(); withTimeoutOrNull(10_000) { shown.first(answered) } }
                 assertEquals("the rest of the page is as it was", before.name, ready(shown.value).name)
             } finally {
                 scope.cancel()

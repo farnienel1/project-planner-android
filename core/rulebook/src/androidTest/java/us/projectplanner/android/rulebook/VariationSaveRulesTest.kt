@@ -268,8 +268,12 @@ class VariationSaveRulesTest {
     @Test fun aCostLineIsRefusedOrStored() = runTest {
         for (subcontractor in listOf(false, true)) {
             assertTrue(engine.variationCostLineError(VariationCostInput(quantity = "1", cost = "5"), subcontractor)!!.value!!.isNotBlank())
-            val typed = VariationCostInput(id = "C1", name = "Acme", description = "Eight yard", subcontractorId = "f1", quoteNumber = "Q-9", quantity = "2", cost = "99,5")
+            val typed = VariationCostInput(id = "C1", name = "Acme", description = "Eight yard", subcontractorId = "f1", quoteNumber = "Q-9", quantity = "2", cost = "99.5")
             assertNull(engine.variationCostLineError(typed, subcontractor)!!.value)
+            // 1.181.0: a comma before two figures could be pence or thousands, so it is refused and never saved as another amount.
+            assertEquals("Type the amount like 1250, 1,250 or 1,250.50.", engine.variationCostLineError(typed.copy(cost = "99,5"), subcontractor)!!.value)
+            assertNull(engine.variationCostLineError(typed.copy(cost = "1,250"), subcontractor)!!.value)
+            assertEquals(1250.0, engine.variationCostLineFields(typed.copy(cost = "1,250"), subcontractor)!!.getValue("cost").jsonPrimitive.doubleOrNull)
             val line = engine.variationCostLineFields(typed, subcontractor)!!
             assertEquals("Acme", line.text("name"))
             assertEquals(99.5, line.getValue("cost").jsonPrimitive.doubleOrNull)
