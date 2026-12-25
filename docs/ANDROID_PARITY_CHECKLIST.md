@@ -1907,7 +1907,7 @@ Gate: `canOpenJobScheduling`. Writes are gated by `ScheduleGridTapGate.canWriteB
     - Seven `SchedulingV2BookingCell`s, each with kind, leave band and dayLabel, from `scheduleDayCell` / `jobScheduleLeaveMarks`.
   - Subcontractor section only when somebody is booked (`ScheduleWeekGrid.showsSubcontractorSection`, `subcontractorScheduleCell`).
   - `SchedulingV2Legend` at the bottom.
-- [x] Bank holidays load per week (`resolvedBankHolidayRegion`). Leave marks stay hidden until they have loaded (`ScheduleLeaveMarksGate`). (Android: the grid waits for them; if they can't be loaded the marks are drawn without them, with a notice.)
+- [x] Bank holidays load per week (`resolvedBankHolidayRegion`). Leave marks stay hidden until they have loaded (`ScheduleLeaveMarksGate`). (Android: the grid waits for them; if they can't be loaded the marks are drawn without them and nothing is said of it, as on the iPhone.)
 - [ ] **Cell tap** (lines 1654-1705)
   - More than one booking on the day opens a chooser sheet:
     - Detents medium and large. Title: name plus the full date.
