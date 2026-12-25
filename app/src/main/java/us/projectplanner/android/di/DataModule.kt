@@ -1136,7 +1136,13 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideAccountDeleter(engine: RulebookEngine): AccountDeleter =
-        AccountDeleter(engine, FirebaseAccountDeletionBackend(Firebase.auth))
+        AccountDeleter(
+            engine,
+            FirebaseAccountDeletionBackend(
+                Firebase.auth,
+                appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+            ),
+        )
 
     /**
      * Sends Delete my account one press at a time, in a scope that lives as long as the app, so leaving the page cannot
