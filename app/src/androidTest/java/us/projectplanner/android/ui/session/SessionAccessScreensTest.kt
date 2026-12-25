@@ -97,6 +97,8 @@ class SessionAccessScreensTest {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            // Which stored fields are the person's own details: an open session takes a changed one over in place.
+            if (function == "USER_DOCUMENT_KEYS") return RuleAnswer.Value(JsonObject(mapOf("mobileNumber" to JsonArray(listOf(JsonPrimitive("mobileNumber"))))))
             val person = args[0] as JsonObject
             val role = person.getValue("role")
             return when (function) {
