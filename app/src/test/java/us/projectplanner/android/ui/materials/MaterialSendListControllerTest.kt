@@ -388,6 +388,25 @@ class MaterialSendListControllerTest {
         assertEquals(0, c.recipientCount())
     }
 
+    /** The boxes show the page's own copy: each letter is in it at once, before anything else runs, so none typed fast is lost. */
+    @Test fun lettersTypedFastAreAllKept() = runTest {
+        val c = emailController(FakeEmail())
+        c.toggleContact("c1")
+        c.beginWhatsApp(list)
+        advanceUntilIdle()
+        fun type(text: String, put: (String) -> Unit, shown: () -> String) {
+            for (n in 1..text.length) {
+                put(text.take(n))
+                assertEquals(text.take(n), shown())
+            }
+        }
+        type("One Off", c::setOneOffName) { c.email.value.name }
+        type("one@other.test", c::setOneOffEmail) { c.email.value.email }
+        type("07700 900456", c::setPhone) { c.whatsApp.value!!.phone }
+        advanceUntilIdle()
+        assertEquals("the rulebook's answers change none", listOf("One Off", "one@other.test", "07700 900456"), listOf(c.email.value.name, c.email.value.email, c.whatsApp.value!!.phone))
+    }
+
     /** RULEBOOK §28 (P403): an address typed again replaces its row, so a wrong name can be corrected. */
     @Test fun anAddressTypedAgainReplacesItsRow() = runTest {
         val c = emailController(FakeEmail())

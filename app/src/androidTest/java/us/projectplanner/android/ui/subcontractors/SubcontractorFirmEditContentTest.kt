@@ -4,10 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,6 +22,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +31,7 @@ import us.projectplanner.android.rulebook.SubcontractorContactForm
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -87,6 +91,24 @@ class SubcontractorFirmEditContentTest {
         listOf(firm, person, email).forEach { words ->
             rule.onNodeWithText(words, useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
         }
+    }
+
+    /** A very long contact's name leaves half of its line to the email; a short one leaves an ordinary email whole. */
+    @Test fun aContactsLongNameDoesNotPushTheirEmailOut() {
+        val person = "Alexandra Bartholomew-Featherstonehaugh of the Northern Region"
+        val firm = FirmUi("f9", "Bolt Ltd", "Electrical", null, null, listOf(FirmPersonUi("c1", person, "Fixer", "alex@bolt.co.uk"), FirmPersonUi("c2", "Al Ash", "Fixer", "al.ash@bolt.co.uk")))
+        rule.setContent {
+            OnPhone(1f, dark = false, size = SmallPhoneSize) {
+                SubcontractorsContent(PageState.Ready(SubcontractorsUi(listOf(firm), canManage = true)), {}, {})
+            }
+        }
+        rule.onNodeWithTag("subcontractors.page").performScrollToNode(hasTestTag("subcontractors.row.f9"))
+        fun text(words: String) = rule.onNodeWithText(words, useUnmergedTree = true)
+        text(person).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+        val email = text("alex@bolt.co.uk").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val name = text(person).getUnclippedBoundsInRoot()
+        assertTrue("the email has about half the line: $email beside $name", email.right - email.left >= (name.right - name.left) * 0.75f)
+        text("al.ash@bolt.co.uk").assertTextNotCut()
     }
 
     @Test fun aFirmOpensItsSheetsOnlyForWhoMayChangeIt() {

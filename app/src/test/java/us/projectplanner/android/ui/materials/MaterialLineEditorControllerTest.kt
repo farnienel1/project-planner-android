@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -52,11 +53,20 @@ class MaterialLineEditorControllerTest {
     private val canned: JsonObject =
         Json.parseToJsonElement(javaClass.getResource("/material-catalogue-canned.json")!!.readText()).jsonObject
 
-    private class Canned(private val calls: List<JsonObject>, private val silent: Set<String> = emptySet()) : RulebookEngine {
+    /** [until]: the answers wait for it, as a rulebook that is still starting. */
+    private class Canned(
+        private val calls: List<JsonObject>, private val silent: Set<String> = emptySet(), private val until: CompletableDeferred<Unit>? = null,
+    ) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            until?.await()
+            return answer(function, args)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            until?.await()
+            return calls.map { answer(it.function, it.args) }
+        }
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
             val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
@@ -106,7 +116,8 @@ class MaterialLineEditorControllerTest {
         timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
+    private fun engine(silent: Set<String> = emptySet(), until: CompletableDeferred<Unit>? = null) =
+        Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent, until)
 
     private fun TestScope.controller(editing: FakeEditing, rules: Canned = engine()) =
         MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1", onSaved = { savedDays += it }, jobKind = "smallWorks")
@@ -269,6 +280,46 @@ class MaterialLineEditorControllerTest {
         assertFalse(c.editor.value!!.saveEnabled)
     }
 
+    /** The sheet can be typed in while its units are still being read: they must not put back the line as opened. */
+    @Test fun whatIsTypedWhileTheSheetOpensIsKept() = runTest(UnconfinedTestDispatcher()) {
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        c.openNew("2026-12-21")
+        assertTrue("still reading the units", c.editor.value!!.busy)
+        c.change(c.editor.value!!.form.copy(name = "Glue", quantity = "3"))
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Glue" to "3", c.editor.value!!.form.let { it.name to it.quantity })
+        assertTrue(c.editor.value!!.units!!.isNotEmpty())
+        assertTrue(c.editor.value!!.saveEnabled)
+    }
+
+    @Test fun whatIsTypedWhileAStoredLineOpensIsKept() = runTest(UnconfinedTestDispatcher()) {
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        val opened = MaterialLineOpened("line1", MaterialLineInput(name = "Glue", dayKey = "2026-12-21", quantity = "3"), null, null)
+        c.openEdit(opened)
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Level 3", c.editor.value!!.form.notes)
+        assertEquals("Glue", c.editor.value!!.form.name)
+        assertEquals("the save still compares with the line as stored", opened, c.editor.value!!.opened)
+    }
+
+    /** A drum picked while the units are still being read keeps its 50 m. */
+    @Test fun whatIsInAnItemPickedWhileTheSheetOpensIsKept() = runTest(UnconfinedTestDispatcher()) {
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        c.openNew("2026-12-21")
+        c.pick(drumItem)
+        read.complete(Unit)
+        advanceUntilIdle()
+        val form = c.editor.value!!.form
+        assertEquals(drumItem, form.selected)
+        assertEquals(listOf("Drum", "50", "m"), listOf(form.orderUnit, form.contentAmount, form.contentMeasure))
+    }
+
     @Test fun withoutTheUnitsTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing(), engine(setOf("MATERIAL_ORDER_UNITS")))
         c.openNew("2026-12-21")
@@ -276,6 +327,22 @@ class MaterialLineEditorControllerTest {
         assertNull(c.editor.value!!.units)
         c.change(c.editor.value!!.form.copy(name = "Glue"))
         assertFalse(c.editor.value!!.saveEnabled)
+    }
+
+    /** The boxes show the page's own copy: each letter is in it at once, before anything else runs, so none typed fast is lost. */
+    @Test fun lettersTypedFastAreAllKept() = runTest {
+        val c = controller(FakeEditing())
+        c.openNew("2026-12-21")
+        runCurrent()
+        fun type(text: String, put: (MaterialLineForm, String) -> MaterialLineForm, shown: (MaterialLineForm) -> String) {
+            for (n in 1..text.length) {
+                c.change(put(c.editor.value!!.form, text.take(n)))
+                assertEquals(text.take(n), shown(c.editor.value!!.form))
+            }
+        }
+        type("By the gate", { form, text -> form.copy(notes = text) }) { it.notes }
+        type("12.5", { form, text -> form.copy(quantity = text) }) { it.quantity }
+        type("50", { form, text -> form.copy(contentAmount = text) }) { it.contentAmount }
     }
 
     @Test fun aPickedCatalogueItemIsMatchedAndFitsItsUnit() = runTest(UnconfinedTestDispatcher()) {

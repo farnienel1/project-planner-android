@@ -411,10 +411,21 @@ internal class SignaturePadState {
     fun clear() = strokes.clear()
 
     companion object {
-        /** The [mark] of what is signed, then each stroke as x, y, x, y… A drawing made for another mark is not given back. */
+        /**
+         * The most points kept, 200 KB: Android stops an app whose open page keeps too much (1 MB at most, everything counted).
+         * That is minutes of drawing without lifting the finger; a signature is a few hundred points.
+         */
+        const val MAX_KEPT_POINTS = 25_000
+
+        /**
+         * The [mark] of what is signed, then each stroke as x, y, x, y… A drawing made for another mark is not given back, nor
+         * one of more than [MAX_KEPT_POINTS]: part of a signature is never kept.
+         */
         fun saver(mark: String): Saver<SignaturePadState, ArrayList<Any>> = Saver(
             save = { pad ->
-                pad.strokes.mapTo(arrayListOf<Any>(mark)) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
+                val kept = arrayListOf<Any>(mark)
+                if (pad.strokes.sumOf { it.size } > MAX_KEPT_POINTS) kept
+                else pad.strokes.mapTo(kept) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
             },
             restore = { kept ->
                 if (kept.firstOrNull() != mark) null else SignaturePadState().apply {

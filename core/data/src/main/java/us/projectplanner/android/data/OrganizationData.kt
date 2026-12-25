@@ -632,20 +632,29 @@ class OrganizationData(
         data class Ready(val queries: List<PlannedQuery>, val dateFromMs: Long?) : Planned
     }
 
+    /**
+     * The rows of the plan's queries that pass [filter]. [heard] when the server has answered them all: never for a plan that
+     * asks nothing (an operative's has no manager schedule), as [PlannedListener] answers that by itself, offline too.
+     */
     private fun Flow<Planned>.rows(
         filter: (PlannedQuery) -> Boolean,
         keepStored: Boolean = false,
         notesReader: Boolean = false,
         refuseUnread: Boolean = false,
         windowed: Boolean = false,
+        heard: () -> Unit = {},
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
         flatMapLatest { planned ->
             when (planned) {
                 Planned.Loading -> flowOf(null)
                 Planned.RulesUnavailable -> flowOf(Live.RulesUnavailable)
-                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, notesReader, refuseUnread, parse)
-                    .map { if (windowed && it is Live.Rows) it.copy(window = DownloadStart.From(planned.dateFromMs)) else it }
+                is Planned.Ready -> {
+                    val queries = planned.queries.filter(filter)
+                    read(queries, planned.dateFromMs, keepStored, notesReader, refuseUnread, parse)
+                        .map { if (windowed && it is Live.Rows) it.copy(window = DownloadStart.From(planned.dateFromMs)) else it }
+                        .onEach { if (queries.isNotEmpty() && it is Live.Rows && !it.fromCache && it.failedSources == 0) heard() }
+                }
             }
         }
 
@@ -656,8 +665,7 @@ class OrganizationData(
         heard: () -> Unit = {},
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
-        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, parse = parse)
-            .onEach { if (it is Live.Rows && !it.fromCache && it.failedSources == 0) heard() }
+        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, heard = heard, parse = parse)
             .shareIn(scope, sharing, 1)
 
     /**

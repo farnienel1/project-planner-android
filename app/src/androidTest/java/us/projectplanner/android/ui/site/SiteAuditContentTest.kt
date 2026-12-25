@@ -16,10 +16,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -317,6 +321,17 @@ class SiteAuditContentTest {
             if (condition.dark) rule.textOf("siteAuditMissingPhotos.message").assertStandsOutInDark()
             for (button in listOf("share", "cancel")) rule.onNodeWithTag("siteAuditMissingPhotos.$button").assertUsable()
         }
+    }
+
+    /** Words taller than the phone (the largest text on a small one) scroll, and the two buttons stay in reach. */
+    @Test fun theMissingPhotosScrollWhenTheyDoNotFit() {
+        rule.setContent { MissingPhotosQuestion(List(30) { somePhotosMissing }.joinToString(" "), {}, {}) }
+        val message = rule.onNodeWithTag("siteAuditMissingPhotos.message")
+        val scrolled = message.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(scrolled.maxValue() > 0f)
+        message.performTouchInput { swipeUp() }
+        rule.runOnIdle { assertTrue(scrolled.value() > 0f) }
+        for (button in listOf("share", "cancel")) rule.onNodeWithTag("siteAuditMissingPhotos.$button").assertIsDisplayed()
     }
 
     private val personalPage = PersonalAuditsPage(

@@ -257,39 +257,40 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
             onOpen = { c.linkToOpen()?.let { link -> c.openResult(openWhatsAppLink(context, link)) } },
             onSaveMobile = c::saveMobile,
         )
-        return
     }
-    MaterialSendListContent(
-        ui, selection, needsRecipient,
-        onBack = onBack,
-        onRetry = viewModel::retry,
-        onToggleLine = c::toggleLine,
-        onToggleContact = c::toggleContact,
-        onWhatsApp = viewModel::beginWhatsApp,
-        onDismissNeedsRecipient = c::dismissNeedsRecipient,
-        email = email,
-        actions = SendEmailActions(
-            onName = c::setOneOffName,
-            onEmail = c::setOneOffEmail,
-            onAdd = c::addOneOff,
-            onRemove = c::removeOneOff,
-            onPlainText = c::setPlainText,
-            onQuote = { viewModel.beginSend(MaterialRequestType.Quote) },
-            onOrder = { viewModel.beginSend(MaterialRequestType.Order) },
-            onDismissError = c::dismissSendError,
-            onDone = onBack,
-            onRetryRules = c::loadEmailRules,
-            onDeliveryDay = c::setDeliveryDay,
-            onDeliveryTime = c::setDeliveryTime,
-            onRetryDelivery = c::retryDelivery,
-            onDismissOneWholesaler = c::dismissOneWholesaler,
-            onReviewToggle = c::toggleReviewLine,
-            onReviewCancel = c::cancelReview,
-            onReviewContinue = c::continueReview,
-        ),
-        online = online,
-        delivery = delivery,
-    )
+    PageUnderSheet(covered = open != null) {
+        MaterialSendListContent(
+            ui, selection, needsRecipient,
+            onBack = onBack,
+            onRetry = viewModel::retry,
+            onToggleLine = c::toggleLine,
+            onToggleContact = c::toggleContact,
+            onWhatsApp = viewModel::beginWhatsApp,
+            onDismissNeedsRecipient = c::dismissNeedsRecipient,
+            email = email,
+            actions = SendEmailActions(
+                onName = c::setOneOffName,
+                onEmail = c::setOneOffEmail,
+                onAdd = c::addOneOff,
+                onRemove = c::removeOneOff,
+                onPlainText = c::setPlainText,
+                onQuote = { viewModel.beginSend(MaterialRequestType.Quote) },
+                onOrder = { viewModel.beginSend(MaterialRequestType.Order) },
+                onDismissError = c::dismissSendError,
+                onDone = onBack,
+                onRetryRules = c::loadEmailRules,
+                onDeliveryDay = c::setDeliveryDay,
+                onDeliveryTime = c::setDeliveryTime,
+                onRetryDelivery = c::retryDelivery,
+                onDismissOneWholesaler = c::dismissOneWholesaler,
+                onReviewToggle = c::toggleReviewLine,
+                onReviewCancel = c::cancelReview,
+                onReviewContinue = c::continueReview,
+            ),
+            online = online,
+            delivery = delivery,
+        )
+    }
 }
 
 /**
@@ -925,8 +926,12 @@ private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { menu = true }.padding(vertical = 4.dp).testTag("materialsWhatsApp.contact"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(R.string.materials_whatsapp_contact), fontSize = 14.sp, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        Text(active?.let { contactLabel(it.name, it.wholesalerName) }.orEmpty(), fontSize = 14.sp, color = MaterialsTheme.Primary, modifier = Modifier.testTag("materialsWhatsApp.contact.value"))
+                        Text(stringResource(R.string.materials_whatsapp_contact), fontSize = 14.sp, color = PPInk.Ink)
+                        // The room that is left: a long name goes on to a second line and leaves "Contact" and the arrow whole.
+                        Text(
+                            active?.let { contactLabel(it.name, it.wholesalerName) }.orEmpty(), fontSize = 14.sp, color = MaterialsTheme.Primary, textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp).testTag("materialsWhatsApp.contact.value"),
+                        )
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

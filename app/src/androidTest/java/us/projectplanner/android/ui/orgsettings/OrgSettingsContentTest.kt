@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -30,10 +31,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import us.projectplanner.android.data.PayRunChoices
 import us.projectplanner.android.data.PayRunsDraft
 import org.junit.Before
@@ -47,6 +50,8 @@ import us.projectplanner.android.data.CompanyDetailsView
 import us.projectplanner.android.data.CurrencyView
 import us.projectplanner.android.data.CutOffDraft
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LineManagerReminderWords
 import us.projectplanner.android.rulebook.PaymentRunCoverage
@@ -77,6 +82,7 @@ import us.projectplanner.android.data.ExcludablePerson
 import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WarningsPreview
 import us.projectplanner.android.data.WeekendCoverDraft
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.assertIsNamedRadioButton
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -422,6 +428,23 @@ class OrgSettingsContentTest {
         val nested = settings.copy(edit = warningsBase.copy(warnings = null))
         assertEquals(false, editable(OrgSection.Warnings, nested, warningsState))
         assertEquals(false, editable(OrgSection.Warnings, settings.copy(edit = warningsBase), OrgEditState(mayEdit = false)))
+    }
+
+    /** iOS: "Hours to cover", then the two times 72 wide, on one line of an ordinary phone (360 dp). */
+    @Test fun theHoursToCoverStandBesideTheirWords() {
+        rule.setContent {
+            OnPhone(1f, dark = false, size = DpSize(360.dp, 740.dp)) {
+                OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
+            }
+        }
+        val saturday = "orgSettings.warnings.saturday"
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("$saturday.coverStart"))
+        val words = rule.onNodeWithTag("$saturday.coverHours", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val start = rule.onNodeWithTag("$saturday.coverStart").assertContentDescriptionEquals("From").getUnclippedBoundsInRoot()
+        val end = rule.onNodeWithTag("$saturday.coverEnd").assertContentDescriptionEquals("To").getUnclippedBoundsInRoot()
+        assertTrue("the times follow the words on the same line: $words, $start", start.left >= words.right && start.top < words.bottom && start.bottom > words.top)
+        assertTrue("and each other: $start, $end", end.left > start.right && end.top == start.top)
+        assertEquals(72f, (start.right - start.left).value, 1f)
     }
 
     @Test fun theWarningsEditorFitsEveryPhone() = rule.showUnderEachCondition(content = {

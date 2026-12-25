@@ -65,8 +65,9 @@ class TimesheetExportRunner @Inject constructor(
         if (!states.begin(ownerOf(session), TimesheetExportUi(downloading = sheet.documentId), ::held)) return
         run(session, source) { reads ->
             when (val done = exporter.download(session, sheet, includeTaxIds, confirmedRebuild, reads, words())) {
-                is ExportDownload.Ready -> TimesheetExportUi(
-                    share = withContext(Dispatchers.IO) { TimesheetExportFiles.write(context.cacheDir, done.fileName, done.bytes) },
+                is ExportDownload.Ready -> TimesheetExportUi.downloaded(
+                    withContext(Dispatchers.IO) { TimesheetExportFiles.writeOrNull(context.cacheDir, done.fileName, done.bytes) },
+                    notKept = context.getString(R.string.timesheet_export_download_failed, sheet.personName),
                 )
                 is ExportDownload.ConfirmRebuild -> TimesheetExportUi(rebuild = sheet to done.message)
                 is ExportDownload.Stopped -> TimesheetExportUi(message = done.message, failed = true)
