@@ -66,7 +66,7 @@ internal fun OverviewBody(
     view: OverviewView,
     onEditRow: (String) -> Unit = {},
     onOpenJob: (String, String) -> Unit = { _, _ -> },
-    /** "Book labour" (iOS `canBookLabour`: `canScheduleOperatives`); null where the card has none (Date Overview). */
+    /** "Book labour" (iOS `canBookLabour`: `canScheduleOperatives`); null: no button. */
     onBookLabour: (() -> Unit)? = null,
 ) {
     val bookLabour = onBookLabour?.takeIf { view.canBookLabour }

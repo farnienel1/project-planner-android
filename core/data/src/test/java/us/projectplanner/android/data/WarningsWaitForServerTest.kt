@@ -57,6 +57,9 @@ class WarningsWaitForServerTest {
         val failed = ready(listOf(row), fromCache = true, failed = 1)
         assertEquals(failed, WarningsData.untilServerAnswers(failed, online = true))
         assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(failed))
+        // Nothing active in the lists that were read: Home said "All clear" for the one that was not. "–" now, as the
+        // page, which shows no "No active warnings" then either.
+        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(ready(emptyList(), fromCache = false, failed = 1)))
         // An input that can't be read at all still says "Couldn't load the rules — try again".
         val unavailable = WarningsState.RulesUnavailable("users")
         assertEquals(unavailable, WarningsData.untilServerAnswers(unavailable, online = true))

@@ -318,7 +318,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
     }
 
-    /** No leave rows and every check ran: "Annual leave · 0" and the iPhone's "No active warnings" under it. */
+    /** No leave rows and every check ran: "Annual leave · 0", and the page says there are none of this kind. */
     @Test fun noLeaveRowsIsARealNone() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · 0")
@@ -889,10 +889,12 @@ class WarningsContentTest {
         rule.onNode(hasText("Material order not placed") and hasText("C1 One"), useUnmergedTree = false).assertExists()
     }
 
-    @Test fun noMaterialRowsSaysNoActiveWarnings() {
+    /** "No active warnings" stood under "1 ACTIVE ISSUES": the words are about the chip only. */
+    @Test fun aFilterWithNothingUnderItSaysNoWarningsOfThisKind() {
         show(WarningsUi.Ready(listOf(qualification), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick()
-        rule.onNodeWithText("No active warnings").assertIsDisplayed()
+        rule.onNodeWithText("No warnings of this kind.").assertIsDisplayed()
+        rule.onNodeWithText("No active warnings").assertDoesNotExist()
     }
 
     /**
@@ -979,6 +981,28 @@ class WarningsContentTest {
         // Every family is listed since 1.148.0: no not-listed note under "No active warnings".
         rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old"))
+    }
+
+    /**
+     * Nothing active in this phone's copy, or with a list that could not be read (`offline`): no tick and no "No active
+     * warnings" (Home's chip says "–" then), but the approved clashes stay.
+     */
+    @Test fun nothingActiveInTheCacheAloneIsNotAllClear() {
+        show(WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, true, counts = WarningSeverityCounts(0, 0, 0, 0), words = words))
+        rule.onNodeWithTag("warnings.notKnown").assertIsDisplayed()
+        rule.onNodeWithText("Still loading. Warnings will appear when ready.").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.onNodeWithText("No active warnings").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old"))
+    }
+
+    @Test fun nothingKnownYetStaysReadableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, true, words = words), onClose = {}, onSort = {}, actions = actions)
+        }) {
+            scrollTo("warnings.notKnown")
+            rule.onNodeWithTag("warnings.notKnown").assertTextNotCut()
+        }
     }
 
     /** iOS `emptyState` before the scan answers: the spinner, "Loading warnings…" and what it waits for. */

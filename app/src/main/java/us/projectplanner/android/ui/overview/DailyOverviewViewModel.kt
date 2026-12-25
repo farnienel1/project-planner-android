@@ -140,6 +140,12 @@ class DailyOverviewViewModel @Inject constructor(
     /** The day the Daily Overview screen shows. */
     val selected: StateFlow<OverviewUi> = dayFlow(selectedKey, Slot.SELECTED)
 
+    /** The day the screen is on, known before its bookings are: the header names it at once, as the iPhone. */
+    val selectedDay: StateFlow<String?> = selectedKey
+
+    /** Date Overview's day, the same way. */
+    val historicDay: StateFlow<String?> = dateDays.day
+
     /** Date Overview's day (iOS `DailyOverviewView(displayDate:)` under the calendar). */
     val historic: StateFlow<OverviewUi> = dayFlow(dateDays.day, Slot.HISTORIC)
 
@@ -273,28 +279,37 @@ class DailyOverviewViewModel @Inject constructor(
         need()
     }
 
-    /** Back to today, in the organisation's zone. */
+    /** Back to today, in the organisation's zone. No answer from the rulebook: the day stays and the screen says so. */
     fun goToToday() {
-        viewModelScope.launch { days.withLock { goToTodayNow() } }
+        viewModelScope.launch { days.withLock { if (!goToTodayNow()) postRulesUnavailable() } }
     }
+
+    private fun postRulesUnavailable() = post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
 
     /** Day changes run one after another, so quick taps each move a day. */
     private val days = Mutex()
 
-    private suspend fun goToTodayNow() {
-        val session = data.value?.first ?: return
-        val key = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: return
+    /** False: the rulebook did not say which day today is. */
+    private suspend fun goToTodayNow(): Boolean {
+        val session = data.value?.first ?: return true
+        val key = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: return false
         todayKey.value = key
         selectedKey.value = key
         need()
+        return true
     }
 
-    /** The day before (−1) or after (+1) the one shown. */
+    /** The day before (−1) or after (+1) the one shown. No answer from the rulebook: the day stays and the screen says so. */
     fun shift(days: Int) {
         viewModelScope.launch {
             this@DailyOverviewViewModel.days.withLock {
                 val current = selectedKey.value ?: return@withLock
-                selectedKey.value = engine.addCalendarDayKeys(current, days) ?: return@withLock
+                val next = engine.addCalendarDayKeys(current, days)
+                if (next == null) {
+                    postRulesUnavailable()
+                    return@withLock
+                }
+                selectedKey.value = next
                 need()
             }
         }
@@ -312,7 +327,7 @@ class DailyOverviewViewModel @Inject constructor(
             days.withLock {
                 val session = data.value?.first ?: return@withLock
                 if (!dateDays.open(Instant.now().toString(), session.timeZone)) {
-                    post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
+                    postRulesUnavailable()
                     return@withLock
                 }
                 need()

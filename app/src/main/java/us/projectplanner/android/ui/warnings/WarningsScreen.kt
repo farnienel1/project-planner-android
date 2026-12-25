@@ -284,8 +284,9 @@ internal fun WarningsContent(
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
                     // then the approved clashes.
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
+                    // Nor from this phone's copy alone, or with a list that could not be read (Home's chip says "–" then).
                     if (refreshing) item { WarningsLoading(scanning = true) }
-                    else if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { WarningsEmpty(r.words) }
+                    else if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { if (r.offline) WarningsNotKnown() else WarningsEmpty(r.words) }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }
@@ -311,8 +312,9 @@ internal fun WarningsContent(
                     }
                 }
                 if (rows.isEmpty() && SKIPPED_BY_FILTER[filter]?.any { r.notRun(it) } != true) {
-                    // A check that could not run is named in the note above; "No active warnings" under it would be a guess.
-                    item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
+                    // A check that could not run is named in the note above; "none" under it would be a guess. The words are
+                    // about this chip only: "No active warnings" stood under "3 ACTIVE ISSUES". The iPhone shows nothing here.
+                    item { EmptyCard(stringResource(R.string.warnings_empty_filter), "warnings.empty") }
                 }
                 // A day's unbooked people share one card (`unbookedWarningDays`), drawn where the first of them sorts.
                 val drawn = HashSet<String>()
@@ -531,6 +533,16 @@ private fun WarningsEmpty(words: WarningsWords?) {
             Text(text, fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("warnings.empty.detail"))
         }
     }
+}
+
+/**
+ * Nothing active in what this phone has, but not every list has come from the server: never the tick and "No active
+ * warnings". The iPhone keeps "Loading warnings…" until a scan of loaded data has run (`hasCompletedLiveDetection`); the
+ * sentence is the one its Refresh says then (`warnings_still_loading`). P465 asks the rulebook for these words.
+ */
+@Composable
+private fun WarningsNotKnown() {
+    EmptyCard(stringResource(R.string.warnings_still_loading), "warnings.notKnown")
 }
 
 /**

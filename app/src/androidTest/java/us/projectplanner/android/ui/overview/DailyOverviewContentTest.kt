@@ -293,6 +293,19 @@ class DailyOverviewContentTest {
         rule.onNodeWithTag("dailyOverview.hours").assertDoesNotExist()
     }
 
+    /** The iPhone's header always names the day it is on: here it was blank until the day was in, and with no rules. */
+    @Test fun theDayIsNamedWhileItLoadsAndWithNoRules() {
+        var ui by mutableStateOf<OverviewUi>(OverviewUi.Loading)
+        rule.setContent { DailyOverviewContent(ui, onClose = {}, onToday = {}, onBack = {}, onNext = {}, dayKey = "2026-12-08") }
+        for (state in listOf(OverviewUi.Loading, OverviewUi.RulesUnavailable)) {
+            rule.runOnIdle { ui = state }
+            rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("Tuesday, 8 December 2026")
+        }
+        // Once the day is in, the name is the rulebook's.
+        rule.runOnIdle { ui = OverviewUi.Ready(view().copy(dayLabel = "The rulebook's day")) }
+        rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("The rulebook's day")
+    }
+
     private fun bookLabourView(canBookLabour: Boolean) = view(isToday = false).copy(
         leaveCover = listOf(LeaveCoverRow("lc-1", "Bea Bee", "AM annual leave", "Not booked: 13:00–16:00")),
         canBookLabour = canBookLabour,

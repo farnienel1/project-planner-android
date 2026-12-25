@@ -1,12 +1,16 @@
 package us.projectplanner.android.ui.dates
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +25,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.ui.overview.DailyOverviewContent
 import us.projectplanner.android.ui.overview.DateOverviewContent
 import us.projectplanner.android.ui.overview.JobCard
+import us.projectplanner.android.ui.overview.LeaveCoverRow
 import us.projectplanner.android.ui.overview.OverviewUi
 import us.projectplanner.android.ui.overview.OverviewView
 import us.projectplanner.android.ui.schedule.MyScheduleContent
@@ -141,6 +146,36 @@ class DayPickersContentTest {
     }
 
     // MARK: Date Overview
+
+    /**
+     * The iPhone's Date Overview is its Daily overview for the day picked, "Book labour" included
+     * (`DailyOverviewView(displayDate:)`, `canBookLabour`); here neither card had it.
+     */
+    @Test fun dateOverviewBooksLabourOnTheDayPicked() {
+        val booked = mutableListOf<String>()
+        val day = overview(isToday = false).copy(
+            unbookedCount = 1, unbookedNames = listOf("Una Booked"), canBookLabour = true,
+            leaveCover = listOf(LeaveCoverRow("lc-1", "Bea Bee", "AM annual leave", "Not booked: 13:00–16:00")),
+        )
+        var ui by mutableStateOf<OverviewUi>(OverviewUi.Ready(day))
+        rule.setContent {
+            WithOrgCalendar(calendar) {
+                DateOverviewContent(
+                    DayPickerBounds("2026-12-12", "2025-12-12", "2027-12-12"), ui, onPick = {}, onDone = {},
+                    onBookLabour = { booked += it }, dayKey = "2026-12-08",
+                )
+            }
+        }
+        rule.onNodeWithTag("dailyOverview.bookLabour").performScrollTo().performClick()
+        rule.onNodeWithTag("dailyOverview.leaveCover.bookLabour").performScrollTo().performClick()
+        assertEquals(listOf("2026-12-08", "2026-12-08"), booked)
+        // `canScheduleOperatives` says no, or gives no answer: no button.
+        rule.runOnIdle { ui = OverviewUi.Ready(day.copy(canBookLabour = false)) }
+        rule.onNodeWithTag("dailyOverview.bookLabour").assertDoesNotExist()
+        // The day picked is named while its bookings load.
+        rule.runOnIdle { ui = OverviewUi.Loading }
+        rule.onNodeWithTag("dateOverview.dayLabel").assertTextEquals("Tuesday, 8 December 2026")
+    }
 
     @Test fun dateOverviewOffersOnlyTheRulebooksDaysAndStaysOpen() {
         val picked = mutableListOf<Long>()
