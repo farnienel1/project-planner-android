@@ -44,17 +44,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Invitations of "Give app access" that did not go, or whose set-up email did not, once Edit user had been left, and a
- * sign-up email asked for again there or on Manage users that did not go: the person who sent one is told over the page they
- * are on, once each. Kept for who sent it in which organisation, so nobody else who signs in on this phone, and no other
- * organisation, is told. Display only: the words are the page's own.
+ * Invitations of "Give app access" that did not go, or whose set-up email did not, once Edit user had been left; a sign-up
+ * email asked for again there, and either email of a row of Manage users, that did not go: the person who sent one is told
+ * over the page they are on, once each. Kept for who sent it in which organisation, so nobody else who signs in on this
+ * phone, and no other organisation, is told. Display only: the words are the page's own.
  */
 @Singleton
 class LateInvitations @Inject constructor() {
     /**
      * [id]: this one and no other, also beside one with the same words. [person]: whose invitation. [message]: what came of
      * it. [unsent]: the invitation while only its set-up email has not gone; null: nothing to send again. [sending]: that
-     * email is on its way again. [closed]: OK was pressed meanwhile.
+     * email is on its way again. [closed]: OK was pressed meanwhile. [passwordReset]: a password reset email, no invitation.
      */
     data class Failed(
         val id: Long,
@@ -65,13 +65,14 @@ class LateInvitations @Inject constructor() {
         val unsent: UnsentInvite? = null,
         val sending: Boolean = false,
         val closed: Boolean = false,
+        val passwordReset: Boolean = false,
     )
 
     private val ids = AtomicLong()
     private val untold = MutableStateFlow<List<Failed>>(emptyList())
 
-    fun failed(session: Session, person: String, why: String, unsent: UnsentInvite?) {
-        val failed = Failed(ids.incrementAndGet(), session.uid, session.organizationId, person, why, unsent)
+    fun failed(session: Session, person: String, why: String, unsent: UnsentInvite?, passwordReset: Boolean = false) {
+        val failed = Failed(ids.incrementAndGet(), session.uid, session.organizationId, person, why, unsent, passwordReset = passwordReset)
         untold.update { it + failed }
     }
 
@@ -149,7 +150,11 @@ internal fun LateInvitationAlert(failed: LateInvitations.Failed, online: Boolean
         onDismissRequest = onOk,
         // iOS `.alert`: a tap beside it does nothing.
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(namedAlertTitle(stringResource(R.string.account_actions_late_title), failed.person), modifier = Modifier.testTag("lateInvitation.title")) },
+        title = {
+            // Manage users' own title for a password reset: whoever gets one has no invitation.
+            val title = stringResource(if (failed.passwordReset) R.string.manage_users_reset_title else R.string.account_actions_late_title)
+            Text(namedAlertTitle(title, failed.person), modifier = Modifier.testTag("lateInvitation.title"))
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) { Text(failed.message, modifier = Modifier.testTag("lateInvitation.message")) }
         },
