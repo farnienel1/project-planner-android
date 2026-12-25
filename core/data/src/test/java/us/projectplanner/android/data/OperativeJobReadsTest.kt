@@ -44,6 +44,7 @@ class OperativeJobReadsTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     private fun ids(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
     private val sam = ids("sam")
+    private val now = 1_796_800_000_000
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         cannedWorkDocuments,
@@ -69,8 +70,7 @@ class OperativeJobReadsTest {
         // As the packed rule without job ids: the document's own keys, in capitals.
         "deadlineAssignedProjectIds" to { a ->
             assertEquals("no job is loaded yet", JsonNull, a[2])
-            val people = a[1].jsonArray
-            JsonArray((a[0].jsonObject["projects"] as? JsonObject).orEmpty().filterValues { named -> named.jsonArray.any { it in people } }.keys.map(::JsonPrimitive))
+            datedJobs(a)
         },
         "operativeJobIds" to { a ->
             val context = a[1].jsonObject
@@ -90,6 +90,35 @@ class OperativeJobReadsTest {
     private val staffRules = rules + mapOf<String, (JsonArray) -> JsonElement>(
         "taskViewerRole" to { json("""{"isAdmin":true}""") },
         "jobQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"projects"},{"kind":"all","collection":"smallWorks"}]}""") },
+    )
+
+    /** The jobs whose deadlines name one of the person's ids. */
+    private fun datedJobs(a: JsonArray): JsonElement {
+        val people = a[1].jsonArray
+        return JsonArray((a[0].jsonObject["projects"] as? JsonObject).orEmpty().filterValues { named -> named.jsonArray.any { it in people } }.keys.map(::JsonPrimitive))
+    }
+
+    /** What the Projects list and a job's Deadlines page ask as well; everybody sees every job read, and all are active. */
+    private val pageRules = rules + mapOf<String, (JsonArray) -> JsonElement>(
+        "liveCollection" to { a -> JsonObject(mapOf("path" to JsonPrimitive("organizations/{orgId}/" + if (a[0] == JsonPrimitive("deadlines")) "settings/{docId}" else "tasks"))) },
+        "deadlinesDocumentId" to { JsonPrimitive("deadlines_of_the_job") },
+        "deadlineAssignedProjectIds" to { a -> datedJobs(a) },
+        "worksListMembership" to { a -> JsonArray(a[0].jsonArray.filter { it.jsonObject["collection"] == a[1] }) },
+        "visibleJobs" to { a -> a[0] },
+        "worksTabCounts" to { a -> a[0].jsonArray.size.let { json("""{"all":$it,"active":$it,"upcoming":0,"completed":0}""") } },
+        "worksInTab" to { a -> if (a[1] == JsonPrimitive("active")) a[0] else JsonArray(emptyList()) },
+        "defaultWorksListTab" to { JsonPrimitive("active") },
+        "hasMyWorksList" to { JsonPrimitive(false) },
+        "myWorksTabLabel" to { JsonPrimitive("My Projects") },
+        "myWorksEmptyTitle" to { JsonPrimitive("No projects in your list yet") },
+        "myWorksEmptyActionLabel" to { JsonPrimitive("Choose projects") },
+        "canCreateJob" to { JsonPrimitive(false) },
+        "worksListUnmatchedOperative" to { JsonPrimitive(false) },
+        "jobWorkStatus" to { JsonPrimitive("active") },
+        "worksCardProgress" to { JsonPrimitive(0) },
+        "worksCardDeadline" to { json("""{"label":"","tone":"ok"}""") },
+        "jobTypeDisplay" to { json("""{"label":"","swatch":""}""") },
+        "jobManagerDisplayName" to { JsonPrimitive("") },
     )
 
     private fun server(vararg docs: StoredDocument) = PlannedRows(docs.toList(), fromCache = false, failedSources = 0)
@@ -149,20 +178,24 @@ class OperativeJobReadsTest {
 
     private inner class Rig(
         scope: TestScope, bookings: PlannedRows? = server(), tasks: PlannedRows? = server(), deadlines: PlannedRows? = server(),
-        rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeJobReadsTest.rules, operatives: PlannedRows = server(), silent: () -> Boolean = { false },
+        rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeJobReadsTest.rules, operatives: PlannedRows = server(),
+        unread: Set<String> = emptySet(), silent: () -> Boolean = { false },
     ) {
         val retries = ReadRetries()
-        val listener = Listener(retries, bookings, tasks, deadlines).also { it.operatives.value = operatives }
+        val listener = Listener(retries, bookings, tasks, deadlines).also {
+            it.operatives.value = operatives
+            it.unread.value = unread
+        }
         private val canned = CannedEngine(rules)
-        private val engine = object : RulebookEngine by canned {
+        val engine: RulebookEngine = object : RulebookEngine by canned {
             override suspend fun call(function: String, args: JsonArray, memo: Boolean) =
                 if (function == "operativeJobIds" && silent()) RuleAnswer.NoAnswer("turned off") else canned.call(function, args, memo)
         }
+        val session = Session("sam", "sam@test.example", "org-1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), scope.backgroundScope, nowMs = { now })
         val seen = mutableListOf<Live?>()
 
         init {
-            val session = Session("sam", "sam@test.example", "org-1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
-            val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), scope.backgroundScope, nowMs = { 1_796_800_000_000 })
             scope.backgroundScope.launch { org.jobs.collect { seen += it } }
             scope.runCurrent()
         }
@@ -221,16 +254,20 @@ class OperativeJobReadsTest {
         assertFalse("it has answered", rig.last().moreToCome)
     }
 
-    /** What a job's page says of a job that is not among them: loading while it may still come, and never for ever. */
+    /**
+     * What a job's page says of a job that is not among them: loading while it may still come. It waits 10 seconds at most
+     * for the server, and as long as it takes for a list that has said nothing at all.
+     */
     @Test fun aJobStillToBeNamedIsNotSaidToBeMissing() = runTest {
         val rig = Rig(this, bookings = booked, tasks = null)
         fun page(online: Boolean, waited: Boolean) = JobDetailData.missing(rig.last(), online, waited)
         assertEquals("online", JobDetailState.Loading, page(online = true, waited = false))
         assertEquals("the phone's copy has said nothing yet", JobDetailState.Loading, page(online = false, waited = false))
-        assertEquals("the wait is over", JobDetailState.NotFound, page(online = true, waited = true))
+        assertEquals("nor after the wait", JobDetailState.Loading, page(online = true, waited = true))
         rig.listener.tasks.value = phoneOnly
         runCurrent()
         assertEquals("the server has not answered", JobDetailState.Loading, page(online = true, waited = false))
+        assertEquals("the wait is over", JobDetailState.NotFound, page(online = true, waited = true))
         assertEquals("no signal", JobDetailState.NotFound, page(online = false, waited = false))
         rig.listener.tasks.value = tasked
         runCurrent()
@@ -264,6 +301,59 @@ class OperativeJobReadsTest {
         runCurrent()
         assertEquals(setOf("job-booked", "job-task"), jobs(rig.last()))
         assertFalse("nothing more to come", rig.last().moreToCome)
+    }
+
+    /**
+     * Projects and Small works: with one of two jobs read the list would say "All 1" and grow, so it is still loading. A
+     * list that was whole stays while one more job is read: no spinner again.
+     */
+    @Test fun aWorksListIsShownOnlyWhole() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules, unread = setOf("job-task"))
+        val shown = mutableListOf<WorksListState>()
+        val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
+        backgroundScope.launch { works.list.collect { shown += it } }
+        runCurrent()
+        assertEquals("one of the two is read", setOf("job-booked"), jobs(rig.last()))
+        assertEquals(listOf<WorksListState>(WorksListState.Loading), shown)
+
+        fun lists() = shown.filterIsInstance<WorksListState.Ready>().map { ready -> ready.visible.map { it.text("id") }.toSet() }.distinct()
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        val two = setOf<String?>("job-booked", "job-task")
+        assertEquals(listOf(two), lists())
+        assertEquals(2, (shown.last() as WorksListState.Ready).counts["all"])
+
+        rig.listener.unread.value = setOf("job-dated")
+        rig.listener.deadlines.value = dated
+        runCurrent()
+        assertTrue("a third is on its way", rig.last().moreToCome)
+        assertEquals("the two stay", listOf(two), lists())
+        assertTrue("and are what is shown", shown.last() is WorksListState.Ready)
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals(listOf(two, two + "job-dated"), lists())
+        assertEquals("one spinner, before the first list", 1, shown.count { it == WorksListState.Loading })
+    }
+
+    /** A job's Deadlines page: "not found" only once every job named has been read. */
+    @Test fun aJobsDeadlinesWaitForEveryJobToBeRead() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules, unread = setOf("job-task"))
+        fun page(jobId: String): List<DeadlinesState> {
+            val shown = mutableListOf<DeadlinesState>()
+            val deadlines = DeadlinesData(rig.engine, rig.org, rig.listener, rig.session, jobId, "projects", backgroundScope, nowMs = { now })
+            backgroundScope.launch { deadlines.state.collect { shown += it } }
+            return shown
+        }
+        val named = page("job-task")
+        val nobodys = page("job-none")
+        runCurrent()
+        assertEquals("its job is on its way", listOf<DeadlinesState>(DeadlinesState.Loading), named)
+        assertEquals("it may still be", listOf<DeadlinesState>(DeadlinesState.Loading), nobodys)
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals("nobody names it", listOf(DeadlinesState.Loading, DeadlinesState.NotFound), nobodys)
+        // Found: the page goes on to the deadlines' own rules, which are not canned here.
+        assertEquals("never \"not found\"", listOf(DeadlinesState.Loading, DeadlinesState.RulesUnavailable), named)
     }
 
     /** The bookings are read by several queries when the person has many ids: the first one's jobs are not all of them. */

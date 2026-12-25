@@ -84,6 +84,7 @@ sealed interface MyScheduleState {
          * until their tasks and deadlines have answered too, which says nothing of the week's bookings.
          */
         val fromCache: Boolean,
+        /** The reads that failed, the jobs' left out as in [fromCache] (a task list or another job that could not be read). */
         val failedSources: Int,
         /**
          * What Edit booking opens from a manager-view row (iOS `operativeBookingEditTarget` / `managerBookingEditTarget`):
@@ -333,7 +334,7 @@ class MyScheduleData(
             markers = markers,
             places = places,
             fromCache = rows.any { it !== jobs && it.fromCache },
-            failedSources = rows.sumOf { it.failedSources },
+            failedSources = rows.filter { it !== jobs }.sumOf { it.failedSources },
             labourDocuments = labourDocuments,
             managerDocuments = managerDocuments,
             bookingJobs = bookingJobs,
