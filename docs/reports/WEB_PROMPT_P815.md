@@ -11,7 +11,7 @@ Who may see Daily Overview is worked out in four places: not in operative mode, 
 | Rulebook | only inside `homeQuickActionChoices` (`staff-daily`) | the card is not offered |
 | Website | `lib/permissions.ts` `canViewDailyOverview`; `DailyOverviewScreen.tsx` asks it | sent to the dashboard |
 | Android | `DailyOverviewViewModel.canOpen`, from `taskViewerRole` and `effectivePermissions` | the page closes (since branch `tester-operative`) |
-| iPhone | `UserStore.canViewDailyOverview`, asked for Home's card only | **the page opens and shows the whole company's day** |
+| iPhone | `UserStore.canViewDailyOverview`, asked for Home's card only | **the page opens.** Its rows are `dailyOverviewDay`'s, told who is looking (`dailyOverviewScopeFor`): an operative gets an empty day, a manager without the permission sees themselves and their own team |
 
 Three links lead to the page without asking:
 
