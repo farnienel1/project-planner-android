@@ -114,6 +114,31 @@ class TimesheetExportContentTest {
         to("pay.users.export.button").assertIsNotEnabled().assertTextContains("Sending timesheets…")
     }
 
+    /** An exported sheet leaves Signed off at once and takes the button with it, before its email is out: the words stay, on every list, and when they come back. */
+    @Test fun whileItSendsEveryListSaysSo() {
+        var tab by mutableStateOf(UserTimesheetsTab.Signed)
+        var ui by mutableStateOf(TimesheetExportUi(exporting = true))
+        rule.setContent {
+            UserTimesheetsContent(
+                PageState.Ready(lists.copy(signed = emptyList())), tab, "Europe/London", onTab = {}, onBack = {}, onOpen = {}, export = TimesheetExportActions(ui = ui, options = open),
+            )
+        }
+        for (list in listOf(UserTimesheetsTab.Signed, UserTimesheetsTab.Exported, UserTimesheetsTab.Awaiting)) {
+            tab = list
+            rule.waitForIdle()
+            to("pay.users.export.sending").assertIsDisplayed().assertTextEquals("Sending timesheets…")
+            none("pay.users.export.button")
+        }
+        ui = TimesheetExportUi(message = "2 exported.")
+        rule.waitForIdle()
+        to("pay.users.export.message").assertTextEquals("2 exported.")
+        none("pay.users.export.sending")
+        // A PDF being fetched is not an export.
+        ui = TimesheetExportUi(downloading = done.documentId)
+        rule.waitForIdle()
+        none("pay.users.export.sending")
+    }
+
     @Test fun theOutcomeAndEveryoneLeftOutAreSaidAboveTheList() {
         val said = "1 exported. Couldn't send: the email (the email service did not confirm the send — check your inbox before sending again)."
         show({ TimesheetExportActions(ui = TimesheetExportUi(message = said, failed = true, left = listOf("Not exported — no longer signed off. (Ann Wood)")), options = open) })
@@ -194,6 +219,18 @@ class TimesheetExportContentTest {
             rule.assertTextsNotCut("pay.users.export.taxIds")
             to("pay.users.export.button").assertUsable()
             rule.assertTextsNotCut("pay.users.export.button")
+        }
+    }
+
+    @Test fun phoneConditionsWhileItSends() {
+        rule.showUnderEachCondition(content = {
+            UserTimesheetsContent(
+                PageState.Ready(lists.copy(signed = emptyList())), UserTimesheetsTab.Signed, "Europe/London", {}, {}, {},
+                export = TimesheetExportActions(ui = TimesheetExportUi(exporting = true), options = open),
+            )
+        }) { condition ->
+            val text = to("pay.users.export.sending").assertIsDisplayed().assertTextNotCut()
+            if (condition == PhoneCondition.Dark) text.assertStandsOutInDark()
         }
     }
 

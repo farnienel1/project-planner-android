@@ -23,7 +23,6 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.FetchOutcome
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.payeClaimEvidencePages
-import us.projectplanner.android.rulebook.payeClaimEvidencePagesText
 import us.projectplanner.android.rulebook.payeClaimReportCaptions
 import us.projectplanner.android.rulebook.payeClaimReportRows
 import us.projectplanner.android.rulebook.siteAuditReportPageLabels
@@ -227,31 +226,13 @@ class ClaimReportPdf(
             // The logo loads beside the evidence, which is read before anything is drawn (as iOS).
             val logo = coroutineScope {
                 val loading = async { brand(content.company) }
-                for (page in pages) {
-                    val path = page.text("path") ?: continue
-                    if (page.text("drawAs") == "listed" || path in files) continue
-                    (fetch(path) as? FetchOutcome.Fetched)?.let { files[path] = it.file }
-                }
+                EvidencePagesPdf.read(pages, files, fetch)
                 loading.await()
             }
-            var listed = 0
-            fun unread(text: String) = ClaimEvidenceContent.Note(text).also { listed += 1 }
-            val evidence = pages.map { page ->
-                val file = files[page.text("path")]
-                ClaimReportContent.heading(page) to when {
-                    page.text("drawAs") == "listed" -> unread(words.notDrawnNote)
-                    file == null -> unread(words.unreadableNote)
-                    page.text("drawAs") == "image" -> if (withContext(Dispatchers.IO) { PdfPages.isPicture(file) }) ClaimEvidenceContent.Image(file) else unread(words.notDrawnNote)
-                    else -> {
-                        val count = withContext(Dispatchers.IO) { PdfPages.pdfPageCount(file) }
-                        if (count == 0) unread(words.unreadableNote)
-                        else ClaimEvidenceContent.Pdf(file, count, engine.payeClaimEvidencePagesText(count) ?: return null)
-                    }
-                }
-            }
+            val evidence = EvidencePagesPdf.contents(engine, pages, files, words) ?: return null
             val total = withContext(Dispatchers.IO) { ClaimReportPages(content, logo, emptyList(), words) { _, _, _ -> null }.apply { draw(evidence) }.number }
             val labels = engine.siteAuditReportPageLabels(total) ?: return null
-            withContext(Dispatchers.IO) { write(report, content, logo, labels, words, evidence, listed) }
+            withContext(Dispatchers.IO) { write(report, content, logo, labels, words, evidence, evidence.count { it.second is ClaimEvidenceContent.Note }) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -267,13 +248,10 @@ class ClaimReportPdf(
     ): ClaimPdf {
         val document = PdfDocument()
         try {
-            var open: PdfDocument.Page? = null
-            val pages = ClaimReportPages(content, logo, labels, words) { number, width, height ->
-                open?.let(document::finishPage)
-                document.startPage(PdfDocument.PageInfo.Builder(width, height, number).create()).also { open = it }.canvas
-            }
+            val sheets = PdfSheets(document)
+            val pages = ClaimReportPages(content, logo, labels, words, sheets::next)
             pages.draw(evidence)
-            open?.let(document::finishPage)
+            sheets.finish()
             // iOS `makeFile`'s file name: kind, the person's name dashed, the range.
             val kind = if (content.priceWork) "price-work" else "expenses"
             val name = report.text("userName").orEmpty().replace(" ", "-").replace("/", "-").ifEmpty { "report" }

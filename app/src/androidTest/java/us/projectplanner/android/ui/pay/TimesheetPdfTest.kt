@@ -10,6 +10,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PayeClaimReportCaptions
+import us.projectplanner.android.ui.pay.claims.ClaimEvidenceContent
+import us.projectplanner.android.ui.pay.claims.ClaimEvidenceHeading
+import us.projectplanner.android.ui.pay.claims.ClaimReportContent
+import us.projectplanner.android.ui.pay.claims.ClaimReportText
+import us.projectplanner.android.ui.pay.claims.EvidenceNotes
+import us.projectplanner.android.ui.pay.claims.EvidencePagesPdf
 import java.io.File
 
 /**
@@ -54,6 +61,39 @@ class TimesheetPdfTest {
     @Test fun aLongSheetCarriesOnToMorePages() {
         // 40 rows of at least 50 pt cannot fit on one 842 pt page.
         assertTrue(pages(TimesheetPdf.bytes(page(List(40) { row })), "timesheet-long.pdf") >= 3)
+    }
+
+    /**
+     * The person's own document: a page per piece of evidence after it, numbered on, with its footer and the rulebook's note where
+     * nothing can be drawn. "Agreed with" only where the entry names who agreed it.
+     */
+    @Test fun evidencePagesFollowTheTimesheet() {
+        val notes = object : EvidenceNotes {
+            override val notDrawnNote = "Not drawn"
+            override val unreadableNote = "Not read"
+        }
+        val evidence = listOf("" to notes.notDrawnNote, "Mia Manager" to notes.unreadableNote).map { (agreed, note) ->
+            ClaimEvidenceHeading("Evidence 1 of 2: receipt.jpg", "Parking", "Tue 10 Nov", "J-2", "£12.00", agreed, listOf("Car park")) to ClaimEvidenceContent.Note(note)
+        }
+        val content = ClaimReportContent.evidenceOnly(
+            "Raccord · Timesheet · Ada Booked",
+            PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by", "Agreed with"),
+        )
+        val sheet = page(List(40) { row })
+        var before = 0
+        TimesheetPdf.draw(sheet) { _, pages -> before = pages }
+        val total = EvidencePagesPdf.count(content, notes, before, evidence)
+        assertEquals("one page each", before + 2, total)
+        var texts = emptyList<ClaimReportText>()
+        val drawn = TimesheetPdf.draw(sheet) { pdf, pages ->
+            texts = EvidencePagesPdf.draw(pdf, content, List(total) { "Page ${it + 1} of $total" }, notes, pages, evidence).texts
+        }
+        assertEquals(total, pages(drawn.bytes, "timesheet-evidence.pdf"))
+        fun on(number: Int) = texts.filter { it.page == number }.map { it.shown }
+        for ((number, note) in listOf(before + 1 to "Not drawn", before + 2 to "Not read"))
+            assertTrue("page $number", on(number).containsAll(listOf("Parking", "£12.00", "Car park", note, "Raccord · Timesheet · Ada Booked", "Page $number of $total")))
+        assertTrue(on(before + 1).none { it == "AGREED WITH" || it == "APPROVED BY" })
+        assertTrue(on(before + 2).containsAll(listOf("AGREED WITH", "Mia Manager")))
     }
 
     private val tableRight = 595f - 28f

@@ -31,6 +31,12 @@ import us.projectplanner.android.rulebook.payeClaimReviewWrites
 import us.projectplanner.android.rulebook.text
 import java.io.File
 
+/** The rulebook's words where a piece of evidence cannot stand on its page (`PAYE_CLAIM_EVIDENCE_NOT_DRAWN_NOTE`, `…_UNREADABLE_NOTE`). */
+interface EvidenceNotes {
+    val notDrawnNote: String
+    val unreadableNote: String
+}
+
 /** The rulebook's words the claim pages show (§26 `PAYE_CLAIM_*`, `PRICE_WORK_*`, `EXPENSE_*`, `CLAIM_EVIDENCE_*`). */
 data class ClaimWords(
     val addLabel: String,
@@ -54,8 +60,8 @@ data class ClaimWords(
     val legacyReceiptNote: String,
     val noEvidence: String,
     val evidenceLimit: String,
-    val notDrawnNote: String,
-    val unreadableNote: String,
+    override val notDrawnNote: String,
+    override val unreadableNote: String,
     val levelLabels: Map<String, String>,
     /** The form's Evidence card: `claimEvidenceHeadingText`, "Evidence (at least one)" for an expense. */
     val formEvidenceHeading: String = evidenceHeading,
@@ -63,7 +69,7 @@ data class ClaimWords(
     val messageCards: Map<String, ClaimCard> = emptyMap(),
     /** The page with nothing on it: "No price work in this range." (`PRICE_WORK_EMPTY_MESSAGE`, `EXPENSES_EMPTY_MESSAGE`). */
     val emptyMessage: String = "",
-) {
+) : EvidenceNotes {
     /** The card [message] belongs on; null: under the whole form. */
     fun cardOf(message: String): ClaimCard? = messageCards[message]
 

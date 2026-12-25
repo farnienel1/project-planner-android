@@ -283,3 +283,33 @@ suspend fun RulebookEngine.timesheetEntryListTitles(managerHasSigned: Boolean): 
     val row = call("timesheetEntryListTitles", args(JsonPrimitive(managerHasSigned)), memo = true).valueOrNull() as? JsonObject ?: return null
     return TimesheetEntryListTitles(row["priceWork"].asString() ?: return null, row["expenses"].asString() ?: return null)
 }
+
+// MARK: - "Line manager adjustments" (1.178.0, P759; web `timesheetManagerChanges.ts`, iOS `TimesheetManagerAdjustmentSummaryCard`)
+
+/** An entry the line manager changed: [title] "Expense: Parking", [decision] `declined` or `edited`, [detail] an edited one's "£80.00 → £60.00". */
+data class TimesheetEntryAdjustment(val title: String, val decision: String, val detail: String?)
+
+/**
+ * `timesheetEntryAdjustmentRows({ expenseEntries, priceWorkEntries, currency })`: the declined and edited entries, expenses first.
+ * [entries] holds the two lists as `parseTimesheetEntries` reads them ([timesheetLoadedSheet] too), never the stored rows: the
+ * stored decision is not always the one that counts. Not the line manager's changed days: those are not in the rule yet.
+ */
+suspend fun RulebookEngine.timesheetEntryAdjustmentRows(entries: JsonObject, currency: String): List<TimesheetEntryAdjustment>? {
+    val answer = call("timesheetEntryAdjustmentRows", args(options(
+        "expenseEntries" to (entries["expenseEntries"] ?: JsonNull),
+        "priceWorkEntries" to (entries["priceWorkEntries"] ?: JsonNull),
+        "currency" to JsonPrimitive(currency),
+    ))).valueOrNull() as? JsonArray ?: return null
+    return answer.map { raw ->
+        val row = raw as? JsonObject ?: return null
+        TimesheetEntryAdjustment(
+            title = row["title"].asString() ?: return null,
+            decision = row["decision"].asString() ?: return null,
+            detail = (row["detail"].optionalText() ?: return null).value,
+        )
+    }
+}
+
+/** `timesheetAdjustmentsSummary(managerName)`: the sentence over them. [managerName] is the signature's own (`managerSignedByName`). */
+suspend fun RulebookEngine.timesheetAdjustmentsSummary(managerName: String?): String? =
+    call("timesheetAdjustmentsSummary", args(managerName?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().asString()

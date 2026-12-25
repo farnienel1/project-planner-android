@@ -23,7 +23,7 @@ import java.io.File
 /** [ClaimReportPages] prints every word of `payeClaimReportRows` whole, and as many pages as it counted before drawing. */
 @RunWith(AndroidJUnit4::class)
 class ClaimReportPdfTest {
-    private val captions = PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by")
+    private val captions = PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by", "Agreed with")
     private val words = ClaimWords(
         "", "", "", "", "", "", "", "", "", "", "", "Evidence", "", "", "", "", "", "", "", "", "", "It is listed instead.", "It could not be read.", emptyMap(),
     )

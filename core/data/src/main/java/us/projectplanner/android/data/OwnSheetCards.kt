@@ -26,24 +26,29 @@ import us.projectplanner.android.rulebook.OwnCorrectionInput
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.TimesheetEntryAdjustment
 import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.canCreateOwnTimesheetRevision
 import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.hasActiveLineManager
+import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.leaveSlotClockRanges
 import us.projectplanner.android.rulebook.lineManagerSummary
 import us.projectplanner.android.rulebook.ownTimesheetCorrectionOption
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
+import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.paymentRunScheduleRows
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.signedTimesheetChangeDetails
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.timesheetAdjustmentsSummary
 import us.projectplanner.android.rulebook.timesheetBookingDocuments
 import us.projectplanner.android.rulebook.timesheetEarlierVersionsEach
+import us.projectplanner.android.rulebook.timesheetEntryAdjustmentRows
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLateExtraFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLatestVersionId
@@ -61,7 +66,7 @@ import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 data class OwnSheetStatus(
     val text: String,
     val tone: String,
-    /** `TIMESHEET_GENERATE_INVOICE_PROMPT`, the card's heading while the line asks them to generate their timesheet (not built on Android yet, #699); else null. */
+    /** `TIMESHEET_GENERATE_INVOICE_PROMPT`, the card's heading while the line asks them to generate their timesheet; else null. */
     val generatePrompt: String? = null,
 )
 
@@ -78,6 +83,9 @@ data class EarlierVersion(val documentId: String, val label: String, val exporte
 /** A day of approved leave in the pay run (`timesheetLeaveLines`): information only, never hours or pay. */
 data class SheetLeaveLine(val id: String, val dayKey: String, val label: String)
 
+/** "Line manager adjustments" (`TIMESHEET_ADJUSTMENTS_HEADING`, `timesheetAdjustmentsSummary`): the price work and expenses they changed. */
+data class OwnSheetAdjustments(val heading: String, val summary: String, val rows: List<TimesheetEntryAdjustment>)
+
 /**
  * The cards of the person's own sheet (parity A65; iOS `MyTimesheetView`, `TimesheetTopCard` to `TimesheetLeaveInfoRows`).
  * They come after the sheet itself, which never waits for them.
@@ -93,6 +101,8 @@ data class OwnSheetCards(
     val earlier: List<EarlierVersion> = emptyList(),
     /** "Changed by your line manager" (`timesheetReviewerChangesForPerson`). */
     val byManager: SheetChanges? = null,
+    /** Null: the line manager has not signed, changed no entry, or changed a day too. */
+    val adjustments: OwnSheetAdjustments? = null,
     val leave: List<SheetLeaveLine> = emptyList(),
     /** The server has not answered for the person's leave (a failed or late read): [leave] may be short, and the page says so. */
     val leaveNotLoaded: Boolean = false,
@@ -225,7 +235,8 @@ internal class OwnSheetCardBuilder(
             roster = roster.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "firstName" to (it["firstName"] ?: JsonNull), "surname" to (it["surname"] ?: JsonNull))) },
             timeZone = timeZone,
         )?.let(::sheetChangesOf) ?: return null
-        val cards = OwnSheetCards(byManager = byManager.takeIf { it.rows.isNotEmpty() }, leave = leave, leaveNotLoaded = reads.leaveNotLoaded)
+        val adjustments = (adjustments(input, sheet) ?: return null).value
+        val cards = OwnSheetCards(byManager = byManager.takeIf { it.rows.isNotEmpty() }, adjustments = adjustments, leave = leave, leaveNotLoaded = reads.leaveNotLoaded)
         // Without the pay run's versions nobody can say whether an update to an exported sheet is due.
         val versions = reads.versions ?: return cards
 
@@ -250,6 +261,25 @@ internal class OwnSheetCardBuilder(
             earlierTitle = engine.textConstant("TIMESHEET_EARLIER_VERSIONS_LABEL") ?: return null,
             earlier = earlier(chain) ?: return null,
         )
+    }
+
+    /**
+     * iOS `TimesheetManagerAdjustmentSummaryCard`, once the line manager signed. [sheet]'s entries are `parseTimesheetEntries`' own.
+     * No card when they declined or edited a day: the list would leave it out, and how to say a day is with the owner (#401). Their
+     * lines show the old and the new amount all the same.
+     */
+    private suspend fun adjustments(input: OwnCardsInput, sheet: JsonObject): Answered<OwnSheetAdjustments>? {
+        val rows = engine.timesheetEntryAdjustmentRows(sheet, input.currency) ?: return null
+        if (rows.isEmpty()) return Answered(null)
+        val days = (sheet["payrollLineReviews"] as? JsonObject).orEmpty().values.map { (it as? JsonObject)?.text("decision") }
+        if (days.any { it == TimesheetEntryDecisions.DECLINED || it == "edited" }) return Answered(null)
+        val fields = engine.parseTimesheetStatusFields(input.data) ?: return null
+        if (!(engine.isTimesheetManagerSigned(fields) ?: return null)) return Answered(null)
+        return Answered(OwnSheetAdjustments(
+            heading = engine.textConstant("TIMESHEET_ADJUSTMENTS_HEADING") ?: return null,
+            summary = engine.timesheetAdjustmentsSummary(sheet.text("managerSignedByName")) ?: return null,
+            rows = rows,
+        ))
     }
 
     private suspend fun details(input: OwnCardsInput, sheet: JsonObject, bookings: JsonArray, jobs: List<JsonObject>): JsonObject? {

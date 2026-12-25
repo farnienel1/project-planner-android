@@ -120,7 +120,7 @@ class PayeClaimRulesTest {
     /** The report PDF's captions and lines, what is said once it is made, and the form's Evidence heading (P92, P94). */
     @Test fun theReportsWordsAreTheRulebooks() = runTest {
         assertEquals(
-            PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by"),
+            PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by", "Agreed with"),
             engine.payeClaimReportCaptions(),
         )
         assertEquals("The file's page follows.", engine.payeClaimEvidencePagesText(1))

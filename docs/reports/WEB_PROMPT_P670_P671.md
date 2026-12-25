@@ -1,28 +1,10 @@
-# Web prompt: P670 and P671, a line manager reviewing and signing off a timesheet
+# Web prompt: P671, a line manager signing off a timesheet (P670 has its own file)
 
 Paste this into a web session (`project-planner-web`). Android changes nothing on web or the iPhone itself.
 
 ## P670: one answer for where a sheet stands with its reviewer
 
-**What happens today.** Web (`TimesheetPeriodPage`), the iPhone (`OperativeTimesheetReviewView`) and Android each put the
-same page together from about ten rulebook answers: `timesheetWriterIsReviewer`, `timesheetLineReviewActionsAllowed`,
-`isTimesheetExported`, `isTimesheetManagerSigned`, `isTimesheetFullySigned`, `isTimesheetAwaitingSignOff`,
-`signedTimesheetChangeForPeriod`, `signedTimesheetActions`, `timesheetTotals` (`pendingEntries`) and
-`timesheetLateExtrasSummary` (`pending`). How they are joined ("may review", "only late extras wait", "sign again", "not
-yet: something needs a decision") is each app's own code. The three agree today; nothing keeps them so.
-
-**Please add to `lib/canonical`, with a rulebook version bump:** one function, for example
-`timesheetReviewerStanding({ sheet, documentId, change, reviewer, subjectSelfSigned, timeZone })`, answering:
-
-- `canReview`: the labour lines, price work and expenses may be decided;
-- `lateExtrasOpen`: late extras may be decided;
-- `signOff`: `none`, `done`, `open` or `again`, with whether it may be pressed and, when not, the words;
-- `decisionsPending`: something still needs approving, declining or editing;
-- `bookingsReopened`, as `timesheetSnapshotStep` takes it.
-
-Contract samples: waiting for the line manager; an entry pending; signed off; signed off with a late extra pending; the
-person's bookings changed (theirs to sign); only the pay changed (the line manager signs again); exported; the person signs
-for themselves; a viewer who is not the reviewer.
+Moved, shorter and checked again against the code of 24 Dec: `docs/reports/WEB_PROMPT_P670_P498.md`.
 
 ## P671: the notices after a sign-off as whole rows
 
