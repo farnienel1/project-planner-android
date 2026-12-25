@@ -206,10 +206,11 @@ sealed interface EditUserState {
         val canChangeMobile: Boolean = false,
         /**
          * Their email is typed here: somebody else with the app, for whoever `editUserAccess` lets write as an administrator
-         * (web's page; `firestore.rules` refuse it from a manager). Your own sign-in address is confirmed first, which is not
-         * built (known issue #1431).
+         * (web's page; `firestore.rules` refuse it from a manager). Your own is [canChangeOwnEmail].
          */
         val canChangeEmail: Boolean = false,
+        /** Your own sign-in email is typed here (iOS `canEditIdentityDetails`): saved by asking Firebase first ([OwnEmailChange]), never by [UserEditor]. */
+        val canChangeOwnEmail: Boolean = false,
         /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
         val superAdminChange: SuperAdminChange? = null,
         /** False: this viewer may not read whether the person is active here ([ActiveHere.NotTold]), so the page does not say. */
@@ -595,6 +596,7 @@ class EditUserData(
             canChangeMobile = access.canEdit && person.flag("ghost") != true,
             // Not of a person at home in another company: the security rules let only an admin of that company change it.
             canChangeEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && !away && person.flag("ghost") != true,
+            canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
         )
     }
 

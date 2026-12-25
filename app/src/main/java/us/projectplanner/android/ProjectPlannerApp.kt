@@ -18,6 +18,7 @@ import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LastSeenHeartbeat
 import us.projectplanner.android.data.OrganizationSwitcher
+import us.projectplanner.android.data.OwnEmailChange
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UnfinishedExports
@@ -47,6 +48,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var feedback: FeedbackCenter
     @Inject lateinit var pushTokens: PushTokenRegistrar
     @Inject lateinit var lastSeen: LastSeenHeartbeat
+    @Inject lateinit var ownEmail: OwnEmailChange
     @Inject lateinit var foregrounds: AppForegrounds
     @Inject lateinit var unfinishedExports: UnfinishedExports
     @Inject lateinit var reminders: LocalReminderSchedule
@@ -81,6 +83,9 @@ class ProjectPlannerApp : Application() {
                 if (uid != null) pushTokens.reregisterIfAvailable()
             }
         }
+        // RULEBOOK §14 (parity A56): a person who asked for another sign-in email on this phone and has now signed in with it
+        // gets it on their record (iOS `syncSignedInEmailToProfileIfNeeded`); nothing for anybody else, and no page waits.
+        ownEmail.start(appScope, auth.user)
         // Whether the app is on screen now: set by the activity callbacks below (a rotation changes nothing).
         val startedInForeground = processStartedInForeground()
         val inForeground = MutableStateFlow(startedInForeground)
