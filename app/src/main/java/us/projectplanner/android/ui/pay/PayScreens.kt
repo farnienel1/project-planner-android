@@ -1061,7 +1061,7 @@ internal fun PageState<SheetDetail>.making(signedOff: String?): PageState<SheetD
 /** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
 @Composable
 internal fun SheetNoticesCard(notices: List<SheetNotice>) {
-    PPCard(radius = 12.dp, tag = "pay.sheet.notices") {
+    SheetPartCard(radius = 12.dp, tag = "pay.sheet.notices") {
         notices.forEachIndexed { i, notice ->
             if (i > 0) RowDivider()
             Row(Modifier.fillMaxWidth().background(if (notice.info) PPInk.BlueTint else PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {

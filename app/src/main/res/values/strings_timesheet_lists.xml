@@ -42,5 +42,9 @@
     <string name="own_leave_no_pay">No hours or pay</string>
     <string name="own_leave_not_loaded">Annual leave could not be loaded, so a day off may be missing here. Check your connection, then reopen this page.</string>
     <string name="own_pay_runs">Payment Runs and Payouts</string>
+    <string name="own_pay_runs_days">• Run: %1$s - %2$s</string>
+    <string name="own_pay_runs_week">• %1$s</string>
+    <string name="own_pay_runs_payout_day">• Payout day %1$s</string>
+    <string name="own_pay_runs_payout_weekday">• Payout every %1$s</string>
     <string name="own_pay_runs_note">Note</string>
 </resources>

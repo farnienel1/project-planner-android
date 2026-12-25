@@ -153,6 +153,8 @@ data class OrgEditActions(
     val recurringPayDay: (String) -> Unit = {},
     /** "How you run pay" chose a mode (`date_ranges` / `recurring_timeframe`; 1.146.0, P116). */
     val payRunMode: (String) -> Unit = {},
+    /** Step 3 chose how the payment date is set (`specific_dates` / `recurring_date`). */
+    val payDateMode: (String) -> Unit = {},
     /** A choice on timesheet reminder row (index), and "Reset to payment-day defaults". */
     val deadline: (Int, SheetDeadlineEdit) -> Unit = { _, _ -> },
     val deadlineReset: (Int) -> Unit = {},
@@ -667,10 +669,11 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { NumberedStep(3, stringResource(R.string.org_pay_day), stringResource(R.string.org_edit_pay_day_detail), step(3)) }
     item {
         SettingsCard {
-            // The payment date setting goes with the run mode (`paymentRunSettingsAfterModeChange`); shown by its rows.
+            // The payment date setting goes with the run mode (`paymentRunSettingsAfterModeChange`).
+            PayDateModePicker(d.payDateMode, weekly, "$tag.dateMode", enabled, actions.payDateMode)
             when {
                 choices == null -> NoRulesLine("$tag.payDay.noRules")
-                d.payDateMode == "specific_dates" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                d.payDateMode == PAY_SPECIFIC_DATES -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     repeat(maxOf(d.ranges.size, d.paymentDates.size)) { index ->
                         DayBox(
                             stringResource(R.string.org_pay_date_n, index + 1), choices.monthDays, d.paymentDates.getOrElse(index) { "" },

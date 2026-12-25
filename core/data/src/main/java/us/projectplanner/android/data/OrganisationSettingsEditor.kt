@@ -278,7 +278,7 @@ internal fun typedDays(days: Double): String = days.toBigDecimal().stripTrailing
 data class PayRunsDraft(
     /** `date_ranges` or `recurring_timeframe`: changed only by [OrgSettingsSaves.withRunMode] (1.146.0, P116). */
     val runMode: String = "date_ranges",
-    /** `specific_dates` or `recurring_date`: always the one the rulebook pairs with [runMode] (`paymentRunModeChange`). */
+    /** `specific_dates` or `recurring_date`: the rulebook's pair for [runMode] when that changes (`paymentRunModeChange`), or as picked in step 3. */
     val payDateMode: String = "specific_dates",
     /** The two runs' start and end days, as typed. */
     val ranges: List<Pair<String, String>> = emptyList(),

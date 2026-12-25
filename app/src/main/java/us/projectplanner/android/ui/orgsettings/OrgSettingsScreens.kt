@@ -470,6 +470,7 @@ fun OrgSettingsPageScreen(
                 paymentDate = e::paymentDate,
                 recurringPayDay = e::recurringPayDay,
                 payRunMode = e::payRunMode,
+                payDateMode = e::payDateMode,
                 deadline = e::deadline,
                 deadlineReset = e::deadlineReset,
                 save = e::save,

@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.pay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -143,11 +144,16 @@ internal fun RebuildSignedCopyOnce(doc: String, needed: Boolean, idle: Boolean, 
 internal fun LazyListScope.managerReviewItems(
     sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions, refresh: PageRefresh? = null,
 ) {
-    managed.cards?.let { cards -> item { OwnStatusCard(cards.status) } }
-    managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
-    if (managed.correction != null || managed.cancelChanges != null) item { CorrectionCard(managed, review.ui, actions) }
-    managed.cards?.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changes") } }
-    if (managed.notices.isNotEmpty()) item { SheetNoticesCard(managed.notices) }
+    val corrects = managed.correction != null || managed.cancelChanges != null
+    val status = managed.cards?.status
+    if (status == null) {
+        managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
+        if (corrects) item { CorrectionCard(managed, review.ui, actions) }
+    }
+    timesheetTopCard(status, managed.cards?.changes, managed.notices) {
+        managed.draft?.let { draft -> DraftRevisionCard(managed, draft, review.ui, actions) }
+        if (corrects) CorrectionCard(managed, review.ui, actions)
+    }
     managed.cards?.takeIf { it.earlier.isNotEmpty() }?.let { cards -> item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, sheet.timeZone) } }
     item { GroupTitle(stringResource(R.string.pay_manager_breakdown)) }
     item { BreakdownCard(sheet, managed, review.ui, actions, refresh) }
@@ -159,7 +165,7 @@ internal fun LazyListScope.managerReviewItems(
     reviewSignatures(sheet)
     when (val signOff = managed.signOff) {
         ManagerSignOff.None -> Unit
-        ManagerSignOff.Done -> reviewSignOff(sheet)
+        ManagerSignOff.Done -> reviewSignOff(sheet, managed.correction)
         is ManagerSignOff.Open -> item { SignOffPart(signOff, review.ui, actions) }
     }
 }
@@ -174,8 +180,8 @@ private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
     var asking by rememberSaveable { mutableStateOf(false) }
     val correction = managed.correction
     val cancel = managed.cancelChanges
-    PPCard(radius = 14.dp, tag = "pay.manager.correct") {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SheetPartCard(radius = 14.dp, tag = "pay.manager.correct") {
+        Column(Modifier.fillMaxWidth().padding(underStatus()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (correction != null && managed.making) {
                 Text(correction.activeNote, style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("pay.manager.correct.active"))
                 CorrectionButton(correction.stopLabel, enabled = ui.busy == null, tag = "pay.manager.correct.stop") { actions.onMakeChanges(null) }
@@ -200,6 +206,10 @@ private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
     }
 }
 
+/** The buttons under whose turn it is, whose own space is above them already. */
+@Composable
+private fun underStatus() = PaddingValues(start = 14.dp, end = 14.dp, bottom = 14.dp, top = if (LocalInTopCard.current) 0.dp else 14.dp)
+
 /** A red question before something is undone or deleted: [label] does it, [keep] leaves it. */
 @Composable
 private fun AskFirst(label: String, question: String, keep: String, tag: String, onKeep: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
@@ -220,8 +230,8 @@ private fun AskFirst(label: String, question: String, keep: String, tag: String,
 private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevision, ui: SheetReviewUi, actions: ManagerReviewActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val draft = revision.draft
-    PPCard(radius = 14.dp, tag = "pay.manager.revision") {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SheetPartCard(radius = 14.dp, tag = "pay.manager.revision") {
+        Column(Modifier.fillMaxWidth().padding(underStatus()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { actions.onSendRevision(managed.request) }, enabled = draft.canSend && ui.busy == null, shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),

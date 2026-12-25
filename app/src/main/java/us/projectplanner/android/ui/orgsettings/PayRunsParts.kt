@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -109,6 +110,40 @@ internal fun WeeklyRunNote(text: String, tag: String) {
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(SettingsColor.Well)
             .padding(horizontal = 10.dp, vertical = 6.dp).testTag(tag),
     )
+}
+
+internal const val PAY_SPECIFIC_DATES = "specific_dates"
+private const val PAY_RECURRING_DATE = "recurring_date"
+
+/**
+ * iOS `paymentDateModePicker`: "Set payment date/s" and "Recurring payment date" on a well, the one the run mode does not
+ * use greyed, as web's.
+ */
+@Composable
+internal fun PayDateModePicker(selected: String, weekly: Boolean, tag: String, enabled: Boolean, onPick: (String) -> Unit) {
+    val segment = @Composable { title: Int, mode: String, offered: Boolean, modifier: Modifier ->
+        val chosen = mode == selected
+        Box(
+            modifier.heightIn(min = 48.dp).alpha(if (offered) 1f else 0.45f).clip(RoundedCornerShape(8.dp)).background(if (chosen) PPInk.Card else Color.Transparent)
+                .selectable(selected = chosen, enabled = enabled && offered, role = Role.RadioButton) { onPick(mode) }
+                .padding(horizontal = 6.dp, vertical = 8.dp).testTag("$tag.$mode"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(title), style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = if (chosen) PPInk.Ink else PPInk.Ink2, textAlign = TextAlign.Center)
+        }
+    }
+    val well = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SettingsColor.Well).padding(3.dp).testTag(tag)
+    if (largeText()) {
+        Column(well, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            segment(R.string.org_edit_pay_day_specific, PAY_SPECIFIC_DATES, !weekly, Modifier.fillMaxWidth())
+            segment(R.string.org_edit_pay_day_recurring, PAY_RECURRING_DATE, weekly, Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(well, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            segment(R.string.org_edit_pay_day_specific, PAY_SPECIFIC_DATES, !weekly, Modifier.weight(1f))
+            segment(R.string.org_edit_pay_day_recurring, PAY_RECURRING_DATE, weekly, Modifier.weight(1f))
+        }
+    }
 }
 
 /** iOS `numberedStep`: the step's number on a brand square, its title and what it is for. */
