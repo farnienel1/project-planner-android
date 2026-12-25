@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -681,18 +682,11 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
         }
         if (day.leaveSlot != null) item(key = "leave-${day.dayKey}") {
             PPCard(radius = 20.dp, tag = "schedule.leave.${day.dayKey}") {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
-                    Spacer(Modifier.width(12.dp))
-                    // RULEBOOK §9: a half day says which half and its hours (`leaveHalfDayLabel`), as the website; iOS `dayRow`
-                    // names no part of the day. A full day is "Annual Leave" alone on both.
-                    Text(
-                        when {
-                            day.leaveHalf -> stringResource(if (day.leavePending) R.string.schedule_pending_leave_label else R.string.schedule_leave_label, day.leaveSlot)
-                            else -> stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave)
-                        },
-                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-                    )
+                OperativeLeaveLine(LeaveUi(day.leaveSlot, day.leavePending, day.leaveHalf))
+                // A morning and an afternoon booked apart: one line would name half of the leave (iOS `dayRow` has one, with no half).
+                day.moreLeave.forEach { leave ->
+                    HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = PPInk.Line)
+                    OperativeLeaveLine(leave)
                 }
             }
         }
@@ -771,7 +765,8 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                     Modifier.weight(1f),
                     widestWord = maxOf(widestWord(b.title, titleStyle), widestWord(subtitle, subtitleStyle)) + marker,
                     text = place,
-                    controls = { OvertimeChip(overtime, b.id, Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) },
+                    // The rulebook's longest words take two lines: the place keeps half the row, as the iPhone's `HStack` shares it.
+                    controls = { OvertimeChip(overtime, b.id, Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp).widthIn(max = 140.dp * LocalDensity.current.fontScale)) },
                 )
             }
         }
@@ -795,15 +790,34 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
     }
 }
 
+/**
+ * One leave booking of a day in the operative week. RULEBOOK §9: a half day says which half and its hours
+ * (`leaveHalfDayLabel`), as the website; iOS `dayRow` names no part of the day. A full day is "Annual Leave" alone on both.
+ */
+@Composable
+private fun OperativeLeaveLine(leave: LeaveUi) {
+    Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            when {
+                leave.half -> stringResource(if (leave.pending) R.string.schedule_pending_leave_label else R.string.schedule_leave_label, leave.slot)
+                else -> stringResource(if (leave.pending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave)
+            },
+            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+        )
+    }
+}
+
 /** The clash marker's side. */
 private val MarkerSide = 36.dp
 
-/** iOS `MyScheduleAmberPill`: caption2 semibold on the amber tint. */
+/** iOS `MyScheduleAmberPill`: caption2 semibold on the amber tint. The capsule is drawn behind the words and never cuts them. */
 @Composable
 private fun OvertimeChip(overtime: String, bookingId: String, modifier: Modifier) = Text(
     stringResource(R.string.schedule_ot_chip, overtime),
     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPFamily.Trade.bottom,
-    modifier = modifier.clip(CircleShape).background(PPFamily.Trade.top.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 4.dp).testTag("schedule.booking.$bookingId.ot"),
+    modifier = modifier.testTag("schedule.booking.$bookingId.ot").background(PPFamily.Trade.top.copy(alpha = 0.16f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
 )
 
 private fun iconFor(kind: String): Pair<ImageVector, PPFamily> = when (kind) {

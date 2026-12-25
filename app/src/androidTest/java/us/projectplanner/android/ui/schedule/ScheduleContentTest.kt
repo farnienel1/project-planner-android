@@ -173,6 +173,26 @@ class ScheduleContentTest {
         rule.textOf("schedule.booking.b1.ot").assertTextNotCut()
     }
 
+    /** The rulebook's longest overtime words on an ordinary phone: beside the place, over two lines, and the place keeps half the row. */
+    @Test fun aLongOvertimeLabelLeavesThePlaceHalfTheRow() {
+        val ui = ready(operative = false).let { r ->
+            r.copy(days = r.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(title = "1234 Sarah James Electrical", overtime = "6.5h × 2 − 0.5h break = 12.5h", marker = null) }) })
+        }
+        rule.setContent {
+            OnPhone(fontScale = 1f, dark = false, size = DpSize(411.dp, 800.dp)) {
+                MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+            }
+        }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+        val label = bookingPart("ot")
+        assertTrue("beside the place, not under it", label.positionInRoot.y < bookingPart("subtitle").positionInRoot.y)
+        val start = bookingPart("title").positionInRoot.x
+        val row = label.positionInRoot.x + label.size.width - start
+        val place = label.positionInRoot.x - start
+        assertTrue("the place has $place px of $row", place >= row / 2)
+        for (part in listOf("title", "subtitle", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
+    }
+
     /** The rulebook's longest overtime words never squeeze the place: on a small phone they go under it, and no word is split. */
     @Test fun aLongOvertimeLabelNeverSplitsThePlacesWords() {
         val ui = ready(operative = false).let { r ->
@@ -200,6 +220,21 @@ class ScheduleContentTest {
         rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Pending Annual Leave - PM 11:45–16:00")
         rule.runOnIdle { ui = week("Full day", half = false, pending = true) }
         rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Pending Annual Leave")
+    }
+
+    /** A morning and an afternoon booked apart: the operative week names both, not the first alone. */
+    @Test fun twoHalfDaysOnOneDayAreBothNamedInTheOperativeWeek() {
+        val ui = ready(operative = true).let { r ->
+            r.copy(days = r.days.map {
+                if (it.dayKey == "2026-12-11") it.copy(leaveSlot = "PM 11:45–16:00", leaveHalf = true, leavePending = true, moreLeave = listOf(LeaveUi("AM 07:30–11:45", pending = false, half = true))) else it
+            })
+        }
+        rule.showUnderEachCondition(content = { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }) { _ ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+            rule.onNodeWithText("Pending Annual Leave - PM 11:45–16:00").assertExists()
+            rule.onNodeWithText("Annual Leave - AM 07:30–11:45").assertExists()
+            rule.assertTextsNotCut("schedule.leave.2026-12-11")
+        }
     }
 
     /** iOS `ForEach(holidayBookings)`: two leave bookings on one day are two rows, each opening Annual leave. */
