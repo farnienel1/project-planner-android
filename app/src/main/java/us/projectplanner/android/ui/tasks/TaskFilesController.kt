@@ -164,8 +164,9 @@ class TaskFilesController(
     /**
      * The form on [task] (null: a new one, to be saved as [taskId]), or the complete step ([proof]); [before]: as it was when
      * Android closed the app, without a picked file that is gone from the phone, which is then said. False: no rulebook answer.
+     * [givenUp]: asked once the rulebook has answered; true: nothing opens, and nothing is said of its files.
      */
-    suspend fun open(taskId: String, jobId: String, task: JsonObject?, proof: Boolean, before: Filled? = null): Boolean {
+    suspend fun open(taskId: String, jobId: String, task: JsonObject?, proof: Boolean, before: Filled? = null, givenUp: () -> Boolean = { false }): Boolean {
         val sources = engine.taskAttachmentSources() ?: return false
         val words = TaskFilesUi(
             title = (if (proof) engine.taskCopy("complete", "proofOfWork") else engine.taskCopy("form", "attachmentsLabel")) ?: return false,
@@ -174,6 +175,7 @@ class TaskFilesController(
             retry = engine.taskCopy("attachments", "retry") ?: return false,
             remove = engine.taskCopy("attachments", "remove") ?: return false,
         )
+        if (givenUp()) return true
         val kept = if (proof || task == null) Kept() else Kept(
             images = task.links("attachedImageURLs").mapIndexed { at, url -> at + 1 to url },
             document = task.text("attachedFileURL")?.takeIf { it.isNotBlank() }?.let { TaskDocument(it, task.text("attachedFileName")) },
@@ -370,6 +372,11 @@ class TaskFilesController(
     /** The save was sent and its answer never came ([us.projectplanner.android.data.TaskSave.maybeSaved]): what went up stays up. */
     fun keepSent() {
         maybeOnTask += open?.picks.orEmpty().mapNotNull { it.stored }
+    }
+
+    /** A form kept from before ([filled]) was given up before it opened: the app's own copies of what was picked for it go. */
+    fun forget(filled: Filled) {
+        if (filled.picks.isNotEmpty()) scope.launch { filled.picks.mapNotNull { it.file.source() }.forEach { attaching.intake.drop(it) } }
     }
 
     private fun drop(picks: List<Pick>, takeBack: Boolean) {

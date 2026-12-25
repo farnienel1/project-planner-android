@@ -89,8 +89,8 @@ class OwnEntryFormsTest {
         form = OwnEntryFormData(JsonObject(emptyMap()), emptyList(), emptyList(), "2026-12-11"),
     )
 
-    private fun TestScope.forms(engine: Engine = Engine(), load: suspend () -> EntryFormWords? = { words }) = OwnEntryForms(
-        this, engine = { engine }, noAnswer = { "no rules" }, work = { _, _, _ -> Work },
+    private fun TestScope.forms(engine: Engine = Engine(), rules: () -> Boolean = { true }, session: () -> Boolean = { true }, load: suspend () -> EntryFormWords? = { words }) = OwnEntryForms(
+        this, engine = { engine.takeIf { rules() } }, noAnswer = { "no rules" }, work = { _, _, _ -> Work.takeIf { session() } },
         controller = { ClaimFormController(it, this, { source, _ -> PreparedEvidence.Ready(source, redrawn = false) }, { n -> "Photo $n" }, "not checked") },
         load = { _, _, _ -> load() }, files = this,
     )
@@ -154,6 +154,23 @@ class OwnEntryFormsTest {
         forms.reopen(sheet(entry), filled)
         advanceUntilIdle()
         forms.assertOpenAsLeft(isNew = false)
+    }
+
+    /** The page has handed the kept form over by then: with nobody signed in yet it must not be lost without a word. */
+    @Test fun withNobodySignedInYetItWaitsToo() = runTest {
+        for (missing in listOf("rules", "session")) {
+            val filled = left()
+            var signedIn = false
+            val forms = forms(rules = { signedIn || missing != "rules" }, session = { signedIn || missing != "session" })
+            forms.reopen(sheet(entry), filled)
+            advanceUntilIdle()
+            assertEquals(missing, OwnEntriesUi("t1", waiting = filled), forms.entries.value)
+            assertTrue(missing, receipt.exists())
+            signedIn = true
+            forms.reopen(sheet(entry), filled)
+            advanceUntilIdle()
+            forms.assertOpenAsLeft(isNew = false)
+        }
     }
 
     @Test fun cancelGivesItUpWithItsFiles() = runTest {
