@@ -855,7 +855,8 @@ class SiteAuditCreateControllerTest {
         val filled = again.form.filled()
         val photo = again.form.photo(again.ui.item!!)!!
         // The app's start clears photos a day old that belong to no kept draft: not this one, two days later (kept three days, known issue #810).
-        again.store.sweep(owner, System.currentTimeMillis() + 2 * 24 * 60 * 60 * 1000L)
+        // Two days later the start asks for what is older than a day by then: a day from now. (Two days from now is the very edge.)
+        again.store.sweep(owner, System.currentTimeMillis() + 24 * 60 * 60 * 1000L)
         val third = Rig(this)
         third.form.open(job, filled = filled)
         advanceUntilIdle()

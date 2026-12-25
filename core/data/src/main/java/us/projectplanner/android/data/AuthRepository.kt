@@ -57,7 +57,7 @@ class AuthRepository(
      * (`PushTokenRegistrar.removeBeforeSignOut`, bounded by `WRITE_TIMINGS.signOutCleanupSeconds`; it never throws).
      */
     private val signOutCleanup: suspend (uid: String) -> Unit = {},
-) {
+) : SignInEmailAccount {
     /** The uid signed in right now, or null. For checks made outside any page (known issue #128's late clean-up). */
     val currentUid: String? get() = auth.currentUser?.uid
 
@@ -114,6 +114,31 @@ class AuthRepository(
     }
 
     /**
+     * Another sign-in address (parity A56), as iOS `sendVerifyBeforeUpdateEmail`: Firebase emails a link to [email], and the
+     * address changes when it is opened. Its refusals are said as Change password and Sign in say them ([newEmailMessage]).
+     */
+    override suspend fun askNewEmail(uid: String, email: String): AuthResult {
+        val user = auth.currentUser?.takeIf { it.uid == uid } ?: return AuthResult.Failed(NOT_SIGNED_IN)
+        return try {
+            user.verifyBeforeUpdateEmail(email).await()
+            AuthResult.Done
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: FirebaseNetworkException) {
+            AuthResult.Offline
+        } catch (e: Exception) {
+            AuthResult.Failed(newEmailMessage(e))
+        }
+    }
+
+    override suspend fun refreshed(uid: String): SignedInUser? {
+        val user = auth.currentUser?.takeIf { it.uid == uid } ?: return null
+        user.reload().await()
+        user.getIdToken(true).await()
+        return auth.currentUser?.takeIf { it.uid == uid }?.toSignedIn()
+    }
+
+    /**
      * The one sign-out path (RULEBOOK §13 "Every iOS sign-out goes through one path", iOS PR #166
      * `FirebaseBackend.signOutRemovingPushToken`): the Settings button, Sign out anyway, a deleted account and an expired
      * session all come here. This phone's push token is removed from the signed-in account first ([signOutCleanup],
@@ -157,6 +182,22 @@ class AuthRepository(
 
         /** Only when Firebase gives no sentence of its own (iOS shows Firebase's `localizedDescription`). */
         const val CHANGE_PASSWORD_FAILED = "Couldn't change your password. Try again."
+
+        /** Only when Firebase gives no sentence of its own (iOS shows Firebase's `localizedDescription`). */
+        const val NEW_EMAIL_FAILED = "Couldn't change your sign-in email. Try again."
+
+        /** The website's words (`CHANGE_EMAIL_RECENT_LOGIN_MESSAGE`): Firebase takes a new address only soon after a sign-in, and the person is still signed in. */
+        const val NEW_EMAIL_SIGN_IN_AGAIN = "For your security, sign out and sign in again, then change your email."
+
+        /**
+         * Why Firebase did not send the link to a new address: the sign-in is too old ([SESSION_EXPIRED], as Change password
+         * says it), else Firebase's own sentence (the address is another account's, or is none).
+         */
+        fun newEmailMessage(error: Exception): String = when {
+            error is FirebaseAuthRecentLoginRequiredException || (error as? FirebaseAuthException)?.errorCode == "ERROR_REQUIRES_RECENT_LOGIN" -> NEW_EMAIL_SIGN_IN_AGAIN
+            isSessionExpired(error) -> SESSION_EXPIRED
+            else -> presentedMessage(error, NEW_EMAIL_FAILED)
+        }
 
         /** iOS `SignInAuthError.accountDoesNotExist`. */
         const val ACCOUNT_DOES_NOT_EXIST = "This account does not exist."

@@ -51,6 +51,7 @@ import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LastSeenHeartbeat
 import us.projectplanner.android.data.recordLastSeen
+import us.projectplanner.android.data.OwnEmailChange
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
@@ -69,6 +70,7 @@ import us.projectplanner.android.ui.feedback.ViewHapticOutput
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
 import us.projectplanner.android.data.offline.LastSynced
 import us.projectplanner.android.ui.offline.SharedPreferencesLastSyncedStore
+import us.projectplanner.android.ui.people.SharedPreferencesPendingSignInEmail
 import us.projectplanner.android.ui.tabs.SharedPreferencesTabOrderStore
 import us.projectplanner.android.ui.tabs.TabOrderPreference
 import us.projectplanner.android.ui.tasks.SharedPreferencesTaskFilterStore
@@ -220,6 +222,19 @@ object DataModule {
     @Provides @Singleton
     fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
         AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+
+    /**
+     * A person's own sign-in email (parity A56, RULEBOOK §14): Edit user asks for another one, and [ProjectPlannerApp] starts
+     * the part after they have signed in with it (iOS `syncSignedInEmailToProfileIfNeeded`).
+     */
+    @Provides @Singleton
+    fun provideOwnEmailChange(
+        @ApplicationContext context: Context,
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reads: UserDeleteReads,
+        auth: AuthRepository,
+    ): OwnEmailChange = OwnEmailChange(engine, writer, reads, auth, SharedPreferencesPendingSignInEmail(context))
 
     /** "Forgot password?" and More's "Reset password": the website's reset route, and Firebase's own email only when the route says it cannot send. */
     @Provides @Singleton

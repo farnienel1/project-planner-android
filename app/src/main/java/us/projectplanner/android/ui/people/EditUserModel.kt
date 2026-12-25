@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.data.EditUserData
+import us.projectplanner.android.data.OwnEmailChange
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.PlatformConfigRepository
@@ -86,6 +87,7 @@ class EditUserViewModel @Inject constructor(
     private val superAdmins: SuperAdminTransfer,
     private val lateInvitations: LateInvitations,
     private val signUpEmails: SignUpEmailResender,
+    private val ownEmail: OwnEmailChange,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -150,7 +152,7 @@ class EditUserViewModel @Inject constructor(
             invitations = SentInvitations(shared.engine, serverReads),
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks)
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks, ownEmail = ownEmail)
             .also(kept::made)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         viewModelScope.launch { stillOpen.collect { if (!it) photoChange.leave() } }

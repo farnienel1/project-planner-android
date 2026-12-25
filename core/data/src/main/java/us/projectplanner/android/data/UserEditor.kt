@@ -119,6 +119,8 @@ data class UserEdit(
     val mobile: String? = null,
     /** The email as typed, when it changed; only where [EditUserState.Ready.canChangeEmail]. */
     val email: String? = null,
+    /** The signed-in person's own email as typed, when it changed: the page asks Firebase first ([OwnEmailAsking]) and takes it off; [UserEditor] never writes it. */
+    val ownEmail: String? = null,
     /** With [retryRow]: the email they had before the save that left the row behind, when it changed that: the row may still be on it. */
     val retryEmail: String? = null,
     /**
@@ -129,7 +131,7 @@ data class UserEdit(
 ) {
     val hasChanges: Boolean
         get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
-            trade != null || leave != null || retryRow || pay != null || name != null || mobile != null || email != null ||
+            trade != null || leave != null || retryRow || pay != null || name != null || mobile != null || email != null || ownEmail != null ||
             loaded.repairLevel != null
 }
 
@@ -235,7 +237,7 @@ class UserEditor(
         if (edit.pay != null && loaded.pay?.canChange != true) return UserEditSave.RulesUnavailable
         // The one VAT and UTR document of somebody at home in another company is that company's (P796).
         if (edit.sensitive != null && loaded.sensitive == SensitiveFields.OtherCompanys) return UserEditSave.RulesUnavailable
-        if (edit.email != null && !loaded.canChangeEmail) return UserEditSave.RulesUnavailable
+        if ((edit.email != null && !loaded.canChangeEmail) || edit.ownEmail != null) return UserEditSave.RulesUnavailable
         if (edit.checksRate || edit.pay != null) {
             val rate = payRateRequired(engine, loaded.pay, edit.pay) ?: return UserEditSave.RulesUnavailable
             rate.value?.let { return UserEditSave.Refused(it, rateField = true) }
