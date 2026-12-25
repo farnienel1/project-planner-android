@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Project Planner</string>
-    <string name="engine_starting">Loading the rules…</string>
+    <!-- Spoken by the screen reader only: the start page is a spinner without words. -->
+    <string name="engine_starting">Opening Project Planner</string>
     <string name="engine_failed">Couldn\'t load the rules — try again</string>
     <string name="try_again">Try again</string>
     <string name="unsupported_title">This phone needs an update</string>
@@ -27,7 +28,8 @@
     <string name="org_setup_note">New organisations are set up by your company administrator.</string>
     <!-- Password reset: iOS PasswordResetView.swift -->
     <string name="reset_title">Reset Password</string>
-    <string name="reset_body">Enter your email and we’ll send a link from Firebase to reset your password. Check spam if you don’t see it.</string>
+    <!-- The website's sentence (ResetPasswordRequestScreen.tsx): its own email is sent, not Firebase's as on the iPhone. -->
+    <string name="reset_body">Enter your email and we’ll send a reset link. Check spam if you don’t see it.</string>
     <string name="email_address">Email Address</string>
     <string name="send_reset_link">Send Reset Link</string>
     <string name="check_your_email">Check your email</string>
@@ -50,8 +52,8 @@
     <string name="sign_out_card">Sign out</string>
     <string name="account_unreadable">Couldn\'t load your account — try again</string>
     <string name="loading_account">Opening your organisation…</string>
-    <!-- iOS FirebaseBackend when organizations/{id} doesn't exist -->
-    <string name="org_not_found">Organization not found. Please contact support.</string>
+    <!-- iOS FirebaseBackend when organizations/{id} doesn't exist ("Organization"), in the website's spelling -->
+    <string name="org_not_found">Organisation not found. Please contact support.</string>
     <string name="settings_footer">Project Planner · v%1$s</string>
     <!-- Customer terms: iOS PolicyAcceptanceView.swift -->
     <string name="legal_nav_title">Customer terms</string>
