@@ -154,8 +154,10 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
     val busy by c.busy.collectAsState()
     val run by c.upload.collectAsState()
     val context = LocalContext.current
-    // Each finished download is shared by the screen showing now; the view model keeps no screen.
-    LaunchedEffect(c) { c.share.collect { openShareSheet(context, it) } }
+    // Each finished download is shared by the screen showing now; the view model keeps no screen. One finished while the app
+    // is locked stays there, as [ShareOnceUnlocked]'s do.
+    val covering = LocalAppLockCovering.current
+    LaunchedEffect(c, covering) { if (!covering) c.share.collect { openShareSheet(context, it) } }
     // Which button the picker was opened by, for a file that arrives after Android closed the app (known issue #810).
     KeepFilledForm(now = { c.mode.name }, reopen = { name -> CatalogueUploadMode.entries.firstOrNull { it.name == name }?.let { c.mode = it } })
     val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->

@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
@@ -261,11 +262,9 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
         link?.let { viewModel.linkHandled(openSafeLink(context, it)) }
     }
     // A ready zip goes to the share sheet once (iOS `HSDocumentActivityView`).
-    LaunchedEffect(ui.zip) {
-        ui.zip?.let { file ->
-            shareViewerFile(context, file, "application/zip")
-            controller?.zipShared()
-        }
+    ShareOnceUnlocked(ui.zip) { file ->
+        shareViewerFile(context, file, "application/zip")
+        controller?.zipShared()
     }
     val unreadable = stringResource(R.string.compliance_unreadable)
     val page = (state as? SiteState.Ready)?.value
