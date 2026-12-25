@@ -61,6 +61,34 @@ class PasswordResetSenderTest {
         assertTrue(firebase.isEmpty())
     }
 
+    private val tokens = mutableListOf<String>()
+
+    private suspend fun staffReset(answer: PasswordResetAnswer, idToken: suspend () -> String? = { "token-1" }) =
+        StaffPasswordResetSender(idToken) { body, token -> posted += body; tokens += token; answer }.send("org-1", "u-1")
+
+    /** Somebody else's password (Edit user, Manage users): the website is told who, never which address. */
+    @Test fun somebodyElsesResetIsAskedOfTheWebsiteByTheirId() = runTest {
+        assertEquals(AuthResult.Done, staffReset(PasswordResetAnswer.Response(200, """{"ok":true}""")))
+        assertEquals(listOf("""{"organizationId":"org-1","userId":"u-1"}""") to listOf("token-1"), posted to tokens)
+    }
+
+    @Test fun somebodyElsesResetSaysWhatTheWebsiteSaid() = runTest {
+        assertEquals(
+            AuthResult.Failed("You cannot send a password reset to this person."),
+            staffReset(PasswordResetAnswer.Response(403, """{"error":"You cannot send a password reset to this person."}""")),
+        )
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(502, "<html>")))
+        assertEquals("an answer that does not say it was sent", notSent, staffReset(PasswordResetAnswer.Response(200, "<html>")))
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Unclear))
+        assertEquals(AuthResult.Offline, staffReset(PasswordResetAnswer.NoConnection))
+    }
+
+    @Test fun withoutASignInNothingIsAsked() = runTest {
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(200, """{"ok":true}""")) { null })
+        assertEquals(notSent, staffReset(PasswordResetAnswer.Response(200, """{"ok":true}""")) { throw IllegalStateException("no user") })
+        assertTrue(posted.isEmpty())
+    }
+
     /** The phone's HTTP client, faked: what was asked, and the answer or the failure it gives. */
     private class FakeConnection(url: URL, val status: Int = 200, val answer: String = "", val failure: IOException? = null) : HttpURLConnection(url) {
         val sent = ByteArrayOutputStream()
@@ -93,6 +121,15 @@ class PasswordResetSenderTest {
         assertEquals("no sign-in token", mapOf("Content-Type" to "application/json"), asked.headers)
         assertFalse(asked.instanceFollowRedirects)
         assertTrue(asked.closed)
+    }
+
+    @Test fun aStaffResetGoesToItsOwnRouteWithTheSignInToken() = runBlocking {
+        lateinit var used: FakeConnection
+        val route = WebPasswordResetRoute(open = { url -> FakeConnection(url, 200, """{"ok":true}""").also { used = it } }, endpoint = StaffPasswordResetSender.ENDPOINT)
+        assertEquals(PasswordResetAnswer.Response(200, """{"ok":true}"""), route.post("""{"userId":"u-1"}""", "token-1"))
+        assertEquals("https://projectplanner.us/api/users/send-password-reset", used.url.toString())
+        assertEquals(mapOf("Content-Type" to "application/json", "Authorization" to "Bearer token-1"), used.headers)
+        assertFalse(used.instanceFollowRedirects)
     }
 
     @Test fun aRequestThatNeverLeftIsOfflineAndOneThatBrokeIsUnclear() = runBlocking {

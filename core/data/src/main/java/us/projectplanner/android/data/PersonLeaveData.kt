@@ -386,8 +386,9 @@ class PersonLeaveData(
         val row = TeamLeave.rows(engine, listOf(person), users.items, operatives.items)?.single()?.row ?: return unavailable
         val recordWords = engine.leaveRecordWords(records, zone, nonWorking) ?: return unavailable
 
-        // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
-        val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
+        // Never a figure before the pay record has answered or could not be read, nor without the balance years' bank
+        // holidays or (when read) the adjustments.
+        val balance = LeaveBalanceInputs.decide(balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
             // The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`, shown when
             // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, kept by every id they go by
             // (`personIdSet`, iOS `rows(for: ownerIds)`), each with who made it.

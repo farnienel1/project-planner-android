@@ -88,7 +88,6 @@ sealed interface LeaveRemaining {
     /** `leaveDaysText(remaining)`. */
     data class Days(val text: String) : LeaveRemaining
     data object AdjustmentsFailed : LeaveRemaining
-    data object PayRecordUnavailable : LeaveRemaining
     data object HolidaysMissing : LeaveRemaining
     data object RulesUnavailable : LeaveRemaining
 
@@ -103,7 +102,6 @@ sealed interface LeaveRemaining {
         suspend fun of(engine: RulebookEngine, balance: LeaveBalance): LeaveRemaining = when (balance) {
             LeaveBalance.Loading -> Counting
             LeaveBalance.AdjustmentsFailed -> AdjustmentsFailed
-            LeaveBalance.PayRecordUnavailable -> PayRecordUnavailable
             LeaveBalance.HolidaysMissing -> HolidaysMissing
             is LeaveBalance.Shown -> {
                 val has = (balance.balance["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
@@ -241,7 +239,6 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
 private fun remainingText(remaining: LeaveRemaining): String = when (remaining) {
     is LeaveRemaining.Days -> remaining.text
     LeaveRemaining.AdjustmentsFailed -> stringResource(R.string.holidays_adjustments_failed)
-    LeaveRemaining.PayRecordUnavailable -> stringResource(R.string.person_leave_balance_pay_unavailable)
     LeaveRemaining.HolidaysMissing -> stringResource(R.string.person_leave_balance_holidays_hidden)
     LeaveRemaining.RulesUnavailable -> stringResource(R.string.engine_failed)
     LeaveRemaining.Counting, LeaveRemaining.None -> stringResource(R.string.edit_user_leave_counting)

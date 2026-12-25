@@ -113,7 +113,7 @@ internal object TeamLeave {
                 LeavePayRecord.Off -> LeaveBalanceInputs.storedEmployment(account)
                 is LeavePayRecord.On -> answers[i] ?: return null
                 LeavePayRecord.RulesUnavailable -> return null
-                LeavePayRecord.Loading, LeavePayRecord.Unavailable -> null
+                LeavePayRecord.Loading -> null
             }
             employment?.let { LeaveBalanceInputs.base(account, defaults, it, today, zone) }
         }
@@ -129,13 +129,13 @@ internal object TeamLeave {
     }
 
     /**
-     * The balances of [subjects]: a figure only with the pay record, the bank holidays of its own leave years and the
-     * adjustments, as one person's page ([LeaveBalanceInputs.decide]). Null when the engine had no answer.
+     * The balances of [subjects]: a figure only once the pay record has answered or could not be read ([bases]), with the
+     * bank holidays of its own leave years and the adjustments, as one person's page ([LeaveBalanceInputs.decide]). Null
+     * when the engine had no answer.
      */
     suspend fun balances(
         engine: RulebookEngine,
         subjects: List<TeamBalanceSubject>,
-        pay: List<LeavePayRecord>,
         adjustments: List<LeaveAdjustments>,
         bases: List<Map<String, JsonElement>?>,
         holidays: List<HolidayStatus?>,
@@ -148,7 +148,7 @@ internal object TeamLeave {
         val ready = subjects.indices.filter { i ->
             val rows = adjustments[i] as? LeaveAdjustments.Rows
             when {
-                pay[i] is LeavePayRecord.Unavailable || holidays[i] == HolidayStatus.Missing || rows?.failed == true -> { missing = true; false }
+                holidays[i] == HolidayStatus.Missing || rows?.failed == true -> { missing = true; false }
                 bases[i] == null || holidays[i] != HolidayStatus.Loaded || rows == null -> { loading = true; false }
                 else -> true
             }
