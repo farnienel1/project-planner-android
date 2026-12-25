@@ -345,15 +345,17 @@ suspend fun RulebookEngine.operativeRowDuplicateOf(context: JsonObject, id: Stri
 /**
  * `qualificationRowCreateDocument({ person, organizationId, currencyCode, privatePay, nowMs })`: the new row, with no
  * qualifications yet. [person] is the person as `parseUserDocument` reads them. Its pay is the rulebook's
- * `operativeRowRateFields`, left out while [privatePay] is on. With `homeOrganizationId` on [person], the company their
+ * `operativeRowRateFields`, left out while [withoutPay] (the rulebook's `privatePay`: pay is private, or whoever makes the
+ * row may not change this person's pay). A [person] with no pay is not the same: their row has a rate of 0, which the
+ * security rules take as pay. With `homeOrganizationId` on [person], the company their
  * account names as it is stored, the row of somebody of another company takes neither their pay nor their status there
  * (1.179.0, P796). Null: no answer.
  */
-suspend fun RulebookEngine.qualificationRowCreateDocument(person: JsonObject, organizationId: String, currencyCode: String, privatePay: Boolean, nowMs: Long): CreateDocumentAnswer? {
+suspend fun RulebookEngine.qualificationRowCreateDocument(person: JsonObject, organizationId: String, currencyCode: String, withoutPay: Boolean, nowMs: Long): CreateDocumentAnswer? {
     val input = JsonObject(mapOf(
         "person" to JsonObject(person.filterKeys { it in QUALIFICATION_ROW_PERSON_KEYS }),
         "organizationId" to JsonPrimitive(organizationId), "currencyCode" to JsonPrimitive(currencyCode),
-        "privatePay" to JsonPrimitive(privatePay), "nowMs" to JsonPrimitive(nowMs),
+        "privatePay" to JsonPrimitive(withoutPay), "nowMs" to JsonPrimitive(nowMs),
     ))
     return readCreateDocumentAnswer(CreateDocumentBuilder.QUALIFICATION_ROW, call(CreateDocumentBuilder.QUALIFICATION_ROW, args(input)).valueOrNull())
 }
