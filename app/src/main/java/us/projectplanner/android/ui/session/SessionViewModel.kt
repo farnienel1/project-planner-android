@@ -56,6 +56,7 @@ class SessionViewModel @Inject constructor(
     private val signedOutNotice: SignedOutNotice,
     private val reminders: LocalReminderSchedule,
     private val accessWatch: SessionAccessWatch,
+    private val oneSignOut: OneSignOut,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -136,15 +137,10 @@ class SessionViewModel @Inject constructor(
      * phone's queue goes first, so nothing replays as the next account (iOS `clearDeviceQueuesOnSignOut`); the
      * sign-out button has already said how many changes this discards.
      */
-    fun signOut() = signingOutNow.start()
+    fun signOut() = oneSignOut.start()
 
-    private val signingOutNow = OneSignOut(viewModelScope) {
-        offlineSync.clearOnSignOut()
-        leave()
-    }
-
-    /** From "Sign Out" until it is done: the page is covered (`SigningOutCover`). */
-    val signingOut: StateFlow<Boolean> = signingOutNow.running
+    /** From "Sign Out", wherever it was pressed, until it is done: the page is covered (`SigningOutCover`). */
+    val signingOut: StateFlow<Boolean> = oneSignOut.running
 
     private suspend fun leave() {
         auth.signOut()

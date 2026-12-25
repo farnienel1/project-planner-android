@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,17 +21,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.offline.LocalSignOutQueue
 
 /**
  * Over the page while somebody signs out with nothing waiting: the box of "Finishing sync…" ([SignOutQuestion]) without words, as
  * the iPhone has none for this. Nothing can be tapped or typed under it, as it would go with the sign-out. Not over the app lock,
- * which has a spinner of its own (`AppLockContent`).
+ * which has a spinner of its own (`AppLockContent`), nor over "Finishing sync…", which stands until the sign-out is over.
  */
 @Composable
 fun SigningOutCover() {
-    if (LocalAppLockCovering.current) return
+    val finishing by LocalSignOutQueue.current.finishing.collectAsStateWithLifecycle()
+    if (LocalAppLockCovering.current || finishing) return
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
         Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 6.dp, modifier = Modifier.testTag("signingOut")) {
             SigningOutSpinner(Modifier.padding(20.dp))

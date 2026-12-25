@@ -12,11 +12,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.offline.LocalSignOutQueue
+import us.projectplanner.android.ui.offline.NoSignOutQueue
+import us.projectplanner.android.ui.offline.SignOutQueue
 
 /** What stands over the page, and in its place, while somebody signs out (known issue 1080). */
 @RunWith(AndroidJUnit4::class)
@@ -38,6 +43,16 @@ class SigningOutTest {
         rule.onNodeWithContentDescription(text(R.string.sign_out)).assertIsDisplayed()
         rule.runOnIdle { locked = true }
         rule.onNodeWithTag("signingOut").assertDoesNotExist()
+    }
+
+    /** "Sync now" and "Sign out anyway" have their own box until the sign-out is over: never two over each other. */
+    @Test fun thePageIsNotCoveredTwiceWhileFinishingSyncStands() {
+        val box = MutableStateFlow(true)
+        val queue = object : SignOutQueue by NoSignOutQueue { override val finishing: StateFlow<Boolean> = box }
+        rule.setContent { CompositionLocalProvider(LocalSignOutQueue provides queue) { SigningOutCover() } }
+        rule.onNodeWithTag("signingOut").assertDoesNotExist()
+        rule.runOnIdle { box.value = false }
+        rule.onNodeWithTag("signingOut").assertIsDisplayed()
     }
 
     /** Signing out from the lock said "Opening your organisation…". */

@@ -203,7 +203,7 @@ import javax.inject.Singleton
 private const val AFTERWARDS_LOG_TAG = "ProjectPlanner"
 
 /** Says what failed and the error's kind only: the release app logs this too, and an error's own words can hold a document's path. */
-private fun logAfterwards(what: String, error: Throwable) {
+internal fun logAfterwards(what: String, error: Throwable) {
     Log.w(AFTERWARDS_LOG_TAG, "$what (${error.javaClass.simpleName})")
 }
 

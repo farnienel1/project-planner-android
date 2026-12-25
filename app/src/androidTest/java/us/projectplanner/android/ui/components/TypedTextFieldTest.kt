@@ -56,13 +56,13 @@ class TypedTextFieldTest {
         for (typed in listOf("J", "", "J")) rule.onNodeWithTag("field").performTextReplacement(typed)
         rule.runOnIdle { page = "J" }
         rule.onNodeWithTag("field").assertTextEquals("J")
-        rule.mainClock.advanceTimeBy(TYPED_TEXT_SETTLES_MS + 500)
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
         rule.onNodeWithTag("field").assertTextEquals("J")
         rule.runOnIdle { page = "" }
         rule.onNodeWithTag("field").assertTextEquals("")
     }
 
-    /** The page takes longer over the letters than it is given once it has answered: they are not taken away meanwhile. */
+    /** The page takes long over the letters: they are not taken away meanwhile. */
     @Test fun aPageThatAnswersVeryLateLosesNoLetter() {
         var page by mutableStateOf("Ann")
         rule.setContent { Field(page) }
@@ -75,14 +75,28 @@ class TypedTextFieldTest {
         rule.onNodeWithTag("field").assertTextEquals("Anna")
     }
 
-    /** Its own word that looks like a late answer is held back, but only for the quiet seconds after it. */
-    @Test fun thePagesOwnWordThatLooksLateShowsSoon() {
+    /** The first letter is answered and the page is slow over the next. Failed before: 5 seconds on, "Jo" was "J" again. */
+    @Test fun anAnswerToAnEarlierLetterTakesNoLaterOneAway() {
+        var page by mutableStateOf("")
+        rule.setContent { Field(page) }
+        for (typed in listOf("J", "Jo")) rule.onNodeWithTag("field").performTextReplacement(typed)
+        rule.runOnIdle { page = "J" }
+        rule.onNodeWithTag("field").assertTextEquals("Jo")
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS - 3_000)
+        rule.onNodeWithTag("field").assertTextEquals("Jo")
+        rule.runOnIdle { page = "Jo" }
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
+        rule.onNodeWithTag("field").assertTextEquals("Jo")
+    }
+
+    /** Its own word that looks like a late answer is held back, but only until no answer can still be on its way. */
+    @Test fun thePagesOwnWordThatLooksLateShowsInTheEnd() {
         var page by mutableStateOf("Ri")
         rule.setContent { Field(page) }
         for (typed in listOf("Rig", "Ri")) rule.onNodeWithTag("field").performTextReplacement(typed)
         rule.runOnIdle { page = "Rig" }
         rule.onNodeWithTag("field").assertTextEquals("Ri")
-        rule.mainClock.advanceTimeBy(TYPED_TEXT_SETTLES_MS + 500)
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
         rule.onNodeWithTag("field").assertTextEquals("Rig")
     }
 }
