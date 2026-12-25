@@ -39,6 +39,8 @@ class QualificationsRulesEmulatorTest {
         private var rig: WriterRulesRig? = null
         private lateinit var admin: WriterRulesRig.Person
         private lateinit var manager: WriterRulesRig.Person
+        /** A manager with the Operatives permission, who may change an operative's pay. */
+        private lateinit var office: WriterRulesRig.Person
         private lateinit var operative: WriterRulesRig.Person
         private lateinit var other: WriterRulesRig.Person
 
@@ -50,6 +52,7 @@ class QualificationsRulesEmulatorTest {
                 r.organisation()
                 admin = r.person("ada", "admin")
                 manager = r.person("mia", "manager")
+                office = r.person("olga", "manager", extra = rigObj("operatives" to true))
                 operative = r.person("ollie", "operative")
                 other = r.person("oscar", "operative")
                 rig = r
@@ -76,6 +79,7 @@ class QualificationsRulesEmulatorTest {
     }
 
     private val at = mapOf("__seconds" to 1_780_000_000L)
+    private val payFields = listOf("payBasis", "dayRate", "hourlyRate")
 
     /** Ollie's row with CSCS (a date and a certificate) on it. */
     private fun row(): String = UUID.randomUUID().toString().uppercase().also { id ->
@@ -126,8 +130,9 @@ class QualificationsRulesEmulatorTest {
     }
 
     /**
-     * Somebody with no row (P674): the first save makes it at their users id with what was added on it, whole. With pay on
-     * the row the rules take it from an admin; with private pay on (no pay on it) from a manager, for themselves too.
+     * Somebody with no row (P674): the first save makes it at their users id with what was added on it, whole. Pay is on it
+     * only when an admin makes it, or a manager with Operatives for an operative (`canChangePersonPay`); any other manager
+     * makes it without, for themselves too, and the rules take both (known issue 864). With private pay on, nobody's has pay.
      */
     @Test fun theFirstSaveMakesTheRowOfSomebodyWhoHasNone() = runBlocking {
         rig()
@@ -153,20 +158,31 @@ class QualificationsRulesEmulatorTest {
             val again = editor(admin).save(rig().session(admin), other.uid, QualificationChanges(removed = setOf("Q2")), newRowFor = rig().session(other).user)
             assertEquals(QualificationOutcome.Saved, again)
             assertEquals(emptyList<String?>(), read(other.uid).names())
-            assertEquals(QualificationOutcome.Failed("You no longer have permission"), first(manager, manager))
-            none(manager)
+            assertEquals(QualificationOutcome.Saved, first(office, other))
+            read(other.uid).let { made(office, other, it); assertTrue("pay is on it", "dayRate" in it) }
+            for ((who, whose) in listOf(manager to manager, manager to other, office to office, office to manager)) {
+                assertEquals("${who.key} for ${whose.key}", QualificationOutcome.Saved, first(who, whose))
+                read(whose.uid).let { made(who, whose, it); assertTrue("no pay on it", payFields.none(it::containsKey)) }
+            }
+            // Why it is left out: the same row with pay on it (the app believing them an admin) is refused.
+            for ((who, whose) in listOf(manager to manager, manager to other, office to office)) {
+                rig().remove("organizations/${rig().org}/operatives", whose.uid)
+                val withPay = editor(who).save(rig().session(who).copy(permissionLevel = "admin"), whose.uid, changes, newRowFor = rig().session(whose).user)
+                assertEquals("${who.key} for ${whose.key}", QualificationOutcome.Failed("You no longer have permission"), withPay)
+                none(whose)
+            }
 
             rig().securitySwitchesOn()
             for (whose in listOf(manager, other)) {
                 assertEquals(whose.key, QualificationOutcome.Saved, first(manager, whose))
-                read(whose.uid).let { made(manager, whose, it); assertTrue("no pay on it", listOf("payBasis", "dayRate", "hourlyRate").none(it::containsKey)) }
+                read(whose.uid).let { made(manager, whose, it); assertTrue("no pay on it", payFields.none(it::containsKey)) }
             }
             // The page never offers it to an operative (`viewerMayCreate`), and the rules would refuse it.
             assertTrue(first(operative, operative) is QualificationOutcome.Failed)
             none(operative)
         } finally {
             rig().remove("platformConfig", "app")
-            for (whose in listOf(manager, other)) rig().remove("organizations/${rig().org}/operatives", whose.uid)
+            for (whose in listOf(manager, office, other)) rig().remove("organizations/${rig().org}/operatives", whose.uid)
         }
     }
 

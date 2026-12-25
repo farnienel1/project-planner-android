@@ -179,6 +179,22 @@ private suspend fun personHistory(engine: RulebookEngine, session: Session, plan
     return RateHistory(parsed.takeIf { !read.fromCache && read.failedSources == 0 }, parsed)
 }
 
+/**
+ * `canChangePersonPay` for the viewer of [session] and the person [personId], whose `permissionLevelOf` is [level]: its
+ * writer and subject are the rulebook's answers for both (iOS `UserStore.canChangePay`). Null: no answer.
+ */
+internal suspend fun RulebookEngine.mayChangePay(session: Session, personId: String, level: String): Boolean? {
+    val writer = JsonObject(mapOf(
+        "userId" to JsonPrimitive(session.uid),
+        "isAdmin" to JsonPrimitive(session.permissionLevel == "admin"),
+        "isManager" to JsonPrimitive(session.permissionLevel == "manager"),
+        "hasOperativesAccess" to JsonPrimitive(canManageOperatives(session.userDocument) ?: return null),
+        "isOperativeMode" to JsonPrimitive(session.permissionLevel == OPERATIVE),
+    ))
+    val subject = JsonObject(mapOf("userId" to JsonPrimitive(personId), "isOperative" to JsonPrimitive(level == OPERATIVE)))
+    return canChangePersonPay(writer, subject)
+}
+
 /** [EditPay] for a person whose pay shows ([source]); null: no rulebook answer. */
 internal suspend fun editPay(
     engine: RulebookEngine,
@@ -207,16 +223,7 @@ internal suspend fun editPay(
     )
     val today = engine.dayKeyInOrganizationZone(nowIso, zone) ?: return null
     val currency = engine.resolveOrganizationCurrency(organization) ?: return null
-    // `canChangePersonPay`'s writer and subject, from the rulebook's answers for both (iOS `UserStore.canChangePay`).
-    val writer = JsonObject(mapOf(
-        "userId" to JsonPrimitive(session.uid),
-        "isAdmin" to JsonPrimitive(session.permissionLevel == "admin"),
-        "isManager" to JsonPrimitive(session.permissionLevel == "manager"),
-        "hasOperativesAccess" to JsonPrimitive(engine.canManageOperatives(session.userDocument) ?: return null),
-        "isOperativeMode" to JsonPrimitive(session.permissionLevel == OPERATIVE),
-    ))
-    val subject = JsonObject(mapOf("userId" to JsonPrimitive(id), "isOperative" to JsonPrimitive(level == OPERATIVE)))
-    val mayChange = mayEdit && (engine.canChangePersonPay(writer, subject) ?: return null)
+    val mayChange = mayEdit && (engine.mayChangePay(session, id, level) ?: return null)
     // Whose pay it is to change (§11): the account's own company while the pay is on the account, this one once it is not.
     val elsewhere = engine.homeCompanyEditRefusal(
         session.organizationId, own, RATE_KEYS + EMPLOYMENT_TYPE, person.text("firstName"), source.privatePay, isSelf = id == session.uid,
