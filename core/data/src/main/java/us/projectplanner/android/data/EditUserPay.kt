@@ -76,7 +76,7 @@ data class EditPay(
     val employmentDate: String,
     /**
      * The stored basis and amount (`payEditorStartingValues`). Of somebody whose own company is another one, with no pay record
-     * here, the rule answers with the rate on their account, as on the website and the iPhone (P811, with the owner).
+     * here, the rule answers with the rate on their account: [EditUserData] shows no pay for them until P811 is answered.
      */
     val amount: PayAmount,
     /** `canChangePersonPay` for this viewer and person, where they may edit the page, and no [elsewhereMessage]. */
