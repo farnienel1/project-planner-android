@@ -39,8 +39,8 @@ class MaterialsSendEmailContentTest {
     private val list = SendListUi(
         jobNumber = "P-104", siteName = "Acme House", siteAddress = "1 High Street, Leeds",
         lines = listOf(
-            SendListLineUi("m1", "Pipe", "2no lengths", "draft", null),
-            SendListLineUi("m2", "Back box", "10no", "ordered", "5 Dec 2026 at 09:00"),
+            SendListLineUi("m1", "Pipe", "2no lengths", "draft", "Draft", null),
+            SendListLineUi("m2", "Back box", "10no", "ordered", "Ordered", "5 Dec 2026 at 09:00"),
         ),
         wholesalers = listOf(
             WholesalerUi("w1", "TEST-Supplies", null, null, null, listOf(ContactUi("c1", "Sam", "sam@supplies.test", true), ContactUi("c2", "Jo", "jo@supplies.test", false))),

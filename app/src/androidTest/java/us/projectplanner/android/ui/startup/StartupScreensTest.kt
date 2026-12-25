@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -22,7 +23,7 @@ import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.scrollIntoReach
 
 /**
- * The three screens shown before the rule engine is ready (AppRoot, by `EngineState`): loading the rules, the rules
+ * The three screens shown before the rule engine is ready (AppRoot, by `EngineState`): starting, the rules
  * not loading ("Couldn't load the rules — try again", also the session's `SessionGate.RulesUnavailable`), and a phone
  * whose WebView is too old to run them.
  */
@@ -30,10 +31,12 @@ import us.projectplanner.android.ui.scrollIntoReach
 class StartupScreensTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun loadingTheRulesShowsASpinnerAndSaysSo() {
+    /** As the iPhone, no words of its own; the screen reader is still told what the spinner is for. */
+    @Test fun theStartPageIsASpinnerWithoutWordsThatTheScreenReaderCanSay() {
         rule.setContent { StartingScreen() }
-        rule.onNodeWithText("Loading the rules…").assertIsDisplayed()
         rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
+            .assertContentDescriptionEquals("Opening Project Planner")
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).assertDoesNotExist()
         rule.onNodeWithText("Try again").assertDoesNotExist()
     }
 

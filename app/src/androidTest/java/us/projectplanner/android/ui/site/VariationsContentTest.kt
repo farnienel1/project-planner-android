@@ -41,6 +41,7 @@ import us.projectplanner.android.data.VariationMaterial
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -101,6 +102,7 @@ class VariationsContentTest {
             for (id in listOf("all", "open", "submitted", "closed")) {
                 rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.filter.$id"))
                 rule.onNodeWithTag("variations.filter.$id").assertUsable()
+                rule.assertTextsNotCut("variations.filter.$id")
             }
         }
     }

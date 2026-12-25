@@ -15,7 +15,8 @@ import us.projectplanner.android.data.TeamDayEntry
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.rulebook.LeavePageList
 import us.projectplanner.android.rulebook.LeavePersonPageLists
-import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.LeavePhoneList
+import us.projectplanner.android.rulebook.LeavePhoneLists
 import us.projectplanner.android.rulebook.TeamLeaveSoon
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 
@@ -33,7 +34,7 @@ class WeekendShadingPresentTest {
     /** The colours `leaveCalendarDayColour` gave for [canned]: the shading is this answer (1.144.0, P20). */
     private val colours = december.keys.associateWith { LeaveDayColours(if (it in canned) "weekend" else "none", "selected") }
 
-    private val noLists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList())
+    private val noLists = LeavePhoneLists(LeavePhoneList("", "", "", emptyList()), LeavePhoneList("", "", "", emptyList()))
 
     @Test fun myLeaveCellsAreShadedFromTheRulebooksDays() {
         val cells = AnnualLeaveViewModel.dayCells(december, "2026-12-08", colours, weekendDayKeys = canned)

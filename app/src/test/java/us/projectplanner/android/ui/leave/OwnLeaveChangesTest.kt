@@ -28,8 +28,8 @@ import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.EngineState
-import us.projectplanner.android.rulebook.LeavePersonRows
-import us.projectplanner.android.rulebook.OwnLeaveRowAction
+import us.projectplanner.android.rulebook.LeavePhoneList
+import us.projectplanner.android.rulebook.LeavePhoneLists
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -44,11 +44,11 @@ class OwnLeaveChangesTest {
         records = listOf(record), nonWorkingDayKeys = emptyList(), balance = null, selfBooks = false, submitLabel = "", noLineManagerNotice = false, requesterName = null,
     )
     private val ready = AnnualLeaveState.Ready(
-        todayKey = "2026-12-24", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = listOf(LeaveRecordRow(record, 0.5, null, false, OwnLeaveRowAction.NONE)),
+        todayKey = "2026-12-24", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = listOf(LeaveRecordRow(record, 0.5)),
         monthKey = "2026-12", dayKinds = emptyMap(), teamVisible = false, teamPeople = emptyList(), waiting = emptyList(), teamEmptyMessage = "", teamMonthKey = "2026-12",
         teamDays = emptyMap(), teamDayColours = emptyMap(), teamDayTitles = emptyMap(), teamSoon = TeamLeaveSoon(emptyList(), emptyList(), 0, 0, ""), yearLabel = "",
         waitingWords = emptyMap(), alsoOff = emptyMap(), users = emptyList(), balance = LeaveBalance.Loading, bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded,
-        fromCache = false, failedSources = 0, lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()), dayColours = emptyMap(), request = basis,
+        fromCache = false, failedSources = 0, lists = LeavePhoneLists(LeavePhoneList("", "", "", emptyList()), LeavePhoneList("", "", "", emptyList())), dayColours = emptyMap(), request = basis,
     )
 
     /**

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowCircleUp
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -522,10 +524,10 @@ internal val IconButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.
 
 /** The small icon before a button's words. */
 @Composable
-internal fun ButtonIcon(icon: ImageVector) {
+internal fun ButtonIcon(icon: ImageVector, tag: String = "") {
     // With very large text the words need its room.
     if (LocalDensity.current.fontScale > SIDE_BY_SIDE_MAX_SCALE) return
-    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp).then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag)))
     Spacer(Modifier.width(6.dp))
 }
 
@@ -703,9 +705,13 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
             // What still stops Submit, in the rulebook's words (an item with no title after Multi-add).
             ui.problem?.let { item { AuditLine(it, "siteAuditItems.problem", PPInk.Amber) } }
             itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item ->
-                ItemCard(index + 1, item, ui.taken[item.id].orEmpty(), actions.photo(item), onClick = { actions.openItem(item.id) }) {
-                    IconButton(onClick = { actions.removeItem(item.id) }, modifier = Modifier.testTag("siteAuditItems.row.${item.id}.delete")) {
-                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.site_audit_delete_item, index + 1), tint = PPInk.RedText)
+                ItemCard(index + 1, item, actions.photo(item), onClick = { actions.openItem(item.id) }) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = { actions.removeItem(item.id) }, modifier = Modifier.testTag("siteAuditItems.row.${item.id}.delete")) {
+                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.site_audit_delete_item, index + 1), tint = PPInk.RedText)
+                        }
+                        // iOS `line.3.horizontal` under the bin: a picture only, nothing to drag there either.
+                        Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(15.dp).testTag("siteAuditItems.row.${item.id}.lines"))
                     }
                 }
             }
@@ -713,8 +719,9 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
     }
 }
 
+/** One photo. [preview]: as iOS's preview has it ("1 · Door", three lines of comments, no person); else as its items list ("#1 Door", two lines). */
 @Composable
-private fun ItemCard(number: Int, item: SiteAuditDraftItem, taken: String, photo: File?, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClick: (() -> Unit)? = null, preview: Boolean = false, trailing: @Composable () -> Unit = {}) {
     PPCard(radius = 20.dp, tag = "siteAuditItems.row.${item.id}", onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // iOS `SiteAuditBoundedThumbnail`: 56 square, filled, corners 12; tinted until there is a picture.
@@ -723,12 +730,12 @@ private fun ItemCard(number: Int, item: SiteAuditDraftItem, taken: String, photo
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    stringResource(R.string.site_audit_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled_item) }),
+                    if (preview) stringResource(R.string.site_audit_preview_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled) })
+                    else stringResource(R.string.site_audit_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled_item) }),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                 )
-                if (item.comments.isNotBlank()) Text(item.comments, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (taken.isNotBlank()) Text(stringResource(R.string.site_audit_photo_taken, taken), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                if (item.assignee.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (item.comments.isNotBlank()) Text(item.comments, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (preview) 3 else 2, overflow = TextOverflow.Ellipsis)
+                if (!preview && item.assignee.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.Person, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))
                     Text(item.assignee, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
@@ -750,12 +757,7 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
         item { SectionTitle(stringResource(R.string.site_audit_photo)) }
         if (photo != null) item {
             PPCard {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PhotoPreview(photo, "siteAuditItem.photo")
-                    ui.taken[item.id]?.takeIf { it.isNotBlank() }?.let {
-                        Text(stringResource(R.string.site_audit_photo_taken, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("siteAuditItem.taken"))
-                    }
-                }
+                Box(Modifier.fillMaxWidth().padding(14.dp)) { PhotoPreview(photo, "siteAuditItem.photo") }
             }
         }
         if (photo == null) item {
@@ -772,7 +774,8 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = pickers.take, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.take")) {
                     ButtonIcon(Icons.Rounded.CameraAlt)
-                    Text(stringResource(if (photo == null) R.string.personal_audit_take_photo else R.string.site_audit_retake))
+                    // iOS says "Retake" before the first photo too (SiteAuditView.swift:1969).
+                    Text(stringResource(R.string.site_audit_retake))
                 }
                 OutlinedButton(onClick = pickers.library, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_library)) }
             }
@@ -829,7 +832,7 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
             }
         }
         item { SectionTitle(stringResource(R.string.site_audit_items), detail = draft.items.size.toString()) }
-        itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item -> ItemCard(index + 1, item, ui.taken[item.id].orEmpty(), actions.photo(item)) }
+        itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item -> ItemCard(index + 1, item, actions.photo(item), preview = true) }
         ui.problem?.let { item { AuditLine(it, "siteAuditPreview.problem", PPInk.Amber) } }
         lines(ui)
         item {
@@ -840,7 +843,9 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
                 }
             }
             val submit: @Composable (Modifier) -> Unit = {
-                Button(onClick = actions::submit, enabled = ui.canSubmit, modifier = it.testTag("siteAuditPreview.submit")) {
+                Button(onClick = actions::submit, enabled = ui.canSubmit, contentPadding = IconButtonPadding, modifier = it.testTag("siteAuditPreview.submit")) {
+                    // iOS `arrow.up.circle.fill` (SiteAuditRevampViews.swift:738).
+                    ButtonIcon(Icons.Rounded.ArrowCircleUp, "siteAuditPreview.submit.icon")
                     Text(stringResource(if (ui.submitting) R.string.site_audit_working else R.string.site_audit_submit), textAlign = TextAlign.Center)
                 }
             }

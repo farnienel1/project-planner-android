@@ -382,9 +382,11 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             nav.open(route, *args.toList().toTypedArray())
         }
         Routes.ORGANISATION_SETTINGS_PAGE -> OrgSection.of(page.arg("section"))?.let { section ->
-            OrgSettingsPageScreen(section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { next ->
-                nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to next.id)
-            }
+            OrgSettingsPageScreen(
+                section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+                onOpenSection = { next -> nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to next.id) },
+                closesWhenSaved = page.arg("from") == Routes.WARNINGS,
+            )
         } ?: PageNotOpened(page)
         Routes.JOB -> {
             val id = page.arg("id").orEmpty()

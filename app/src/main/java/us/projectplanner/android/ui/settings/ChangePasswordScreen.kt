@@ -223,7 +223,7 @@ internal fun ChangePasswordContent(
     // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while any field is typed in.
     UnsavedLeaveGuard(dirty = form.dirty, onLeave = onBack) { back ->
         WithSaveBar(
-            bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
+            bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked, tellsWhatSaveDoes = true) },
         ) {
             // iOS `.navigationBarTitleDisplayMode(.inline)` on `.ppNavyNavigationBar()`.
             PPPage(plainBar = true, title = title, tag = "changePassword", onBack = back, inlineTitle = true) {

@@ -516,6 +516,8 @@ class UserAdder(
      * One at a time for each person: the box may be closed, and the page left and opened again, while one is on its way.
      * Asked again meanwhile, the answer is that one's (its email is in it), so nobody is invited twice. The one
      * exception: that one was refused with nothing written, and this is another email. Then this one is sent.
+     *
+     * Called on the main thread, as every view model does: [Giving.waiting] is a plain list.
      */
     override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String, passedOn: () -> Unit): AppAccessResult {
         if (!connection.value) return AppAccessResult.Offline

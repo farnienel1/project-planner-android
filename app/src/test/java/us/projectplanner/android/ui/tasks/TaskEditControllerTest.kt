@@ -1005,21 +1005,14 @@ class TaskEditControllerTest {
 
     /** Known issue #810: only a form brought back waits behind "Couldn't load the rules", so only there is the other button "Cancel". */
     @Test fun aFormBroughtBackWithoutTheRulesSaysItIsWaiting() = runTest {
-        var silent = false
-        val rules = engine()
-        val quiet = object : RulebookEngine by rules {
-            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
-                if (silent) RuleAnswer.NoAnswer("silent") else rules.call(function, args, memo)
-            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
-                if (silent) calls.map { RuleAnswer.NoAnswer("silent") } else rules.batch(calls)
-        }
+        val quiet = Quiet(engine())
         val first = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
         first.openNew(board(), "J1")
         advanceUntilIdle()
         first.change(first.form.value!!.draft.copy(title = "Fix gate"))
         val filled = first.filled()!!
 
-        silent = true
+        quiet.silent = true
         val c = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
         c.openNew(board(), "J1")
         advanceUntilIdle()
@@ -1029,10 +1022,71 @@ class TaskEditControllerTest {
         advanceUntilIdle()
         assertTrue((c.alert.value as TaskAlert.RulesUnavailable).broughtBack)
         // Try again brings the same form back.
-        silent = false
+        quiet.silent = false
         c.retryAlert()
         advanceUntilIdle()
         assertEquals("Fix gate", c.form.value!!.draft.title)
+    }
+
+    /** Known issue #810: a phone short of memory closes the app again and again. What waits behind that box is kept each time. */
+    @Test fun aFormStillWaitingIsKeptWhenAndroidClosesTheAppAgain() = runTest {
+        val quiet = Quiet(engine())
+        fun app() = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
+        val new = app()
+        new.openNew(board(), "J1")
+        advanceUntilIdle()
+        new.change(new.form.value!!.draft.copy(title = "Fix gate"))
+        val completing = app()
+        completing.openComplete(task, isAssignee = true)
+        advanceUntilIdle()
+        completing.changeNotes("Lock fitted")
+
+        for ((on, filled) in listOf(null to new.filled()!!, task to completing.filled()!!)) {
+            quiet.silent = true
+            val second = app()
+            second.reopen(board(), on, filled)
+            assertEquals("while the rulebook is asked", filled, second.filled())
+            advanceUntilIdle()
+            assertEquals("behind the box", filled, second.filled())
+            second.retryAlert()
+            advanceUntilIdle()
+            assertEquals("Try again had no answer either", filled, second.filled())
+
+            // Closed again: the next one has it from there.
+            val third = app()
+            third.reopen(board(), on, second.filled()!!)
+            advanceUntilIdle()
+            quiet.silent = false
+            third.retryAlert()
+            advanceUntilIdle()
+            if (on == null) {
+                assertEquals("Fix gate", third.form.value!!.draft.title)
+                // Open: from here on what is typed is kept, not what it came back with, and nothing once it is closed.
+                third.change(third.form.value!!.draft.copy(title = "Fix rear gate"))
+                val fourth = app()
+                fourth.reopen(board(), null, third.filled()!!)
+                advanceUntilIdle()
+                assertEquals("Fix rear gate", fourth.form.value!!.draft.title)
+                third.discard()
+            } else {
+                assertEquals("Lock fitted", third.complete.value!!.notes)
+                third.closeComplete()
+            }
+            assertNull(third.filled())
+
+            // Cancel gives it up: it never comes back.
+            second.dismissAlert()
+            assertNull(second.filled())
+        }
+    }
+
+    /** [rules], or no answer to anything while [silent]. */
+    private class Quiet(private val rules: RulebookEngine) : RulebookEngine by rules {
+        var silent = false
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            if (silent) RuleAnswer.NoAnswer("silent") else rules.call(function, args, memo)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+            if (silent) calls.map { RuleAnswer.NoAnswer("silent") } else rules.batch(calls)
     }
 
     @Test fun anEditAndTheCompleteStepComeBackOnTheirOwnTask() = runTest {

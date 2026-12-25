@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +95,7 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.booking.PendingSyncMark
+import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.dates.ChooseDayDialog
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -683,9 +684,13 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
                     Spacer(Modifier.width(12.dp))
-                    // iOS `dayRow` names no part of the day here; the hours card under it does, on a day with bookings.
+                    // RULEBOOK §9: a half day says which half and its hours (`leaveHalfDayLabel`), as the website; iOS `dayRow`
+                    // names no part of the day. A full day is "Annual Leave" alone on both.
                     Text(
-                        stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave),
+                        when {
+                            day.leaveHalf -> stringResource(if (day.leavePending) R.string.schedule_pending_leave_label else R.string.schedule_leave_label, day.leaveSlot)
+                            else -> stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave)
+                        },
                         style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                     )
                 }
@@ -719,9 +724,9 @@ internal class RowActions(val onEdit: (ScheduleBookingUi) -> Unit, val onDelete:
 
 /**
  * iOS `MyScheduleBookingStripeRow`: icon by location, place, times and hours, clash marker, then the OT chip at the end
- * (under the times at large text, so neither is squeezed). With [actions] (the manager view), a row the rulebook lets
- * this person edit opens Edit booking from its title or the "Edit" link, and one
- * it lets them delete shows the trash. Operative-mode rows pass none and stay read only. A row whose booking still has a
+ * (under them when it would split a word of the place, [TextThenControls]). With [actions] (the manager view), a row the
+ * rulebook lets this person edit opens Edit booking from its title or the "Edit" link, and one it lets them delete shows
+ * the trash. Operative-mode rows pass none and stay read only. A row whose booking still has a
  * change in the queue shows the "Pending sync" chip ([pendingLabel], the rulebook's word) in both views, as iOS.
  */
 @Composable
@@ -729,30 +734,46 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
     val (icon, family) = iconFor(b.kind)
     val canEdit = actions != null && b.canEdit
     val canDelete = actions != null && b.canDelete
-    val chipUnder = LocalDensity.current.fontScale > 1.3f
-    PPCard(radius = 20.dp, tag = "schedule.booking.${b.id}") {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, family)
-            Spacer(Modifier.width(12.dp))
+    val titleStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+    val subtitleStyle = MaterialTheme.typography.bodySmall
+    val subtitle = if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel
+    val place: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier.weight(1f)
                     .then(if (canEdit && actions != null) Modifier.clickable(role = Role.Button) { actions.onEdit(b) }.testTag("schedule.booking.${b.id}.open") else Modifier),
             ) {
                 // The whole place, over as many lines as it needs (iOS `.fixedSize(vertical: true)`); it was cut to one.
-                Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("schedule.booking.${b.id}.title"))
-                Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
+                Text(b.title, style = titleStyle, color = PPInk.Ink, modifier = Modifier.testTag("schedule.booking.${b.id}.title"))
+                Text(subtitle, style = subtitleStyle, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
                 if (b.pendingSync && pendingLabel != null) PendingSyncMark(pendingLabel, b.pendingChange, tag = "schedule.booking.${b.id}.pendingSync")
-                if (chipUnder) b.overtime?.let { OvertimeChip(it, b.id, Modifier.padding(top = 4.dp)) }
             }
             b.marker?.let { m ->
                 val label = stringResource(R.string.schedule_clash_marker)
                 Box(
-                    Modifier.size(36.dp).clip(CircleShape).clickable(role = Role.Button) { onMarker(m) }
+                    Modifier.size(MarkerSide).clip(CircleShape).clickable(role = Role.Button) { onMarker(m) }
                         .semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.marker"),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) }
             }
-            if (!chipUnder) b.overtime?.let { OvertimeChip(it, b.id, Modifier.padding(start = 8.dp).widthIn(max = 140.dp)) }
+        }
+    }
+    PPCard(radius = 20.dp, tag = "schedule.booking.${b.id}") {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, family)
+            Spacer(Modifier.width(12.dp))
+            val overtime = b.overtime
+            if (overtime == null) {
+                Box(Modifier.weight(1f)) { place() }
+            } else {
+                val marker = if (b.marker != null) with(LocalDensity.current) { MarkerSide.roundToPx() } else 0
+                TextThenControls(
+                    Modifier.weight(1f),
+                    widestWord = maxOf(widestWord(b.title, titleStyle), widestWord(subtitle, subtitleStyle)) + marker,
+                    text = place,
+                    controls = { OvertimeChip(overtime, b.id, Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) },
+                )
+            }
         }
         if (actions != null && (canEdit || canDelete)) {
             HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = PPInk.Line)
@@ -773,6 +794,9 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
         }
     }
 }
+
+/** The clash marker's side. */
+private val MarkerSide = 36.dp
 
 /** iOS `MyScheduleAmberPill`: caption2 semibold on the amber tint. */
 @Composable

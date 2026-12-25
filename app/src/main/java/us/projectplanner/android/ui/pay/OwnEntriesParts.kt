@@ -77,6 +77,8 @@ data class OwnEntriesUi(
     val message: String? = null,
     /** A form Android closed the app over ([OwnEntryForm.filled]) that is not open again yet: kept until it is, or is given up. */
     val waiting: String? = null,
+    /** A form Android closed the app over was not opened again, as its entry has left the sheet: the rulebook's words, until they are read. */
+    val gone: String? = null,
 ) {
     fun forSheet(sheetId: String): OwnEntriesUi = if (documentId == sheetId) this else OwnEntriesUi()
 

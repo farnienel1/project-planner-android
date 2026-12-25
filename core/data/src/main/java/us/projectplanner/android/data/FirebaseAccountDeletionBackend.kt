@@ -111,10 +111,12 @@ class FirebaseAccountDeletionBackend(
  *
  * The App Check token goes with it in `X-Firebase-AppCheck` when one comes, as the app's emails send it
  * ([MaterialRequestEmailPayload.APP_CHECK_HEADER]). The route does not ask for one today, and answers the same without it
- * (P149; the iPhone does not send it here yet). [open] is the phone's own HTTP client, a fake in the tests.
+ * (P149; the iPhone does not send it here yet). [open] is the phone's own HTTP client, a fake in the tests, which also wait
+ * less than [appCheckWaitMs] for a token that never comes.
  */
 internal class WebAccountDeletionRoute(
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val appCheckWaitMs: Long = APP_CHECK_WAIT_MS,
     private val appCheckToken: suspend () -> String? = { null },
 ) {
     /**
@@ -140,7 +142,7 @@ internal class WebAccountDeletionRoute(
 
     /** Nothing has been sent while it is waited for: one that is slow, fails or is given up is left out, and the request goes. */
     private suspend fun appCheckOrNull(): String? = try {
-        withTimeoutOrNull(APP_CHECK_WAIT_MS) { appCheckToken() }?.takeIf(String::isNotBlank)
+        withTimeoutOrNull(appCheckWaitMs) { appCheckToken() }?.takeIf(String::isNotBlank)
     } catch (_: CancellationException) {
         // Firebase gave the token up. When it is this request that was cancelled, it stops here.
         currentCoroutineContext().ensureActive()

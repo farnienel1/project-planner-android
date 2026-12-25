@@ -211,13 +211,13 @@ class MyProfileViewModel @Inject constructor(
         editState.update { if (it.saving) it else it.back(before) }
     }
 
-    fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = it.billingNoteAfter(vat = true)) }
+    fun vatChanged(text: String) = editState.update { it.withVat(it.typed(it.vat, text)) }
 
-    fun utrChanged(text: String) = editState.update { it.copy(utr = it.typed(it.utr, text), billingNote = it.billingNoteAfter(utr = true)) }
+    fun utrChanged(text: String) = editState.update { it.withUtr(it.typed(it.utr, text)) }
 
-    fun vatRemoved(removed: Boolean) = editState.update { it.copy(vat = SensitiveDraft(removed = removed), billingNote = it.billingNoteAfter(vat = true)) }
+    fun vatRemoved(removed: Boolean) = editState.update { it.withVat(SensitiveDraft(removed = removed)) }
 
-    fun utrRemoved(removed: Boolean) = editState.update { it.copy(utr = SensitiveDraft(removed = removed), billingNote = it.billingNoteAfter(utr = true)) }
+    fun utrRemoved(removed: Boolean) = editState.update { it.withUtr(SensitiveDraft(removed = removed)) }
 
     /**
      * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
@@ -229,9 +229,7 @@ class MyProfileViewModel @Inject constructor(
         val p = (profile.value as? AccountLoad.Ready)?.value ?: return
         val start = editState.value
         if (start.saving || !start.dirty(p)) return
-        // A number that was not kept is still to be entered after a Save of the mobile number alone.
-        val notKept = start.billingNoteKept(p)
-        editState.update { it.copy(saving = true, mobileNote = null, billingNote = notKept) }
+        editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
         val generation = discards
         viewModelScope.launch {
             var mobileDraft = start.mobile
@@ -239,7 +237,7 @@ class MyProfileViewModel @Inject constructor(
             var utr = start.utr
             var queued = start.queued
             var mobileNote: ProfileNote? = null
-            var billingNote: ProfileNote? = notKept
+            var billingNote: ProfileNote? = null
             val results = mutableListOf<OwnSave>()
             try {
                 if (start.mobileDirty(p)) {
@@ -431,7 +429,7 @@ internal fun MyProfileContent(
     UnsavedLeaveGuard(dirty = ready != null && edit.dirty(ready), onLeave = onBack) { back ->
         WithSaveBar(
             bar = {
-                if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save")
+                if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save", tellsWhatSaveDoes = true)
             },
         ) {
             ProfilePage(profile, back, onSettings, edit, actions, figures, photo)
@@ -578,6 +576,7 @@ private fun ProfilePage(
                                 onRemoved = actions.onUtrRemoved,
                             )
                         }
+                        edit.notKept?.let { NoteLine(it, mobile = false, tag = "settingsProfileDetail.billingNotKept") }
                         edit.billingNote?.let { NoteLine(it, mobile = false, tag = "settingsProfileDetail.billingMessage") }
                     }
                 }

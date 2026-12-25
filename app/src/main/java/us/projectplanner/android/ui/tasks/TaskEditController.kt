@@ -264,8 +264,15 @@ class TaskEditController(
     @Serializable
     private data class FilledStep(val ticks: List<String>, val notes: String, val taskId: String? = null, val task: JsonObject? = null)
 
-    /** What the page keeps for when Android closes the app; null while neither is open, or it is being saved. */
+    /**
+     * What [reopen] was given, until that form or step is open or the person gives it up (Cancel on "Couldn't load the rules"):
+     * Android may close the app again while it waits (#810).
+     */
+    private var waiting: String? = null
+
+    /** What the page keeps for when Android closes the app: the open form or step, else the one [waiting]. Null: neither, or it is being saved. */
     fun filled(): String? {
+        waiting?.let { return it }
         val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened, it.task) }
         val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes, it.taskId, it.task) }
         return if (form == null && step == null) null else Filled(form, step, files?.filled()).asFilled()
@@ -279,10 +286,14 @@ class TaskEditController(
         val form = before.form
         when {
             form != null && form.editingId == id -> {
+                waiting = filled
                 if (id == null) limitTasks = board.allTasks
                 scope.launch { open(board, id, form.draft, form.draft.locationId, task, before) }
             }
-            before.step != null && task != null -> openStep(task, id in board.mineIds, before)
+            before.step != null && task != null -> {
+                waiting = filled
+                openStep(task, id in board.mineIds, before)
+            }
         }
     }
 
@@ -296,8 +307,8 @@ class TaskEditController(
     fun openNew(board: TaskBoardState.Ready, jobId: String) {
         scope.launch {
             val retry = { openNew(board, jobId) }
-            val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry)
-            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry)
+            val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry = retry)
+            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry = retry)
             val draft = TaskDraft(locationId = jobId, priority = priority, dueDayKey = today)
             limitTasks = board.allTasks
             open(board, null, draft, jobId)
@@ -321,19 +332,20 @@ class TaskEditController(
             else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit
         }
         val broughtBack = before != null
-        val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(retry, broughtBack)
+        val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(broughtBack, retry)
         // Every word the page shows must be in `TASK_COPY.form`: one missing is no answer, never a blank label.
-        if ((FORM_KEYS + if (id == null) NEW_KEYS else EDIT_KEYS).any { it !in copy }) return rulesUnavailable(retry, broughtBack)
-        val people = people(board, draft) ?: return rulesUnavailable(retry, broughtBack)
-        val priorities = engine.taskPriorityFilterChoices() ?: return rulesUnavailable(retry, broughtBack)
-        val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry, broughtBack)
-        val limits = engine.taskFieldLimits() ?: return rulesUnavailable(retry, broughtBack)
-        val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(retry, broughtBack) }
-        val deleteLabel = if (id == null || board.access["canDelete"] != true) null else engine.taskCopyGroup("detail")?.get("delete") ?: return rulesUnavailable(retry, broughtBack)
+        if ((FORM_KEYS + if (id == null) NEW_KEYS else EDIT_KEYS).any { it !in copy }) return rulesUnavailable(broughtBack, retry)
+        val people = people(board, draft) ?: return rulesUnavailable(broughtBack, retry)
+        val priorities = engine.taskPriorityFilterChoices() ?: return rulesUnavailable(broughtBack, retry)
+        val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(broughtBack, retry)
+        val limits = engine.taskFieldLimits() ?: return rulesUnavailable(broughtBack, retry)
+        val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(broughtBack, retry) }
+        val deleteLabel = if (id == null || board.access["canDelete"] != true) null else engine.taskCopyGroup("detail")?.get("delete") ?: return rulesUnavailable(broughtBack, retry)
         // Android closed the app: what this person changed is still judged against the task as the page first opened it.
         val openedTask = before?.form?.task ?: task
-        val ticked = if (id == null) emptySet() else tickedIn(draft.items, draft.ticks ?: openedTask?.let { ticksOf(it) }.orEmpty()) ?: return rulesUnavailable(retry, broughtBack)
-        if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(retry, broughtBack)
+        val ticked = if (id == null) emptySet() else tickedIn(draft.items, draft.ticks ?: openedTask?.let { ticksOf(it) }.orEmpty()) ?: return rulesUnavailable(broughtBack, retry)
+        if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(broughtBack, retry)
+        waiting = null
         _form.value = TaskFormUi(
             editingId = id,
             draft = draft,
@@ -487,7 +499,7 @@ class TaskEditController(
         val refusal = if (saved) null else {
             // There is no page left to tick a line or try again on: "The task wasn't saved."
             val said = alertFor(result) {}.takeUnless { result is TaskSave.NotReady }
-            ((said as? TaskAlert.Failed)?.message ?: engine.taskCopy("errors", "saveFailed"))?.let { TaskAlert.Failed(it, title) } ?: said ?: TaskAlert.RulesUnavailable {}
+            ((said as? TaskAlert.Failed)?.message ?: engine.taskCopy("errors", "saveFailed"))?.let { TaskAlert.Failed(it, title) } ?: said ?: TaskAlert.RulesUnavailable(retry = {})
         }
         saying.withLock {
             while (_form.value != null || _complete.value != null || _alert.value != null) {
@@ -546,7 +558,7 @@ class TaskEditController(
                 val limit = engine.jobTaskLimitError(ui.draft.locationId, latestTasks() ?: limitTasks)
                 if (limit == null) {
                     _form.update { it?.copy(busy = false) }
-                    return@launch rulesUnavailable(::saveForm)
+                    return@launch rulesUnavailable(retry = ::saveForm)
                 }
                 limit.value?.let { message ->
                     _form.update { it?.copy(busy = false) }
@@ -647,15 +659,16 @@ class TaskEditController(
         scope.launch {
             val retry = { openStep(current, isAssignee, before) }
             val broughtBack = before != null
-            val words = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry, broughtBack)
-            if (COMPLETE_KEYS.any { it !in words }) return@launch rulesUnavailable(retry, broughtBack)
+            val words = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(broughtBack, retry)
+            if (COMPLETE_KEYS.any { it !in words }) return@launch rulesUnavailable(broughtBack, retry)
             // The help under the checklist is New task's own, as on the iPhone.
-            val helper = engine.taskCopyGroup("form")?.get(CHECKLIST_HELPER) ?: return@launch rulesUnavailable(retry, broughtBack)
+            val helper = engine.taskCopyGroup("form")?.get(CHECKLIST_HELPER) ?: return@launch rulesUnavailable(broughtBack, retry)
             val copy = words + (CHECKLIST_HELPER to helper)
-            val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry, broughtBack)
-            val ticked = tickedIn(items, ticks) ?: return@launch rulesUnavailable(retry, broughtBack)
-            val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry, broughtBack)
-            if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(retry, broughtBack)
+            val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(broughtBack, retry)
+            val ticked = tickedIn(items, ticks) ?: return@launch rulesUnavailable(broughtBack, retry)
+            val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(broughtBack, retry)
+            if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(broughtBack, retry)
+            waiting = null
             _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"], task = task, ticked = ticked)
         }
     }
@@ -799,7 +812,9 @@ class TaskEditController(
 
     // MARK: - Alerts and toasts
 
+    /** OK, or Cancel where a form brought back waits behind it: that gives the form up. */
     fun dismissAlert() {
+        if ((_alert.value as? TaskAlert.RulesUnavailable)?.broughtBack == true) waiting = null
         _alert.value = null
     }
 
@@ -843,7 +858,7 @@ class TaskEditController(
         TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> null
     }
 
-    private fun rulesUnavailable(retry: () -> Unit, broughtBack: Boolean = false) {
+    private fun rulesUnavailable(broughtBack: Boolean = false, retry: () -> Unit) {
         _alert.value = TaskAlert.RulesUnavailable(retry, broughtBack)
     }
 

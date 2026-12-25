@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -262,6 +263,8 @@ class LeaveDecider(
             val made = mapOf("organizationId" to JsonPrimitive(session.organizationId), "actorUserId" to JsonPrimitive(session.uid))
             val addressed = rows().map { JsonObject(it + made) }
             if (addressed.isNotEmpty()) notices.companyActivity(addressed, session.uid)
+        } catch (_: TimeoutCancellationException) {
+            // A write that ran out of time is a notice that failed, not this decision being stopped: the next one is still sent.
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {

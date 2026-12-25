@@ -180,6 +180,11 @@ class MaterialsRulesTest {
         )
     }
 
+    /** Known issue #420 (1): what a line's status is called, by the statuses the line reader gives. */
+    @Test fun theStatusWordsAreTheRulebooks() = runTest {
+        assertEquals(mapOf("draft" to "Draft", "sentForQuote" to "Sent for quote", "ordered" to "Ordered"), engine.materialStatusLabels())
+    }
+
     @Test fun rowTextsComeFromTheRulebookInOneTrip() = runTest {
         val rows = answered(engine.parseMaterialCatalogue(listOf(StoredDocument("c1", cable), StoredDocument("c3", objOf("""{"name":"Back box","size":"1"}""")))))
         assertEquals(

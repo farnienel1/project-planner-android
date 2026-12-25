@@ -192,6 +192,8 @@ internal fun OrgSettingsEditContent(
     people: AccountLoad<List<ExcludablePerson>> = AccountLoad.Loading,
     /** Warnings' "Set up payment runs" opens Payment runs & timesheets. */
     onOpenSection: (OrgSection) -> Unit = {},
+    /** Warnings opened from the Warnings page: a save goes back to it (iOS `onSaved`). */
+    closesWhenSaved: Boolean = false,
 ) {
     val page = section.save
     val base = settings.edit ?: return
@@ -209,7 +211,8 @@ internal fun OrgSettingsEditContent(
     // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
     var picking by rememberSaveable { mutableStateOf(false) }
     var askItem by rememberSaveable { mutableStateOf(false) }
-    // iOS closes Currency and Company details once they are saved (`dismiss()`; Company details after 0.6 s of "Saved.").
+    // iOS closes Currency and Company details once they are saved (`dismiss()`; Company details after 0.6 s of "Saved."),
+    // and Warnings when it was opened from the Warnings page ([closesWhenSaved], iOS `onSaved`).
     // Only a Save pressed on this visit closes the page: a note left by an earlier one does not.
     var closeWhenSaved by remember { mutableStateOf(false) }
     val savedNow = edit.saving == null && edit.notes[page] == OrgNote.Saved && !dirty
@@ -243,7 +246,7 @@ internal fun OrgSettingsEditContent(
                     dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
                     saving = edit.saving == page && !waiting,
                     onSave = {
-                        closeWhenSaved = section == OrgSection.Company || section == OrgSection.Currency
+                        closeWhenSaved = section == OrgSection.Company || section == OrgSection.Currency || closesWhenSaved
                         if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page)
                     },
                     tag = "$tag.save",

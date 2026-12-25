@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,6 +146,8 @@ fun LateInvitationAlertHost(session: Session, viewModel: LateInvitationsViewMode
 internal fun LateInvitationAlert(failed: LateInvitations.Failed, online: Boolean, onSendAgain: () -> Unit, onOk: () -> Unit) {
     AlertDialog(
         onDismissRequest = onOk,
+        // iOS `.alert`: a tap beside it does nothing.
+        properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(namedAlertTitle(stringResource(R.string.account_actions_late_title), failed.person), modifier = Modifier.testTag("lateInvitation.title")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) { Text(failed.message, modifier = Modifier.testTag("lateInvitation.message")) }

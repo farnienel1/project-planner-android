@@ -520,6 +520,65 @@ class OrgSettingsEditControllerTest {
         assertEquals(typed, c.state.value.hours)
     }
 
+    /** Hours waiting for the server stay on the page with what was typed; only the server's late yes goes back. */
+    @Test fun hoursWaitingForTheServerGoBackOnlyOnceItSaysYes() = scope {
+        for ((answer, backs) in listOf(SettingsSave.Saved to 1, SettingsSave.Failed("Not saved") to 0)) {
+            val (c, saves) = controller()
+            val late = CompletableDeferred<SettingsSave>()
+            saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+            c.hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false))
+            c.save(OrgSettingsSave.Hours)
+            assertEquals("still waiting", 0, c.state.value.hoursSaves)
+            assertEquals(OrgSettingsSave.Hours, c.state.value.saving)
+            val typed = c.state.value.hours
+            assertTrue("what was typed is kept", typed != null)
+            late.complete(answer)
+            assertNull(c.state.value.saving)
+            assertEquals("$answer", backs, c.state.value.hoursSaves)
+            assertEquals("$answer", if (backs == 0) typed else null, c.state.value.hours)
+        }
+    }
+
+    /** A late refusal of "Cancel scheduled change" is said: on the page still open, and on the page left and opened again. */
+    @Test fun aLateRefusalOfACancelIsSaid() = scope {
+        for (left in listOf(false, true)) {
+            val (c, saves) = controller()
+            val late = CompletableDeferred<SettingsSave>()
+            saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+            c.cancelScheduledHours()
+            if (left) c.discard()
+            assertEquals("left $left", OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Hours])
+            late.complete(SettingsSave.Failed("Not allowed"))
+            assertEquals("left $left", OrgNote.Failed("Not allowed"), c.state.value.notes[OrgSettingsSave.Hours])
+            assertEquals("left $left", null, c.state.value.saving)
+            assertEquals("left $left", 0, c.state.value.hoursSaves)
+        }
+    }
+
+    /**
+     * Hours scheduled for a later date, the page left before the server answered: opened again it does not say "New
+     * bookings will use these rules", untrue until that day. A refusal is said, and so are hours that apply now.
+     */
+    @Test fun scheduledHoursSavedAfterThePageWasLeftSayNothing() = scope {
+        fun lateAnswer(answer: SettingsSave, act: OrgSettingsEditController.() -> Unit): OrgEditState {
+            val (c, saves) = controller()
+            val late = CompletableDeferred<SettingsSave>()
+            saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+            c.act()
+            c.discard()
+            assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Hours])
+            late.complete(answer)
+            return c.state.value
+        }
+        val schedule: OrgSettingsEditController.() -> Unit = { hoursFrom("2027-01-04"); scheduleHours() }
+        val saved = lateAnswer(SettingsSave.Saved, schedule)
+        assertEquals(null, saved.notes[OrgSettingsSave.Hours])
+        assertEquals(null, saved.saving)
+        assertEquals(OrgNote.Failed("Not allowed"), lateAnswer(SettingsSave.Failed("Not allowed"), schedule).notes[OrgSettingsSave.Hours])
+        val now = lateAnswer(SettingsSave.Saved) { hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false)); save(OrgSettingsSave.Hours) }
+        assertEquals(OrgNote.Saved, now.notes[OrgSettingsSave.Hours])
+    }
+
     @Test fun scheduleItemsAreAddedAsTheRulebookCleansThem() = scope {
         val (c, saves) = controller()
         c.newItem(" Yard ")

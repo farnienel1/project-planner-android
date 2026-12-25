@@ -238,6 +238,8 @@ class WorksListData(
         ))
         val members = engine.worksListMembership(jobs.everyJob, kind) ?: return WorksListState.RulesUnavailable
         val visible = engine.visibleJobs(members, who, context) ?: return WorksListState.RulesUnavailable
+        // An operative's tasks and deadlines have answered above, and the jobs they name are still being read: not "no jobs".
+        if (visible.isEmpty() && jobs.moreToCome) return WorksListState.Loading
         answers.openOrganization(session.organizationId)
         val listTabs = engine.worksTabs(visible, now, zone, answers) ?: return WorksListState.RulesUnavailable
         val counts = listTabs.counts

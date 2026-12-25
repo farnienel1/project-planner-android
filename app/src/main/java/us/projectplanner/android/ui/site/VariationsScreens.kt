@@ -521,11 +521,14 @@ private fun FilterControl(filters: List<Pair<String, String>>, filter: String, o
     ) { index, selected -> SegmentWords(filters[index].second, selected) }
 }
 
-/** A segment's words: one line, smaller where the phone has no room, as the iPhone's. */
+/**
+ * A segment's words: one line, smaller where the phone has no room. The iPhone's control keeps its 13 pt whatever the
+ * text size, so at the largest text these may shrink to 9 dp: "Submitted 12" stays whole on the smallest phone.
+ */
 @Composable
 private fun SegmentWords(text: String, selected: Boolean) = Text(
     text, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = PPSystem.Label,
-    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
+    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.35f),
 )
 
 /** iOS `.saturation(0.85)` with `.opacity` on a card that is not open any more. */

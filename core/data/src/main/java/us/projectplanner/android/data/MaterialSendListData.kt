@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.defaultMaterialDeliveryRequiredAt
 import us.projectplanner.android.rulebook.formatMaterialCutOffClock
+import us.projectplanner.android.rulebook.materialStatusLabels
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseWholesalers
@@ -54,6 +55,8 @@ data class MaterialSendList(
      * ("16:00"), for the footer's "Cut-off 16:00" (iOS `cutOffLabel`). Null without an answer: iOS then shows no label.
      */
     val cutOff: String? = null,
+    /** What each line's status is called, by status (`MATERIAL_STATUS_LABELS`). */
+    val statusLabels: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -143,6 +146,7 @@ class MaterialSendListData(
             val organization = orgDoc.items.firstOrNull()
                 ?: return if (orgDoc.failedSources > 0 || !orgDoc.fromCache) unavailable else ReadState.Loading
             val details = engine.parseCompanyDetails(organization) ?: return unavailable
+            val statusLabels = engine.materialStatusLabels() ?: return unavailable
             val job = jobs.jobsKindFirst(kind).firstOrNull { it.text("id") == jobId }
             val day = lines.items.filter { it.text("dayKey") == dayKey }
             val cutOff = engine.resolveMaterialCutOffClock(organization["settings"] as? JsonObject)?.let { engine.formatMaterialCutOffClock(it) }
@@ -156,6 +160,7 @@ class MaterialSendListData(
                     countryCode = details.text("countryCode")?.ifBlank { null },
                     deliveryAt = deliveryAt,
                     cutOff = cutOff,
+                    statusLabels = statusLabels,
                 ),
                 fromCache = jobs.fromCache || lines.fromCache || wholesalers.fromCache,
                 failedSources = jobs.failedSources + lines.failedSources + wholesalers.failedSources + orgDoc.failedSources,

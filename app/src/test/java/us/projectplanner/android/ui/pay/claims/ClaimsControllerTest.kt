@@ -242,6 +242,7 @@ class ClaimsControllerTest {
         }
         val read = ClaimWords.load(rulebook, "expense")!!
         assertEquals("heading for expense", read.formEvidenceHeading)
+        assertEquals("the empty page's sentence is the rulebook's, per kind", "EXPENSES_EMPTY_MESSAGE" to "PRICE_WORK_EMPTY_MESSAGE", read.emptyMessage to ClaimWords.load(rulebook, "priceWork")!!.emptyMessage)
         assertEquals(
             listOf(ClaimCard.DETAILS, ClaimCard.DETAILS, ClaimCard.DATES, ClaimCard.APPROVER, ClaimCard.AMOUNT, ClaimCard.EVIDENCE, null),
             listOf(
@@ -786,9 +787,29 @@ class ClaimsControllerTest {
         assertEquals(1, third.ui.value!!.pending.size - ui.pending.size)
         assertEquals("the receipt that is gone is still missing", 1, third.ui.value!!.picksGone)
         third.pickerOpened()
+        val behindThePicker = third.filled()!!
         third.addEvidence(pdfPick())
         advanceUntilIdle()
         assertEquals(0, third.ui.value!!.picksGone)
+
+        // Android closed the app behind that picker too, as a phone short of memory does each time: what it brings still counts.
+        val fourth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(fourth.reopen(behindThePicker))
+        advanceUntilIdle()
+        assertEquals(1, fourth.ui.value!!.picksGone)
+        fourth.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertEquals(0, fourth.ui.value!!.picksGone)
+        // The next picker opens with nothing missing. A receipt that goes behind it is not replaced by what it brings.
+        fourth.pickerOpened()
+        val behindTheNext = fourth.filled()!!
+        fourth.ui.value!!.pending.last().source.file.delete()
+        val fifth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(fifth.reopen(behindTheNext))
+        advanceUntilIdle()
+        fifth.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertEquals(1, fifth.ui.value!!.picksGone)
 
         // Still open (the phone was only turned): what was typed since stays.
         again.edit { it.copy(title = "Tiling, day 3") }
