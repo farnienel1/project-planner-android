@@ -76,7 +76,7 @@ class JobFormContentTest {
             durationDays = 14, durationText = "0 months, 14 days",
             pin = input.latitude?.let { lat -> input.longitude?.let { lng -> lat to lng } },
             canSave = offline == null && missing == 0,
-            busy = false, offlineMessage = offline, error = error,
+            busy = false, offlineMessage = offline, error = error, refusals = if (error == null) 0 else 1,
         )
     }
 
@@ -174,7 +174,7 @@ class JobFormContentTest {
         assertEquals(1, saves)
     }
 
-    /** Why a save was refused stands under the last box, as on the iPhone: the page goes there from the top, on Create and on Edit, once. */
+    /** Why a save was refused stands under the last box, as on the iPhone: the page goes there from the top, on Create and on Edit, once for each refusal. */
     @Test fun aRefusedSaveIsInSight() {
         var ui by mutableStateOf(ready(creating = false))
         rule.setContent { Box(Modifier.height(500.dp)) { JobFormContent(ui, creating = ui.creating, smallWorks = false, actions = actions) } }
@@ -189,6 +189,10 @@ class JobFormContentTest {
             rule.runOnIdle { ui = ui.copy(durationDays = 15) }
             rule.waitForIdle()
             rule.onNodeWithTag("jobForm.error").assertDoesNotExist()
+            // Saved again and refused for the same reason: the page goes there again.
+            rule.runOnIdle { ui = ui.copy(refusals = 2) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("jobForm.error").assertIsDisplayed()
         }
     }
 
