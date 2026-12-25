@@ -428,11 +428,18 @@ class EditUserContentTest {
     @Test fun changeUserTypeListsTheRulebooksRowsForTheChosenType() {
         val actions = Recorder()
         val sheet = TypeSheet("operative", "manager", listOf(PermissionToggleRow("operatives", "Operatives", "Manage operatives.", true, true, false, null)))
-        rule.setContent { ChangeUserTypeSheet(sheet, "Olly Operative", actions) }
+        var shown by mutableStateOf(sheet)
+        rule.setContent { ChangeUserTypeSheet(shown, "Olly Operative", actions) }
         rule.onNodeWithTag("changeUserType.row.operatives").assertUsable()
         rule.onNodeWithTag("changeUserType.kind.admin").performClick()
-        rule.onNodeWithTag("changeUserType.apply").assertUsable()
+        rule.onNodeWithTag("changeUserType.apply").assertUsable().assertIsEnabled()
         assertEquals(listOf("kind admin"), actions.calls)
+        // The rows of the type just tapped are on their way: Apply waits, another type can still be tapped.
+        rule.runOnIdle { shown = sheet.copy(asking = true) }
+        rule.onNodeWithTag("changeUserType.apply").assertIsNotEnabled()
+        rule.onNodeWithTag("changeUserType.kind.admin").assertIsEnabled()
+        rule.runOnIdle { shown = sheet.copy(busy = true) }
+        for (kind in TypeSheet.KINDS) rule.onNodeWithTag("changeUserType.kind.$kind").assertIsNotEnabled()
     }
 
     /** Launch checklist 6.7: Edit user at the largest text, in dark mode, on a small phone and all together. */

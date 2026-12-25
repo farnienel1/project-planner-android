@@ -726,9 +726,34 @@ class EditUserControllerTest {
         assertNull(run.ui.typeSheet)
     }
 
-    /** A type tapped just before Apply: its answer must not open the sheet again after the save. */
+    /** A type tapped just before Apply: Apply waits for its rows, never saves the type before it. */
     @Test
-    fun aTypeTappedJustBeforeApplyLeavesTheSheetClosed() = runTest {
+    fun applyWaitsForTheTypeJustTapped() = runTest {
+        val run = start()
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        run.controller.chooseKind("operative")
+        run.controller.chooseKind("admin")
+        runCurrent()
+        assertFalse(run.ui.typeSheet!!.canApply)
+        run.controller.applyType()
+        runCurrent()
+        assertEquals("nothing is saved yet", emptyList<Pair<String, Map<String, Boolean>>>(), run.editing.types)
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("admin" to true, run.ui.typeSheet!!.let { it.kind to it.canApply })
+        run.controller.applyType(confirmed = true)
+        runCurrent()
+        assertEquals("the type tapped last is saved", "admin", run.editing.types.single().first)
+        assertNull(run.ui.typeSheet)
+    }
+
+    /** Back to the type on the screen before the other one's rows came: it stays, and Apply saves it. */
+    @Test
+    fun goingBackToTheTypeOnTheScreenStopsTheOther() = runTest {
         val run = start()
         run.controller.openTypeSheet()
         runCurrent()
@@ -737,13 +762,13 @@ class EditUserControllerTest {
         val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
         run.controller.chooseKind("admin")
         runCurrent()
-        run.controller.applyType()
-        runCurrent()
-        assertNull("saved and closed", run.ui.typeSheet)
+        run.controller.chooseKind("manager")
         answer.complete(Unit)
         runCurrent()
-        assertNull(run.ui.typeSheet)
-        assertEquals("the type on the screen was saved", "manager", run.editing.types.single().first)
+        assertEquals("manager" to true, run.ui.typeSheet!!.let { it.kind to it.canApply })
+        run.controller.applyType()
+        runCurrent()
+        assertEquals("manager", run.editing.types.single().first)
     }
 
     /** While the change is being saved another type cannot be picked: it would take the wait and the answer away. */

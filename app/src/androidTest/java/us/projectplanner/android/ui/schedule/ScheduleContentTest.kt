@@ -173,13 +173,18 @@ class ScheduleContentTest {
         rule.textOf("schedule.booking.b1.ot").assertTextNotCut()
     }
 
-    /** The rulebook's longest overtime words on an ordinary phone: beside the place, over two lines, and the place keeps half the row. */
-    @Test fun aLongOvertimeLabelLeavesThePlaceHalfTheRow() {
+    /** The rulebook's longest overtime words on an ordinary phone: beside the place, over more lines, and the place keeps half the row. */
+    @Test fun aLongOvertimeLabelLeavesThePlaceHalfTheRow() = thePlaceKeepsHalfTheRow(fontScale = 1f)
+
+    /** And at larger text, while the place's words still fit beside it. */
+    @Test fun aLongOvertimeLabelLeavesThePlaceHalfTheRowAtLargerText() = thePlaceKeepsHalfTheRow(fontScale = 1.3f)
+
+    private fun thePlaceKeepsHalfTheRow(fontScale: Float) {
         val ui = ready(operative = false).let { r ->
             r.copy(days = r.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(title = "1234 Sarah James Electrical", overtime = "6.5h × 2 − 0.5h break = 12.5h", marker = null) }) })
         }
         rule.setContent {
-            OnPhone(fontScale = 1f, dark = false, size = DpSize(411.dp, 800.dp)) {
+            OnPhone(fontScale = fontScale, dark = false, size = DpSize(411.dp, 800.dp)) {
                 MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
             }
         }
@@ -193,7 +198,7 @@ class ScheduleContentTest {
         for (part in listOf("title", "subtitle", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
     }
 
-    /** The rulebook's longest overtime words never squeeze the place: on a small phone they go under it, and no word is split. */
+    /** The rulebook's longest overtime words never squeeze the place: at the largest text on a small phone they go under it, and no word is split. */
     @Test fun aLongOvertimeLabelNeverSplitsThePlacesWords() {
         val ui = ready(operative = false).let { r ->
             r.copy(days = r.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(title = "1234 Sarah James Electrical", overtime = "6.5h × 2 − 0.5h break = 12.5h") }) })
@@ -202,7 +207,7 @@ class ScheduleContentTest {
             MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
         }) { condition ->
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
-            if (condition.small) bookingPart("subtitle").let { assertTrue("under the times", bookingPart("ot").positionInRoot.y >= it.positionInRoot.y + it.size.height) }
+            if (condition.small && condition.fontScale > 1f) bookingPart("subtitle").let { assertTrue("under the times", bookingPart("ot").positionInRoot.y >= it.positionInRoot.y + it.size.height) }
             for (part in listOf("title", "subtitle", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
         }
     }

@@ -319,15 +319,16 @@ class OwnSheetCardsTest {
         assertEquals(false to 1, last!!.rulesUnavailable to last!!.leave.size)
     }
 
-    /** And the payment runs: only they are asked for again; the sheet is not read again. */
+    /** And the payment runs: only they are asked for again, on the tap and not before; the sheet is not read again. */
     @Test fun tryAgainAsksForThePaymentRunsAgain() = runTest(UnconfinedTestDispatcher()) {
         val retries = ReadRetries()
         var answering = false
         var reads = 0
+        var asks = 0
         val row = Json.parseToJsonElement("""[{"label":"Run","text":"Monday to Sunday"}]""")
         val engine = CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
             "capitalizeTimesheetWeekday" to { _ -> JsonPrimitive("Friday") },
-            "paymentRunScheduleRows" to { _ -> if (answering) row else JsonNull },
+            "paymentRunScheduleRows" to { _ -> asks++; if (answering) row else JsonNull },
         ))
         val invoicing = json("""{"paymentRunMode":"recurring_timeframe","paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}""")
         val sheet = flow<PayLoad<SheetDetail>> {
@@ -337,6 +338,9 @@ class OwnSheetCardsTest {
         var last: SheetPayRuns? = null
         backgroundScope.launch { engine.payRunsAgain(sheet, invoicing, retries.asked).collect { last = (it as PayLoad.Ready).value.payRuns } }
         assertEquals(SheetPayRuns(null, "Paid by noon"), last)
+        assertEquals("the sheet waits for no second question", 1, asks)
+        retries.askAndWait()
+        assertEquals("still no answer: it stays askable", SheetPayRuns(null, "Paid by noon") to 2, last to asks)
         answering = true
         retries.askAndWait()
         assertEquals(SheetPayRuns(listOf(SheetPayRun(week = "Monday to Sunday", payoutWeekday = "Friday")), "Paid by noon"), last)

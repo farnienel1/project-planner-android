@@ -158,6 +158,8 @@ data class TypeSheet(
     val confirmPromote: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
+    /** Another type was tapped and its rows are not here yet: Apply waits, or it would save the type before it. */
+    val asking: Boolean = false,
 ) {
     /** iOS `changeUserTypeIsNoOp`: the same type with every toggle as stored. */
     val isNoOp: Boolean
@@ -165,6 +167,8 @@ data class TypeSheet(
 
     /** iOS `isPromotingToAdministrator`. */
     val promotes: Boolean get() = kind == ADMIN && storedKind != ADMIN
+
+    val canApply: Boolean get() = !busy && !asking && !isNoOp && rows != null
 
     fun value(row: PermissionToggleRow): Boolean = toggles[row.field] ?: row.value
 
@@ -867,8 +871,13 @@ class EditUserController(
     override fun chooseKind(kind: String) {
         val loaded = latest.value as? EditUserState.Ready ?: return
         val current = sheet.value ?: return
-        if (current.busy || current.kind == kind) return
-        chooseKind(loaded, current.storedKind, kind)
+        if (current.busy) return
+        if (current.kind != kind) return chooseKind(loaded, current.storedKind, kind)
+        // Back to the type on the screen before the other one's rows came: they are not waited for any more.
+        if (current.asking) {
+            rowsJob?.cancel()
+            sheet.value = current.copy(asking = false)
+        }
     }
 
     /** The question for the sheet's rows under way: only the last one counts, and none once the sheet has closed. */
@@ -876,6 +885,7 @@ class EditUserController(
 
     private fun chooseKind(loaded: EditUserState.Ready, storedKind: String, kind: String) {
         rowsJob?.cancel()
+        sheet.update { it?.copy(asking = true) }
         rowsJob = scope.launch {
             val rows = rules.typeRows(kind, loaded.stored, loaded.isSelf)
             ensureActive()
@@ -911,10 +921,8 @@ class EditUserController(
         if (!loaded.sections.changeUserType) return
         val current = sheet.value ?: return
         val rows = current.rows ?: return
-        if (current.busy || current.isNoOp) return
+        if (!current.canApply) return
         if (current.promotes && !confirmed) { sheet.value = current.copy(confirmPromote = true); return }
-        // A type tapped just before: its answer would open the sheet again after the save.
-        rowsJob?.cancel()
         sheet.value = current.copy(busy = true, confirmPromote = false, message = null)
         scope.launch {
             // Only the toggles the admin tapped on the sheet: an untouched row is the rulebook's own value

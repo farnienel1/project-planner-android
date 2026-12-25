@@ -847,7 +847,7 @@ internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUs
                 },
             ) {
                 item { Text(stringResource(R.string.change_type_intro), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(20.dp)) }
-                item { KindPicker(sheet.kind, actions::chooseKind, tag) }
+                item { KindPicker(sheet.kind, enabled = !sheet.busy, actions::chooseKind, tag) }
                 item {
                     Text(
                         stringResource(when (sheet.kind) {
@@ -882,7 +882,7 @@ internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUs
                 }
                 sheet.message?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp).testTag("$tag.message")) } }
                 item {
-                    val enabled = !sheet.busy && !sheet.isNoOp && sheet.rows != null
+                    val enabled = sheet.canApply
                     Box(
                         Modifier.padding(20.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.Blue)
                             .alpha(if (enabled) 1f else 0.55f).clickable(enabled = enabled, role = Role.Button) { actions.applyType() }
@@ -914,13 +914,13 @@ internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUs
 
 /** iOS segmented "Account type" picker: Operative, Manager, Administrator. */
 @Composable
-private fun KindPicker(selected: String, onSelect: (String) -> Unit, tag: String) {
+private fun KindPicker(selected: String, enabled: Boolean, onSelect: (String) -> Unit, tag: String) {
     Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(PPInk.SlateTint).padding(2.dp).testTag("$tag.accountType")) {
         TypeSheet.KINDS.forEach { kind ->
             val on = kind == selected
             Box(
                 Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(7.dp)).background(if (on) PPInk.Card else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelect(kind) }.padding(vertical = 8.dp).testTag("$tag.kind.$kind"),
+                    .clickable(enabled = enabled, role = Role.Tab) { onSelect(kind) }.padding(vertical = 8.dp).testTag("$tag.kind.$kind"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

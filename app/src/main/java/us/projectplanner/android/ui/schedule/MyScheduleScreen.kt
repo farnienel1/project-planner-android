@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -764,9 +763,10 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 TextThenControls(
                     Modifier.weight(1f),
                     widestWord = maxOf(widestWord(b.title, titleStyle), widestWord(subtitle, subtitleStyle)) + marker,
+                    // The rulebook's longest words take more lines: the place keeps half the row at any text size.
+                    controlsShare = 0.5f,
                     text = place,
-                    // The rulebook's longest words take two lines: the place keeps half the row, as the iPhone's `HStack` shares it.
-                    controls = { OvertimeChip(overtime, b.id, Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp).widthIn(max = 140.dp * LocalDensity.current.fontScale)) },
+                    controls = { OvertimeChip(overtime, b.id, Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) },
                 )
             }
         }

@@ -6,11 +6,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -122,14 +124,22 @@ internal suspend fun RulebookEngine.sheetPayRuns(invoicing: JsonObject): List<Sh
     }
 }
 
-/** [page] with its payment runs asked for again on each ask while they had no answer: only the runs, never the sheet. */
+/**
+ * [page] with its payment runs asked for again on each ask while they had no answer: only the runs, never the sheet, which
+ * shows at once as it was read.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal fun RulebookEngine.payRunsAgain(page: Flow<PayLoad<SheetDetail>>, invoicing: JsonObject, asked: Flow<Unit>?): Flow<PayLoad<SheetDetail>> {
     if (asked == null) return page
-    fun missing(load: PayLoad<SheetDetail>): Boolean = (load as? PayLoad.Ready)?.value?.payRuns?.let { it.runs == null } == true
-    return page.mapLatestAgain(asked, ::missing) { load ->
+    return page.transformLatest { load ->
+        emit(load)
         val card = (load as? PayLoad.Ready)?.value?.payRuns
-        if (load !is PayLoad.Ready || card == null || card.runs != null) return@mapLatestAgain load
-        load.copy(value = load.value.copy(payRuns = card.copy(runs = sheetPayRuns(invoicing))))
+        if (load !is PayLoad.Ready || card == null || card.runs != null) return@transformLatest
+        asked.firstOrNull {
+            val runs = sheetPayRuns(invoicing)
+            if (runs != null) emit(load.copy(value = load.value.copy(payRuns = card.copy(runs = runs))))
+            runs != null
+        }
     }
 }
 
