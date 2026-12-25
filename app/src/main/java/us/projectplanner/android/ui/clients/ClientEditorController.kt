@@ -2,11 +2,13 @@ package us.projectplanner.android.ui.clients
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientInput
@@ -41,11 +43,12 @@ data class ClientEditorUi(
 sealed interface ClientAlert {
     /** iOS "Client Created"; its OK closes the form. */
     data class Created(val name: String) : ClientAlert
-    data class NotSaved(val message: String) : ClientAlert
-    data class NotDeleted(val message: String) : ClientAlert
+    /** [client] names them once their form has closed, here and below. */
+    data class NotSaved(val message: String, val client: String? = null) : ClientAlert
+    data class NotDeleted(val message: String, val client: String? = null) : ClientAlert
 
     /** "Couldn't load the rules — try again"; [retry] null when the form that asked has closed. */
-    data class RulesUnavailable(val retry: (() -> Unit)?) : ClientAlert
+    data class RulesUnavailable(val retry: (() -> Unit)?, val client: String? = null) : ClientAlert
 }
 
 /**
@@ -108,9 +111,11 @@ class ClientEditorController(
 
     fun change(input: ClientInput) = _editor.update { it?.copy(input = input) }
 
-    fun cancel() {
-        if (_editor.value?.busy != true) close()
-    }
+    /**
+     * Cancel and back: closes the form, also while a save or delete is on its way, which carries on (iOS's Cancel is never
+     * greyed out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so.
+     */
+    fun cancel() = close()
 
     private fun close() {
         form++
@@ -144,11 +149,14 @@ class ClientEditorController(
     }
 
     /** One write from the open form. [again] repeats it from "Couldn't load the rules — try again". */
-    private fun run(again: () -> Unit, failed: (String) -> ClientAlert, deleting: Boolean = false, write: suspend (JsonObject) -> ClientSave) {
+    private fun run(again: () -> Unit, failed: (String, String?) -> ClientAlert, deleting: Boolean = false, write: suspend (JsonObject) -> ClientSave) {
         val mine = form
+        // Who a late alert is about: a delete's is the stored name, whatever was typed.
+        val client = _editor.value?.let { if (deleting) it.opened?.text("name") else it.input.name }?.trim()
         _editor.update { it?.copy(busy = true) }
         scope.launch {
-            val first = user()?.let { write(it) } ?: ClientSave.RulesUnavailable
+            // Once started, the write finishes even if the form and its page close (Cancel, then Back) meanwhile.
+            val first = withContext(NonCancellable) { user()?.let { write(it) } ?: ClientSave.RulesUnavailable }
             Feedback.saved(FeedbackOutcomes.client(first))
             if (form == mine) _editor.update { it?.copy(busy = false) }
             var result = first
@@ -161,11 +169,11 @@ class ClientEditorController(
                 if (form == mine) _editor.update { it?.copy(serverWait = null) }
                 Feedback.saved(FeedbackOutcomes.client(result))
             }
-            show(result, form == mine, again, failed, deleting)
+            show(result, form == mine, again, { failed(it, client.takeIf { form != mine }) }, client, deleting)
         }
     }
 
-    private fun show(result: ClientSave, open: Boolean, again: () -> Unit, failed: (String) -> ClientAlert, deleting: Boolean) {
+    private fun show(result: ClientSave, open: Boolean, again: () -> Unit, failed: (String) -> ClientAlert, client: String?, deleting: Boolean) {
         when (result) {
             is ClientSave.Saved -> if (deleting) {
                 if (open) close()
@@ -178,10 +186,10 @@ class ClientEditorController(
                 } else close()
             }
             ClientSave.NothingToSave -> if (open) close()
-            // A refusal for a form closed meanwhile still says so.
+            // A refusal for a form closed meanwhile still says so, and whose it was.
             is ClientSave.OnlineOnly -> _alert.value = failed(result.message)
             is ClientSave.Failed -> _alert.value = failed(result.message)
-            ClientSave.RulesUnavailable -> _alert.value = ClientAlert.RulesUnavailable(again.takeIf { open })
+            ClientSave.RulesUnavailable -> _alert.value = if (open) ClientAlert.RulesUnavailable(again) else ClientAlert.RulesUnavailable(retry = null, client)
             is ClientSave.WaitingForServer -> Unit // followed already
         }
     }

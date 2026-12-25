@@ -317,7 +317,7 @@ internal fun segmentColour(segment: RosterSegment): Color = when (segment) {
 /** iOS `ManagerUserRowView`: avatar, name, email, trade, phone, segment pill, chevron. */
 @Composable
 private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onClick: () -> Unit) {
-    PPCard(tag = "$tag.row.${row.id}", onClick = onClick) {
+    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val colours = if (row.segment != RosterSegment.Inactive) (if (managers) PeopleColors.People else PeopleColors.Sites) else PeopleColors.System
             GradientAvatar(row.initials, colours)
@@ -458,7 +458,7 @@ internal fun ManageUsersContent(
     /** iOS `ManageUsersView` "Add" (`canManageUsers`: the admin view here); disabled offline. */
     onAdd: (() -> Unit)? = null,
     addEnabled: Boolean = true,
-    /** iOS `directEditUser`: a name on an admin notice opens Edit user for that person ([onPerson] for a visiting member). */
+    /** iOS `directEditUser`: a name on an admin notice opens Edit user for that person. */
     onEditPerson: (String) -> Unit = {},
     /** iOS row `.contextMenu` "Delete" (`userStore.canDeleteUser(user) && smartCache.isOnline`); null: no row Delete. */
     rowDelete: RowDeleteBinding? = null,
@@ -493,16 +493,14 @@ internal fun ManageUsersContent(
                 ManageUsersUi.AccessDenied -> item { AccessDenied(tag) }
                 ManageUsersUi.NoUsers -> item { RosterEmpty(stringResource(R.string.people_no_users_title), tag) }
                 is ManageUsersUi.Ready -> {
-                    // Edit user does not open for somebody at home in another company (known issue #734): their page does.
-                    val onNotice: (String) -> Unit = { id -> if (id in value.visitingIds) onPerson(id) else onEditPerson(id) }
                     if (value.missingLineManager.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager", onOpen = onNotice)
+                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager", onOpen = onEditPerson)
                     }
                     // iOS order: line manager, pay rate, partly saved user type, no user level.
-                    payRateItem(value.payRate, tag, onNotice)
-                    accountTypeSyncItem(value.accountTypeSync, tag, onNotice)
+                    payRateItem(value.payRate, tag, onEditPerson)
+                    accountTypeSyncItem(value.accountTypeSync, tag, onEditPerson)
                     if (value.missingLevel.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel", onOpen = onNotice)
+                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel", onOpen = onEditPerson)
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {
@@ -682,7 +680,7 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete
         // The long press only asks the rulebook; "Delete" is named (and offered) once it allows it, so the press itself
         // carries no "Delete" label.
         PPCard(
-            tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp,
+            tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp,
             onLongClick = rowDelete?.let { binding -> { binding.onLongPress(row.id) } },
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

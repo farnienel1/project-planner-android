@@ -455,4 +455,40 @@ class ComplianceControllerTest {
         r.controller.zipShared()
         assertNull(r.controller.ui.value.zip)
     }
+
+
+    /** Known issue #810: Android closed the app behind the file picker, or later. */
+    @Test
+    fun theFormComesBackWithWhatItWasOpenedOnAndItsFile() = runTest {
+        val r = rig()
+        assertNull("no form", r.controller.filled())
+        val file = pick()
+        r.controller.openReplace(insurance.copy(entries = listOf(pl)), pl, "2026-12-11")
+        r.controller.edit { it.copy(title = "PL 2027", issuer = "Zurich", reference = "P-2", cover = "5000000", expiresOn = "2028-03-31") }
+        r.controller.pick(file)
+        advanceUntilIdle()
+        val kept = r.controller.filled()!!
+
+        val back = rig()
+        back.controller.reopen(kept)
+        advanceUntilIdle()
+        assertEquals("as it was, the day in words too", r.controller.ui.value.form, back.controller.ui.value.form)
+        assertEquals("day 2028-03-31", back.controller.ui.value.form!!.expiryText)
+        back.controller.save()
+        assertNull("not while it is saved", back.controller.filled())
+        advanceUntilIdle()
+
+        val open = rig()
+        open.controller.openAdd(insurance, "2026-12-11")
+        open.controller.reopen(kept)
+        assertEquals("an open form stays", "Public liability", open.controller.ui.value.form!!.title)
+
+        // The copy is gone from the phone: what was typed is still there.
+        file.source.file.delete()
+        val without = rig()
+        val gone = ComplianceProblem.Words("This file could not be read.")
+        without.controller.reopen(kept, gone)
+        advanceUntilIdle()
+        assertEquals(r.controller.ui.value.form!!.copy(file = null, problem = gone), without.controller.ui.value.form)
+    }
 }

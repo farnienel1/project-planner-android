@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,7 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeCardsState
@@ -49,7 +51,6 @@ import us.projectplanner.android.rulebook.OnboardingItem
 import us.projectplanner.android.rulebook.OrgComplianceReminder
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.nav.Routes
-import us.projectplanner.android.ui.settings.InitialsCircle
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.tabs.MainTab
@@ -160,9 +161,10 @@ private fun GettingStartedCard(
     onItem: (String) -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    val side = cardSide()
     var confirmingHide by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
+        Modifier.padding(horizontal = side).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .padding(14.dp).testTag("home.gettingStarted"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -262,9 +264,10 @@ private fun GettingStartedItem(item: OnboardingItem, optionalLabel: String, onCl
 @Composable
 private fun InsuranceReminderCard(reminder: OrgComplianceReminder, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
+    val side = cardSide()
     val hint = stringResource(R.string.home_insurance_reminder_hint)
     Row(
-        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
+        Modifier.padding(horizontal = side).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .clickable(role = Role.Button, onClickLabel = hint, onClick = onClick).padding(14.dp).testTag("home.orgComplianceReminder"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -278,6 +281,13 @@ private fun InsuranceReminderCard(reminder: OrgComplianceReminder, onClick: () -
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
     }
 }
+
+/**
+ * The two cards' distance from the screen's edge: 32, as on the iPhone (their own 16 inside the sheet's 16). Above 1.3×
+ * text it is the sheet's 16, so the longest words stay whole.
+ */
+@Composable
+private fun cardSide(): Dp = if (LocalDensity.current.fontScale > 1.3f) 16.dp else 32.dp
 
 /** iOS `.orange` (system orange). */
 private val Orange: Color get() = PPSystem.Orange
@@ -297,8 +307,16 @@ internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier
             .testTag("home.profile"),
     ) {
         RemotePhoto(avatar?.photoUrl, 40.dp) {
-            // iOS Home has its own letters here (`HomeView.profileInitials`), not `PlannerUIInitials` (known issue #167).
-            InitialsCircle(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }, 40.dp, SolidColor(PPInk.Blue))
+            // iOS Home has its own letters here (`HomeView.profileInitials`), which no rulebook function gives (known issue
+            // #167, P258). Drawn as there: 13 points, medium, not growing with the phone's text size.
+            val points = with(LocalDensity.current) { 13.dp.toSp() }
+            Box(Modifier.size(40.dp).background(PPInk.Blue), contentAlignment = Alignment.Center) {
+                Text(
+                    name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
+                    fontSize = points, lineHeight = with(LocalDensity.current) { 16.dp.toSp() }, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
+                    modifier = Modifier.testTag("home.profile.initials"),
+                )
+            }
         }
     }
 }

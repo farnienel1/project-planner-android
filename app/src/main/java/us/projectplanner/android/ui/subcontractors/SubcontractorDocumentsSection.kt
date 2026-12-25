@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -188,6 +189,9 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
  */
 @Composable
 internal fun rememberDocumentPicker(viewModel: SubcontractorsViewModel): (String, String) -> Unit {
+    // Files already waiting on the upload sheet when Android closed the app (known issue #810).
+    val unreadable = stringResource(R.string.pay_claims_file_unreadable)
+    KeepFilledForm(now = viewModel.docs::filled, reopen = { viewModel.docs.reopen(it, unreadable) })
     // The kind and its label, kept while the picker is open (the activity may be recreated).
     var target by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val launcher = rememberPhonePicker(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -322,7 +326,7 @@ internal fun UploadDocumentsDialog(
 internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: ExpiryDays, onCancel: () -> Unit, onSave: (String?) -> Unit) {
     var day by rememberSaveable(edit.kind, edit.document.id) { mutableStateOf(edit.document.expiresOn) }
     AlertDialog(
-        onDismissRequest = { if (!edit.saving) onCancel() },
+        onDismissRequest = onCancel,
         modifier = Modifier.testTag("subdocs.editExpiry"),
         title = { Text(stringResource(R.string.subdocs_edit_expiry)) },
         text = {
@@ -336,7 +340,7 @@ internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: 
             TextButton(onClick = { onSave(day) }, enabled = !edit.saving, modifier = Modifier.testTag("subdocs.editExpiry.save")) { Text(stringResource(R.string.subdocs_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, enabled = !edit.saving) { Text(stringResource(R.string.subdocs_cancel)) }
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("subdocs.editExpiry.cancel")) { Text(stringResource(R.string.subdocs_cancel)) }
         },
     )
 }

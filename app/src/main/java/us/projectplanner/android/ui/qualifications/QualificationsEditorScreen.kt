@@ -88,6 +88,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -176,10 +177,11 @@ private fun EditorScreen(
     LaunchedEffect(session, personId) { viewModel.open(session, shared, personId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val saves by viewModel.saved.collectAsStateWithLifecycle()
-    val seen = rememberSaveable { saves }
-    LaunchedEffect(saves) { if (personId != null && saves != seen) onBack() }
+    OnceSaved(saves) { if (personId != null) onBack() }
     var picking by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberFileViewerRequest()
+    // The unsaved changes come back before the file picked behind them (known issue #810).
+    KeepFilledForm(personId, now = viewModel::filled, reopen = viewModel::reopen)
     // The qualification the file picker is open for, kept while the activity may be recreated.
     var uploadingFor by rememberSaveable { mutableStateOf<String?>(null) }
     val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
@@ -221,8 +223,25 @@ private fun EditorScreen(
         val entry by viewModel.entry.ui.collectAsStateWithLifecycle()
         LibraryEntryDialog(entry, viewModel.entry)
     }
+    val notSaved by viewModel.entry.notSaved.collectAsStateWithLifecycle()
+    LibraryEntryNotSaved(notSaved, viewModel.entry::dismissNotSaved)
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
+}
+
+/**
+ * Hears [onSaved] once [saves] has gone up from what it was when the page opened, a turn of the phone in between or not. The
+ * count is the view model's: after Android closed the app it starts at 0 again while the page still has the one it saw, so a
+ * lower one is only seen, or a page saved once before would close itself and lose the form it kept (known issue #810).
+ */
+@Composable
+internal fun OnceSaved(saves: Int, onSaved: () -> Unit) {
+    var seen by rememberSaveable { mutableStateOf(saves) }
+    val hear by rememberUpdatedState(onSaved)
+    LaunchedEffect(saves) {
+        if (saves < seen) seen = saves
+        if (saves != seen) hear()
+    }
 }
 
 /**

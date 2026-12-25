@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import java.text.Collator
 import java.time.Instant
+import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,6 +34,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.rulebook.PackVerifier
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -165,6 +167,9 @@ data class PayRun(val startDayKey: String, val endDayKey: String, val label: Str
  * because the phone is offline and holds no copy, which the iPhone words differently (`ownOfflineMessage`).
  */
 data class OwnPayWait(val failed: Boolean, val loadingText: String, val offline: Boolean = false)
+
+/** What a timesheet still waits for once there is no signal: the pay run's bookings (and their jobs), or the pay behind them. */
+enum class SheetNoSignal { BOOKINGS, PAY }
 
 /** Whose pay type a page needed and could not read: the page says so instead of deciding (web `PayStatusNotice`). */
 enum class PayFailed { OWN, THEIRS }
@@ -353,6 +358,27 @@ data class SheetReview(
 /** The sheet as this page shows it to its reviewer, which their saves are made on ([ManagerSheetRequest.shown]); null: they save nothing here. */
 val SheetDetail.shownToReviewer: JsonObject? get() = manager?.request?.shown ?: review?.request?.shown
 
+/** When [shownToReviewer] was read ([ManagerSheetRequest.readAtMs]). */
+val SheetDetail.shownReadAtMs: Long? get() = manager?.request?.readAtMs ?: review?.request?.readAtMs
+
+/**
+ * What tells one sheet from another ([sheet] as `timesheetLoadedSheet` read it at [readAtMs]) where the sheet itself is too big
+ * to keep. What the rulebook reads a date that is not stored as, the moment of reading, is left out: it is another one each time.
+ */
+fun sheetMark(sheet: JsonObject?, readAtMs: Long?): String {
+    val filledIn = readAtMs?.let { JsonPrimitive(ISO_MILLIS.format(Instant.ofEpochMilli(it))) }
+    // The fields in one order: Firestore gives them in any.
+    fun plain(value: JsonElement): JsonElement = when (value) {
+        is JsonObject -> JsonObject(value.toSortedMap().mapValues { plain(it.value) })
+        is JsonArray -> JsonArray(value.map { plain(it) })
+        is JsonPrimitive -> if (value == filledIn) JsonNull else value
+    }
+    return PackVerifier.sha256Hex(plain(sheet ?: JsonNull).toString().toByteArray())
+}
+
+/** A moment as the rulebook writes it (`toISOString`): always with three digits of milliseconds. */
+private val ISO_MILLIS = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
+
 /** This page with the reviewer's saves made on [shown], the sheet as it was when they opened what they press Save in. */
 fun SheetDetail.savingOn(shown: JsonObject?): SheetDetail = if (shown == null) this else copy(
     manager = manager?.let { it.copy(request = it.request.copy(shown = shown)) },
@@ -451,6 +477,8 @@ data class SheetDetail(
      * iOS `statusPillCore` does; null otherwise, and while the bookings are not in.
      */
     val signAgain: String? = null,
+    /** No signal: the server's answer did not come in time, so the page says so with Retry, never "Loading…" for ever (#793). */
+    val noSignal: SheetNoSignal? = null,
 ) {
     /** What the reviewer may press on [entry]: every part of the answer is the rulebook's ([ReviewStanding]). */
     fun buttons(entry: SheetEntry): EntryButtons = when {
@@ -621,6 +649,9 @@ class PayData(
     private val needDays: (List<String>) -> Unit = {},
 ) {
     private val zone = session.timeZone
+    /** Somebody pressed Try again, or pulled to refresh ([PlannedListener.retryAsks]): a page with no rulebook answer reads itself again. */
+    val asked: Flow<Unit>? = listener.retryAsks
+
     private val orgId = session.organizationId
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -677,7 +708,7 @@ class PayData(
         } else {
             emit(buildBase(input, orgTimedOut = false))
         }
-    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+    }.startedAgain(listener.retryAsks) { it == PayLoad.RulesUnavailable }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
     private data class Inputs(val viewer: ViewerState, val users: Live, val operatives: Live, val orgDoc: Live, val now: Long)
 
@@ -1214,8 +1245,9 @@ class PayData(
         if (showsUsers == null || showsMine == null || seesEvery == null || overtime == null || label == null) return flowOf(PayLoad.RulesUnavailable)
         fun flag(name: String) = overtime.flag(name) == true
         // iOS `paymentDateLine`: the days of the month in `specific_dates`, else the weekday (`capitalizeTimesheetWeekday`).
+        // No day chosen yet: no line, not "Paid on day" with nothing after it.
         val payDay = if (b.invoicing.text("paymentDateMode") == "specific_dates") {
-            PayDay(days = (b.invoicing["paymentDates"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content })
+            PayDay(days = (b.invoicing["paymentDates"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) }).takeIf { it.days.isNotEmpty() }
         } else {
             PayDay(weekday = engine.capitalizeTimesheetWeekday(b.invoicing.text("recurringPaymentDay").orEmpty()) ?: return flowOf(PayLoad.RulesUnavailable))
         }
@@ -1260,7 +1292,7 @@ class PayData(
      * could read leave every row as it is stored. Shared: the landing's triangle and the list are one read and one answer.
      * While the people, the organisation or the day change, the page stands as it was until its rows are read again ([KeptMine]).
      */
-    val myTimesheets: SharedFlow<PayLoad<MyTimesheets>> = mineKept().shareIn(scope, sharing, 1)
+    val myTimesheets: SharedFlow<PayLoad<MyTimesheets>> = mineKept().startedAgain(listener.retryAsks) { it == PayLoad.RulesUnavailable }.shareIn(scope, sharing, 1)
 
     /**
      * What My Timesheets last showed and the bookings it was worked out from, for this session's person and organisation
@@ -1637,6 +1669,8 @@ class PayData(
             val parsedRates = engine.parsePayRateHistoryDocuments(rates.documents, zone) ?: return@combine unavailable
             val fromServer = listOf(labour, site).all { !it.fromCache && it.failedSources == 0 } && lists.loaded
             val failed = listOf(labour, site).any { it.failedSources > 0 } || lists.failed
+            // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
+            val loaded = fromServer && jobRows != null && jobsAnswered
             OwnLabourRead.Ready(
                 OwnLabourInputs(
                     person = person,
@@ -1649,15 +1683,16 @@ class PayData(
                     jobs = jobRows.orEmpty(),
                     payRateHistory = parsedRates,
                     organization = b.organization,
-                    // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
-                    bookingsLoaded = fromServer && jobRows != null && jobsAnswered,
+                    bookingsLoaded = loaded,
                     bookingsFailed = failed,
                     bookingsFromServer = fromServer,
                     payProfileLoaded = pay.loaded,
                     rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
                     payFailed = if (rates.failedSources > 0) PayInputFailed.HISTORY else if (pay.refused) PayInputFailed.PROFILE else null,
                 ),
-                offline = failed || rates.failedSources > 0 || (waited && !fromServer),
+                // The jobs and the pay inputs count as well: with the bookings in and the signal gone, the page said
+                // "Loading…" for ever. Pay the server refused is an answer, with a signal ([PayInputFailed.PROFILE] says it).
+                offline = failed || rates.failedSources > 0 || (waited && (!loaded || rates.fromCache || !pay.loaded && !pay.refused)),
             )
         }.distinctUntilChanged()
     }
@@ -1834,7 +1869,7 @@ class PayData(
                     OwnTimesheetLabour(engine, zone).build(
                         labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
                         managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned,
-                        decisions = decisions, documentId = documentId,
+                        decisions = decisions, documentId = documentId, lastKnown = labourRead.offline,
                     ) ?: return unavailable
                 }
             }
@@ -1876,12 +1911,13 @@ class PayData(
             OwnSheetSigning(engine, zone).build(request, loaded, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
         } else null
         val managerCurrency = b.currency
+        val readAtMs = Instant.parse(b.nowIso).toEpochMilli()
         val manager: ManagerSheet? = if (reviewRead == null || person == null || managerCurrency == null || sheetStart == null || sheetEnd == null) null else {
             val inputs = (reviewRead as? OwnLabourRead.Ready ?: return unavailable).inputs
             val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return unavailable
-            val loaded = engine.timesheetLoadedSheet(data, documentId, zone, owners, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
+            val loaded = engine.timesheetLoadedSheet(data, documentId, zone, owners, readAtMs) ?: return unavailable
             ManagerSheetBuilder(engine, zone, managerCurrency).build(
-                ManagerSheetRequest(documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, inputs, who, shown = loaded),
+                ManagerSheetRequest(documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, inputs, who, shown = loaded, readAtMs = readAtMs),
                 stored = data,
                 sheet = JsonObject(data + listOf("priceWorkEntries", "expenseEntries").mapNotNull { name -> entries[name]?.let { name to it } }),
                 loaded = loaded,
@@ -1894,12 +1930,14 @@ class PayData(
             val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return unavailable
             EntryReviewRequest(
                 documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, who,
-                shown = engine.timesheetLoadedSheet(data, documentId, zone, owners, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable,
+                shown = engine.timesheetLoadedSheet(data, documentId, zone, owners, readAtMs) ?: return unavailable,
+                readAtMs = readAtMs,
             )
         }
         val waitsForPerson = (labour as? SheetLabour.Ready)?.mustSignAgain == true || manager?.waitingForPerson == true
         val signAgain = if (waitsForPerson) engine.textConstant("SIGNED_TIMESHEET_CHANGED_STATUS") ?: return unavailable else null
-        val labourOffline = ((labourRead ?: reviewRead) as? OwnLabourRead.Ready)?.offline == true
+        val read = (labourRead ?: reviewRead) as? OwnLabourRead.Ready
+        val labourOffline = read?.offline == true
         return PayLoad.Ready(
             SheetDetail(
                 documentId = documentId,
@@ -1942,6 +1980,12 @@ class PayData(
                 cardsInput = cardsInput(data, documentId, revisionLabel, sheetStart, sheetEnd, who, signerIds, labourRead, labour, b),
                 payRuns = if (labourRead == null) null else SheetPayRuns(b.run.label, b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank)),
                 signAgain = signAgain,
+                noSignal = when {
+                    read == null || !read.offline -> null
+                    !read.inputs.bookingsLoaded -> SheetNoSignal.BOOKINGS
+                    !read.inputs.payProfileLoaded || !read.inputs.rateHistoryLoaded -> SheetNoSignal.PAY
+                    else -> null
+                },
             ),
             offline = b.offline || offline || labourOffline,
         )
@@ -1953,7 +1997,9 @@ class PayData(
         labourRead: OwnLabourRead?, labour: SheetLabour?, b: Base,
     ): OwnCardsInput? = OwnCardsInput(
         data, documentId, start ?: return null, end ?: return null, revisionLabel, who.subjectSelfSigned, signerIds ?: return null,
-        (labourRead as? OwnLabourRead.Ready)?.inputs ?: return null, labour as? SheetLabour.Ready ?: return null, b.currency ?: return null,
+        (labourRead as? OwnLabourRead.Ready)?.inputs ?: return null,
+        // Never from the phone's own copy ([SheetLabour.Ready.held]): the cards correct the sheet and add to it.
+        (labour as? SheetLabour.Ready)?.takeIf { it.held == null } ?: return null, b.currency ?: return null,
         Instant.parse(b.nowIso).toEpochMilli(),
     )
 

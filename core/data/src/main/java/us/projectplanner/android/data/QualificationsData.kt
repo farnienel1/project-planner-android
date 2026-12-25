@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,6 +38,7 @@ data class QualificationChip(val key: String, val label: String, val count: Int)
  * One library document's id and its `qualificationSearchRecordFromItem` record (the record has no id of its own).
  * [stored] is the document as stored: what adding it to a person reads ([QualificationsEditor.save]).
  */
+@Serializable
 data class QualificationRecord(val id: String, val record: JsonObject, val stored: JsonObject = JsonObject(emptyMap()))
 
 data class QualificationLibrary(
@@ -56,7 +58,7 @@ data class QualificationLibrary(
 @OptIn(ExperimentalCoroutinesApi::class)
 class QualificationLibraryData(
     private val engine: RulebookEngine,
-    listener: PlannedListener,
+    private val listener: PlannedListener,
     session: Session,
     scope: CoroutineScope,
 ) {
@@ -76,6 +78,7 @@ class QualificationLibraryData(
             val all = engine.qualificationFilterAll() ?: return@mapLatest ReadState.RulesUnavailable
             ReadState.Ready(Loaded(rows, chips, all), live.fromCache, live.failedSources)
         }
+        .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     private suspend fun chips(rows: List<QualificationRecord>): List<QualificationChip>? = engine.qualificationLibraryFilterChips(rows.map { it.record })?.map { chip ->
@@ -110,7 +113,7 @@ class QualificationLibraryData(
                 )
             }
         }
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }.distinctUntilChanged()
 }
 
 // MARK: - My qualifications (iOS `QualificationsManagementView` mine mode, `OperativeQualificationsEditorView`)
@@ -153,6 +156,7 @@ class MyQualificationsData(
                 ?.let { ReadState.Ready(it, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources) }
                 ?: ReadState.RulesUnavailable
         }
+        .startedAgain(org.asked) { it == ReadState.RulesUnavailable }
         .distinctUntilChanged()
 }
 

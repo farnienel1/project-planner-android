@@ -217,7 +217,7 @@ object FeedbackOutcomes {
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */
     fun task(result: TaskSave): SaveFeedback? = when (result) {
-        TaskSave.Saved -> saved
+        TaskSave.Saved, is TaskSave.SavedWith -> saved
         TaskSave.PendingSync -> offline
         TaskSave.NothingToSave -> null
         else -> refused
@@ -256,9 +256,10 @@ object FeedbackOutcomes {
 
     /**
      * A reviewer's save on somebody's timesheet: signing off or counter-signing again → `timesheetSigned` (iOS
-     * `OperativeTimesheetReviewView`'s sign sheet), ✓ ✕ ⚙ → the saved haptic (iOS `playSaved`); a second press plays nothing.
+     * `OperativeTimesheetReviewView`'s sign sheet), ✓ ✕ ⚙ → the saved haptic (iOS `playSaved`); a second press plays nothing,
+     * nor does a signed copy built again, which nobody pressed.
      */
-    fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome): SaveFeedback? = when (result) {
+    fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome): SaveFeedback? = if (action == ManagerAction.RebuildSignedCopy) null else when (result) {
         ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved -> if (action is ManagerAction.SignOff) SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED) else saved
         is ManagerSaveOutcome.BookingChanged -> saved
         ManagerSaveOutcome.Busy -> null

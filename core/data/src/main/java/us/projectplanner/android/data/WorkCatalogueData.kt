@@ -132,6 +132,7 @@ class WorkCatalogueData(
                 is Live.Rows -> shown(rows.items)?.let { CatalogueState.Ready(it, rows.fromCache, rows.failedSources) } ?: CatalogueState.RulesUnavailable
             }
         }
+        .startedAgain(org.asked) { it == CatalogueState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -181,6 +182,7 @@ class WorkCatalogueData(
     /** `organizations/{org}/settings/{JOB_TYPES_DOCUMENT_ID}`, as iOS `ProjectStore` listens to it. Null: no rules. */
     private val jobTypesDocument: Flow<PlannedRows?> = flow { emit(engine.textConstant("JOB_TYPES_DOCUMENT_ID")) }
         .flatMapLatest { id -> if (id.isNullOrBlank()) flowOf(null) else listener.listenDocument("organizations/${session.organizationId}/settings/$id") }
+        .startedAgain(org.asked) { it == null }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -198,6 +200,7 @@ class WorkCatalogueData(
             val names = engine.mergeJobTypeCatalogues(stored, recovered) ?: return@mapLatest CatalogueState.RulesUnavailable
             CatalogueState.Ready(names, doc.fromCache || jobs.fromCache, doc.failedSources + jobs.failedSources, offline = cacheMiss)
         }
+        .startedAgain(org.asked) { it == CatalogueState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -209,6 +212,7 @@ class WorkCatalogueData(
             val manage = engine.canManageSubcontractors(session.userDocument) ?: return@mapLatest CatalogueState.RulesUnavailable
             CatalogueState.Ready(SubcontractorsPage(firms.items, manage, firms.stored), firms.fromCache, firms.failedSources)
         }
+        .startedAgain(org.asked) { it == CatalogueState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 }

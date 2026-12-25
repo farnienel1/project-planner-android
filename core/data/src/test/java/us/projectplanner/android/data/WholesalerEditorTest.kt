@@ -21,6 +21,7 @@ import org.junit.Test
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -31,7 +32,8 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * produced by running the packed `canonical-business.js` 1.128.0 with node: each entry of `calls` is a function, the
  * exact arguments Android must pass and the rulebook's answer. The fake engine answers only a call whose arguments match
  * exactly, so these tests also prove the input Android builds: the sheet as typed and the stored contacts exactly as
- * stored to `wholesalerFields` (P68 a), the role to `canManageWholesalers` (P256), then `wholesalerWriteFields`. Nothing
+ * stored to `wholesalerFields` (P68 a), an edit with the firm as the sheet opened it (1.174.0; those answers were written
+ * by hand from web's `lib/canonical`), the role to `canManageWholesalers` (P256), then `wholesalerWriteFields`. Nothing
  * here decides what is stored: the tests check the editor writes what the answers say, where they say, and nothing when
  * it may not. The real engine is tested on the emulator (`WholesalerRulesTest`).
  */
@@ -60,7 +62,7 @@ class WholesalerEditorTest {
 
     private class FakeReader(var answer: DocumentRead) : DocumentReader {
         val asked = mutableListOf<String>()
-        override suspend fun serverThenCache(path: String): DocumentRead = answer
+        override suspend fun serverThenCache(path: String): DocumentRead { asked += path; return answer }
         override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
     }
 
@@ -91,6 +93,12 @@ class WholesalerEditorTest {
         newId = { "w1" }, nowMs = { now },
     )
 
+    /** The server holding [firm] as `wholesalers/w2` (null: deleted). */
+    private fun server(firm: JsonObject? = stored) = FakeSink().apply { firm?.let { docs[FIRM] = it } }
+
+    private fun assertNothingWritten(message: String, sink: FakeSink) =
+        assertTrue(message, sink.written.isEmpty() && sink.committedUpdates.isEmpty() && sink.committed.flatten().isEmpty())
+
     private val newFirm = WholesalerInput(
         name = " Acme Supplies ", trade = "Electrical", address = "  ", accountNumber = " 123 ",
         contacts = listOf(
@@ -107,6 +115,14 @@ class WholesalerEditorTest {
             WholesalerContactInput("C2", "Bea", "bea@bolt.test", "", isPrimary = false),
         ),
     )
+
+    /** Bolt Trade as the sheet opened it. */
+    private val opened = WholesalerOpened("w2", bolt)
+
+    /** What a colleague saved since: another address and account number, Al's email, and Cy, who is the primary contact now. */
+    private val changed = canned["refs"]!!.jsonObject["changed"]!!.jsonObject
+
+    private val saved = mapOf("updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME")
 
     @Suppress("UNCHECKED_CAST")
     private fun contacts(fields: Map<String, Any?>) = fields["contacts"] as List<Map<String, Any?>>
@@ -135,19 +151,17 @@ class WholesalerEditorTest {
 
     @Test fun anEditWritesTheContactsAndThePrimaryTogetherKeepingWhatOthersStored() = runTest {
         val engine = engine()
-        val sink = FakeSink()
-        val reader = FakeReader(storedRead())
+        val sink = server()
         val input = bolt.copy(contacts = listOf(
             bolt.contacts[0].copy(phone = "", isPrimary = false),
             bolt.contacts[1].copy(phone = "07700 900002", isPrimary = true),
             WholesalerContactInput("n2", "Cy", "cy@bolt.test"),
         ))
-        val result = editor(engine, sink, reader).save(session, "w2", input)
+        val result = editor(engine, sink).save(session, opened, input)
         assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
-        assertEquals(listOf("organizations/org1/wholesalers/w2"), reader.asked)
-        val (path, fields) = sink.written.single()
-        assertEquals("organizations/org1/wholesalers/w2", path)
-        assertTrue("a partial update, never a set", sink.sets.isEmpty())
+        val (path, fields) = sink.committedUpdates.single()
+        assertEquals(FIRM, path)
+        assertTrue("a partial update, never a set", sink.sets.isEmpty() && sink.committed.flatten().isEmpty())
         assertEquals(setOf("contacts", "primaryContactId", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
         assertEquals("C2", fields["primaryContactId"])
         val (al, bea, cy) = contacts(fields)
@@ -182,27 +196,90 @@ class WholesalerEditorTest {
 
     @Test fun anEditOfTheTradeAloneLeavesTheContactsAsStored() = runTest {
         val engine = engine()
-        val sink = FakeSink()
-        val result = editor(engine, sink).save(session, "w2", bolt.copy(trade = "Electrical", address = " "))
+        val sink = server()
+        val result = editor(engine, sink).save(session, opened, bolt.copy(trade = "Electrical", address = " "))
         assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
-        assertEquals(
-            mapOf("trade" to "Electrical", "address" to "DELETE", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"),
-            sink.written.single().second,
-        )
+        assertEquals(saved + mapOf("trade" to "Electrical", "address" to "DELETE"), sink.committedUpdates.single().second)
+    }
+
+    /**
+     * RULEBOOK §1 "Two people edit one document": a colleague changed the address, the account number and Al's email, and
+     * added Cy as the primary contact, since the sheet opened. Changing the trade writes the trade alone. Before, the
+     * opened address, account number and contacts were written back over theirs.
+     */
+    @Test fun aColleaguesChangeSinceItWasOpenedStays() = runTest {
+        val engine = engine()
+        val sink = server(changed)
+        val result = editor(engine, sink).save(session, opened, bolt.copy(trade = "Electrical"))
+        assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
+        assertEquals(saved + ("trade" to "Electrical"), sink.committedUpdates.single().second)
+    }
+
+    /** And Al's phone changed here goes beside the email they changed; Cy stays, still the primary contact, as stored. */
+    @Test fun oneContactsPhoneHereAndTheirEmailMeanwhileBothStay() = runTest {
+        val engine = engine()
+        val sink = server(changed)
+        val input = bolt.copy(trade = "Electrical", contacts = listOf(bolt.contacts[0].copy(phone = "07700 900009"), bolt.contacts[1]))
+        val result = editor(engine, sink).save(session, opened, input)
+        assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
+        val fields = sink.committedUpdates.single().second
+        assertEquals("the address and account number are not written", saved.keys + setOf("trade", "contacts", "primaryContactId"), fields.keys)
+        assertEquals("C3", fields["primaryContactId"])
+        val (al, bea, cy) = contacts(fields)
+        assertEquals("new@bolt.test" to "07700 900009", al["email"] to al["phone"])
+        assertEquals("another app's field stays", "kept", al["webNote"])
+        assertEquals("Bea", bea["name"])
+        assertEquals(mapOf("id" to "C3", "name" to "Cy", "email" to "cy@bolt.test", "isPrimary" to true, "createdAt" to "TIMESTAMP(1700000300123)"), cy)
+    }
+
+    @Test fun nothingChangedWritesNothing() = runTest {
+        val engine = engine()
+        val sink = server()
+        val result = editor(engine, sink).save(session, opened, bolt)
+        assertEquals(engine.missed.toString(), WholesalerSave.NothingToSave, result)
+        assertNothingWritten("nothing changed", sink)
+    }
+
+    /** Firestore runs a transaction again when its answer is lost: nothing is left to write, and it is saved. */
+    @Test fun aLostAnswerIsStillSaved() = runTest {
+        val engine = engine()
+        val sink = server()
+        sink.beforeTransaction = { run -> if (run == 2) sink.docs[FIRM] = canned["refs"]!!.jsonObject["storedWithTrade"]!!.jsonObject }
+        sink.lostReplies.add(null)
+        val result = editor(engine, sink).save(session, opened, bolt.copy(trade = "Electrical"))
+        assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
+        assertEquals("written once", 1, sink.committedUpdates.size)
     }
 
     @Test fun editingAFirmDeletedElsewhereIsRefusedNeverRecreated() = runTest {
-        val sink = FakeSink()
-        val result = editor(engine(), sink, FakeReader(DocumentRead.Missing)).save(session, "w2", bolt)
+        val sink = server(firm = null)
+        val result = editor(engine(), sink).save(session, opened, bolt.copy(trade = "Electrical"))
         assertEquals(WholesalerSave.Failed("This was deleted on another device."), result)
-        assertTrue(sink.written.isEmpty())
+        assertNothingWritten("deleted", sink)
     }
 
+    /** The firm is read inside the transaction that writes it: this phone's copy (an older one here) is never asked. */
     @Test fun noWriteIsBuiltOnThisPhonesCopy() = runTest {
-        val sink = FakeSink()
-        val result = editor(engine(), sink, FakeReader(storedRead(fromCache = true))).save(session, "w2", bolt)
-        assertEquals(WholesalerSave.Failed("Please try again."), result)
-        assertTrue(sink.written.isEmpty())
+        val engine = engine()
+        val sink = server(changed)
+        val reader = FakeReader(storedRead(fromCache = true))
+        val result = editor(engine, sink, reader).save(session, opened, bolt.copy(trade = "Electrical"))
+        assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
+        assertTrue(reader.asked.isEmpty())
+        assertEquals("one transaction", 1, sink.transactionRuns)
+        assertTrue("and no write beside it", sink.written.isEmpty())
+    }
+
+    @Test fun aRefusedEditSaysWhy() = runTest {
+        val sink = server().apply { transactionErrors.add(Refusal("unavailable")) }
+        assertEquals(WholesalerSave.Failed("refused: unavailable"), editor(engine(), sink).save(session, opened, bolt.copy(trade = "Electrical")))
+        assertNothingWritten("refused", sink)
+        val left = bolt.copy(contacts = listOf(WholesalerContactInput("n9", "Bob", "", "", isPrimary = true)))
+        val engine = engine()
+        val incomplete = server()
+        val result = editor(engine, incomplete).save(session, opened, left)
+        assertEquals(engine.missed.toString(), WholesalerSave.Incomplete("Add at least one contact with name and email."), result)
+        assertNothingWritten("no complete contact", incomplete)
     }
 
     @Test fun offlineNothingIsWrittenAndTheRulebookSaysWhy() = runTest {
@@ -211,6 +288,7 @@ class WholesalerEditorTest {
         val offline = WholesalerSave.OnlineOnly("Connect to the internet to change this")
         assertEquals(offline, e.blocked())
         assertEquals(offline, e.save(session, null, newFirm))
+        assertEquals(offline, e.save(session, opened, bolt.copy(trade = "Electrical")))
         assertEquals(offline, e.delete(session, "w2"))
         assertTrue(sink.written.isEmpty())
         assertTrue(sink.committed.isEmpty())
@@ -227,6 +305,9 @@ class WholesalerEditorTest {
             val sink = FakeSink()
             assertEquals(silent, WholesalerSave.RulesUnavailable, editor(engine(setOf(silent)), sink).save(session, null, newFirm))
             assertTrue(silent, sink.written.isEmpty())
+            val edited = server()
+            assertEquals(silent, WholesalerSave.RulesUnavailable, editor(engine(setOf(silent)), edited).save(session, opened, bolt.copy(trade = "Electrical")))
+            assertNothingWritten(silent, edited)
         }
     }
 
@@ -238,33 +319,37 @@ class WholesalerEditorTest {
 
     @Test fun theFormCheckIsTheRulebooks() = runTest {
         val e = editor(engine(), FakeSink())
-        assertEquals(null, e.formCheck(newFirm, null))
-        assertEquals(WholesalerSave.Incomplete("Add the wholesaler’s name."), e.formCheck(newFirm.copy(name = " "), null))
-        assertEquals(WholesalerSave.RulesUnavailable, editor(engine(setOf("wholesalerFields")), FakeSink()).formCheck(newFirm, null))
+        assertEquals(null, e.formCheck(null, newFirm, null))
+        assertEquals(WholesalerSave.Incomplete("Add the wholesaler’s name."), e.formCheck(null, newFirm.copy(name = " "), null))
+        assertEquals(WholesalerSave.RulesUnavailable, editor(engine(setOf("wholesalerFields")), FakeSink()).formCheck(null, newFirm, null))
     }
 
     /**
-     * A firm whose only contact is stored without an id and with a name only. The sheet's form check is given the
-     * stored contacts exactly as stored ([WholesalerEditor.storedContacts]), the same rows the save passes, so both ask
-     * `wholesalerFields` the same question and give the same answer: Save is never on for a save that is refused.
+     * A firm whose only contact is stored without an id and with a name only. The sheet's form check is given the firm as
+     * opened and the stored contacts exactly as stored ([WholesalerEditor.storedContacts]), the same as the save, so both
+     * ask `wholesalerFields` the same question and give the same answer: Save is never on for a save that is refused.
+     * The contact is found by the id the reader gave it (1.156.0, P290), so changing the trade keeps it.
      */
     @Test fun theFormCheckAndTheSaveAgreeOnAContactStoredWithoutAnId() = runTest {
         val refs = canned["refs"]!!.jsonObject
+        val storedNoId = refs["storedNoId"]!!.jsonObject
+        val id = refs["derivedNoId"]!!.jsonPrimitive.content
         @Suppress("UNCHECKED_CAST")
-        val noId = DocumentRead.Found(plain(refs["storedNoId"]!!) as Map<String, Any?>, fromCache = false)
-        val sink = FakeSink()
+        val noId = DocumentRead.Found(plain(storedNoId) as Map<String, Any?>, fromCache = false)
+        val path = "organizations/org1/wholesalers/w3"
+        val sink = FakeSink().apply { docs[path] = storedNoId }
         val engine = engine()
         val e = editor(engine, sink, FakeReader(noId))
-        val input = WholesalerInput(
-            name = "Old Firm",
-            contacts = listOf(WholesalerContactInput(refs["derivedNoId"]!!.jsonPrimitive.content, "Old", "", "", isPrimary = true)),
-        )
+        val old = WholesalerInput(name = "Old Firm", contacts = listOf(WholesalerContactInput(id, "Old", "", "", isPrimary = true)))
+        val opened = WholesalerOpened("w3", old)
         val stored = e.storedContacts(session, "w3")
-        assertEquals(refs["storedNoId"]!!.jsonObject["contacts"], stored)
-        val refused = WholesalerSave.Incomplete("Add at least one contact with name and email.")
-        assertEquals(engine.missed.toString(), refused, e.formCheck(input, stored))
-        assertEquals(engine.missed.toString(), refused, e.save(session, "w3", input))
-        assertTrue(sink.written.isEmpty())
+        assertEquals(storedNoId["contacts"], stored)
+        assertEquals(engine.missed.toString(), null, e.formCheck(opened, old.copy(trade = "Fixings"), stored))
+        val result = e.save(session, opened, old.copy(trade = "Fixings"))
+        assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
+        val fields = sink.committedUpdates.single { it.first == path }.second
+        assertEquals("Fixings", fields["trade"])
+        assertEquals(listOf(id to "Old"), contacts(fields).map { it["id"] to it["name"] })
     }
 
     @Test fun storedContactsThatCannotBeReadAreNoAnswer() = runTest {
@@ -280,5 +365,9 @@ class WholesalerEditorTest {
             editor(engine(), sink).save(session, null, newFirm.copy(name = " ")),
         )
         assertTrue(sink.written.isEmpty())
+    }
+
+    private companion object {
+        const val FIRM = "organizations/org1/wholesalers/w2"
     }
 }

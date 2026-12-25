@@ -1,10 +1,14 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -40,6 +44,7 @@ import us.projectplanner.android.rulebook.StoredDocument
  * and in the order web and iOS write them, and nothing when a rule refuses (`inviteDetailsError` first). The real engine
  * is tested on the emulator (`AddUserRulesTest`, `PeopleFormRulesTest`).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class UserAdderTest {
     private val canned: JsonArray = Json.parseToJsonElement(javaClass.getResource("/add-user-canned.json")!!.readText()).jsonArray
 
@@ -84,8 +89,11 @@ class UserAdderTest {
     private class Emails : InviteEmailSender {
         val sent = mutableListOf<Triple<String, String, String>>()
         var problem: String? = null
+        /** A slow connection: when set, a send waits for it. */
+        var hold: CompletableDeferred<Unit>? = null
         override suspend fun send(organizationId: String, email: String, invitationId: String): String? {
             sent += Triple(organizationId, email, invitationId)
+            hold?.await()
             return problem
         }
     }
@@ -338,6 +346,23 @@ class UserAdderTest {
         )
         assertEquals("SERVER_TIME", (ops[1] as SinkOp.SetDoc).fields["createdAt"])
         assertEquals(mapOf("userId" to "g1"), (ops[2] as SinkOp.SetDoc).fields)
+        assertEquals(listOf(Triple("org1", "nia@x.test", "id1")), s.emails.sent)
+    }
+
+    /** The box closed, the page opened again and Send pressed again while the first is on its way: one invitation, one email. */
+    @Test
+    fun appAccessAskedForAgainMeanwhileIsTheFirstOnesAnswer() = runTest {
+        val s = setup(first = upgradeAnswers())
+        s.emails.hold = CompletableDeferred()
+        val first = async { s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ") }
+        runCurrent()
+        val second = async { s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ") }
+        runCurrent()
+        assertEquals("both still wait for the one email", listOf(false, false), listOf(first.isCompleted, second.isCompleted))
+        s.emails.hold!!.complete(Unit)
+        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
+        assertEquals(s.engine.missed.toString(), listOf(given, given), listOf(first.await(), second.await()))
+        assertEquals(1, s.sink.batches.size)
         assertEquals(listOf(Triple("org1", "nia@x.test", "id1")), s.emails.sent)
     }
 

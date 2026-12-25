@@ -29,6 +29,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -331,12 +332,12 @@ class OperativeSheetReadsTest {
     private fun TestScope.pages(
         uid: String, reads: PlannedListener, enforced: Boolean, rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeSheetReadsTest.rules, privatePay: Boolean = false,
         level: String = "operative", person: JsonObject = JsonObject(emptyMap()), needed: MutableList<List<String>> = mutableListOf(),
+        now: () -> Long = { 1796724000000L },
     ): Pages {
         val engine = CannedEngine(rules)
         val raw = JsonObject((users.firstOrNull { it.id == uid }?.data ?: json("""{"email":"$uid@example.test","formerUserIds":[]}""")) + person)
         val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", level, JsonObject(raw + ("id" to JsonPrimitive(uid))), raw)
         val config = obj("enforcedReads" to JsonPrimitive(enforced), "privatePay" to JsonPrimitive(privatePay))
-        val now = { 1796724000000L }
         val org = OrganizationData(engine, reads, session, MutableStateFlow(config), flowOf(emptyList()), backgroundScope, nowMs = now)
         val pay = PayData(engine, org, reads, session, backgroundScope, nowMs = now, platformConfig = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), needDays = { needed += it })
         return Pages(pay, OvertimeWork(engine, pay, org, reads, session, now))
@@ -554,6 +555,51 @@ class OperativeSheetReadsTest {
         assertTrue(ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
     }
 
+    /** Known issue #793. Fails without the fix: with no signal nothing told the page that "Loading…" would never end. */
+    @Test fun withNoSignalThePageKnowsWhatItWaitsForUntilTheSignalIsBack() = runTest(UnconfinedTestDispatcher()) {
+        for ((kept, waitsFor) in listOf("bookings" to SheetNoSignal.BOOKINGS, "operativeDayRateHistory" to SheetNoSignal.PAY)) {
+            var workedOut = 0
+            val counted = rules + ("timesheetPayrollLines" to { a: JsonArray -> workedOut++; rules.getValue("timesheetPayrollLines")(a) })
+            val reads = Rules("sam", true).apply { fromPhone.value = setOf(kept) }
+            val sam = pages("sam", reads, true, counted)
+            val sheets = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+            val loading = sheets.first { (it as? PayLoad.Ready)?.value?.labour != null } as PayLoad.Ready
+            assertEquals("$kept may still come", listOf<Any?>(null, false, 0), listOf(loading.value.noSignal, loading.offline, workedOut))
+            val stopped = sheets.first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
+            assertEquals(listOf<Any?>(waitsFor, true), listOf(stopped.value.noSignal, stopped.offline))
+            assertEquals("the phone has no line to show", SheetLabour.Waiting(LOADING, failed = false), stopped.value.labour)
+            assertTrue("it looked for the last ones it had: $kept", workedOut > 0)
+            assertEquals(SignOffer.Held(LOADING, failed = false), stopped.value.signing!!.offer)
+            reads.fromPhone.value = emptySet()
+            val back = ownSheet(sam, "sam").value
+            assertNull(back.noSignal)
+            assertTrue(back.signing!!.offer is SignOffer.Open)
+        }
+    }
+
+    /** The jobs of the bookings are waited for as well: without them the page stayed on "Loading…", and was not said to be offline. */
+    @Test fun withNoSignalForAJobThePageSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val reads = Rules("sam", true).apply { jobsToCome.value = setOf("job-sam") }
+        val stopped = pages("sam", reads, true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+            .first { (it as? PayLoad.Ready)?.value?.noSignal != null } as PayLoad.Ready
+        assertEquals(listOf<Any?>(SheetNoSignal.BOOKINGS, true), listOf(stopped.value.noSignal, stopped.offline))
+    }
+
+    /** Private pay the server refused is an answer: the page says that read failed, and never that there is no signal. */
+    @Test fun refusedPrivatePayIsNotNoSignal() = runTest(UnconfinedTestDispatcher()) {
+        val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "payProfileReadPlan" to { json("""{"kind":"all"}""") },
+            "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
+        )
+        val sam = pages("sam", FailsUntilAsked(Rules("sam", true), "payProfiles", ReadRetries()), true, withProfiles, privatePay = true)
+        var last: PayLoad<SheetDetail>? = null
+        backgroundScope.launch { sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").collect { last = it } }
+        advanceTimeBy(60_000)
+        val sheet = (last as PayLoad.Ready).value
+        assertEquals(PayInputFailed.PROFILE, (sheet.labour as SheetLabour.Waiting).payFailed)
+        assertNull(sheet.noSignal)
+    }
+
     /** The same for the person's private pay (iOS `PrivatePayOverlayReadiness.ownFailedMessage`). */
     @Test fun privatePayThatFailedIsSaid() = runTest(UnconfinedTestDispatcher()) {
         val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(
@@ -695,6 +741,26 @@ class OperativeSheetReadsTest {
         val plain = sheet.copy(manager = null, review = SheetReview(request.who, canDecide = true, request = request))
         assertEquals(shown to opened, plain.shownToReviewer to plain.savingOn(opened).shownToReviewer)
         assertEquals(plain, plain.savingOn(null))
+    }
+
+    /**
+     * An open box is known after a restart by its sheet's mark. The rulebook reads a date that is not stored as the moment of
+     * reading: left in, the mark was another one after every restart, and the box always closed.
+     */
+    @Test fun theSameSheetHasTheSameMarkWheneverItIsRead() = runTest(UnconfinedTestDispatcher()) {
+        suspend fun mark(at: Long, readAs: String, stored: JsonObject = json("""{"userId":"sam","managerNote":"Late"}""")): String {
+            val answers = reviewing + ("timesheetLoadedSheet" to { a: JsonArray ->
+                assertEquals(JsonPrimitive(at), a[1].jsonObject["nowMs"])
+                json("""{"exportedAtStored":false,"managerNote":${a[0].jsonObject["managerNote"]},"expenseEntries":[{"id":"E1","date":"$readAs"}],"weeklyReportOverride":{"approvedAt":"$readAs"}}""")
+            })
+            val sheet = settled(pages("mia", HasSheet(Rules("mia", enforced = true), "timesheet_sam_1", stored), true, answers, now = { at }).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+            return sheetMark(sheet.shownToReviewer, sheet.shownReadAtMs)
+        }
+        val opened = mark(1796724000000L, "2026-12-08T10:00:00.000Z")
+        assertEquals(opened, mark(1796724060250L, "2026-12-08T10:01:00.250Z"))
+        assertNotEquals("a stored date counts", opened, mark(1796724000000L, "2026-12-07T00:00:00.000Z"))
+        assertNotEquals("and so does everything else", opened, mark(1796724000000L, "2026-12-08T10:00:00.000Z", json("""{"userId":"sam","managerNote":"Later"}""")))
+        assertEquals("in whatever order the fields came", sheetMark(json("""{"a":1,"b":{"c":2,"d":[3]}}"""), null), sheetMark(json("""{"b":{"d":[3],"c":2},"a":1}"""), null))
     }
 
     /**

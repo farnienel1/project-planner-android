@@ -4,12 +4,15 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -17,6 +20,9 @@ import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.SubcontractorDocument
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
@@ -149,6 +155,25 @@ class SubcontractorDocumentsController(
         if (!replaced.uploading) replaced.pending?.files?.filterNot { it in kept }?.forEach(discard)
     }
 
+    /** The upload sheet as the page keeps it for when Android closes the app (known issue #810): each file by where its copy is. */
+    @Serializable
+    private data class Filled(val kind: String, val label: String, val files: List<FilledFile>)
+
+    /** The files waiting on the upload sheet, for `KeepFilledForm`; null while there are none, and while they upload. */
+    fun filled(): String? = mutable.value.takeIf { !it.uploading }?.pending?.run { Filled(kind, label, files.map { FilledFile.of(it.source) }).asFilled() }
+
+    /** [filled] back after Android closed the app, without the files gone from the phone: [unreadable] is said of each. Files already waiting stay. */
+    fun reopen(filled: String, unreadable: String? = null) {
+        val before = readFilled<Filled>(filled) ?: return
+        val (here, gone) = before.files.map { it to it.source() }.partition { it.second != null }
+        val files = here.mapNotNull { it.second }.map { PendingFile(it, it.fileName) }
+        val said = unreadable?.takeIf { gone.isNotEmpty() }?.let { words -> gone.joinToString(" · ") { line(it.first.name, words) } }
+        mutable.update {
+            if (it.pending != null || it.uploading) it
+            else it.copy(pending = if (files.isEmpty()) null else PendingUpload(before.kind, before.label, files), message = said ?: it.message)
+        }
+    }
+
     /** "name: reason", or the reason alone for a file the picker gave no name. */
     fun line(name: String, reason: String): String = if (name.isBlank()) reason else "$name: $reason"
 
@@ -196,10 +221,11 @@ class SubcontractorDocumentsController(
     /** Edit expiry from a row's menu. */
     fun editExpiry(kind: String, document: SubcontractorDocument) = mutable.update { it.copy(editing = ExpiryEdit(kind, document)) }
 
-    fun cancelEdit() {
-        if (mutable.value.editing?.saving == true) return
-        mutable.update { it.copy(editing = null) }
-    }
+    /**
+     * Cancel and back on the Edit expiry sheet: also while it saves, which carries on (iOS's Cancel is never greyed out). A
+     * late refusal is said under the section.
+     */
+    fun cancelEdit() = mutable.update { it.copy(editing = null) }
 
     /** Save on the Edit expiry sheet ([expiresOn] null clears it). It closes once saved; a refusal stays on the sheet. */
     fun saveExpiry(expiresOn: String?) {
@@ -207,14 +233,21 @@ class SubcontractorDocumentsController(
         val session = session ?: return
         val firm = firmId ?: return
         if (edit.saving) return
-        mutable.update { it.copy(editing = edit.copy(saving = true, error = null)) }
+        val saving = edit.copy(saving = true, error = null)
+        mutable.update { it.copy(editing = saving) }
         scope.launch {
-            val outcome = editor.setExpiry(session, firm, edit.kind, edit.document.id, expiresOn)
+            // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
+            val outcome = withContext(NonCancellable) { editor.setExpiry(session, firm, edit.kind, edit.document.id, expiresOn) }
             Feedback.saved(FeedbackOutcomes.document(outcome))
             val error = wordsFor(outcome)
             mutable.update {
-                if (error == null) it.copy(editing = null, message = null)
-                else it.copy(editing = edit.copy(saving = false, error = error))
+                // Its own sheet, or it was cancelled meanwhile: one opened since is left alone.
+                val open = it.editing === saving
+                when {
+                    error == null -> it.copy(editing = if (open) null else it.editing, message = null)
+                    open -> it.copy(editing = edit.copy(saving = false, error = error))
+                    else -> it.copy(message = line(edit.document.name, error))
+                }
             }
         }
     }

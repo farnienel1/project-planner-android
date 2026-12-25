@@ -376,8 +376,8 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
         return
     }
     Column(
-        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
-            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("personLeave.adjust.form"),
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(22.dp)).padding(16.dp).testTag("personLeave.adjust.form"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(form.title ?: copy.heading, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
@@ -526,7 +526,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                         }
                     } else {
                         items(page.rows, key = { "row." + it.id }) { row ->
-                            PPCard(tag = "leaveReport.row.${row.id}") {
+                            PPCard(radius = 20.dp, tag = "leaveReport.row.${row.id}") {
                                 Row(Modifier.defaultMinSize(minHeight = 54.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                     IconTile(Icons.Rounded.WbSunny, PPFamily.Plan, size = 31.dp)
                                     Spacer(Modifier.width(13.dp))

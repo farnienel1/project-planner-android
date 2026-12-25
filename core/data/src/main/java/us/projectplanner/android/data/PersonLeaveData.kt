@@ -240,6 +240,7 @@ class PersonLeaveData(
         val sharing = SharingStarted.WhileSubscribed(5_000)
         val access: Flow<Access> = combine(org.viewer, org.users, org.operatives) { viewer, users, operatives -> Triple(viewer, users, operatives) }
             .mapLatest { (viewer, users, operatives) -> accessOf(personId, viewer, users, operatives) }
+            .startedAgain(org.asked) { it == Access.RulesUnavailable }
             .distinctUntilChanged()
             .shareIn(scope, sharing, 1)
         val pay = access.map { (it as? Access.Open)?.access?.payIds to (it is Access.Open) }
@@ -305,6 +306,7 @@ class PersonLeaveData(
         )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(personId, monthOffset, values) }
+            .startedAgain(org.asked) { it == PersonLeaveState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

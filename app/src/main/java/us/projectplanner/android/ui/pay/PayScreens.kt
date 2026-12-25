@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
@@ -97,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.MyTimesheets
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
@@ -225,20 +227,15 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
             val hoursSheet by vm.hoursSheet.collectAsStateWithLifecycle()
-            // The sign-off Make changes was pressed on: a new one ends it.
-            var makingOn by rememberSaveable(doc) { mutableStateOf<String?>(null) }
-            var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var signOpen by rememberSignPageOpen(doc, signing.forSheet(doc))
-            var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
+            val reviewOpen = rememberReviewOpen(doc, review.forSheet(doc))
+            var editing by reviewOpen.editing
+            var managerSignOpen by reviewOpen.signOpen
+            var makingOn by reviewOpen.makingOn
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             val state = remember(read, makingOn) { read.making(makingOn) }
-            // Another version of this pay run takes this page's place, unless they have left the page meanwhile.
-            val openVersion = { version: String ->
-                if (nav.top == page) {
-                    nav.back()
-                    nav.open(page.copy(args = page.args + ("doc" to version)))
-                }
-            }
+            val version by vm.versionToOpen.collectAsStateWithLifecycle()
+            OpensVersion(page, version, onOpened = vm::versionOpened)
             val correcting by vm.correcting.collectAsStateWithLifecycle()
             val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
             OwnEntryFormRoute(vm, doc, (read as? PageState.Ready)?.value?.ownEntries)
@@ -262,7 +259,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                 ),
                 correct = SheetCorrectionActions(correcting.forSheet(doc)) { exported ->
                     // The update takes this page's place, as the iPhone's page becomes the new version.
-                    vm.startRevision(doc, exported, openVersion)
+                    vm.startRevision(doc, exported, page.visit)
                 },
                 note = note,
                 review = SheetReviewActions(
@@ -283,13 +280,22 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onRemove = vm::removeBooking,
                     onCloseRemoval = vm::closeRemoval,
                     onEditHours = vm::editHours,
-                    onMakeChanges = { makingOn = it },
-                    onCancelChanges = { request -> vm.cancelChanges(request) { makingOn = null } },
-                    onCreateRevision = { request -> vm.createRevision(request, openVersion) },
+                    onMakeChanges = { if (it != null) vm.reviewOpened(doc); makingOn = it },
+                    onCancelChanges = vm::cancelChanges,
+                    onCreateRevision = { request -> vm.createRevision(request, page.visit) },
                     onSendRevision = vm::sendRevision,
-                    onCancelRevision = { request, previousId -> vm.cancelRevision(request, previousId, openVersion) },
+                    onCancelRevision = { request, previousId -> vm.cancelRevision(request, previousId, page.visit) },
                 ),
             )
+            val ready = (state as? PageState.Ready)?.value
+            val managed = ready?.manager
+            RebuildSignedCopyOnce(doc, needed = managed?.rebuildsSignedCopy == true, idle = review.busy == null && editing == null && !managerSignOpen && hoursSheet == null) {
+                managed?.let { vm.managerSave(it.request, REBUILD_KEY, ManagerAction.RebuildSignedCopy) }
+            }
+            val ownRebuild = ready?.signing?.rebuild
+            RebuildSignedCopyOnce(doc, needed = ownRebuild != null, idle = !signOpen && !signing.saving && !changing.forSheet(doc).busy) {
+                ownRebuild?.let(vm::rebuildOwnSignedCopy)
+            }
             // iOS presents Edit Hours as a full sheet over the timesheet.
             hoursSheet?.takeIf { it.documentId == doc }?.let { open ->
                 Dialog(onDismissRequest = open.sheet::cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) { WizardHoursSheetHost(open.sheet) }
@@ -715,7 +721,7 @@ private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) 
 @Composable
 private fun HubCard(title: String, status: String, detail: String, icon: ImageVector, family: PPFamily, tag: String, sheet: SheetRow?, onOpen: () -> Unit) {
     Box {
-        PPCard(tag = tag, onClick = onOpen) {
+        PPCard(radius = 20.dp, tag = tag, onClick = onOpen) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconTile(icon, family, size = 38.dp)
                 Spacer(Modifier.width(12.dp))
@@ -886,6 +892,22 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 // MARK: - A65 own timesheet / A67 Review timesheet
 
 /**
+ * [version] takes the place of [page], the timesheet page it was asked on: on the screen that shows that page when the answer
+ * comes, also when the phone was turned meanwhile, or once a page opened over it closes. If they closed the page nothing opens,
+ * not even when they visit it again.
+ */
+@Composable
+internal fun OpensVersion(page: Page, version: VersionToOpen?, onOpened: () -> Unit) {
+    val nav = LocalNavigator.current
+    LaunchedEffect(page.visit, version) {
+        if (version == null || version.visit != page.visit || nav.top?.visit != page.visit) return@LaunchedEffect
+        onOpened()
+        nav.back()
+        nav.open(page.copy(args = page.args + ("doc" to version.documentId)))
+    }
+}
+
+/**
  * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review
  * Timesheet: with the pay run's labour read ([SheetDetail.manager]) all of it through [manager] ([managerReviewItems]),
  * else ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off section
@@ -949,7 +971,9 @@ internal fun SheetContent(
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item {
                     SheetLabourCard(
-                        labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true,
+                        labour, sheet.cards?.leave.orEmpty(),
+                        // Without the server's bookings no leave was worked out either: it is said, never left out silently.
+                        leaveNotLoaded = sheet.cards?.leaveNotLoaded == true || (labour as? SheetLabour.Ready)?.held != null,
                         failure = sheetFailure(sheet)?.words(sheet), refresh = refresh,
                     )
                 }
@@ -959,7 +983,7 @@ internal fun SheetContent(
                 item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
             }
             if (labour == null && sheet.total != null) item {
-                PPCard(tag = "pay.sheet.totals") {
+                PPCard(radius = 16.dp, tag = "pay.sheet.totals") {
                     InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
                     InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
                     InfoRow(stringResource(R.string.pay_total), sheet.total, "pay.sheet.total")
@@ -1058,12 +1082,14 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
 internal fun SheetLabourCard(
     labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false, failure: String? = null, refresh: PageRefresh? = null,
 ) {
-    PPCard(tag = "pay.sheet.labourCard") {
+    PPCard(radius = 16.dp, tag = "pay.sheet.labourCard") {
         when (labour) {
             is SheetLabour.Waiting -> if (failure != null) SheetFailureBanner(failure, "pay.sheet.labour.waiting", refresh)
             else Text(labour.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"))
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
+                // The last bookings the phone has, without a subtotal or Total: the iPhone's banner over them, with Retry.
+                if (labour.held != null) SheetFailureBanner(failure ?: labour.held?.message.orEmpty(), "pay.sheet.labour.waiting", refresh)
                 if (labour.lines.isEmpty() && leave.isEmpty()) {
                     Text(
                         stringResource(R.string.pay_no_bookings_period),
@@ -1078,7 +1104,8 @@ internal fun SheetLabourCard(
                 }
                 SheetLeaveRows(leave, divider = labour.lines.isNotEmpty())
                 if (leaveNotLoaded) SheetLeaveNotLoaded(divider = labour.lines.isNotEmpty() || leave.isNotEmpty())
-                SheetLabourTotalsRows(labour.totals)
+                // Nothing says whether the phone holds every booking of the pay run, and a total short of some reads as the pay.
+                if (labour.held == null) SheetLabourTotalsRows(labour.totals)
             }
         }
     }
@@ -1274,7 +1301,7 @@ internal fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value:
 private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String) {
     item { GroupTitle(stringResource(title)) }
     item {
-        PPCard(tag = tag) {
+        PPCard(radius = 16.dp, tag = tag) {
             if (entries.isEmpty()) Text(stringResource(R.string.pay_no_entries), color = PPInk.Ink2, modifier = Modifier.padding(14.dp))
             entries.forEachIndexed { i, entry ->
                 if (i > 0) RowDivider()
@@ -1554,7 +1581,7 @@ internal fun LazyListScope.overtimeReportItems(
 ) {
     when (state) {
         PageState.Loading -> Unit
-        PageState.RulesUnavailable -> item { Note(stringResource(R.string.engine_failed), "pay.past.reports.rulesUnavailable") }
+        PageState.RulesUnavailable -> item { RulesUnavailableRow("pay.past.reports") }
         is PageState.Ready -> {
             val saved = state.value
             if (saved.failed) item { Note(words.savedReportsFailed, "pay.past.reports.failed") }

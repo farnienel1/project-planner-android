@@ -41,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -634,15 +635,32 @@ private fun StartTitle(style: StartTitleStyle, title: String, subtitle: String?,
 }
 
 /**
- * Draws [state]: a spinner, "Couldn't load the rules — try again", or [ready] (with "Last updated" when offline).
+ * What a page's Try again does when the page has none of its own: every live read that failed and every page with no rulebook
+ * answer asks again ([us.projectplanner.android.ui.offline.ConnectionRefreshViewModel.refresh]). Null: nobody is there to ask.
+ */
+val LocalAskAgain = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** "Couldn't load the rules — try again" with a Try again to tap; none while [onRetry] is null (it can't be used). */
+@Composable
+internal fun RulesUnavailableRow(
+    tag: String,
+    onRetry: (() -> Unit)? = LocalAskAgain.current,
+    modifier: Modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+) {
+    Column(modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"))
+        onRetry?.let { TextButton(onClick = it, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) } }
+    }
+}
+
+/**
+ * Draws [state]: a spinner, "Couldn't load the rules — try again" with Try again, or [ready] (with "Last updated" when offline).
  * [loadingText] replaces "Loading…" where the iOS twin words its wait itself ("Opening weekly report…").
  */
 fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, loadingText: String? = null, ready: LazyListScope.(T) -> Unit) {
     when (state) {
         PageState.Loading -> item { LoadingRow(tag, loadingText) }
-        PageState.RulesUnavailable -> item {
-            Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("$tag.rulesUnavailable"))
-        }
+        PageState.RulesUnavailable -> item { RulesUnavailableRow(tag, modifier = Modifier.padding(24.dp)) }
         is PageState.Ready -> {
             if (state.offline) item {
                 Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"))
@@ -722,11 +740,12 @@ fun PPCard(
 /**
  * A card with a coloured stripe down its left edge (job, leave and booking cards). Launch checklist 6.7: the stripe is
  * drawn behind the content rather than sized from the content's intrinsic height, because a wrapping row inside
- * (FlowRow) under-reports that height at the largest text and its second line was clipped off the card.
+ * (FlowRow) under-reports that height at the largest text and its second line was clipped off the card. [radius] is
+ * iOS's row card (`PPMetrics.rowCardRadius`) where the caller's twin has no other.
  */
 @Composable
-fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(radius)
     Column(
         modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .drawBehind { drawRect(stripe, size = Size(5.dp.toPx(), size.height)) }
@@ -944,14 +963,14 @@ fun StatusPill(text: String, colour: Color, tint: Color, modifier: Modifier = Mo
     }
 }
 
-/** An empty-state card ("Nothing is waiting for you…"). */
+/** An empty-state card ("Nothing is waiting for you…"), with iOS's card corners (`PPMetrics.cardRadius`) where [radius] says no other. */
 @Composable
-fun EmptyCard(text: String, tag: String) {
+fun EmptyCard(text: String, tag: String, radius: Dp = 22.dp) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = PPInk.Ink2,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(18.dp).testTag(tag),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(radius)).background(PPInk.Card).padding(18.dp).testTag(tag),
     )
 }
 

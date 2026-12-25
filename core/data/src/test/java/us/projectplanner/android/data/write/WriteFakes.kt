@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import us.projectplanner.android.rulebook.EngineState
@@ -229,5 +230,19 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         )
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },
+    // RULEBOOK §11 (1.174.0), as the contract's samples: for the settings the tests save, and null for everything else.
+    "homeCompanyEditRefusal" to { a ->
+        val input = a[0].jsonObject
+        val home = (input["homeOrganizationId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val changed = input.getValue("changedFields").jsonArray.map { it.jsonPrimitive.content.substringBefore('.') }
+        if (home == null || home == input.getValue("organizationId").jsonPrimitive.content || changed.none { it in HOME_COMPANY_FIELDS }) JsonNull
+        else JsonPrimitive("Change this in ${input.getValue("firstName").jsonPrimitive.content.trim()}'s own company.")
+    },
+)
+
+/** The part of web's `HOME_COMPANY_EDIT_FIELDS` the tests save. */
+private val HOME_COMPANY_FIELDS = setOf(
+    "materials", "siteAudit", "permissions", "tradeTypePreset", "tradeTypeCustom", "annualLeaveEnabled",
+    "annualLeaveDaysPerYear", "annualLeaveYearStartMonth", "annualLeaveYearEndMonth", "annualLeaveCarriesOver", "employmentStartDate",
 )
 

@@ -4,6 +4,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +64,23 @@ class UserEditRulesTest {
         val fields = answered(engine.memberLineManagerWriteFields(listOf("m2"), hasNoLineManager = false, writerUserId = "a1"))
         assertEquals(JsonPrimitive("m2"), fields["assignedManagerUserId"])
         assertEquals(JsonPrimitive("android"), fields["updatedFrom"])
+    }
+
+    /** Every `homeCompanyEditRefusal` sample of the contract (1.174.0, RULEBOOK §11), through Android's wrapper. */
+    @Test fun aSettingOfThePersonsOwnCompanyIsRefusedElsewhere() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == "homeCompanyEditRefusal" }
+        assertTrue(samples.isNotEmpty())
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.homeCompanyEditRefusal(
+                input.getValue("organizationId").jsonPrimitive.content,
+                input["homeOrganizationId"],
+                input.getValue("changedFields").jsonArray.map { it.jsonPrimitive.content },
+                input["firstName"]?.jsonPrimitive?.contentOrNull,
+            )
+            assertEquals(sample.getValue("name").jsonPrimitive.content, Answered(sample.getValue("expected").jsonPrimitive.contentOrNull), answer)
+        }
     }
 
     @Test fun deactivatingALineManagerIsBlockedNamingTheirReports() = runTest {

@@ -2,11 +2,13 @@ package us.projectplanner.android.ui.materials
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -15,6 +17,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerInput
+import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
@@ -46,6 +49,10 @@ data class WholesalerEditorUi(
     val formError: String? = null,
     /** No rulebook answer for the form check: "Couldn't load the rules — try again" with Try again. */
     val formUnavailable: Boolean = false,
+    /** The firm as this sheet opened it (Edit), never changed while the sheet is open: a save is judged against it. Null for a new firm. */
+    val opened: WholesalerOpened? = null,
+    /** A delete is on its way: Cancel waits for it (a save's never does). */
+    val deleting: Boolean = false,
 ) {
     /** iOS `canSave` (`wholesalerFields`' form check, 1.128.0) with nothing on its way. */
     val saveEnabled: Boolean get() =
@@ -119,7 +126,7 @@ class WholesalerEditorController(
 
     private fun open(id: String?, input: WholesalerInput) {
         sheet++
-        _editor.value = WholesalerEditorUi(id, input, storedReady = id == null)
+        _editor.value = WholesalerEditorUi(id, input, storedReady = id == null, opened = id?.let { WholesalerOpened(it, input) })
         watching?.cancel()
         // Whether a save may be made now, asked again when the connection changes.
         watching = scope.launch {
@@ -155,7 +162,7 @@ class WholesalerEditorController(
         val mine = sheet
         checking?.cancel()
         checking = scope.launch {
-            val answer = editing.formCheck(input, ui.storedContacts)
+            val answer = editing.formCheck(ui.opened, input, ui.storedContacts)
             if (sheet != mine) return@launch
             _editor.update {
                 if (it == null || it.input != input) it
@@ -223,9 +230,12 @@ class WholesalerEditorController(
         recheck()
     }
 
-    /** Cancel: closes the sheet, nothing saved. */
+    /**
+     * Cancel and back: closes the sheet, also while a save is on its way, which carries on (iOS's Cancel is never greyed
+     * out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so. A delete is waited for.
+     */
     fun cancel() {
-        if (_editor.value?.busy == true) return
+        if (_editor.value?.deleting == true) return
         close()
     }
 
@@ -247,8 +257,9 @@ class WholesalerEditorController(
         _editor.value = ui.copy(busy = true)
         val mine = sheet
         scope.launch {
-            val result = editing.save(session, ui.editingId, ui.input)
-            _editor.update { it?.copy(busy = false) }
+            // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
+            val result = withContext(NonCancellable) { editing.save(session, ui.opened, ui.input) }
+            if (sheet == mine) _editor.update { it?.copy(busy = false) }
             showSave(result, mine)
         }
     }
@@ -259,7 +270,7 @@ class WholesalerEditorController(
         when (result) {
             is WholesalerSave.WaitingForServer -> {
                 // Owner decision 17 Nov: stay on the sheet with the amber note, red after about 90 s.
-                _editor.update { it?.copy(serverWait = ServerWaitState.WAITING) }
+                if (sheet == mine) _editor.update { it?.copy(serverWait = ServerWaitState.WAITING) }
                 val late = followServerAnswer(result.confirmation) {
                     if (sheet == mine) _editor.update { it?.copy(serverWait = ServerWaitState.NOT_CONFIRMED) }
                 }
@@ -280,7 +291,8 @@ class WholesalerEditorController(
                 }
             }
             WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync -> if (sheet == mine) close()
-            WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(::save)
+            // Try again only on the sheet that saved: closed, there is nothing to repeat.
+            WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(retry = if (sheet == mine) ::save else null)
             is WholesalerSave.Incomplete -> _alert.value = WholesalerAlert.Incomplete(result.message)
             is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.SaveFailed(result.message)
             is WholesalerSave.Failed -> _alert.value = WholesalerAlert.SaveFailed(result.message)
@@ -304,10 +316,10 @@ class WholesalerEditorController(
         val ui = _editor.value ?: return
         val id = ui.editingId ?: return
         if (ui.busy) return
-        _editor.value = ui.copy(busy = true)
+        _editor.value = ui.copy(busy = true, deleting = true)
         scope.launch {
             val result = editing.delete(session, id)
-            _editor.update { it?.copy(busy = false) }
+            _editor.update { it?.copy(busy = false, deleting = false) }
             Feedback.saved(FeedbackOutcomes.wholesaler(result))
             when (result) {
                 WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> {

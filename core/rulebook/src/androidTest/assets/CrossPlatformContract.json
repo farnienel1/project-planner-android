@@ -78747,6 +78747,1153 @@
       }
     },
     {
+      "function": "reportReadsCheck",
+      "name": "annual leave",
+      "input": {
+        "leaveFailed": true
+      },
+      "expected": {
+        "ready": false,
+        "failedNames": [],
+        "message": "Could not load annual leave, so this report cannot be built yet. Try again."
+      }
+    },
+    {
+      "function": "reportReadsCheck",
+      "name": "the bank holidays",
+      "input": {
+        "bankHolidaysFailed": true
+      },
+      "expected": {
+        "ready": false,
+        "failedNames": [],
+        "message": "Could not load bank holidays, so this report cannot be built yet. Try again."
+      }
+    },
+    {
+      "function": "reportReadsCheck",
+      "name": "one person's own record",
+      "input": {
+        "payFailedNames": [
+          "Jo Lee"
+        ]
+      },
+      "expected": {
+        "ready": false,
+        "failedNames": [
+          "Jo Lee"
+        ],
+        "message": "Could not load pay details for Jo Lee, so this report cannot be built yet. Try again."
+      }
+    },
+    {
+      "function": "reportReadsCheck",
+      "name": "every list, and people whose record or timesheets failed",
+      "input": {
+        "bookingsFailed": true,
+        "leaveFailed": true,
+        "bankHolidaysFailed": true,
+        "payRateHistoryFailed": true,
+        "clashApprovalsFailed": true,
+        "payFailedNames": [
+          "Jo Lee",
+          "Al Lee"
+        ],
+        "timesheetsFailedNames": [
+          "Jo Lee",
+          ""
+        ]
+      },
+      "expected": {
+        "ready": false,
+        "failedNames": [
+          "Jo Lee",
+          "Al Lee",
+          "Unknown"
+        ],
+        "message": "Could not load bookings and jobs, annual leave, bank holidays, pay-rate history, approved clashes, pay details for Jo Lee, Al Lee and timesheets for Jo Lee, Unknown, so this report cannot be built yet. Try again."
+      }
+    },
+    {
+      "function": "bankHolidayServiceAnswer",
+      "name": "HTTP 200",
+      "input": 200,
+      "expected": "list"
+    },
+    {
+      "function": "bankHolidayServiceAnswer",
+      "name": "HTTP 204",
+      "input": 204,
+      "expected": "none"
+    },
+    {
+      "function": "bankHolidayServiceAnswer",
+      "name": "HTTP 404",
+      "input": 404,
+      "expected": "none"
+    },
+    {
+      "function": "bankHolidayServiceAnswer",
+      "name": "HTTP 400",
+      "input": 400,
+      "expected": "failed"
+    },
+    {
+      "function": "bankHolidayServiceAnswer",
+      "name": "HTTP 429",
+      "input": 429,
+      "expected": "failed"
+    },
+    {
+      "function": "bankHolidayServiceAnswer",
+      "name": "HTTP 500",
+      "input": 500,
+      "expected": "failed"
+    },
+    {
+      "function": "bankHolidayServiceAnswer",
+      "name": "HTTP null",
+      "input": null,
+      "expected": "failed"
+    },
+    {
+      "function": "organizationPayPerson",
+      "name": "the other company's document, with a pay profile here",
+      "input": {
+        "organizationId": "org-a",
+        "person": {
+          "id": "jo",
+          "firstName": "Jo",
+          "organizationId": "org-b",
+          "payBasis": "day",
+          "dayRate": 250,
+          "hourlyRate": null,
+          "employmentType": "paye"
+        },
+        "payProfile": {
+          "subjectId": "jo",
+          "fields": {
+            "payBasis": "day",
+            "dayRate": 200
+          }
+        }
+      },
+      "expected": {
+        "id": "jo",
+        "firstName": "Jo",
+        "organizationId": "org-b",
+        "payBasis": "day",
+        "dayRate": 200
+      }
+    },
+    {
+      "function": "organizationPayPerson",
+      "name": "the other company's document, with no pay profile here",
+      "input": {
+        "organizationId": "org-a",
+        "person": {
+          "id": "jo",
+          "firstName": "Jo",
+          "organizationId": "org-b",
+          "payBasis": "day",
+          "dayRate": 250,
+          "hourlyRate": null,
+          "employmentType": "paye"
+        },
+        "payProfile": null
+      },
+      "expected": {
+        "id": "jo",
+        "firstName": "Jo",
+        "organizationId": "org-b"
+      }
+    },
+    {
+      "function": "organizationPayPerson",
+      "name": "this company's document, in another letter case",
+      "input": {
+        "organizationId": "ORG-B",
+        "person": {
+          "id": "jo",
+          "firstName": "Jo",
+          "organizationId": "org-b",
+          "payBasis": "day",
+          "dayRate": 250,
+          "hourlyRate": null,
+          "employmentType": "paye"
+        },
+        "payProfile": {
+          "subjectId": "jo",
+          "fields": {
+            "payBasis": "day",
+            "dayRate": 200
+          }
+        }
+      },
+      "expected": {
+        "id": "jo",
+        "firstName": "Jo",
+        "organizationId": "org-b",
+        "payBasis": "day",
+        "dayRate": 250,
+        "hourlyRate": null,
+        "employmentType": "paye"
+      }
+    },
+    {
+      "function": "organizationPayPerson",
+      "name": "a document that names no company",
+      "input": {
+        "organizationId": "org-a",
+        "person": {
+          "id": "jo",
+          "firstName": "Jo",
+          "organizationId": null,
+          "payBasis": "day",
+          "dayRate": 250,
+          "hourlyRate": null,
+          "employmentType": "paye"
+        },
+        "payProfile": null
+      },
+      "expected": {
+        "id": "jo",
+        "firstName": "Jo",
+        "organizationId": null,
+        "payBasis": "day",
+        "dayRate": 250,
+        "hourlyRate": null,
+        "employmentType": "paye"
+      }
+    },
+    {
+      "function": "organizationPayPerson",
+      "name": "a stored path to the other company",
+      "input": {
+        "organizationId": "org-a",
+        "person": {
+          "id": "jo",
+          "firstName": "Jo",
+          "organizationId": "organizations/org-b",
+          "payBasis": "day",
+          "dayRate": 250,
+          "hourlyRate": null,
+          "employmentType": "paye"
+        },
+        "payProfile": null
+      },
+      "expected": {
+        "id": "jo",
+        "firstName": "Jo",
+        "organizationId": "organizations/org-b"
+      }
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "nothing in the period",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "jo",
+            "status": "Confirmed",
+            "date": "2026-12-21T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a booking, no name known",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Unknown person · JO"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a cancelled booking",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "jo",
+            "status": "Cancelled",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a booking, named by the company's own name",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {
+          "jo": {
+            "userId": "jo",
+            "firstName": "Jo",
+            "surname": "Lee",
+            "displayName": "Jo Lee"
+          }
+        },
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Jo Lee"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a booking under their operatives row, named by it",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [
+          {
+            "id": "row-1",
+            "linkedUserId": "jo",
+            "firstName": "Jo",
+            "lastName": "Row"
+          }
+        ],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "row-1",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Jo Row"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a manager site booking",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [],
+        "managerSiteBookings": [
+          {
+            "userId": "jo",
+            "date": "2026-12-20T00:00:00.000Z"
+          }
+        ],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Unknown person · JO"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "approved leave across the end of the period",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "userId": "jo",
+            "status": "approved",
+            "startDayKey": "2026-12-20",
+            "endDayKey": "2026-12-24"
+          }
+        ],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Unknown person · JO"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "leave not approved yet",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "userId": "jo",
+            "status": "pending",
+            "startDayKey": "2026-12-15",
+            "endDayKey": "2026-12-16"
+          }
+        ],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a timesheet in the period",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": [
+              {
+                "id": "timesheet_jo_1",
+                "data": {
+                  "userId": "jo",
+                  "weekStart": "2026-12-14T00:00:00.000Z",
+                  "weekEnd": "2026-12-20T00:00:00.000Z"
+                }
+              }
+            ]
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Unknown person · JO"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "their timesheets could not be read either",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": null
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Unknown person · JO"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "an id somebody on the roster used before",
+      "input": {
+        "unread": [
+          {
+            "id": "OLD-AL",
+            "timesheets": null
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a deleted person",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [
+          {
+            "id": "jo",
+            "displayName": "Jo Lee"
+          }
+        ],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNotice",
+      "name": "the server refuses them: a line, and nobody stops the report",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "Unknown person · JO's details could not be read, so their pay is not in this report. Their hours are listed as \"Unknown\"."
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "the server refuses them: a line, and nobody stops the report",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNotice",
+      "name": "only a timesheet in the period, and that is refused too",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": null,
+            "timesheetsRefused": true
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "Unknown person · JO's details could not be read, so their pay is not in this report."
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "only a timesheet in the period, and that is refused too",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": null,
+            "timesheetsRefused": true
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNotice",
+      "name": "their timesheets failed another way: the report stops",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": null
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": null
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "their timesheets failed another way: the report stops",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": null
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "Unknown person · JO"
+      ]
+    },
+    {
+      "function": "weeklyReportUnreadNotice",
+      "name": "a booking under their own operatives row is priced from it",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [
+          {
+            "id": "row-1",
+            "linkedUserId": "jo",
+            "firstName": "Jo",
+            "lastName": "Row"
+          }
+        ],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "row-1",
+            "status": "Confirmed",
+            "date": "2026-12-15"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "Jo Row's details could not be read, so their pay in this report may be missing or wrong."
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "a booking under their own operatives row is priced from it",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [
+          {
+            "id": "row-1",
+            "linkedUserId": "jo",
+            "firstName": "Jo",
+            "lastName": "Row"
+          }
+        ],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "row-1",
+            "status": "Confirmed",
+            "date": "2026-12-15"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "weeklyReportUnreadNotice",
+      "name": "two people, and nothing of a third in the period",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": []
+          },
+          {
+            "id": "kim",
+            "refused": true,
+            "timesheets": null,
+            "timesheetsRefused": true
+          },
+          {
+            "id": "old",
+            "refused": true,
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "The details of Unknown person · JO and Unknown person · KIM could not be read, so their pay is not in this report. Their hours are listed as \"Unknown\"."
+    },
+    {
+      "function": "weeklyReportUnreadNames",
+      "name": "two people, and nothing of a third in the period",
+      "input": {
+        "unread": [
+          {
+            "id": "jo",
+            "refused": true,
+            "timesheets": []
+          },
+          {
+            "id": "kim",
+            "refused": true,
+            "timesheets": null,
+            "timesheetsRefused": true
+          },
+          {
+            "id": "old",
+            "refused": true,
+            "timesheets": []
+          }
+        ],
+        "users": [
+          {
+            "id": "al",
+            "formerUserIds": [
+              "old-al"
+            ]
+          }
+        ],
+        "operatives": [],
+        "formerPeople": [],
+        "memberNames": {},
+        "bookings": [
+          {
+            "operativeId": "JO",
+            "status": "Confirmed",
+            "date": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [],
+        "range": {
+          "startDayKey": "2026-12-14",
+          "endDayKey": "2026-12-20"
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
       "function": "leaveRowsForPerson",
       "name": "days, months over the year end, a cancellation, a declined and a finished record",
       "input": {

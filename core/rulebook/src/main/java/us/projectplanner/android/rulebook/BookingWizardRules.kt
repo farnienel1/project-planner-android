@@ -82,9 +82,10 @@ internal fun readSchedulablePerson(item: JsonElement?): SchedulablePersonRow? {
 }
 
 /**
- * `schedulablePeople({ operatives, users, jobId, bookings })` (1.125.0, P193): the people who may be picked for a new
- * booking on [jobId], one per person, by name. [operatives] and [users] are the organisation's documents as stored
- * (each with its `id`), [bookings] the loaded labour bookings (`operativeId`, `projectId`, `status`). Null without an
+ * `schedulablePeople({ operatives, users, jobId, bookings, managerSiteBookings })` (1.125.0, P193): the people who may be
+ * picked for a new booking on [jobId], one per person, by name. [operatives] and [users] are the organisation's documents
+ * as stored (each with its `id`), [bookings] the loaded labour bookings (`operativeId`, `projectId`, `status`) and
+ * [managerSiteBookings] managers' and admins' own as stored (1.168.0, P713), both for `hasBookingOnJob`. Null without an
  * answer. iOS: `ScheduleBookablePersonBuilder` until it syncs 1.125.0.
  */
 suspend fun RulebookEngine.schedulablePeople(
@@ -92,14 +93,15 @@ suspend fun RulebookEngine.schedulablePeople(
     users: List<JsonObject>,
     jobId: String?,
     bookings: List<JsonObject>,
+    managerSiteBookings: List<JsonObject>? = null,
 ): List<SchedulablePersonRow>? {
-    val input = JsonObject(mapOf(
-        "operatives" to JsonArray(operatives),
-        "users" to JsonArray(users),
-        "jobId" to (jobId?.let(::JsonPrimitive) ?: JsonNull),
-        "bookings" to JsonArray(bookings),
-    ))
-    val answer = call("schedulablePeople", args(input)).valueOrNull() as? JsonArray ?: return null
+    val input = LinkedHashMap<String, JsonElement>()
+    input["operatives"] = JsonArray(operatives)
+    input["users"] = JsonArray(users)
+    input["jobId"] = jobId?.let(::JsonPrimitive) ?: JsonNull
+    input["bookings"] = JsonArray(bookings)
+    if (managerSiteBookings != null) input["managerSiteBookings"] = JsonArray(managerSiteBookings)
+    val answer = call("schedulablePeople", args(JsonObject(input))).valueOrNull() as? JsonArray ?: return null
     return answer.map { readSchedulablePerson(it) ?: return null }
 }
 

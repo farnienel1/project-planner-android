@@ -86,6 +86,12 @@ class SubcontractorFirmEmulatorTest {
         assertEquals(listOf("Dee Dale", "Eve Dale"), contacts.map { it.text("name") })
         assertNotNull("a Firestore Timestamp", contacts.first()["createdAt"]!!.jsonObject["seconds"])
         assertEquals("android", stored.text("updatedFrom"))
+        // Still from the firm as first opened: a website saved by one stays when another then changes the address.
+        assertEquals(SubcontractorFirmSave.Saved, editor.save(session, opened, input.copy(website = "bolt.test")))
+        assertEquals(SubcontractorFirmSave.Saved, editor.save(session, opened, input.copy(address = "9 New Road")))
+        val both = rig.stored(admin.db, path)!!
+        assertEquals("bolt.test" to "9 New Road", both.text("website") to both.text("address"))
+        assertEquals(contacts, both["contacts"]!!.jsonArray.map { it.jsonObject })
     }
 
     /** The first trades of a company make the document; a manager's new one joins them, and one it has is not repeated. */

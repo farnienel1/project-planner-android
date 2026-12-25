@@ -135,10 +135,18 @@ class MaterialLineEditContentTest {
         rule.setContent { MaterialLineAlertDialog(alert, onDismiss = {}, onRetry = { retries++ }) }
         rule.onNodeWithTag("materialLine.alert.title").assertTextEquals("Could not save")
         rule.onNodeWithTag("materialLine.alert.message").assertTextEquals("Enter a quantity above 0.")
-        rule.runOnIdle { alert = MaterialLineAlert.RulesUnavailable {} }
+        rule.runOnIdle { alert = MaterialLineAlert.RulesUnavailable({}) }
         rule.onNodeWithTag("materialLine.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("materialLine.alert.title").assertDoesNotExist()
         rule.onNodeWithTag("materialLine.alert.retry").performClick()
         assertEquals(1, retries)
+        // Its sheet has closed: the alert names the material and there is nothing to try again.
+        rule.runOnIdle { alert = MaterialLineAlert.SaveFailed("Missing or insufficient permissions.", "Glue") }
+        rule.onNodeWithTag("materialLine.alert.title").assertTextEquals("Could not save: Glue")
+        rule.runOnIdle { alert = MaterialLineAlert.RulesUnavailable(retry = null, "Glue") }
+        rule.onNodeWithTag("materialLine.alert.title").assertTextEquals("Glue")
+        rule.onNodeWithTag("materialLine.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("materialLine.alert.ok").assertIsDisplayed()
     }
 
     /** The largest text, dark mode and a small phone: the title, Save and every field can be reached and are drawn whole. */

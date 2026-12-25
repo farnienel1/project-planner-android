@@ -30,10 +30,10 @@ suspend fun RulebookEngine.canManageWholesalers(role: JsonElement): Boolean? =
     call("canManageWholesalers", args(role)).valueOrNull().asBool()
 
 /**
- * `wholesalerFields(input, storedContacts, { nowIso })`'s answer.
+ * `wholesalerFields`' answer.
  *
  * @param fields the firm's fields to save (`name`, `address`, `trade`, `accountNumber`, `contacts`,
- *   `primaryContactId`), null when refused.
+ *   `primaryContactId`; on an edit a box this person did not change is left out), null when refused.
  * @param contactTimestampFields the fields of each contact that are moments (epoch milliseconds in [fields]) and are
  *   stored as Firestore Timestamps.
  * @param error the rulebook's words when refused ("Add the wholesaler’s name.", "Add at least one contact with name
@@ -42,7 +42,19 @@ suspend fun RulebookEngine.canManageWholesalers(role: JsonElement): Boolean? =
 data class WholesalerFieldsAnswer(val fields: JsonObject?, val contactTimestampFields: List<String>, val error: String?)
 
 /**
- * `wholesalerFields(input, storedContacts, { nowIso })` (1.128.0, P68 a): the form check (a name and a contact with a
+ * What `wholesalerFields` is told of an edit (1.174.0, RULEBOOK §1 "Two people edit one document", §28), so what a
+ * colleague saved meanwhile stays.
+ *
+ * @param wholesalerId the firm's document id: a contact stored without an id is found by the one the reader gives it
+ *   (1.156.0, P290).
+ * @param opened the firm as the editor opened it, in the shape of the input.
+ * @param storedPrimaryContactId the stored document's `primaryContactId`, read with the save; null when there is none.
+ */
+data class WholesalerEditContext(val wholesalerId: String, val opened: JsonObject, val storedPrimaryContactId: JsonElement?)
+
+/**
+ * `wholesalerFields(input, storedContacts, { nowIso })` (1.128.0, P68 a), and for an edit `{ nowIso, wholesalerId, opened,
+ * storedPrimaryContactId }` ([edit], 1.174.0): the form check (a name and a contact with a
  * name and an email), which contacts are kept, the primary contact (the first ticked, else the first) and each
  * contact's stored id and `createdAt` (a new contact gets [nowIso]). [input] is the sheet as typed (`name`, `trade`,
  * `address`, `accountNumber`, `contacts` of `id`, `name`, `email`, `phone`, `isPrimary`); [storedContacts] the stored
@@ -50,12 +62,28 @@ data class WholesalerFieldsAnswer(val fields: JsonObject?, val contactTimestampF
  * [nowIso] is an ISO-8601 UTC moment. iOS: no wrapper yet (`WholesalerEditorSheet.canSave` / `save` and
  * `FirebaseBackend.wholesalerPayload` in Swift). Null without an answer, or when the answer has neither fields nor an
  * error.
+ *
+ * With [edit] the answer holds the name, address, trade and account number only when this person changed them; of a
+ * contact they changed, only the changed boxes are laid over the stored row; a contact added on another device stays, one
+ * removed there comes back only as the rulebook says; and the primary contact is the stored one unless this person ticked
+ * another. `contactsOptional` (the iPhone's screens only) is never sent: Android refuses a wholesaler with no contact, as
+ * the website.
  */
-suspend fun RulebookEngine.wholesalerFields(input: JsonObject, storedContacts: JsonElement?, nowIso: String): WholesalerFieldsAnswer? {
-    val answer = call(
-        "wholesalerFields",
-        args(input, storedContacts ?: JsonArray(emptyList()), JsonObject(mapOf("nowIso" to JsonPrimitive(nowIso)))),
-    ).valueOrNull() as? JsonObject ?: return null
+suspend fun RulebookEngine.wholesalerFields(
+    input: JsonObject,
+    storedContacts: JsonElement?,
+    nowIso: String,
+    edit: WholesalerEditContext? = null,
+): WholesalerFieldsAnswer? {
+    val context = JsonObject(buildMap {
+        put("nowIso", JsonPrimitive(nowIso))
+        if (edit != null) {
+            put("wholesalerId", JsonPrimitive(edit.wholesalerId))
+            put("opened", edit.opened)
+            put("storedPrimaryContactId", edit.storedPrimaryContactId ?: JsonNull)
+        }
+    })
+    val answer = call("wholesalerFields", args(input, storedContacts ?: JsonArray(emptyList()), context)).valueOrNull() as? JsonObject ?: return null
     val fields = answer["fields"] as? JsonObject
     val error = (answer["error"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     if ((fields == null) == (error == null)) return null

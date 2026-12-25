@@ -71,6 +71,11 @@ data class SheetSigning(
     /** Their line manager signs after them (not self-signed): the note, the button's words and the "Manager:" line. */
     val counterSigned: Boolean,
     val offer: SignOffer,
+    /**
+     * What builds their signed copy again when it was frozen with no labour lines ([signedCopyNeedsRebuild]) and they sign their
+     * own sheet: their own visit saves it ([OwnTimesheetSaver.rebuildSignedCopy]). Else null.
+     */
+    val rebuild: OwnSignRequest? = null,
 )
 
 /**
@@ -88,7 +93,9 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
     suspend fun build(
         request: OwnSignRequest, sheet: JsonObject, labour: SheetLabour, operativeSigned: Boolean, selfSigned: Boolean, roster: List<JsonObject>,
     ): SheetSigning? {
-        fun signing(offer: SignOffer) = SheetSigning(counterSigned = !selfSigned, offer = offer)
+        // With a line manager it is theirs to save ([ManagerSheet.rebuildsSignedCopy]), as on the web and the iPhone.
+        val rebuild = if (selfSigned && (labour as? SheetLabour.Ready)?.copyBeingRebuilt == true) request else null
+        fun signing(offer: SignOffer) = SheetSigning(counterSigned = !selfSigned, offer = offer, rebuild = rebuild)
         val maySign = engine.timesheetPersonMaySign(sheet) ?: return null
         if (!maySign) return signing(SignOffer.Held(engine.textConstant(TIMESHEET_REVISION_DRAFT_REFUSED) ?: return null, failed = false))
         val again = (labour as? SheetLabour.Ready)?.mustSignAgain == true
@@ -96,7 +103,8 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
         return when (labour) {
             is SheetLabour.Waiting -> signing(SignOffer.Held(labour.message, labour.failed))
             is SheetLabour.Failed -> signing(SignOffer.Held(labour.message, failed = true))
-            is SheetLabour.Ready -> signing(SignOffer.Open(again, page(request, sheet, labour, roster) ?: return null))
+            is SheetLabour.Ready -> if (labour.held != null) signing(SignOffer.Held(labour.held.message, labour.held.failed))
+            else signing(SignOffer.Open(again, page(request, sheet, labour, roster) ?: return null))
         }
     }
 

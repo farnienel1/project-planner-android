@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -133,6 +134,8 @@ data class SiteMapActions(
     val onUsePin: (MapPoint) -> Unit = {},
     /** "Try again": the rules had no answer, or some bookings could not be loaded. */
     val onRetry: () -> Unit = {},
+    /** OK on "the pin was not saved". */
+    val onPinNotSavedSeen: () -> Unit = {},
 )
 
 @Composable
@@ -144,7 +147,7 @@ fun SiteMapScreen(viewModel: SiteMapViewModel, session: Session, shared: Session
             ui,
             SiteMapActions(
                 onBack, viewModel::shift, viewModel::showCompleted, viewModel::select, viewModel::retryLookups,
-                viewModel::askPin, viewModel::closePin, viewModel::usePin, viewModel::retry,
+                viewModel::askPin, viewModel::closePin, viewModel::usePin, viewModel::retry, viewModel::dismissPinNotSaved,
             ),
         )
     }
@@ -281,15 +284,26 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
             onCancel = actions.onClosePin,
             onUse = actions.onUsePin,
             saving = draft.saving,
-            message = when (val error = draft.error) {
-                null -> null
-                is SiteMapPinError.Message -> error.text
-                SiteMapPinError.RulesUnavailable -> stringResource(R.string.engine_failed)
-                SiteMapPinError.NotUsable -> stringResource(R.string.site_map_pin_unusable)
-                SiteMapPinError.Failed -> stringResource(R.string.site_map_pin_failed)
-            },
+            message = draft.error?.let { pinErrorText(it) },
         )
     }
+    ui.pinNotSaved?.let { late ->
+        AlertDialog(
+            onDismissRequest = actions.onPinNotSavedSeen,
+            // Its page has closed, so the alert says which job, as the list of jobs with no pin names it.
+            title = { Text(late.job.siteName.ifEmpty { stringResource(R.string.site_map_untitled) }, modifier = Modifier.testTag("siteMap.pinNotSaved.title")) },
+            text = { Text(pinErrorText(late.error), modifier = Modifier.testTag("siteMap.pinNotSaved")) },
+            confirmButton = { TextButton(onClick = actions.onPinNotSavedSeen, modifier = Modifier.testTag("siteMap.pinNotSaved.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
+        )
+    }
+}
+
+@Composable
+private fun pinErrorText(error: SiteMapPinError): String = when (error) {
+    is SiteMapPinError.Message -> error.text
+    SiteMapPinError.RulesUnavailable -> stringResource(R.string.engine_failed)
+    SiteMapPinError.NotUsable -> stringResource(R.string.site_map_pin_unusable)
+    SiteMapPinError.Failed -> stringResource(R.string.site_map_pin_failed)
 }
 
 /** Where the map is on the page: after the bar, the "Last updated" line when there is one, and the controls. */

@@ -39,6 +39,7 @@ import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.rulebook.EngineState
@@ -95,6 +96,8 @@ class ClientsViewModelTest {
             PlannedRows(listOf(StoredDocument("org1", JsonObject(mapOf("creatorUserId" to JsonPrimitive(uid))))), fromCache = false, failedSources = 0)
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = organization
         override fun listenDocument(path: String): Flow<PlannedRows> { read += path; return emptyFlow() }
+        val retries = ReadRetries()
+        override val retryAsks: Flow<Unit> get() = retries.asked
     }
 
     private class Clients : ClientEditing {
@@ -179,6 +182,19 @@ class ClientsViewModelTest {
         assertEquals(listOf("jobTypes"), page.locked)
     }
 
+    /** Known issue #792. Fails without the fix: Try again on Edit Client asked nothing, and the page went on waiting. */
+    @Test fun tryAgainAsksAtOnceInsteadOfAfterTheWait() = pageTest {
+        val engine = answers()
+        val page = Page(this, engine)
+        engine.may += mapOf("canOpenClients" to true, "canDeleteClient" to true, "canOpenJobTypes" to false)
+        assertEquals("not a second has gone by", PageGate.Unanswered, page.model.deleteGate.value)
+        page.listener.retries.askAndWait()
+        runCurrent()
+        assertEquals(PageGate.Open, page.model.deleteGate.value)
+        assertEquals(listOf("Acme Homes" to "tidied 1 High St"), page.names)
+        assertEquals(listOf("jobTypes"), page.locked)
+    }
+
     /** RULEBOOK §35: a manager keeps "Manage job types…" on the job form, whatever `canOpenJobTypes` says of the page. */
     @Test fun jobTypesFromAJobFormHaveNoGateOfTheirOwn() = pageTest {
         val page = Page(this, answers("canOpenJobTypes" to false), fromJobForm = true)
@@ -219,8 +235,9 @@ class ClientsViewModelTest {
         editor.openEdit(row)
         page.clients.running = CompletableDeferred()
         editor.delete()
+        assertTrue(editor.editor.value!!.busy)
         pageOpen.value = false
-        assertTrue("a running delete keeps its form", editor.editor.value!!.busy)
+        assertNull("the form goes with its page, as on the iPhone; the delete goes on", editor.editor.value)
         page.clients.running!!.complete(Unit)
         assertEquals(1, page.clients.deletes.size)
         assertTrue(editor.deleted.value)

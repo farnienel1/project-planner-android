@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.clients
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -35,8 +38,11 @@ class ClientEditorControllerTest {
         private suspend fun answer(call: String): ClientSave {
             calls += call
             hold?.await()
+            finished++
             return answers.removeFirst()
         }
+        /** Writes that ran to their answer. */
+        var finished = 0
         override suspend fun create(session: Session, user: JsonObject, id: String, input: ClientInput) = answer("create $id ${input.name}")
         override suspend fun edit(session: Session, user: JsonObject, opened: JsonObject, input: ClientInput) = answer("edit ${opened["phone"]} -> ${input.phone}")
         override suspend fun delete(session: Session, user: JsonObject, id: String) = answer("delete $id")
@@ -159,7 +165,7 @@ class ClientEditorControllerTest {
         assertEquals("C1", c.ui().id)
     }
 
-    /** Two taps are one save, and Cancel waits for it. */
+    /** Two taps are one save. */
     @Test fun oneSaveAtATime() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { hold = CompletableDeferred(); answers += ClientSave.Saved("NEW-1") }
         val c = controller(editing)
@@ -167,10 +173,77 @@ class ClientEditorControllerTest {
         c.change(ClientInput(name = "Acme"))
         c.save()
         c.save()
-        c.cancel()
         assertTrue(c.ui().busy)
         editing.hold!!.complete(Unit)
         assertEquals(1, editing.calls.size)
+    }
+
+    /**
+     * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's Cancel, never greyed out: a slow save does not
+     * hold the person in the form. It carries on, a form opened since is left alone, and a late refusal still says so.
+     */
+    @Test fun cancelDuringASaveClosesTheFormAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { hold = slow; answers += ClientSave.Failed("You don't have permission") }
+        val c = controller(editing)
+        c.openEdit(acme)
+        c.change(c.ui().input.copy(phone = "0161"))
+        c.save()
+        c.cancel()
+        assertNull(c.editor.value)
+        assertNull(c.alert.value)
+        c.openNew()
+        slow.complete(Unit)
+        assertEquals("names the client, whose form has closed", ClientAlert.NotSaved("You don't have permission", "Acme Ltd"), c.alert.value)
+        assertEquals("the form opened since stays, and is free", null to false, c.ui().opened to c.ui().busy)
+    }
+
+    /** The iPhone's Cancel does not wait for a delete either; the client's page closes once they are gone. */
+    @Test fun cancelDuringADeleteClosesTheFormAndTheDeleteCarriesOn() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { hold = slow; answers += ClientSave.Saved("C1") }
+        val c = controller(editing)
+        c.openEdit(acme)
+        c.askDelete()
+        c.delete()
+        c.cancel()
+        assertNull(c.editor.value)
+        assertFalse(c.deleted.value)
+        slow.complete(Unit)
+        assertTrue(c.deleted.value)
+    }
+
+    /** What a late delete or a late "no rules" says names the stored client, and there is nothing left to try again. */
+    @Test fun aLateDeleteOrNoRulesNamesTheClientWithNothingToTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        for ((answer, said) in listOf(
+            ClientSave.Failed("You don't have permission") to ClientAlert.NotDeleted("You don't have permission", "Acme Ltd"),
+            ClientSave.RulesUnavailable to ClientAlert.RulesUnavailable(retry = null, "Acme Ltd"),
+        )) {
+            val slow = CompletableDeferred<Unit>()
+            val c = controller(FakeEditing().apply { hold = slow; answers += answer })
+            c.openEdit(acme)
+            c.change(c.ui().input.copy(name = "Half typed"))
+            c.askDelete()
+            c.delete()
+            c.cancel()
+            slow.complete(Unit)
+            assertEquals(said, c.alert.value)
+        }
+    }
+
+    /** Cancel, then Back off the page: a save once started is not dropped half way. */
+    @Test fun aSaveFinishesWhenThePageIsLeftMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { hold = slow; answers += ClientSave.Saved("C1") }
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = ClientEditorController(editing, page, session, user = { person }, onCreated = { created += it })
+        c.openEdit(acme)
+        c.save()
+        c.cancel()
+        page.cancel()
+        assertEquals(1 to 0, editing.calls.size to editing.finished)
+        slow.complete(Unit)
+        assertEquals(1, editing.finished)
     }
 
     @Test fun aSlowServerIsWaitedForOnTheForm() = runTest(UnconfinedTestDispatcher()) {
@@ -205,6 +278,6 @@ class ClientEditorControllerTest {
         c.save()
         c.cancel()
         refused.complete(ClientSave.Failed("You don't have permission"))
-        assertEquals(ClientAlert.NotSaved("You don't have permission"), c.alert.value)
+        assertEquals("names the client, whose form has closed", ClientAlert.NotSaved("You don't have permission", "Acme Ltd"), c.alert.value)
     }
 }

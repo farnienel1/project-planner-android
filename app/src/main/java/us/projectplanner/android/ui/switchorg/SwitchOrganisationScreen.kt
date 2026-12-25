@@ -42,6 +42,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -92,9 +93,7 @@ fun SwitchOrganisationContent(
         val rows = ui.rows
         val text = ui.text
         when {
-            ui.rulesUnavailable -> item {
-                Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("switchOrganisation.rulesUnavailable"))
-            }
+            ui.rulesUnavailable -> item { RulesUnavailableRow("switchOrganisation", onRefresh, Modifier.padding(24.dp)) }
             rows == null || text == null -> item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("switchOrganisation.loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -126,7 +125,7 @@ fun SwitchOrganisationContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)).background(PPInk.SlateTint).padding(14.dp).testTag("switchOrganisation.webNote"),
+                    .clip(RoundedCornerShape(22.dp)).background(PPInk.SlateTint).padding(14.dp).testTag("switchOrganisation.webNote"),
             )
         }
         if (ui.refusal != null || ui.error != null) {

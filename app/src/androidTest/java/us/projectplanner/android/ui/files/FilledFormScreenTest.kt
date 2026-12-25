@@ -35,6 +35,23 @@ class FilledFormScreenTest {
 
     @Test fun afterAndroidClosedTheAppTheFormIsGivenBack() = assertEquals(listOf(null, "typed"), restored(closes = true))
 
+    /** The picker below the form hands over its file as it is drawn: the form is open by then. */
+    @Test fun theFormIsOpenBeforeTheFilePickedBehindIt() {
+        val happened = mutableListOf<String>()
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            DisposableEffect(Unit) { onDispose { form = null } }
+            KeepFilledForm(now = { form }, reopen = { form = it; happened += "opened with $it" })
+            DisposableEffect(Unit) { happened += "picker over $form"; onDispose { } }
+        }
+        rule.waitForIdle()
+        happened.clear()
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals(listOf("opened with typed", "picker over typed"), happened)
+        assertEquals("typed", form)
+    }
+
     /** Turning the phone leaves the form open: there is nothing to give back, now or once it is saved. */
     @Test fun aTurnOfThePhoneGivesNothingBack() = assertEquals(listOf(null, null), restored(closes = false))
 }

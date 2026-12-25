@@ -100,6 +100,7 @@ import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.PageRegistry
 import us.projectplanner.android.ui.works.WorksKind
 import us.projectplanner.android.ui.works.WorksListScreen
+import us.projectplanner.android.ui.components.LocalAskAgain
 
 /**
  * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
@@ -321,7 +322,9 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
     val orgCalendar = remember(session.timeZone) { organizationCalendar(context, session.timeZone) }
     // The tab and the open pages come back after a change of access that took nothing away (iOS `ContentView.selectedTab`).
     val place = rememberOpenPlace(session, access)
-    CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar) {
+    // "Couldn't load the rules — try again" on any page or sheet under here has this to tap.
+    val askAgain: ConnectionRefreshViewModel = hiltViewModel(key = "page.askAgain")
+    CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar, LocalAskAgain provides { askAgain.refresh() }) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
         SessionViewModelScope(key = sessionScopeKey(session, access)) {
             var tab by place::tab

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,8 +53,12 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
+import java.io.File
 import java.util.UUID
 
 /** The job's name on the Deadlines pages and in the notice: "site · job number". */
@@ -69,6 +74,7 @@ internal val DEADLINE_FLOORS = listOf(
 )
 
 /** The form as typed and tapped. A day not chosen is null, never a stand-in day. */
+@Serializable
 data class DeadlineFormFields(
     val title: String = "",
     val detail: String = "",
@@ -237,8 +243,8 @@ sealed interface DeadlineAlert {
     /** The same, and somebody else has changed or deleted the deadline since: "Not confirmed — reload and check." */
     data object Overtaken : DeadlineAlert
 
-    /** "Couldn't load the rules — try again". */
-    data class RulesUnavailable(val retry: () -> Unit) : DeadlineAlert
+    /** "Couldn't load the rules — try again"; [retry] null once the form that asked has closed, with nothing to repeat: OK only. */
+    data class RulesUnavailable(val retry: (() -> Unit)?) : DeadlineAlert
 }
 
 /** Whether changes can be made now: [blocked] null when they can. */
@@ -247,7 +253,8 @@ data class DeadlineGate(val blocked: DeadlineSave?)
 /**
  * The deadline changes on screen (parity A43): New deadline, Edit, Reschedule, Save progress, Mark complete and Reopen.
  * It holds what is typed and hands it to [DeadlineEditing]. What is valid, what is stored and the words are the
- * rulebook's; every page stays open until the server has answered, so a refusal keeps what was typed.
+ * rulebook's; every page stays open until the server has answered, so a refusal keeps what was typed, unless the person
+ * closes it first: the save then carries on, and a refusal still says so.
  */
 class DeadlineEditController(
     private val engine: RulebookEngine,
@@ -287,6 +294,10 @@ class DeadlineEditController(
 
     private var checking: Job? = null
     private var saving: Job? = null
+
+    /** Counts forms and Reschedule pages closed, so a late answer changes only the page that saved. */
+    private var formsClosed = 0
+    private var movesClosed = 0
 
     private fun job(state: DeadlinesState.Ready) =
         DeadlineJob(state.job.text("id").orEmpty(), smallWorks = state.job.text("collection") == "smallWorks", name = jobLine(state.job))
@@ -351,12 +362,18 @@ class DeadlineEditController(
      */
     private suspend fun keepTyped(result: DeadlineSave) {
         val ui = _form.value ?: return
+        val mine = formsClosed
         val newer = result.newer
         val over = engine.deadlineFormOverNewer(ui.opened?.item, ui.draft.values(), newer?.item, session.timeZone)
         val next = when {
             over == null -> null
             newer == null -> ui.copy(overtaken = result, said = over.message)
             else -> checked(ui.showing(over.form, newer).copy(overtaken = null, said = over.message))
+        }
+        // Closed while the rulebook was asked: that it was not saved is still said, with nothing to keep.
+        if (formsClosed != mine) {
+            dropFile(ui)
+            return tellClosed(result)
         }
         if (over == null || next == null) {
             _form.update { it?.copy(busy = false, overtaken = result, said = null) }
@@ -418,6 +435,101 @@ class DeadlineEditController(
         }
     }
 
+    // MARK: - When Android closes the app (known issue #810)
+
+    /** Somebody else's change or deletion that stopped a save. No [message]: that save was never answered. */
+    @Serializable
+    private data class KeptAnswer(val message: String?, val newer: DeadlineCopy?, val deleted: Boolean) {
+        fun back(): DeadlineSave = if (message == null) DeadlineSave.Unconfirmed(newer, deleted) else DeadlineSave.Refused(message, newer, deleted)
+
+        companion object {
+            fun of(answer: DeadlineSave) = KeptAnswer((answer as? DeadlineSave.Refused)?.message, answer.newer, answer.deleted)
+        }
+    }
+
+    /** [DeadlineFormUi] with the copy it was opened on, so a deadline somebody else changed since is still noticed; its file by where the copy is. */
+    @Serializable
+    private data class KeptForm(
+        val id: String,
+        val job: DeadlineJob,
+        val fields: DeadlineFormFields,
+        val opened: DeadlineCopy? = null,
+        val trades: List<String> = emptyList(),
+        val people: List<DeadlinePerson> = emptyList(),
+        val siteAudit: DeadlineAudit? = null,
+        val startText: String = "",
+        val dueText: String = "",
+        val filled: JsonObject? = null,
+        val overtaken: KeptAnswer? = null,
+        val said: String? = null,
+        val picked: FilledFile? = null,
+        val pickedType: String = "",
+        val stored: StoredUpload? = null,
+        /** A deadline may name [stored] already ([perhapsSaved]). */
+        val perhapsSaved: Boolean = false,
+    )
+
+    @Serializable
+    private data class KeptMove(
+        val opened: DeadlineCopy,
+        val job: DeadlineJob,
+        val title: String,
+        val currentText: String,
+        val currentDayKey: String?,
+        val dayKey: String?,
+        val currentWeek: String,
+        val dependants: DeadlineDependants,
+        val reasons: List<String>,
+        val reason: String?,
+        val note: String,
+        val overtaken: KeptAnswer?,
+    )
+
+    @Serializable
+    private data class Kept(val form: KeptForm? = null, val move: KeptMove? = null)
+
+    /** The open form or Reschedule, for `KeepFilledForm`; null while neither is open, and while it is saved. */
+    fun kept(): String? {
+        val form = _form.value?.takeIf { !it.busy }?.run {
+            KeptForm(
+                id, job, fields, opened, trades, people, siteAudit, startText, dueText, filled, overtaken?.let { KeptAnswer.of(it) }, said,
+                picked?.let { FilledFile.of(it.source) }, picked?.contentType.orEmpty(), stored, stored?.url in perhapsSaved,
+            )
+        }
+        val move = _reschedule.value?.takeIf { !it.busy }?.run {
+            KeptMove(opened, job, title, currentText, currentDayKey, dayKey, currentWeek, dependants, reasons, reason, note, overtaken?.let { KeptAnswer.of(it) })
+        }
+        return if (form == null && move == null) null else Kept(form, move).asFilled()
+    }
+
+    /**
+     * [kept] back after Android closed the app, its days in words and what Save would say asked again. [unreadable] is said
+     * when the picked file's copy has gone from the phone. An open form or Reschedule stays.
+     */
+    fun bringBack(kept: String, unreadable: String? = null) {
+        if (_form.value != null || _reschedule.value != null) return
+        val before = readFilled<Kept>(kept) ?: return
+        before.form?.run {
+            // Once it is up only its name and link are needed; not up yet, a copy gone from the phone has to be picked again.
+            val source = picked?.source() ?: picked?.takeIf { stored != null }?.let { UploadSource(File(it.path), it.name, it.type, it.photo) }
+            if (perhapsSaved && stored != null) this@DeadlineEditController.perhapsSaved += stored.url
+            _form.value = DeadlineFormUi(
+                opened, id, job, fields, trades, people, siteAudit, startText, dueText, filled = filled, overtaken = overtaken?.back(), said = said,
+                picked = source?.let { PickedFile(it, pickedType) }, stored = stored,
+            )
+            if (picked != null && source == null) unreadable?.let(::pickFailed)
+            change(fields)
+        }
+        before.move?.run {
+            val move = DeadlineRescheduleUi(
+                opened, job, title, currentText, currentDayKey, dayKey, currentWeek, dependants = dependants, reasons = reasons, reason = reason, note = note,
+                overtaken = overtaken?.back(),
+            )
+            _reschedule.value = move
+            check(move)
+        }
+    }
+
     // MARK: - Attach
 
     /** Whether a file with this name, type and size may be picked; when not, it says why. */
@@ -468,7 +580,15 @@ class DeadlineEditController(
     /** [ui] with its picked file up. Null: it is not, and why has been said. */
     private suspend fun uploaded(ui: DeadlineFormUi): DeadlineFormUi? {
         if (ui.picked == null || ui.stored != null || attaching == null) return ui
-        editing.blocked(session)?.let { tell(it, ::saveForm); return null }
+        val mine = formsClosed
+        val blocked = editing.blocked(session)
+        // Closed before the file went: nothing is sent, as when it is closed while the file is going up.
+        if (formsClosed != mine) {
+            dropFile(ui)
+            editing.settleUnconfirmed()
+            return null
+        }
+        blocked?.let { tell(it, ::saveForm); return null }
         _form.update { it?.copy(uploading = true) }
         val outcome = attaching.uploads.upload(session, AttachmentPlace.Deadline(ui.job.id), ui.picked.source, STALL_MS)
         val stored = (outcome as? AttachmentOutcome.Stored)?.file
@@ -485,16 +605,22 @@ class DeadlineEditController(
     /** The page has closed: its sheets go with it, as the iPhone's do; one being saved, its file included, stays until its answer has come. */
     fun pageClosed() {
         if (_form.value?.busy == false) closeForm()
-        closeReschedule()
+        if (_reschedule.value?.busy == false) closeReschedule()
     }
 
-    /** Closes the form; while its file is going up that is stopped, and nothing is saved. */
+    /**
+     * The cross and back: closes the form. While its file is going up that is stopped, and nothing is saved. A save on its
+     * way carries on (iOS's cross is never greyed out; owner decision 17 Nov: a save never sticks on "Saving…"), and says so
+     * when it did not go through ([tellClosed]).
+     */
     fun closeForm() {
         val ui = _form.value ?: return
-        if (ui.busy && !ui.uploading) return
-        saving?.cancel()
         checking?.cancel()
+        formsClosed++
         _form.value = null
+        if (ui.busy && !ui.uploading) return
+        // Only this form's own upload: one closed before it may still be saving.
+        if (ui.uploading) saving?.cancel()
         dropFile(ui)
         // A save whose answer never came: nobody presses again now, so find out and tell whoever it put on the deadline.
         editing.settleUnconfirmed()
@@ -504,17 +630,23 @@ class DeadlineEditController(
         val ui = _form.value ?: return
         if (ui.busy || ui.overtaken != null) return
         _form.value = ui.copy(busy = true)
+        val mine = formsClosed
         saving = scope.launch {
             // The file first (iOS `commit`): a deadline is never saved naming a file that is not up.
-            val draft = uploaded(ui)?.draft
-            if (draft == null) {
-                _form.update { it?.copy(busy = false) }
+            val sent = uploaded(ui)
+            if (sent == null) {
+                if (formsClosed == mine) _form.update { it?.copy(busy = false) }
                 return@launch
             }
+            val draft = sent.draft
             val result = if (ui.opened == null) editing.create(session, ui.job, ui.id, draft) else editing.edit(session, ui.job, ui.opened, draft)
             Feedback.saved(FeedbackOutcomes.deadline(result))
             if (result is DeadlineSave.Unconfirmed) draft.file?.let { perhapsSaved += it.url }
-            if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
+            if (formsClosed != mine) {
+                if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) draft.file?.let { perhapsSaved += it.url }
+                dropFile(sent)
+                tellClosed(result)
+            } else if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
                 draft.file?.let { perhapsSaved += it.url }
                 _form.value?.let(::dropFile)
                 _form.value = null
@@ -596,9 +728,11 @@ class DeadlineEditController(
 
     fun changeNote(note: String) = _reschedule.value?.let { changeReschedule(it.copy(note = note)) } ?: Unit
 
+    /** The cross and back: also while the new date is being saved, which carries on, as [closeForm]. */
     fun closeReschedule() {
-        if (_reschedule.value?.busy == true) return
+        if (_reschedule.value == null) return
         checking?.cancel()
+        movesClosed++
         _reschedule.value = null
     }
 
@@ -607,10 +741,13 @@ class DeadlineEditController(
         if (ui.busy || ui.overtaken != null) return
         checking?.cancel()
         _reschedule.value = ui.copy(busy = true)
+        val mine = movesClosed
         scope.launch {
             val result = editing.reschedule(session, ui.job, ui.opened, ui.dayKey, ui.reason, ui.note)
             Feedback.saved(FeedbackOutcomes.deadline(result))
-            if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
+            if (movesClosed != mine) {
+                tellClosed(result)
+            } else if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
                 _reschedule.value = null
             } else {
                 _reschedule.update { it?.copy(busy = false, overtaken = result.takeIf { it.newer != null }) }
@@ -645,7 +782,7 @@ class DeadlineEditController(
 
     // MARK: - What went wrong
 
-    private fun tell(result: DeadlineSave, retry: () -> Unit) {
+    private fun tell(result: DeadlineSave, retry: (() -> Unit)?) {
         _alert.value = when (result) {
             is DeadlineSave.Saved, DeadlineSave.NothingToSave -> return
             is DeadlineSave.OnlineOnly -> DeadlineAlert.Words(result.message)
@@ -655,6 +792,16 @@ class DeadlineEditController(
             is DeadlineSave.Unconfirmed -> if (result.newer == null && !result.deleted) DeadlineAlert.NotConfirmed else DeadlineAlert.Overtaken
             DeadlineSave.RulesUnavailable -> DeadlineAlert.RulesUnavailable(retry)
         }
+    }
+
+    /**
+     * A save answered once its page had closed. What did not go through still says so, with nothing to repeat. One never
+     * confirmed says to reload and check: a new form is another deadline, so "try again" could add it twice. Nobody presses
+     * again now, so it, and any press before it, is looked up as [closeForm] does.
+     */
+    private fun tellClosed(result: DeadlineSave) {
+        editing.settleUnconfirmed()
+        if (result is DeadlineSave.Unconfirmed) _alert.value = DeadlineAlert.Overtaken else tell(result, retry = null)
     }
 
     fun dismissAlert() {

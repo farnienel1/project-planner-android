@@ -527,14 +527,15 @@ internal fun HomeTaskLimitBannerView(banner: HomeTaskLimitBanner, modifier: Modi
             )
         }
         Column(
-            Modifier.fillMaxWidth().background(PPInk.Card).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp),
+            // iOS: `Color.orange.opacity(0.05)` on the page, 12 under the last line.
+            Modifier.fillMaxWidth().background(PPSystem.Orange.copy(alpha = 0.05f)).padding(horizontal = 16.dp).padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             banner.rows.forEach { row ->
                 Text(row.text, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.testTag("home.taskLimit.row.${row.jobId}"))
             }
             banner.moreText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("home.taskLimit.more"))
+                Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = PPInk.Ink2, modifier = Modifier.testTag("home.taskLimit.more"))
             }
         }
     }

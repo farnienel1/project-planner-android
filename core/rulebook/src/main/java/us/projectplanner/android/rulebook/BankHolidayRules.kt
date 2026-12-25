@@ -20,6 +20,28 @@ suspend fun RulebookEngine.bankHolidayNagerCountry(region: String): String? =
     (call("bankHolidayNagerCountry", args(JsonPrimitive(region)), memo = true).valueOrNull() as? JsonPrimitive)
         ?.takeIf { it.isString }?.content?.ifBlank { null }
 
+/** What the bank holiday service said for a country and year (`bankHolidayServiceAnswer`); [id] is the rule's own word. */
+enum class BankHolidayServiceAnswer(internal val id: String) {
+    /** Its rows are in the body. */
+    Rows("list"),
+
+    /** It has no list for that country, which counts as no bank holidays. */
+    None("none"),
+
+    /** The bank holidays did not load. */
+    Failed("failed"),
+}
+
+/**
+ * `bankHolidayServiceAnswer(httpStatus)` (1.176.0): what an answer of the holiday service means, by its HTTP status (null:
+ * it did not answer). Null: no answer from the rulebook. iOS has no wrapper yet: its hand-off v1.176.0 puts it in
+ * `BankHolidayService.fetchYear`.
+ */
+suspend fun RulebookEngine.bankHolidayServiceAnswer(httpStatus: Int?): BankHolidayServiceAnswer? {
+    val answer = call("bankHolidayServiceAnswer", args(JsonPrimitive(httpStatus)), memo = true).valueOrNull() as? JsonPrimitive
+    return BankHolidayServiceAnswer.entries.firstOrNull { it.id == answer?.content }
+}
+
 /**
  * `bankHolidaysForRegion(rows, region)`: the region's holidays from raw Nager.Date rows, `{ dayKey, name }`, one per day,
  * sorted. iOS: `BankHolidayService.fetchYear` + `matchesRegion` (web `loadBankHolidays` + `holidayMatchesRegion`).

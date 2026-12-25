@@ -72,7 +72,7 @@ class TaskFilesContentTest {
         statuses = listOf("To Do"), limits = emptyMap(), copy = mapOf("cancel" to "Cancel", "save" to "Save changes", "titleEdit" to "Edit task", "statusLabel" to "Status"), dueText = "12 Dec", busy = busy,
     )
 
-    /** While files go up the form can be left, not saved again. */
+    /** While files go up, and while the task is then saved, the form can be left, not saved again. */
     @Test fun theFormShowsThemAndCanBeLeftWhileTheyGoUp() {
         var uploading by mutableStateOf(true)
         rule.setContent { TaskFormContent(form(busy = true), { events += "cancel" }, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, uploading = uploading, attachments = { Section(files, enabled = false) }) }
@@ -80,7 +80,8 @@ class TaskFilesContentTest {
         rule.onNodeWithTag("taskForm.cancel").assertIsEnabled().performClick()
         assertEquals(listOf("cancel"), events)
         uploading = false
-        rule.onNodeWithTag("taskForm.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        rule.onNodeWithTag("taskForm.cancel").assertIsEnabled()
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskFiles"))
         rule.onNodeWithTag("taskFiles.add.camera").assertIsNotEnabled()
     }

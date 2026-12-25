@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.nameInitials
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -139,6 +140,20 @@ class TasksDataTest {
         assertEquals(1, late.checklistDone)
         assertEquals(listOf("Al Op"), hub.board.people.getValue("t-late").operatives)
         assertEquals(listOf("Mo Manager"), hub.board.people.getValue("t-soon").managers)
+    }
+
+    /** iOS `assigneeEntries`: managers first, everybody once, and whoever was removed still there and marked. */
+    @Test fun aTasksPeopleAreEverybodyOnceWithWhoWasRemoved() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("tasks" to listOf(
+            doc("t-people", "title" to "Snag list", "projectId" to "p-booked", "status" to "To Do", "assignedManagerIds" to listOf("m-row"),
+                "assignedManagerId" to "m-row", "assignedOperativeIds" to listOf("gone-row", "op-row"), "assignedOperativeId" to "op-row"),
+        ))
+        val hub = tasks(world("admin-uid", "admin", docs)).hub(flowOf(null)).first { it !is TaskHubState.Loading } as TaskHubState.Ready
+        val people = hub.board.people.getValue("t-people")
+        assertEquals(listOf("Mo Manager" to false, "Removed user" to true, "Al Op" to false), people.assignees)
+        assertTrue(people.anyRemoved)
+        // What the circles draw: "?" for the one removed, asked for with no name.
+        assertEquals(mapOf("Mo Manager" to "MM", "" to "?", "Al Op" to "AO"), engine.nameInitials(people.assignees.map { (name, removed) -> if (removed) "" else name }))
     }
 
     @Test fun anOperativeSeesOnlyTheirOwnTasks() = runTest(timeout = 120.seconds) {

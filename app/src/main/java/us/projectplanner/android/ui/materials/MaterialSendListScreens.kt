@@ -386,7 +386,7 @@ internal fun MaterialSendListContent(
                             )
                         }
                         if (list.wholesalers.isNotEmpty()) item {
-                            PPCard(tag = "materialsSendList.wholesalers") {
+                            PPCard(radius = 20.dp, tag = "materialsSendList.wholesalers") {
                                 list.wholesalers.forEachIndexed { index, w ->
                                     val open = w.id in expanded
                                     WholesalerGroup(w, open, selection.contactIds, onToggle = { expanded = if (open) expanded - w.id else expanded + w.id }, onToggleContact = onToggleContact)
@@ -681,7 +681,7 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
 
 @Composable
 private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpen: Boolean, onToggleOpen: () -> Unit, onToggleLine: (String) -> Unit) {
-    PPCard(tag = "materialsSendList.project") {
+    PPCard(radius = 20.dp, tag = "materialsSendList.project") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(list.jobNumber, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary, modifier = Modifier.testTag("materialsSendList.jobNumber"))
@@ -835,7 +835,7 @@ internal fun MaterialsWhatsAppContent(
                         SelectionContainer {
                             Text(
                                 row.row.message, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = PPInk.Ink,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PPInk.Card).padding(14.dp).testTag("materialsWhatsApp.message"),
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PPInk.Card).padding(14.dp).testTag("materialsWhatsApp.message"),
                             )
                         }
                     }
@@ -902,7 +902,7 @@ private fun TypeSwitch(type: WhatsAppType, onType: (WhatsAppType) -> Unit) {
 
 @Composable
 private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone: (String) -> Unit, onSaveMobile: () -> Unit) {
-    PPCard(tag = "materialsWhatsApp.recipient") {
+    PPCard(radius = 20.dp, tag = "materialsWhatsApp.recipient") {
         Column(Modifier.padding(14.dp)) {
             val active = ui.recipient
             if (ui.recipients.size > 1) {

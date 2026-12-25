@@ -269,4 +269,45 @@ class HealthSafetyUploadControllerTest {
         }
         assertEquals(emptyList<Any>(), uploads.saved)
     }
+
+    /** Known issue #810: Android closed the app behind the file picker. */
+    @Test fun theFormComesBackWithItsFileAndTheIdItHad() = runTest {
+        val copy = File.createTempFile("coshh", ".pdf").apply { writeText("pdf"); deleteOnExit() }
+        val pdf = UploadSource(copy, "coshh.pdf", "application/pdf", photo = false)
+        val c = controller()
+        assertNull("no form", c.filled())
+        c.open(HsUploadKind.Other)
+        c.edit { it.copy(title = "COSHH", trade = "Electrical", category = "site_wide", issuableToClient = false, purpose = "p", reviewDay = "2027-01-04") }
+        c.pick(pdf)
+        val kept = c.filled()!!
+
+        val back = controller()
+        back.reopen(kept)
+        assertEquals("as it was, the file too", c.form.value, back.form.value)
+        back.save()
+        assertEquals("ID-1", (uploads.saved.single().first as HsNewDocument.Other).id)
+
+        // The file is gone from the phone: the page says so, and the rest is still there.
+        copy.delete()
+        val without = controller()
+        without.reopen(kept)
+        assertEquals(c.form.value!!.copy(file = null, problem = HsPickProblem.Unreadable), without.form.value)
+    }
+
+    @Test fun anOpenFormStaysAndOneBeingSavedIsNotKept() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        c.edit { it.copy(title = "Roof") }
+        val kept = c.filled()!!
+        val open = controller()
+        open.open(HsUploadKind.Talk)
+        open.reopen(kept)
+        assertEquals("a turn of the phone", HsUploadKind.Talk, open.form.value?.kind)
+        val other = controller()
+        other.reopen("not a form")
+        assertNull(other.form.value)
+        uploads.gate = CompletableDeferred()
+        c.save()
+        assertNull("it could be saved twice", c.filled())
+    }
 }

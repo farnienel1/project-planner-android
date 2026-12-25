@@ -703,6 +703,24 @@ class AnnualLeaveDataTest {
         assertEquals(19.5, ((later.balance as LeaveBalance.Shown).balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
     }
 
+    /**
+     * Known issue #29: a country the bank holiday service has no list for (404) has no bank holidays, so the balance is
+     * shown. It was hidden, as if the list had not loaded.
+     */
+    @Test fun aCountryWithNoBankHolidayListHasABalance() = runTest(timeout = 120.seconds) {
+        val asked = ConcurrentLinkedQueue<String>()
+        val service = HttpNagerDateSource(engine, cacheDir = null, http = HttpClient { url, _, _ -> asked += url; HttpAnswer(404, emptyMap(), ByteArray(0)) })
+        val org = doc("orgA", "name" to "Acme Build", "countryCode" to "AE", "bankHolidayRegionId" to "AE",
+            "annualLeaveDefaults" to mapOf("daysPerYear" to 25, "startMonth" to 1, "endMonth" to 12))
+        val s = state("ollie", christmas(org), nager = service)
+        assertTrue("$asked", asked.isNotEmpty() && asked.all { it.endsWith("/AE") })
+        assertEquals(HolidayStatus.Loaded, s.bankHolidayStatus)
+        assertTrue(s.bankHolidays.isEmpty())
+        // Thu 24 to Tue 29 December is four working days there: 25 − (3 + 4) taken − 0.5 waiting.
+        assertEquals(4.0, s.mine.first { it.record.text("id") == "h-xmas" }.days, 0.0)
+        assertEquals(17.5, ((s.balance as LeaveBalance.Shown).balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
+    }
+
     /** Browsing to a year whose holidays can't be had hides them there, never the balance of this leave year. */
     @Test fun anUncachedYearElsewhereKeepsTheBalance() = runTest(timeout = 120.seconds) {
         val s = state("ollie", christmas(), monthOffset = 14, nager = FakeNagerDate(failingYears = setOf(2028)))

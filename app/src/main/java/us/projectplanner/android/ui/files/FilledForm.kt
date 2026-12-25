@@ -1,12 +1,15 @@
 package us.projectplanner.android.ui.files
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -23,7 +26,7 @@ class FilledForm internal constructor(private var before: String? = null) {
     fun take(): String? = before.also { before = null }
 
     /** [now] is what the form holds. Until it is open again, what it held before stays kept. */
-    internal fun toKeep(now: String?): String? = now ?: before
+    internal fun toKeep(now: String?): String? = (now ?: before)?.takeIf { it.length <= MOST_KEPT }
 }
 
 /**
@@ -40,6 +43,34 @@ fun rememberFilledForm(vararg inputs: Any?, now: () -> String?): FilledForm {
     return form
 }
 
+/**
+ * [rememberFilledForm] for a form that needs nothing read before it opens: [reopen] has what it held as soon as the page is
+ * drawn again. Put it above the page's picker, so the form is open before the file picked behind it arrives. [reopen] takes no
+ * notice of what it is given while the form is open (a turn of the phone).
+ */
+@Composable
+fun KeepFilledForm(vararg inputs: Any?, now: () -> String?, reopen: (String) -> Unit) {
+    val filled = rememberFilledForm(*inputs, now = now)
+    DisposableEffect(filled) {
+        filled.take()?.let(reopen)
+        onDispose { }
+    }
+}
+
+/**
+ * True from the first time [now] is, for as long as the page is drawn. For a page's picker and [KeepFilledForm] that wait for
+ * the page to be read: a picker let go of while it is open would lose what is picked.
+ */
+@Composable
+internal fun rememberOnceTrue(now: Boolean): Boolean {
+    var once by remember { mutableStateOf(now) }
+    LaunchedEffect(now) { if (now) once = true }
+    return once || now
+}
+
+/** Android stops an app whose pages keep about 1 MB between them: a form longer than this (in characters) is not kept. */
+internal const val MOST_KEPT = 200_000
+
 internal val filledJson = Json { ignoreUnknownKeys = true }
 
 internal inline fun <reified T> T.asFilled(): String = filledJson.encodeToString(serializer<T>(), this)
@@ -47,8 +78,11 @@ internal inline fun <reified T> T.asFilled(): String = filledJson.encodeToString
 /** Null when it cannot be read (kept by an older version of the app): the form then opens as new. */
 internal inline fun <reified T> readFilled(text: String?): T? = text?.let { runCatching { filledJson.decodeFromString(serializer<T>(), it) }.getOrNull() }
 
-/** Android can bring a page back days later, so the clean-ups of picks a day old leave this file or folder alone for a month. */
-internal fun File.keepForPage(): File = apply { setLastModified(System.currentTimeMillis() + 30 * 24 * 60 * 60 * 1000L) }
+/**
+ * Android can bring a page back a day or two later, so the clean-ups of picks a day old leave this file or folder alone for
+ * three days. No longer: nothing says when a page is not coming back (the app swiped away), and these are people's documents.
+ */
+internal fun File.keepForPage(): File = apply { setLastModified(System.currentTimeMillis() + 2 * 24 * 60 * 60 * 1000L) }
 
 /** The app's own copy of a picked file, by where it is. */
 @Serializable

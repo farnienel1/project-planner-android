@@ -494,7 +494,7 @@ private fun DetailsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
         item { SiteAuditTypeTiles(ui.types, draft.type, "siteAuditCreate.type") { type -> actions.edit { it.copy(type = type) } } }
         item { SectionTitle(stringResource(R.string.site_audit_details)) }
         item {
-            PPCard(tag = "siteAuditCreate.details") {
+            PPCard(radius = 20.dp, tag = "siteAuditCreate.details") {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     val job = draft.job
                     val name = job?.let { jobLine(it.jobNumber, it.siteName) }
@@ -517,7 +517,7 @@ private fun DetailsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
         }
         item { SectionTitle(stringResource(R.string.site_audit_visibility)) }
         item {
-            PPCard(tag = "siteAuditCreate.visibility") {
+            PPCard(radius = 20.dp, tag = "siteAuditCreate.visibility") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(stringResource(R.string.site_audit_visible), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                     Text(stringResource(R.string.site_audit_visible_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -625,7 +625,7 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
                     Text(stringResource(R.string.site_audit_no_items_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     // iOS's Tip (:565–578). The PDF prints each photo's `siteAuditItemTakenMs`.
                     Row(
-                        Modifier.fillMaxWidth().background(PPInk.Card, RoundedCornerShape(18.dp)).padding(14.dp),
+                        Modifier.fillMaxWidth().background(PPInk.Card, RoundedCornerShape(20.dp)).padding(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(13.dp),
                     ) {
                         Box(Modifier.testTag("siteAuditItems.tip")) { IconTile(Icons.Rounded.Lightbulb, PPFamily.Trade, size = 31.dp) }
@@ -652,7 +652,7 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
 
 @Composable
 private fun ItemCard(number: Int, item: SiteAuditDraftItem, taken: String, photo: File?, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
-    PPCard(tag = "siteAuditItems.row.${item.id}", onClick = onClick) {
+    PPCard(radius = 20.dp, tag = "siteAuditItems.row.${item.id}", onClick = onClick) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -729,7 +729,7 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
     PPPage(title = stringResource(R.string.site_audit_preview_title), tag = "siteAuditPreview", onBack = { actions.back() }, subtitle = stringResource(R.string.site_audit_report), header = { Eyebrow(draft.type) }) {
         item { SectionTitle(stringResource(R.string.site_audit_summary)) }
         item {
-            PPCard(tag = "siteAuditPreview.summary") {
+            PPCard(radius = 20.dp, tag = "siteAuditPreview.summary") {
                 val job = draft.job
                 InfoRow(stringResource(kindName(job?.kind.orEmpty())), job?.let { jobLine(it.jobNumber, it.siteName) })
                 RowDivider(14.dp)
@@ -836,7 +836,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
 @Composable
 private fun ReportFileCard(file: File, items: Int) {
     val size = remember(file) { fileSizeText(file.length()) }
-    PPCard(tag = "siteAuditSubmitted.pdf") {
+    PPCard(radius = 20.dp, tag = "siteAuditSubmitted.pdf") {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = PPInk.RedText, modifier = Modifier.size(32.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

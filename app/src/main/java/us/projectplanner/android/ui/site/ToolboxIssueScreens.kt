@@ -182,7 +182,7 @@ private fun CapsTitle(text: String) {
 /** The chosen talk (iOS "Selected toolbox talk"), or the line asking for one. */
 @Composable
 private fun TalkCard(title: String?, detail: String?, tag: String) {
-    PPCard(tag = tag) {
+    PPCard(radius = HS.CardRadius, tag = tag) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink) }
             detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2) }
@@ -249,7 +249,7 @@ private fun WhenCard(form: ToolboxIssueForm, page: ToolboxIssuePage, actions: To
             PickChip(page.copy.scheduleTalk, form.scheduled, "toolboxIssue.when.schedule") { actions.edit { it.copy(scheduled = true, time = it.time ?: choice) } }
         }
         if (form.scheduled) {
-            PPCard(tag = "toolboxIssue.schedule") {
+            PPCard(radius = HS.CardRadius, tag = "toolboxIssue.schedule") {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                     ValueRow(stringResource(R.string.tbi_date), page.schedule.dayText, "toolboxIssue.date") { pickingDay = true }
                     RowDivider(0.dp)
@@ -343,7 +343,7 @@ private fun PeopleGroupCard(group: ToolboxPeopleGroup, chosen: Set<String>, sele
             Text(group.trade, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
             LinkButton(if (all) clear else selectAll, "toolboxIssue.group.${group.trade}") { actions.setPeople(group.people.map { it.userId }, on = !all) }
         }
-        PPCard(tag = "toolboxIssue.people.${group.trade}") {
+        PPCard(radius = HS.CardRadius, tag = "toolboxIssue.people.${group.trade}") {
             group.people.forEachIndexed { index, person ->
                 val on = person.userId in chosen
                 Row(
@@ -371,7 +371,7 @@ private fun PeopleGroupCard(group: ToolboxPeopleGroup, chosen: Set<String>, sele
 /** "Sign as issuer": the sender signs the talk too. */
 @Composable
 private fun IssuerCard(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    PPCard(tag = "toolboxIssue.issuerCard") {
+    PPCard(radius = HS.CardRadius, tag = "toolboxIssue.issuerCard") {
         Row(
             Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox, onValueChange = onChange).heightIn(min = 52.dp)
                 .padding(horizontal = 14.dp, vertical = 10.dp).testTag("toolboxIssue.issuer"),
@@ -390,7 +390,7 @@ private fun IssuerCard(label: String, on: Boolean, onChange: (Boolean) -> Unit) 
 /** iOS "Names Selected Recipients": each person chosen, with a red button that takes them off. */
 @Composable
 private fun ChosenCard(people: List<ToolboxChosenPerson>, onRemove: (String) -> Unit) {
-    PPCard(tag = "toolboxIssue.chosen") {
+    PPCard(radius = HS.CardRadius, tag = "toolboxIssue.chosen") {
         people.forEachIndexed { index, person ->
             val remove = stringResource(R.string.tbi_remove_person, person.name)
             Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -501,7 +501,7 @@ internal fun LazyListScope.toolboxLibraryItems(
     library.groups.forEachIndexed { at, group ->
         item(key = "category-$at") { CapsTitle(group.category) }
         itemsIndexed(group.talks, key = { index, talk -> "talk-$at-$index-${talk.id}" }) { _, talk ->
-            PPCard(tag = "$tag.talk.${talk.id}", onClick = { onOpen(talk) }) {
+            PPCard(radius = HS.CardRadius, tag = "$tag.talk.${talk.id}", onClick = { onOpen(talk) }) {
                 val known = facts[talk.id]
                 if (known != null) LibraryTalkRow(talk, known, "$tag.talk.${talk.id}") { end(talk) } else Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -577,7 +577,7 @@ internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> U
         item { Spacer(Modifier.height(8.dp)) }
         if (scheduled.talks.isEmpty()) item { TalkCard(null, scheduled.emptyText, "toolboxScheduled.empty") }
         itemsIndexed(scheduled.talks, key = { index, talk -> "$index-${talk.issue.id}" }) { _, talk ->
-            PPCard(tag = "toolboxScheduled.talk.${talk.issue.id}", onClick = { onOpen(talk.issue) }) {
+            PPCard(radius = HS.CardRadius, tag = "toolboxScheduled.talk.${talk.issue.id}", onClick = { onOpen(talk.issue) }) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(talk.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                     Text(talk.whenText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)

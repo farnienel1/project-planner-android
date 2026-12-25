@@ -89,6 +89,7 @@ import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.schedulewizard.BookingCardRadius
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -313,7 +314,7 @@ private fun Initials(text: String, size: Dp) {
 @Composable
 private fun AttendanceSection(firmName: String, r: ScheduleSubcontractorUi.Ready, actions: ScheduleSubcontractorActions) {
     SectionTitle(stringResource(R.string.schedule_sub_attending))
-    PPCard(tag = "scheduleSubcontractor.attending") {
+    PPCard(radius = BookingCardRadius, tag = "scheduleSubcontractor.attending") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 Modifier
@@ -372,7 +373,7 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
         SectionTitle(stringResource(R.string.schedule_sub_dates), Modifier.weight(1f))
         Chip(stringResource(R.string.schedule_sub_selected_count, r.selectedDays.size), PPInk.Blue, Modifier.padding(end = 16.dp, top = 12.dp).testTag("scheduleSubcontractor.selectedCount"))
     }
-    PPCard(tag = "scheduleSubcontractor.calendar") {
+    PPCard(radius = BookingCardRadius, tag = "scheduleSubcontractor.calendar") {
         val month = r.month
         if (month == null) {
             Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp), color = PPInk.Ink2)

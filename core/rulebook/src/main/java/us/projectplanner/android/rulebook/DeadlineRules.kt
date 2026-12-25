@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -132,6 +133,10 @@ suspend fun RulebookEngine.deadlineSummaryLine(items: List<JsonObject>, nowMs: L
 suspend fun RulebookEngine.deadlineDayText(dayKey: String, withYear: Boolean = false): String? =
     call("deadlineDayText", args(JsonPrimitive(dayKey), JsonPrimitive(withYear)), memo = true).valueOrNull().asText()
 
+/** `deadlineShortDayText(dayKey)`: "27 Nov"; "" for none. iOS: `DLFormat.day` (Swift's own). */
+suspend fun RulebookEngine.deadlineShortDayText(dayKey: String): String? =
+    call("deadlineShortDayText", args(JsonPrimitive(dayKey)), memo = true).valueOrNull().asText()
+
 /**
  * `deadlineMovedNote(fromDue, toDue, timeZone)`: "Moved 1 day from 27 Nov" / "Brought forward 2 days from 27 Nov"; ""
  * when the two days are the same or either is missing. Both dues are instants (epoch ms, as iOS passes them); the
@@ -178,7 +183,12 @@ suspend fun RulebookEngine.deadlineHistoryLines(items: List<JsonObject>, timeZon
  * The deadlines that wait on one, in words: "2 deadlines depend on this" over a line each, and what Reschedule says under
  * them. All empty when none does.
  */
-data class DeadlineDependants(val heading: String = "", val rows: List<String> = emptyList(), val note: String = "")
+@Serializable
+data class DeadlineDependants(
+    val heading: String = "", val rows: List<String> = emptyList(), val note: String = "",
+    /** The deadline each of [rows] is about, by its id as given. */
+    val ids: List<String> = emptyList(),
+)
 
 /**
  * `deadlineDependants(items, id, timeZone)` (RULEBOOK 1.169.0 §23, P634) for each of [ids], over [items], every read
@@ -192,10 +202,12 @@ suspend fun RulebookEngine.deadlineDependants(items: List<JsonObject>, ids: List
     })
     return batchInTrips(ids.map { RuleCall("deadlineDependants", args(waiting, JsonPrimitive(it), JsonPrimitive(timeZone))) }).map { answer ->
         val row = answer.valueOrNull() as? JsonObject ?: return null
+        val rows = row["rows"] as? JsonArray ?: return null
         DeadlineDependants(
             heading = row["heading"].asText() ?: return null,
-            rows = (row["rows"] as? JsonArray ?: return null).map { (it as? JsonObject)?.get("text").asText() ?: return null },
+            rows = rows.map { (it as? JsonObject)?.get("text").asText() ?: return null },
             note = row["note"].asText() ?: return null,
+            ids = rows.map { (it as? JsonObject)?.get("id").asText() ?: return null },
         )
     }
 }

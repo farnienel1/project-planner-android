@@ -213,6 +213,7 @@ class AccountData(
 
     val hub: Flow<AccountLoad<SettingsHub>> = combine(organizationDocument, config, org.jobs) { doc, cfg, jobs -> Triple(doc, cfg, jobs) }
         .mapLatest { (doc, cfg, jobs) -> buildHub(doc as Live.Rows, cfg, jobs) }
+        .startedAgain(org.asked) { it == AccountLoad.RulesUnavailable }
         .distinctUntilChanged()
 
     private suspend fun buildHub(doc: Live.Rows, config: JsonObject?, jobs: Live?): AccountLoad<SettingsHub> {
@@ -285,6 +286,7 @@ class AccountData(
         listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, storedUser, org.users, config),
     ) { it.toList() }
         .mapLatest { values -> buildProfile(values) }
+        .startedAgain(org.asked) { it == AccountLoad.RulesUnavailable }
         .distinctUntilChanged()
 
     private suspend fun buildProfile(values: List<Any?>): AccountLoad<MyProfile> {
@@ -395,6 +397,7 @@ class AccountData(
         .map { it["notificationPreferences"] as? JsonObject }
         .distinctUntilChanged()
         .mapLatest { buildToggles(it) }
+        .startedAgain(org.asked) { it == AccountLoad.RulesUnavailable }
 
     private suspend fun buildToggles(stored: JsonObject?): AccountLoad<List<NotificationToggle>> {
         val unavailable = AccountLoad.RulesUnavailable
@@ -435,6 +438,7 @@ class AccountData(
                 is InboxRead.Ready -> askedAgainWhenDue(nowMs, read.dueMs) { now -> buildInbox(read, now) }
             }
         }
+        .startedAgain(org.asked) { it == AccountLoad.RulesUnavailable }
         .distinctUntilChanged()
 
     /**

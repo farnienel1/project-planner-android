@@ -208,6 +208,7 @@ class MyScheduleData(
         )
         val built = combine(inputs) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
+            .startedAgain(org.asked) { it == MyScheduleState.RulesUnavailable }
             .distinctUntilChanged()
         val waited = flow {
             emit(false)

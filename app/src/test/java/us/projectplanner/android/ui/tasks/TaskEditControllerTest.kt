@@ -76,8 +76,13 @@ class TaskEditControllerTest {
     internal class FakeEditing : TaskEditing {
         override val connection: StateFlow<Boolean> = MutableStateFlow(true)
         val answers = ArrayDeque<TaskSave>()
+        /** A slow server: the next save waits for this. */
+        var slow: CompletableDeferred<TaskSave>? = null
+        private suspend fun answer(): TaskSave = slow?.also { slow = null }?.await() ?: answers.removeFirst()
         val created = mutableListOf<TaskDraft>()
-        val updated = mutableListOf<Pair<String, TaskDraft>>()
+        val updated = mutableListOf<Pair<JsonObject, TaskDraft>>()
+        /** The task each Start, Reopen, Complete and Save progress was given: as the screen opened it. */
+        val opened = mutableListOf<JsonObject>()
         val acted = mutableListOf<String>()
         val completed = mutableListOf<Pair<List<String>, String>>()
         val proofs = mutableListOf<TaskProof>()
@@ -85,18 +90,20 @@ class TaskEditControllerTest {
         override suspend fun formRefusal(session: Session, draft: TaskDraft, creating: Boolean): TaskSave? = refusal
         val deleted = mutableListOf<String>()
         override suspend fun blocked(): TaskSave? = null
-        override suspend fun create(session: Session, draft: TaskDraft): TaskSave { created += draft; return answers.removeFirst() }
-        override suspend fun update(session: Session, taskId: String, draft: TaskDraft): TaskSave { updated += taskId to draft; return answers.removeFirst() }
-        override suspend fun act(session: Session, taskId: String, action: String, isAssignee: Boolean): TaskSave { acted += action; return answers.removeFirst() }
-        override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+        override suspend fun create(session: Session, draft: TaskDraft): TaskSave { created += draft; return answer() }
+        override suspend fun update(session: Session, opened: JsonObject, draft: TaskDraft): TaskSave { updated += opened to draft; return answer() }
+        override suspend fun act(session: Session, opened: JsonObject, action: String, isAssignee: Boolean): TaskSave { this.opened += opened; acted += action; return answers.removeFirst() }
+        override suspend fun complete(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+            this.opened += opened
             completed += ticks to notes
             proofs += proof
-            return answers.removeFirst()
+            return answer()
         }
-        override suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+        override suspend fun saveProgress(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+            this.opened += opened
             completed += ticks to notes
             proofs += proof
-            return answers.removeFirst()
+            return answer()
         }
         override suspend fun delete(session: Session, taskId: String): TaskSave { deleted += taskId; return answers.removeFirst() }
     }
@@ -308,6 +315,112 @@ class TaskEditControllerTest {
         assertTrue(uploads.back.isEmpty())
     }
 
+    /** The save's answer never came: the task may name the file, so leaving the form does not take it out of Storage. */
+    @Test fun aFileOfASaveThatMayBeStoredIsNotTakenBack() = runTest {
+        val answers = listOf(TaskSave.Failed("Not saved."), TaskSave.Failed("Not saved.", maybeSaved = true), TaskSave.RulesUnavailable, TaskSave.RulesUnavailableMaybeSaved)
+        for (answer in answers) for (step in listOf(false, true)) {
+            val editing = FakeEditing()
+            val c = withFiles(editing)
+            if (step) c.openComplete(task, isAssignee = true) else c.openEdit(board(), task)
+            runCurrent()
+            pick(c, "one.jpg")
+            editing.answers += answer
+            if (step) c.saveProgress() else c.saveForm()
+            runCurrent()
+            if (answer is TaskSave.Failed) assertEquals(TaskAlert.Failed("Not saved."), c.alert.value) else assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+            uploads.back.clear()
+            if (step) c.closeComplete() else c.discard()
+            runCurrent()
+            assertNull(c.form.value)
+            assertNull(c.complete.value)
+            assertEquals("$answer, on the step: $step", if (answer.maybeSaved) 0 else 1, uploads.back.size)
+        }
+    }
+
+    /**
+     * Cancel or back while the task is being saved (iOS: Cancel is never off, and the save outlives the sheet): the page
+     * closes at once and the save carries on. Its answer settles its own files at once, and is said with the task's name once
+     * the page open now has closed.
+     */
+    @Test fun aSaveCarriesOnWhenItsPageIsLeft() = runTest {
+        val answers = listOf(
+            TaskSave.Saved, TaskSave.Failed("Not saved."), TaskSave.Failed("Not saved.", maybeSaved = true), TaskSave.RulesUnavailable, TaskSave.NotReady("Tick 1 more to complete"),
+        )
+        for (answer in answers) for (step in listOf(false, true)) {
+            uploads.back.clear()
+            val editing = FakeEditing()
+            val server = CompletableDeferred<TaskSave>()
+            editing.slow = server
+            val c = withFiles(editing)
+            if (step) c.openComplete(task, isAssignee = true) else c.openEdit(board(), task)
+            runCurrent()
+            pick(c, "one.jpg")
+            if (step) c.saveProgress() else c.saveForm()
+            runCurrent()
+            assertTrue("it is being saved", if (step) c.complete.value!!.busy else c.form.value!!.busy)
+            if (step) c.closeComplete() else c.cancelForm()
+            assertNull("closed at once, without asking", c.form.value)
+            assertNull(c.complete.value)
+            assertNull(c.files!!.ui.value)
+            assertTrue("its file waits for the answer", uploads.back.isEmpty())
+            c.openNew(board(), "J1")
+            runCurrent()
+            server.complete(answer)
+            runCurrent()
+            val case = "$answer, on the step: $step"
+            assertNull(case, c.form.value!!.editingId)
+            assertFalse("the page open now is left alone", c.form.value!!.busy)
+            assertEquals(case, if (answer == TaskSave.Saved || answer.maybeSaved) 0 else 1, uploads.back.size)
+            assertNull("not over another task's form", c.toast.value)
+            assertNull(case, c.alert.value)
+            c.cancelForm()
+            assertNull("and it can be left as ever", c.form.value)
+            runCurrent()
+            assertEquals(case, if (answer != TaskSave.Saved) null else if (step) "Fix gate · Progress saved" else "Fix gate · Changes saved", c.toast.value)
+            when (answer) {
+                TaskSave.Saved -> assertNull(case, c.alert.value)
+                is TaskSave.Failed -> assertEquals(case, TaskAlert.Failed("Not saved.", "Fix gate"), c.alert.value)
+                else -> assertEquals("no page to tick a line or try again on", TaskAlert.Failed("The task wasn\u2019t saved. Check your connection and try again.", "Fix gate"), c.alert.value)
+            }
+        }
+    }
+
+    /** What became of a left save waits for the alert that is showing, and for the page it is on; then one after the other. */
+    @Test fun whatBecameOfALeftSaveWaitsItsTurn() = runTest {
+        val editing = FakeEditing()
+        val c = withFiles(editing)
+        val servers = listOf("first", "second").associateWith { CompletableDeferred<TaskSave>() }
+        for (server in servers.values) {
+            editing.slow = server
+            c.openEdit(board(), task)
+            runCurrent()
+            c.saveForm()
+            runCurrent()
+            c.cancelForm()
+        }
+        c.openNew(board(), "J1")
+        runCurrent()
+        editing.answers += TaskSave.Failed("The new one.")
+        c.saveForm()
+        runCurrent()
+        assertEquals(TaskAlert.Failed("The new one."), c.alert.value)
+        servers.forEach { (which, server) -> server.complete(TaskSave.Failed("The $which.")) }
+        runCurrent()
+        assertEquals("the page's own alert stays", TaskAlert.Failed("The new one."), c.alert.value)
+        c.dismissAlert()
+        runCurrent()
+        assertNull("its page is still open", c.alert.value)
+        c.cancelForm()
+        runCurrent()
+        assertEquals(TaskAlert.Failed("The first.", "Fix gate"), c.alert.value)
+        c.dismissAlert()
+        runCurrent()
+        assertEquals(TaskAlert.Failed("The second.", "Fix gate"), c.alert.value)
+        c.dismissAlert()
+        runCurrent()
+        assertNull(c.alert.value)
+    }
+
     @Test fun leavingWhileAFileGoesUpStopsIt() = runTest {
         val editing = FakeEditing()
         val c = withFiles(editing)
@@ -398,6 +511,17 @@ class TaskEditControllerTest {
         assertNull(c.form.value)
     }
 
+    /** A task whose job was deleted: the form has no job line (the page says "Unknown job"), never the job's id. */
+    @Test fun editOfATaskWhoseJobIsGoneHasNoJobLine() = runTest {
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
+        c.openEdit(board().copy(jobs = emptyMap(), everyJob = emptyList()), task)
+        advanceUntilIdle()
+        val ui = c.form.value!!
+        assertEquals("T1", ui.editingId)
+        assertNull(ui.jobLine)
+        assertEquals("the task stays on its job", "J1", ui.draft.locationId)
+    }
+
     @Test fun editOpensFilledWithTheStatusOptions() = runTest {
         val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
         c.openEdit(board(), task)
@@ -409,6 +533,46 @@ class TaskEditControllerTest {
         assertEquals(listOf("To Do", "In Progress"), ui.statuses)
         assertEquals("12 Dec", ui.dueText)
         assertEquals(2, ui.draft.items.size)
+    }
+
+    /**
+     * Two people on one task (RULEBOOK §34, 1.174.0): the save is given the task as the form opened it, whatever a
+     * colleague saved since, and the rulebook's own message is shown in place of "Changes saved".
+     */
+    @Test fun anEditIsSavedWithTheTaskAsTheFormOpenedItAndSaysWhatTheRulebookSays() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        val replaced = "Changes saved. Your PDF replaced one somebody else put on this task while you had it open."
+        for ((answer, said) in listOf(TaskSave.Saved to "Changes saved", TaskSave.SavedWith(replaced) to replaced, TaskSave.NothingToSave to null)) {
+            c.consumeToast()
+            c.openEdit(board(), task)
+            advanceUntilIdle()
+            c.change(c.form.value!!.draft.copy(title = "Fix front gate"))
+            editing.answers += answer
+            c.saveForm()
+            advanceUntilIdle()
+            assertNull("the page closes", c.form.value)
+            assertEquals(said, c.toast.value)
+            assertNull(c.alert.value)
+            assertEquals(task to "Fix front gate", editing.updated.last().let { (opened, draft) -> opened to draft.title })
+        }
+    }
+
+    @Test fun anEditWithNoRulebookAnswerStaysOpenAndOffersTryAgain() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        c.change(c.form.value!!.draft.copy(title = "Fix front gate"))
+        editing.answers += listOf(TaskSave.RulesUnavailable, TaskSave.Saved)
+        c.saveForm()
+        advanceUntilIdle()
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        assertEquals("Fix front gate", c.form.value!!.draft.title)
+        c.retryAlert()
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertEquals(listOf(task, task), editing.updated.map { it.first })
     }
 
     @Test fun theCompleteStepFollowsTheRulebook() = runTest {
@@ -429,7 +593,58 @@ class TaskEditControllerTest {
         advanceUntilIdle()
         assertNull(c.complete.value)
         assertEquals(listOf("i1", "i2") to "All done", editing.completed.single())
+        assertEquals("the task as the step opened it", task, editing.opened.single())
         assertEquals("Task completed", c.toast.value)
+    }
+
+    /** A colleague added a line while the step was open: Complete is refused, and the line is there to tick. */
+    @Test fun aLineAddedMeanwhileShowsOnTheStep() = runTest {
+        val items = """[{"id":"i1","title":"Isolate supply"},{"id":"i2","title":"Fit new gate"},{"id":"i3","title":"Lock the gate"}]"""
+        val asked = Json.parseToJsonElement(
+            """{"function":"taskCompleteStep","args":[{"items":$items,"completedItemIds":["i1","i2"]}],
+                "answer":{"total":3,"done":2,"remaining":1,"completeEnabled":false,"saveProgressEnabled":true,"hint":"Tick 1 more to complete","showChecklist":true}}""",
+        ).jsonObject
+        val editing = FakeEditing()
+        val c = TaskEditController(Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + asked), editing, this, session, nowMs = { clock })
+        c.openComplete(task, isAssignee = true)
+        advanceUntilIdle()
+        for (line in listOf("i1", "i2")) { c.toggleTick(line); advanceUntilIdle() }
+        val now = JsonObject(mapOf("items" to Json.parseToJsonElement(items), "completedItemIds" to JsonArray(emptyList())))
+        editing.answers += TaskSave.NotReady(
+            "Tick 1 more to complete", JsonObject(task + now + mapOf("title" to JsonPrimitive("Fix rear gate"), "completedItemIds" to JsonArray(listOf("i1", "i2").map(::JsonPrimitive)))), stored = now,
+        )
+        c.completeTask()
+        advanceUntilIdle()
+        assertEquals(TaskAlert.Failed("Tick 1 more to complete"), c.alert.value)
+        val ui = c.complete.value!!
+        assertFalse(ui.busy || ui.step.completeEnabled)
+        assertEquals("Lock the gate", ui.items.last().title)
+        assertEquals(listOf("i1", "i2"), ui.ticks)
+        assertEquals("judged against the lines as they are stored now, and the rest of the task as the step opened it", JsonObject(task + now), ui.task)
+    }
+
+    /** A line that opened ticked, unticked by a colleague meanwhile: ticking it again is this person's change, so Complete goes through. */
+    @Test fun aLineUntickedMeanwhileCanBeTickedAgain() = runTest {
+        fun ticked(vararg ids: String) = JsonObject(mapOf("items" to task.getValue("items"), "completedItemIds" to JsonArray(ids.map(::JsonPrimitive))))
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openComplete(JsonObject(task + ticked("i1", "i2")), isAssignee = true)
+        advanceUntilIdle()
+        assertTrue(c.complete.value!!.step.completeEnabled)
+        editing.answers += TaskSave.NotReady("Tick 1 more to complete", JsonObject(task + ticked("i1")), stored = ticked("i1"))
+        c.completeTask()
+        advanceUntilIdle()
+        assertEquals(TaskAlert.Failed("Tick 1 more to complete"), c.alert.value)
+        assertEquals(listOf("i1"), c.complete.value!!.ticks)
+        c.dismissAlert()
+        c.toggleTick("i2")
+        advanceUntilIdle()
+        editing.answers += TaskSave.Saved
+        c.completeTask()
+        advanceUntilIdle()
+        assertNull(c.complete.value)
+        assertEquals(listOf("i1", "i2"), editing.completed.last().first)
+        assertEquals("the tick is a change against what is stored", JsonObject(task + ticked("i1")), editing.opened.last())
     }
 
     @Test fun theButtonsFollowTaskAccessAndTaskActions() = runTest {
@@ -472,12 +687,13 @@ class TaskEditControllerTest {
         val editing = FakeEditing()
         val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
         editing.answers += TaskSave.Saved
-        c.act("T1", "start", isAssignee = false)
+        c.act(task, "start", isAssignee = false)
         advanceUntilIdle()
         assertEquals(listOf("start"), editing.acted)
+        assertEquals("the task as the page shows it", listOf(task), editing.opened)
         assertEquals("Task started", c.toast.value)
         editing.answers += TaskSave.RulesUnavailable
-        c.act("T1", "reopen", isAssignee = false)
+        c.act(task, "reopen", isAssignee = false)
         advanceUntilIdle()
         assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
     }
@@ -665,14 +881,21 @@ class TaskEditControllerTest {
         runCurrent()
         editing.change(editing.form.value!!.draft.copy(title = "Fix front gate"))
         val typed = editing.filled()!!
-        val edited = withFiles(FakeEditing())
+        val saves = FakeEditing()
+        val edited = withFiles(saves)
         // Not New task's.
         edited.reopen(board(), null, typed)
         runCurrent()
         assertNull(edited.form.value)
-        edited.reopen(board(), task, typed)
+        // A colleague saved the task while the app was closed: this person's change is still judged against what they opened.
+        val since = JsonObject(task + ("details" to JsonPrimitive("Use the grey paint")))
+        edited.reopen(board(), since, typed)
         runCurrent()
         assertEquals("T1" to "Fix front gate", edited.form.value!!.let { it.editingId to it.draft.title })
+        saves.answers += TaskSave.Saved
+        edited.saveForm()
+        runCurrent()
+        assertEquals(task, saves.updated.single().first)
 
         val completing = withFiles(FakeEditing())
         completing.openComplete(task, isAssignee = true)
@@ -682,10 +905,11 @@ class TaskEditControllerTest {
         completing.changeNotes("Lock fitted")
         pick(completing, "done.jpg")
         val again = withFiles(FakeEditing())
-        again.reopen(board(mine = setOf("T1")), task, completing.filled()!!)
+        again.reopen(board(mine = setOf("T1")), since, completing.filled()!!)
         runCurrent()
         val step = again.complete.value!!
         assertEquals(listOf("i1") to "Lock fitted", step.ticks to step.notes)
+        assertEquals("the task as the step first opened it", task, step.task)
         assertTrue(step.isAssignee)
         assertEquals(listOf("done.jpg"), again.files!!.ui.value!!.files.map { it.name })
     }

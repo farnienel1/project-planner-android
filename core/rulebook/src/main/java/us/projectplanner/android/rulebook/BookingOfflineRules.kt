@@ -8,9 +8,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 /*
- * Booking deletes, tombstones, Replace and their offline replay (RULEBOOK §2 "Conflicts", "Offline delete", "Offline
- * Replace"; §5 Replace). Web lib/canonical/bookingTombstones.ts, bookingReplace.ts, offlineReplace.ts,
- * offlinePolicy.ts. iOS twins: `CanonicalBusinessEngine` in Rulebook+OfflineDelete.swift, Rulebook+OfflineReplace.swift,
+ * Booking deletes, tombstones, Replace (online and queued) and their offline replay (RULEBOOK §2 "Conflicts", "Offline
+ * delete", "Offline Replace"; §5 Replace). Web lib/canonical/bookingTombstones.ts, bookingReplace.ts, onlineReplace.ts,
+ * offlineReplace.ts, offlinePolicy.ts. iOS twins: `CanonicalBusinessEngine` in Rulebook+OfflineDelete.swift, Rulebook+OfflineReplace.swift,
  * Rulebook+OfflineSyncResults.swift, and `bookingTombstonePath` / `bookingTombstoneWriteFields` /
  * `bookingReplaceWrites` beside them. Kotlin only passes inputs and returns answers; a null return means the engine had
  * no answer, and nothing is written or removed on a guess.
@@ -46,6 +46,19 @@ object OfflineReplaceDecision {
     const val CREATE_ONLY = "createOnly"
     const val ALREADY_APPLIED = "alreadyApplied"
     const val DROP_LOCAL = "dropLocal"
+    const val REFUSE_CHANGED = "refuseChanged"
+    const val REFUSE_PERMISSION = "refusePermission"
+}
+
+/** The answers `onlineReplaceDecision` gives (`ONLINE_REPLACE_DECISIONS`). Names only. */
+object OnlineReplaceDecision {
+    const val APPLY = "apply"
+    const val ALREADY_SAVED = "alreadySaved"
+    const val REFUSE_UNUSABLE = "refuseUnusable"
+    const val REFUSE_NOT_SHOWN = "refuseNotShown"
+    /** Only for a stored booking edited with Replace, which Android has not got. */
+    const val REFUSE_BOOKING_GONE = "refuseBookingGone"
+    const val REFUSE_ALREADY_GONE = "refuseAlreadyGone"
     const val REFUSE_CHANGED = "refuseChanged"
     const val REFUSE_PERMISSION = "refusePermission"
 }
@@ -217,6 +230,71 @@ suspend fun RulebookEngine.bookingReplaceWrites(
 }
 
 private fun BookingRef.json() = JsonObject(mapOf("collection" to JsonPrimitive(collection), "bookingId" to JsonPrimitive(bookingId)))
+
+/** One replaced booking of an online Replace, as its transaction read it (`OnlineReplaceTarget`). */
+data class OnlineReplaceTarget(
+    val collection: String,
+    val bookingId: String,
+    /** `bookingDeleteFingerprint` of the booking as the booker was shown it; null when it was not shown. */
+    val fingerprint: String?,
+    /** The stored booking (rulebook JSON), or null when the read found it missing. */
+    val live: JsonObject?,
+    val tombstoned: Boolean,
+    /** `canDeleteBooking` on the live booking; null when it was not asked (the security rules decide). */
+    val mayDelete: Boolean? = null,
+)
+
+/** `onlineReplaceDecision`'s answer. */
+data class OnlineReplaceResult(
+    /** One of [OnlineReplaceDecision]. Only [OnlineReplaceDecision.APPLY] writes. */
+    val decision: String,
+    /** The replaced bookings to delete with their tombstones (every one, only for `apply`). */
+    val deletes: List<BookingRef>,
+    /** The refusal's words, else null. */
+    val message: String?,
+)
+
+/**
+ * `onlineReplaceDecision({ booking, replaced, timeZone })` (RULEBOOK §5 "Online", 1.168.0, P712): may a Replace chosen
+ * online go on, asked inside its transaction before any write? [booking] is the new booking, [exists] and [tombstoned]
+ * what the transaction read of it and its tombstone. `mayCreate` is not passed, as on web: the security rules decide.
+ * iOS decides the same in `FirebaseBackend.runReplaceTransaction` until it syncs 1.168.0. A queued Replace asks
+ * [offlineReplaceReplayDecision] instead.
+ */
+suspend fun RulebookEngine.onlineReplaceDecision(
+    booking: BookingRef,
+    exists: Boolean,
+    tombstoned: Boolean,
+    replaced: List<OnlineReplaceTarget>,
+    timeZone: String,
+): OnlineReplaceResult? {
+    val obj = answer("onlineReplaceDecision", JsonObject(mapOf(
+        "booking" to JsonObject(booking.json() + mapOf("exists" to JsonPrimitive(exists), "tombstoned" to JsonPrimitive(tombstoned))),
+        "replaced" to JsonArray(replaced.map {
+            val row = LinkedHashMap<String, JsonElement>()
+            row["collection"] = JsonPrimitive(it.collection)
+            row["bookingId"] = JsonPrimitive(it.bookingId)
+            row["fingerprint"] = str(it.fingerprint)
+            // Only an explicit null is "missing" to the rule; a read row always has its answer.
+            row["live"] = it.live ?: JsonNull
+            row["tombstoned"] = JsonPrimitive(it.tombstoned)
+            if (it.mayDelete != null) row["mayDelete"] = JsonPrimitive(it.mayDelete)
+            JsonObject(row)
+        }),
+        "timeZone" to JsonPrimitive(timeZone),
+    ))) as? JsonObject ?: return null
+    return OnlineReplaceResult(
+        decision = obj["decision"].asText() ?: return null,
+        deletes = (obj["deletes"] as? JsonArray ?: return null).map { item ->
+            val d = item as? JsonObject ?: return null
+            BookingRef(d["collection"].asText() ?: return null, d["bookingId"].asText() ?: return null)
+        },
+        message = when (val m = obj["message"]) {
+            null, is JsonNull -> null
+            else -> m.asText() ?: return null
+        },
+    )
+}
 
 /** One replaced booking as the phone queued it (`QueuedOfflineReplaceTarget`). */
 data class QueuedReplaceTarget(

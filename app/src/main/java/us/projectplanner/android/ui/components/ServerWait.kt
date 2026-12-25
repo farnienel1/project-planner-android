@@ -49,3 +49,8 @@ fun ServerWaitNote(state: ServerWaitState, tag: String, modifier: Modifier = Mod
         modifier = modifier.testTag(if (red) "$tag.notConfirmed" else "$tag.waitingForServer"),
     )
 }
+
+/** An alert's title, with the [record] it is about when its sheet has closed ("Could not save client: Acme Ltd"). */
+@Composable
+fun namedAlertTitle(title: String, record: String?): String =
+    if (record.isNullOrBlank()) title else stringResource(R.string.late_alert_title, title, record)

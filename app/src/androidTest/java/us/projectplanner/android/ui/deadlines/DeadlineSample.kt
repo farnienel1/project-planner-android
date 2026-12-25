@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.deadlines
 
 import us.projectplanner.android.data.DeadlineJob
+import us.projectplanner.android.data.DeadlineLink
+import us.projectplanner.android.data.DeadlineLinks
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineCopy
@@ -56,6 +58,11 @@ internal object DeadlineSample {
     val waiting = DeadlineDependants(
         "2 deadlines depend on this", listOf("· Second fix — currently due 27 Nov", "· Testing and inspection of every board on the third floor — no due date"),
         "They are not moved automatically. Review them after saving.",
+    )
+    /** "Knock-on effects": each kind of line, one of them about somebody else's deadline. */
+    val links = DeadlineLinks(
+        before = listOf(DeadlineLink("d7", "Steels", "Due in 3 days", "13 Dec", opens = true), DeadlineLink("d8", "Fire stopping of every riser on the third floor", "No due date")),
+        after = listOf(DeadlineLink("d9", "Second fix", "Due in 9 days", "27 Nov", opens = true), DeadlineLink("d10", "Testing and inspection of every board on the third floor", "No due date", opens = true)),
     )
     val history = listOf(
         DeadlineHistoryLine("H-3", "Moved 3 days from 7 Dec → 10 Dec · Weather · The access road was closed for the whole week", "Mia Manager · 2 Dec, 09:15", "rescheduled"),

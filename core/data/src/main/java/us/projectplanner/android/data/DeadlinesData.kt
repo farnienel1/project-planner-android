@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.deadlineList
 import us.projectplanner.android.rulebook.deadlineListWords
 import us.projectplanner.android.rulebook.deadlineMovedNotes
 import us.projectplanner.android.rulebook.deadlineReopenLabel
+import us.projectplanner.android.rulebook.deadlineShortDayText
 import us.projectplanner.android.rulebook.deadlinesDocumentId
 import us.projectplanner.android.rulebook.liveCollection
 import us.projectplanner.android.rulebook.parseDeadlineItems
@@ -64,8 +65,51 @@ data class DeadlineRow(
     val history: List<DeadlineHistoryLine> = emptyList(),
     /** `deadlineDependants` over every deadline of the job, as the iPhone's store. */
     val dependants: DeadlineDependants = DeadlineDependants(),
+    /** What this deadline itself waits on and what waits on it, of every deadline of the job ([deadlineLinks]). */
+    val links: DeadlineLinks = DeadlineLinks(),
 ) {
     val item: JsonObject get() = copy.item
+}
+
+/** A line under "Knock-on effects": another deadline of the job (iOS `DLDependencyRow`). */
+data class DeadlineLink(
+    val id: String,
+    val title: String,
+    /** `deadlineDisplay`'s `dueText`: "Due in 3 days", "No due date". */
+    val dueText: String,
+    /** `deadlineShortDayText` of the day it is due: "27 Nov". Null when it has none. */
+    val dueDay: String? = null,
+    /** This person sees that deadline on this job (`scopedDeadlines`), so the line opens it. */
+    val opens: Boolean = false,
+)
+
+/** The deadlines a deadline waits on itself ([before]: "Must finish first") and the ones that wait on it ([after]). */
+data class DeadlineLinks(val before: List<DeadlineLink> = emptyList(), val after: List<DeadlineLink> = emptyList())
+
+/**
+ * For each of [items], the ones this person sees, the deadlines among [every] (the whole job's, in its order) that it waits on
+ * (iOS `DLStore.predecessors(of:)`, web `predecessors`) and that wait on it (`dependents(of:)`). Both are `deadlineDependants`
+ * (RULEBOOK §23, P634): [dependants] is its answer for each of [items]; what a deadline waits on is the rule over that one
+ * deadline, asked for each of the others: it has a row exactly where this one waits on that one. Null: no answer.
+ */
+internal suspend fun deadlineLinks(engine: RulebookEngine, items: List<JsonObject>, dependants: List<DeadlineDependants>, every: List<JsonObject>, nowMs: Long, timeZone: String): List<DeadlineLinks>? {
+    val seen = items.map { it.text("id") }.toSet()
+    suspend fun links(deadlines: List<JsonObject>): List<DeadlineLink>? {
+        if (deadlines.isEmpty()) return emptyList()
+        val displays = engine.deadlineDisplays(deadlines, nowMs, timeZone, engine.deadlineCreatedAts(deadlines) ?: return null) ?: return null
+        return deadlines.mapIndexed { index, deadline ->
+            val day = deadline.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineShortDayText(it) ?: return null }
+            DeadlineLink(deadline.text("id").orEmpty(), deadline.text("title").orEmpty(), displays[index].text("dueText").orEmpty(), day, opens = deadline.text("id") in seen)
+        }
+    }
+    return items.mapIndexed { index, item ->
+        // It waits on nothing (every deadline made in the apps today): nothing to ask.
+        val before: List<JsonObject> = if ((item["dependsOn"] as? JsonArray).isNullOrEmpty()) emptyList() else {
+            val waits = engine.deadlineDependants(listOf(item), every.map { it.text("id").orEmpty() }, timeZone) ?: return null
+            every.filterIndexed { other, _ -> waits[other].rows.isNotEmpty() }
+        }
+        DeadlineLinks(links(before) ?: return null, links(every.filter { it.text("id") in dependants[index].ids }) ?: return null)
+    }
 }
 
 /** A job's deadlines. */
@@ -150,10 +194,11 @@ class DeadlinesData(
             return@flow
         }
         emitAll(listener.listenDocument("organizations/${session.organizationId}/settings/$id").distinctUntilChanged().mapLatest { id to it })
-    }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+    }.startedAgain(listener.retryAsks) { it == null }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     override val state: Flow<DeadlinesState> = combine(org.viewer, org.users, org.jobs, document, midnight) { viewer, users, jobs, doc, now -> Inputs(viewer, users, jobs, doc, now) }
         .mapLatest { build(it) }
+        .startedAgain(org.asked) { it == DeadlinesState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
@@ -183,12 +228,13 @@ class DeadlinesData(
         val fileLinks = engine.openableStoredFileRefs(fileRefs) ?: return no
         val histories = engine.deadlineHistoryLines(items, zone) ?: return no
         val dependants = engine.deadlineDependants(read.map { it.item }, items.map { it.text("id").orEmpty() }, zone) ?: return no
+        val links = deadlineLinks(engine, items, dependants, read.map { it.item }, now, zone) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
         for ((index, item) in items.withIndex()) {
             val display = displays[index]
             val due = item.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
             val start = item.text("startDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
-            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index), histories[index], dependants[index])
+            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index), histories[index], dependants[index], links[index])
         }
         return DeadlinesState.Ready(
             job = job,

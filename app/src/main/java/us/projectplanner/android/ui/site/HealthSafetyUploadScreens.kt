@@ -74,6 +74,8 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
 
 /*
@@ -132,19 +134,26 @@ internal fun UploadYourOwn(onClick: () -> Unit) {
     }
 }
 
-/** The open upload page, its file picker and the alert for a save that did not go through. [onPicked] hears the file. */
+/**
+ * The open upload page, its file picker and the alert for a save that did not go through. [mayUpload]: the page is read and
+ * offers this person the uploads; until then a form kept from before does not come back. [onPicked] hears the file.
+ */
 @Composable
-internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, onPicked: (Uri) -> Unit) {
+internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, mayUpload: Boolean, onPicked: (Uri) -> Unit) {
     val form by uploading.form.collectAsStateWithLifecycle()
     // Outside the page, so an answer from the picker is heard after the phone turned.
-    val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onPicked) }
+    val picker = if (rememberOnceTrue(mayUpload)) {
+        // Before the picker: the file picked behind the form needs it open (known issue #810).
+        KeepFilledForm(now = uploading::filled, reopen = uploading::reopen)
+        rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onPicked) }
+    } else null
     form?.let { open ->
         val page by uploading.page.collectAsStateWithLifecycle()
         val saving by uploading.saving.collectAsStateWithLifecycle()
         val actions = object : HsUploadActions {
             override fun edit(change: (HsUploadForm) -> HsUploadForm) = uploading.edit(change)
             // Which kinds are offered only; what is taken is `uploadAllowed`'s answer.
-            override fun pick() = picker.launch(if (open.kind == HsUploadKind.Talk) arrayOf("application/pdf") else arrayOf("application/pdf", "image/*"))
+            override fun pick() { picker?.launch(if (open.kind == HsUploadKind.Talk) arrayOf("application/pdf") else arrayOf("application/pdf", "image/*")) }
             override fun save() = uploading.save { Feedback.saved(FeedbackOutcomes.healthSafetyUpload(it)) }
             override fun close() = uploading.close()
         }
@@ -231,7 +240,7 @@ private fun DropZone(form: HsUploadForm, hint: String, enabled: Boolean, onPick:
 /** The fields, in the iPhone's order for each page. */
 @Composable
 private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, actions: HsUploadActions) {
-    PPCard(tag = "hsUpload.details") {
+    PPCard(radius = HS.CardRadius, tag = "hsUpload.details") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (form.kind) {
                 HsUploadKind.Rams -> {

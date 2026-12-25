@@ -10,6 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -223,12 +224,14 @@ class MyScheduleViewModel @Inject constructor(
      * `/dashboard/my-schedule?date=` the same way; iOS opens My Schedule on today (known issue #52).
      */
     fun open(session: Session, shared: SessionDataViewModel, visit: String, dayKey: String? = null) =
-        open(session, visit, dayKey, need = { days -> shared.need("mySchedule", days) }) { scope ->
+        open(session, visit, dayKey, need = { days -> shared.need("mySchedule", days) }, asked = shared.listener.retryAsks) { scope ->
             MyScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope), shared.bankHolidays)
         }
 
     /** [open] with where the weeks come from and who downloads the days (tests answer for themselves). */
-    internal fun open(session: Session, visit: String, dayKey: String?, need: (List<String>) -> Unit, weeks: (CoroutineScope) -> MyScheduleWeeks) {
+    internal fun open(
+        session: Session, visit: String, dayKey: String?, need: (List<String>) -> Unit, asked: Flow<Unit>? = null, weeks: (CoroutineScope) -> MyScheduleWeeks,
+    ) {
         val started = visits.start(visit) {
             mode.value = Mode.Asking
             data.value = null
@@ -250,11 +253,11 @@ class MyScheduleViewModel @Inject constructor(
             }
         }
         scope.launch {
-            val operative = askUntilAnswered({ mode.value = Mode.Unanswered }) {
+            val operative = askUntilAnswered({ mode.value = Mode.Unanswered }, asked) {
                 engine.taskViewerRole(session.userDocument)?.flag("isOperativeMode")
             }
             val next = if (operative) Mode.Operative else {
-                val may = askUntilAnswered({ mode.value = Mode.Unanswered }) { engine.canScheduleOperatives(session.userDocument) }
+                val may = askUntilAnswered({ mode.value = Mode.Unanswered }, asked) { engine.canScheduleOperatives(session.userDocument) }
                 if (may) Mode.Manager else Mode.Locked
             }
             if (next != Mode.Locked) {
@@ -262,7 +265,7 @@ class MyScheduleViewModel @Inject constructor(
                 this@MyScheduleViewModel.need = need
                 // The page's day, else today in the organisation's zone (never the phone's). One `select`, so the week
                 // downloaded is the one shown.
-                askUntilAnswered({ mode.value = Mode.Unanswered }) {
+                askUntilAnswered({ mode.value = Mode.Unanswered }, asked) {
                     engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { today ->
                         select(engine.pageDayKey(dayKey) ?: today)
                         true

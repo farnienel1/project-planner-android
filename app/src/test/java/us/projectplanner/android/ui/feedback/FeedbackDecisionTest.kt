@@ -252,6 +252,9 @@ class FeedbackDecisionTest {
         assertEquals("it was so already", savedHaptic, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.AlreadySaved))
         assertEquals("the sheet changed since", refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Changed("changed")))
         assertNull(FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Busy))
+        for (result in listOf(ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved, ManagerSaveOutcome.Offline("offline"))) {
+            assertNull("nobody pressed anything: $result", FeedbackOutcomes.timesheetReview(ManagerAction.RebuildSignedCopy, result))
+        }
         assertEquals(refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.DecisionsPending))
         assertEquals(refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Offline("offline")))
         assertEquals(refused, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.Unconfirmed))

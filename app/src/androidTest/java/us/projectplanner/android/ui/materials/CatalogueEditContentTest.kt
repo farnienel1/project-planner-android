@@ -203,12 +203,15 @@ class CatalogueEditContentTest {
         assertEquals(1, saves)
     }
 
-    @Test fun aSaveOnItsWayGreysOutSaveAndCancel() {
+    /** iOS's Cancel is never greyed out: a slow save does not hold the person in the sheet. */
+    @Test fun aSaveOnItsWayGreysOutSaveButNotCancel() {
+        var cancels = 0
         rule.setContent {
-            CatalogueEditorContent(CatalogueEditorUi(null, cable, null, units, busy = true), onCancel = {}, onSave = {}, onChange = {}, onUnit = {}, onMeasure = {}, onRetryUnits = {})
+            CatalogueEditorContent(CatalogueEditorUi(null, cable, null, units, busy = true), onCancel = { cancels++ }, onSave = {}, onChange = {}, onUnit = {}, onMeasure = {}, onRetryUnits = {})
         }
         rule.onNodeWithTag("catalogueEditor.save").assertIsNotEnabled()
-        rule.onNodeWithTag("catalogueEditor.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("catalogueEditor.cancel").assertIsEnabled().performClick()
+        assertEquals(1, cancels)
     }
 
     @Test fun withoutTheUnitsTheSheetSaysSo() {
@@ -238,9 +241,21 @@ class CatalogueEditContentTest {
 
     @Test fun withoutTheRulesASaveTriesAgain() {
         var retries = 0
-        rule.setContent { CatalogueAlertDialog(CatalogueAlert.RulesUnavailable {}, onDismiss = {}, onRetry = { retries++ }) }
+        rule.setContent { CatalogueAlertDialog(CatalogueAlert.RulesUnavailable({}), onDismiss = {}, onRetry = { retries++ }) }
         rule.onNodeWithTag("catalogue.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("catalogue.alert.retry").performClick()
         assertEquals(1, retries)
+    }
+
+    /** Its sheet has closed: the alert names the material and there is nothing to try again. */
+    @Test fun aLateAlertNamesTheMaterialAndHasOkOnly() {
+        var alert by mutableStateOf<CatalogueAlert>(CatalogueAlert.SaveFailed(offline, "Cable"))
+        rule.setContent { CatalogueAlertDialog(alert, onDismiss = {}, onRetry = {}) }
+        rule.onNodeWithTag("catalogue.alert.title").assertTextEquals("Could not save material: Cable")
+        rule.runOnIdle { alert = CatalogueAlert.RulesUnavailable(retry = null, "Cable") }
+        rule.onNodeWithTag("catalogue.alert.title").assertTextEquals("Cable")
+        rule.onNodeWithTag("catalogue.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("catalogue.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("catalogue.alert.ok").assertIsDisplayed()
     }
 }

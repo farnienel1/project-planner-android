@@ -17,7 +17,10 @@ sealed interface ServerRead<out T> {
     data class Found<T>(val value: T) : ServerRead<T>
 
     /** The read failed or took too long; [code] is Firestore's error code text (`permission-denied`, …) when it has one. */
-    data class Failed(val code: String?, val message: String) : ServerRead<Nothing>
+    data class Failed(val code: String?, val message: String) : ServerRead<Nothing> {
+        /** The security rules turned the read down: asking again cannot help. */
+        val refused: Boolean get() = code == "permission-denied"
+    }
 }
 
 /**

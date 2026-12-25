@@ -29,6 +29,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerInput
+import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
@@ -439,15 +440,15 @@ class MaterialSendListControllerTest {
 
     private class FakeWholesalers(var may: Boolean? = true, vararg answers: WholesalerSave) : WholesalerEditing {
         private val queue = ArrayDeque(answers.toList())
-        val saved = mutableListOf<Pair<String?, WholesalerInput>>()
+        val saved = mutableListOf<Pair<WholesalerOpened?, WholesalerInput>>()
         override val connection = MutableStateFlow(true)
         override suspend fun mayManage(session: Session): Boolean? = may
         override suspend fun blocked(): WholesalerSave? = null
         override suspend fun storedContacts(session: Session, id: String): JsonElement? = null
-        override suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? = null
+        override suspend fun formCheck(opened: WholesalerOpened?, input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? = null
         override fun newContactId() = "new"
-        override suspend fun save(session: Session, id: String?, input: WholesalerInput): WholesalerSave {
-            saved += id to input
+        override suspend fun save(session: Session, opened: WholesalerOpened?, input: WholesalerInput): WholesalerSave {
+            saved += opened to input
             return queue.removeFirst()
         }
         override suspend fun delete(session: Session, id: String): WholesalerSave = WholesalerSave.Saved
@@ -477,10 +478,10 @@ class MaterialSendListControllerTest {
         assertEquals(WhatsAppHint.MobileSaved, c.whatsApp.value!!.hint)
         assertFalse(c.whatsApp.value!!.offersSaveMobile)
         assertFalse(c.whatsApp.value!!.savingMobile)
-        // The firm as read, with that contact's phone and nothing else changed.
-        val (id, input) = wholesalers.saved.last()
+        // The firm as read, with that contact's phone and nothing else changed: only the phone goes over what is stored.
+        val (opened, input) = wholesalers.saved.last()
         val firm = wholesalerInput(list.wholesalers.first())
-        assertEquals("w1", id)
+        assertEquals(WholesalerOpened("w1", firm), opened)
         assertEquals(firm.copy(contacts = firm.contacts.map { if (it.id == "c2") it.copy(phone = "07700 900456") else it }), input)
     }
 

@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,7 +89,7 @@ private fun TaskFormUi.word(key: String): String = copy[key].orEmpty()
 /**
  * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel and Create task / Save changes in the bar, then
  * the fields in `TASK_FORM_ORDER` (title, details, the job, assignees, due date, priority, checklist, [attachments], and
- * Edit's status). Each `taskFormErrors` message shows in red under its field. While files go up ([uploading]) Cancel stays.
+ * Edit's status). Each `taskFormErrors` message shows in red under its field. Cancel is never off, as on the iPhone; nothing is saved twice ([uploading]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,7 +120,7 @@ internal fun TaskFormContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy || uploading, modifier = Modifier.testTag("taskForm.cancel")) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("taskForm.cancel")) {
                 Text(ui.word("cancel"), color = Color.White)
             }
             TextButton(onClick = onSave, enabled = !ui.busy && !uploading, modifier = Modifier.testTag("taskForm.save")) {
@@ -145,14 +147,15 @@ internal fun TaskFormContent(
         }
         item { SectionTitle(ui.word("locationLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.location") {
-                Text(ui.jobLine, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp))
+            PPCard(radius = 16.dp, tag = "taskForm.location") {
+                // A job that is not there reads as on the task's card, never as its id.
+                Text(ui.jobLine ?: stringResource(R.string.tasks_unknown_job), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp))
             }
             ErrorText(ui.errors["location"], "taskForm.error.location")
         } }
         item { SectionTitle(ui.word("assigneesLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.assignees") {
+            PPCard(radius = 16.dp, tag = "taskForm.assignees") {
                 PeopleFilter(search, { search = it }, trade, { trade = it }, trades)
                 RowDivider(start = 14.dp)
                 if ((ui.managers + ui.operatives).none { it.matches(search, trade) }) {
@@ -173,7 +176,7 @@ internal fun TaskFormContent(
         } }
         item { SectionTitle(ui.word("dueDateLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.due", onClick = { picking = true }) {
+            PPCard(radius = 16.dp, tag = "taskForm.due", onClick = { picking = true }) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
@@ -196,7 +199,7 @@ internal fun TaskFormContent(
         }
         item { SectionTitle(ui.word("checklistLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.checklist") {
+            PPCard(radius = 16.dp, tag = "taskForm.checklist") {
                 draft.items.forEachIndexed { index, line ->
                     if (index > 0) RowDivider(start = 14.dp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -265,7 +268,7 @@ internal fun TaskFormContent(
 /**
  * The complete step as a page (iOS `TaskCompletionPopupView`): the checklist to tick, the hint while items are left, the
  * [proof] of work, notes for the manager, then Save progress and Complete task (each greyed out as `taskCompleteStep`
- * says). It can still be left while files go up ([uploading]).
+ * says). It can always be left, as on the iPhone.
  */
 @Composable
 internal fun TaskCompleteContent(
@@ -281,17 +284,18 @@ internal fun TaskCompleteContent(
     proof: (@Composable () -> Unit)? = null,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = if (ui.busy && !uploading) null else onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
             item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
             item {
-                PPCard(tag = "taskComplete.checklist") {
+                PPCard(radius = 18.dp, tag = "taskComplete.checklist") {
                     ui.items.forEachIndexed { index, line ->
                         if (index > 0) RowDivider(start = 44.dp)
                         val ticked = ui.ticks.any { it.equals(line.id, ignoreCase = true) }
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = !ui.busy, role = Role.Checkbox) { onToggle(line.id) }
+                            // Toggleable, so TalkBack says whether the line is ticked.
+                            Modifier.fillMaxWidth().toggleable(value = ticked, enabled = !ui.busy, role = Role.Checkbox) { onToggle(line.id) }
                                 .padding(horizontal = 14.dp, vertical = 12.dp).testTag("taskComplete.item.$index"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -302,7 +306,18 @@ internal fun TaskCompleteContent(
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text(line.title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+                            // iOS `checklistBlockContent` (ProjectDetailView.swift:5838–5876): a ticked line is struck through and
+                            // muted, and a line's note stands under it, two lines at most.
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    line.title, style = MaterialTheme.typography.bodyMedium, color = if (ticked) PPInk.Ink2 else PPInk.Ink,
+                                    textDecoration = if (ticked) TextDecoration.LineThrough else null,
+                                )
+                                if (line.description.isNotBlank()) Text(
+                                    line.description, fontSize = 12.sp, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("taskComplete.item.$index.note"),
+                                )
+                            }
                         }
                     }
                 }
@@ -406,6 +421,7 @@ internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: (
         )
         is TaskAlert.Failed -> AlertDialog(
             onDismissRequest = onDismiss,
+            title = alert.title?.let { title -> { Text(title, modifier = Modifier.testTag("task.alert.title")) } },
             text = { Text(alert.message, modifier = Modifier.testTag("task.alert.message")) },
             confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("task.alert.ok")) { Text(stringResource(R.string.task_edit_ok)) } },
         )
@@ -622,15 +638,20 @@ internal fun TaskAlertHost(c: TaskEditController) {
     alert?.let { TaskAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 
-/** [content] with [c]'s `TASK_COPY.toasts` word shown at the bottom once a write went through (iOS toast). */
+/** [content] with what [c]'s last write says shown at the bottom ([TaskEditController.toast]; iOS toast). */
 @Composable
-internal fun TaskToastHost(c: TaskEditController?, content: @Composable () -> Unit) {
+internal fun TaskToastHost(c: TaskEditController?, content: @Composable () -> Unit) =
+    TaskToast(c?.toast?.collectAsStateWithLifecycle()?.value, { c?.consumeToast() }, content)
+
+/** [content] with [toast] at the bottom: `TASK_COPY.toasts`, or the rulebook's own message about the save. */
+@Composable
+internal fun TaskToast(toast: String?, onShown: () -> Unit, content: @Composable () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
-    val toast = c?.toast?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(toast) {
         if (toast != null) {
-            c?.consumeToast()
+            // Shown first, then cleared: clearing it first would change this effect's key and take the message off at once.
             snackbar.showSnackbar(toast)
+            onShown()
         }
     }
     Box(Modifier.fillMaxSize()) {

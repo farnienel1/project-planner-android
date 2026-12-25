@@ -118,7 +118,7 @@ internal fun TrackIssueContent(
         }
         if (signed.isEmpty()) {
             item {
-                PPCard(tag = "hsTrackIssue.noSignatures") {
+                PPCard(radius = HS.CardRadius, tag = "hsTrackIssue.noSignatures") {
                     Text(
                         stringResource(R.string.hs_no_signatures),
                         style = MaterialTheme.typography.bodyMedium,
@@ -172,7 +172,7 @@ private fun SignerGroup(
     takeOff: (HsSignerView) -> ((HsSignerView) -> Unit)? = { null },
     takingOff: Set<String> = emptySet(),
 ) {
-    PPCard(tag = tag) {
+    PPCard(radius = HS.CardRadius, tag = tag) {
         signers.forEachIndexed { index, signer ->
             SignerRow(signer, "$tag.$index", takeOff(signer)?.let { off -> { off(signer) } }, taking = signer.userId in takingOff)
             if (index < signers.size - 1) {

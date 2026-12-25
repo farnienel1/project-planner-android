@@ -90,6 +90,8 @@ data class EditUserDraft(
     val rateText: String? = null,
     val firstName: String? = null,
     val surname: String? = null,
+    /** The mobile number as typed (null until touched). */
+    val mobile: String? = null,
     /** "PAYE day rate" has been said on this page. */
     val payeRateTold: Boolean = false,
     /**
@@ -299,6 +301,8 @@ data class EditUserUi(
     val pay: EditPayUi? = null,
     /** The name as typed, where `canWriteMemberName` lets the viewer change it; null shows it to read only. */
     val name: NameEdit? = null,
+    /** The mobile number as typed, where the viewer may change it; null shows it to read only (or not at all, on a ghost). */
+    val mobile: String? = null,
     /** The question before a pay change is saved. */
     val question: PayQuestion? = null,
 ) {
@@ -335,6 +339,7 @@ interface EditUserActions {
     /** The name fields (§11 "Names per organisation"). */
     fun setFirstName(text: String) = Unit
     fun setSurname(text: String) = Unit
+    fun setMobile(text: String) = Unit
     /** The employment type picked and the rate typed; both are asked about on Save ([PayQuestion]). */
     fun setEmploymentType(type: String) = Unit
     fun setRate(text: String) = Unit
@@ -475,6 +480,7 @@ class EditUserController(
             entitlement = entitlement,
             pay = loaded.pay?.let { payUi(it, d, c.pay.rateError) },
             name = if (loaded.canEdit && loaded.canWriteName) name(loaded, d) else null,
+            mobile = if (loaded.canChangeMobile) d.mobile ?: storedMobile(loaded) else null,
             question = c.pay.question,
         )
     }
@@ -494,6 +500,8 @@ class EditUserController(
 
     private fun name(loaded: EditUserState.Ready, d: EditUserDraft): NameEdit =
         NameEdit(d.firstName ?: loaded.person.text("firstName").orEmpty(), d.surname ?: loaded.person.text("surname").orEmpty())
+
+    private fun storedMobile(loaded: EditUserState.Ready) = loaded.person.text("mobileNumber").orEmpty()
 
     /** The figures the editor shows (iOS `shouldShowAnnualLeaveEntitlementSection`): only while the allowance is on. */
     private fun leaveShown(loaded: EditUserState.Ready, d: EditUserDraft): LeaveEntitlement? =
@@ -544,6 +552,7 @@ class EditUserController(
                 ).takeIf { it.any }
             },
             name = name(loaded, d).takeIf { loaded.canEdit && loaded.canWriteName && (d.firstName != null || d.surname != null) && !sameName(it, name(loaded, EditUserDraft())) },
+            mobile = d.mobile?.takeIf { loaded.canChangeMobile && it.trim() != storedMobile(loaded).trim() },
             checksRate = loaded.pay?.canChange == true,
         )
     }
@@ -564,6 +573,7 @@ class EditUserController(
 
     override fun setFirstName(text: String) = edited { it.copy(firstName = text) }
     override fun setSurname(text: String) = edited { it.copy(surname = text) }
+    override fun setMobile(text: String) = edited { it.copy(mobile = text) }
     override fun setEmploymentType(type: String) = edited { it.copy(employmentType = type) }
 
     /** iOS `ManageUserDayRateEditRow.onChange`: a rate typed for a PAYE person says what it does; here once, not at every key. */
@@ -727,9 +737,10 @@ class EditUserController(
             val wrote = result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated
             draft.update { d ->
                 d.copy(rowLeft = rowLeft, leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave)
-                    // So did the pay and the name: a second Save (for the roster row) never asks or writes them again.
+                    // So did the pay, the name and the mobile: a second Save (for the roster row) never asks or writes them again.
                     .let { if (wrote && edit.pay != null) it.copy(employmentType = null, rateText = null) else it }
                     .let { if (wrote && edit.name != null) it.copy(firstName = null, surname = null) else it }
+                    .let { if (wrote && edit.mobile != null) it.copy(mobile = null) else it }
             }
             // Pay typed before it could no longer be read was not in this save: the page stays, and says why beside the rate.
             val payWaits = loaded.pay == null && draft.value.run { rateText != null || employmentType != null }

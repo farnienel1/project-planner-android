@@ -147,8 +147,7 @@ class QualificationsContentTest {
         rule.onNodeWithTag("qualificationEntry.save").assertTextEquals("Save").performClick()
         ui = ui.copy(saving = true, message = null)
         rule.onNodeWithTag("qualificationEntry.save").assertTextEquals("Save").assertIsNotEnabled()
-        rule.onNodeWithTag("qualificationEntry.cancel").assertIsNotEnabled()
-        ui = ui.copy(saving = false)
+        // iOS's Cancel is never greyed out: a slow save does not hold the person in the form.
         rule.onNodeWithTag("qualificationEntry.cancel").performClick()
         assertEquals(listOf("type IPAF", "save", "cancel"), actions.done)
     }

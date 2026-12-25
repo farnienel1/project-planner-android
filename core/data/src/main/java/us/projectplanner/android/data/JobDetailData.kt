@@ -104,6 +104,7 @@ class JobDetailData(
         listOf(org.viewer, org.jobs, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, org.subcontractorBookings, tasks.board, midnight, org.formerPeople),
     ) { it.toList() }
         .mapLatest { build(it) }
+        .startedAgain(org.asked) { it == JobDetailState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

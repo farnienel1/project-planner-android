@@ -67,6 +67,8 @@ data class TaskCardUi(
     val managers: List<String>,
     val operatives: List<String>,
     val createdBy: String?,
+    /** Everybody on the task once, managers first: the name, and whether they were removed ([TaskPeople.assignees]). */
+    val assignees: List<Pair<String, Boolean>> = emptyList(),
 ) {
     companion object {
         fun from(board: TaskBoardState.Ready, task: JsonObject): TaskCardUi? {
@@ -93,6 +95,7 @@ data class TaskCardUi(
                 managers = people?.managers.orEmpty(),
                 operatives = people?.operatives.orEmpty(),
                 createdBy = task.text("createdBy")?.takeIf { it.isNotBlank() },
+                assignees = people?.assignees.orEmpty(),
             )
         }
 
@@ -602,7 +605,7 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
         val c = _controller.value ?: return
         val id = s.task.text("id") ?: return
         val isAssignee = id in s.board.mineIds
-        if (action == "complete") c.openComplete(s.task, isAssignee) else c.act(id, action, isAssignee)
+        if (action == "complete") c.openComplete(s.task, isAssignee) else c.act(s.task, action, isAssignee)
     }
 
     fun edit() {

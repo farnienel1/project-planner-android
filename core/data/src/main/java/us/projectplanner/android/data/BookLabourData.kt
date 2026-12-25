@@ -269,6 +269,7 @@ class BookLabourData(
         )
         return combine(inputs) { it.toList() }
             .mapLatest { build(it) }
+            .startedAgain(org.asked) { it == BookLabourState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

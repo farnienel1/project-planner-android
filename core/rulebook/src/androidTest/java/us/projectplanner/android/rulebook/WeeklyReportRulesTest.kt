@@ -191,10 +191,11 @@ class WeeklyReportRulesTest {
 
     @Test fun theReadsCheckIsTheContractsCheck() = runTest {
         val calls = ruleCalls("reportReadsCheck")
-        assertTrue(calls.size >= 4)
+        assertTrue(calls.size >= 10)
         for (c in calls) {
             val input = c.getValue("input").jsonObject
             fun flag(key: String) = (input[key] as? JsonPrimitive)?.content == "true"
+            fun names(key: String) = (input[key] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
             val e = c.getValue("expected").jsonObject
             val want = ReportReadsCheck(
                 ready = e.getValue("ready").jsonPrimitive.content.toBoolean(),
@@ -202,14 +203,49 @@ class WeeklyReportRulesTest {
                 message = e.textOrNull("message"),
             )
             val answer = engine.reportReadsCheck(
-                timesheetsFailedNames = (input["timesheetsFailedNames"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty(),
+                timesheetsFailedNames = names("timesheetsFailedNames"),
                 payRateHistoryFailed = flag("payRateHistoryFailed"),
                 clashApprovalsFailed = flag("clashApprovalsFailed"),
                 payrunRecordsFailed = flag("payrunRecordsFailed"),
                 bookingsFailed = flag("bookingsFailed"),
+                leaveFailed = flag("leaveFailed"),
+                bankHolidaysFailed = flag("bankHolidaysFailed"),
+                payFailedNames = names("payFailedNames"),
             )
             assertEquals(c.text("name"), want, answer)
         }
+    }
+
+    // MARK: - 1.176.0: this company's pay, and the people who could not be read
+
+    @Test fun thePayIsTheContractsPay() = runTest {
+        val calls = ruleCalls("organizationPayPerson")
+        assertTrue(calls.size >= 5)
+        val inputs = calls.map { it.getValue("input").jsonObject }
+        for ((organizationId, at) in inputs.indices.groupBy { inputs[it].text("organizationId") }) {
+            // Together, as the report asks: the answers come in the order of the people.
+            val answers = engine.organizationPayPeople(organizationId, at.map { inputs[it].getValue("person").jsonObject to inputs[it]["payProfile"] as? JsonObject })!!
+            assertEquals(at.size, answers.size)
+            for ((i, answer) in at.zip(answers)) assertEquals(calls[i].text("name"), CanonicalJson.write(calls[i]["expected"]), CanonicalJson.write(answer))
+        }
+        assertEquals(emptyList<JsonObject>(), engine.organizationPayPeople("org-a", emptyList()))
+    }
+
+    @Test fun whoCouldNotBeReadIsTheContractsList() = runTest {
+        val calls = ruleCalls("weeklyReportUnreadNames")
+        assertTrue(calls.size >= 12)
+        for (c in calls) {
+            assertEquals(c.text("name"), c.getValue("expected").jsonArray.map { it.jsonPrimitive.content }, engine.weeklyReportUnreadNames(c.getValue("input").jsonObject))
+        }
+        assertTrue(calls.any { it.getValue("expected").jsonArray.isNotEmpty() } && calls.any { it.getValue("expected").jsonArray.isEmpty() })
+    }
+
+    /** "Nobody to name" is an answer of its own, never the same as no answer. */
+    @Test fun theLineAboutRefusedPeopleIsTheContractsLine() = runTest {
+        val calls = ruleCalls("weeklyReportUnreadNotice")
+        assertTrue(calls.size >= 5)
+        for (c in calls) assertEquals(c.text("name"), Answered(c.textOrNull("expected")), engine.weeklyReportUnreadNotice(c.getValue("input").jsonObject))
+        assertTrue(calls.any { it.textOrNull("expected") != null } && calls.any { it.textOrNull("expected") == null })
     }
 
     @Test fun theExcelRowsAreTheContractsRows() = runTest {

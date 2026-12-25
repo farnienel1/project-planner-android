@@ -19,13 +19,16 @@ sealed interface ReportGenerate {
     /** "Couldn't load the rules — try again". */
     data object RulesUnavailable : ReportGenerate
 
-    /** Both files, to share. */
-    data class Made(val files: ReportFiles) : ReportGenerate
+    /** Both files, to share. [notice]: `weeklyReportUnreadNotice`, whose details the report has not got, or null. */
+    data class Made(val files: ReportFiles, val notice: String? = null) : ReportGenerate
+
+    /** The files are closed; [notice] stays on the page, as the iPhone's message does. */
+    data class Closed(val notice: String) : ReportGenerate
 }
 
 /**
- * One report at a time: gathering and working it out ([generate]), then its files ([files]). Choosing another range or
- * closing the finished report ([clear]) stops the work; an answer for a range no longer chosen never shows.
+ * One report at a time: gathering and working it out ([generate]), then its files ([files]). Choosing another range
+ * ([clear]) stops the work; an answer for a range no longer chosen never shows.
  */
 class ReportGeneration(
     private val scope: CoroutineScope,
@@ -52,7 +55,7 @@ class ReportGeneration(
         show(ReportGenerate.Working)
         job = scope.launch {
             when (val result = generate(range.startDayKey, range.endDayKey)) {
-                is WeeklyReportResult.Ready -> show(ReportGenerate.Made(files.make(result.report)))
+                is WeeklyReportResult.Ready -> show(ReportGenerate.Made(files.make(result.report), result.report.unreadNotice))
                 is WeeklyReportResult.Stopped -> show(ReportGenerate.Stopped(result.message))
                 WeeklyReportResult.RulesUnavailable -> show(ReportGenerate.RulesUnavailable)
                 WeeklyReportResult.Locked -> {
@@ -61,6 +64,13 @@ class ReportGeneration(
                 }
             }
         }
+    }
+
+    /** The finished report's files were closed. Whose details it has not got stays until another report or range. */
+    fun close() {
+        val now = mutable.value
+        val notice = (now.step as? ReportGenerate.Made)?.notice ?: return clear()
+        mutable.value = now.copy(step = ReportGenerate.Closed(notice))
     }
 
     fun clear() {

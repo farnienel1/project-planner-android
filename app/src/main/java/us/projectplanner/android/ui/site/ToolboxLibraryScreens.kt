@@ -82,7 +82,7 @@ internal fun LibraryTalkContent(
     PPPage(title = stringResource(R.string.tbs_talk_title), tag = "toolboxTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
         stateItems(state, "toolboxTalk") { page ->
             item {
-                PPCard(tag = "toolboxTalk.header") {
+                PPCard(radius = HS.CardRadius, tag = "toolboxTalk.header") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SitePill(
                             stringResource(if (page.uploaded) R.string.tbs_your_upload else R.string.tbs_library, page.talk.id),
@@ -94,7 +94,7 @@ internal fun LibraryTalkContent(
                 }
             }
             if (page.purpose.isNotBlank()) item {
-                PPCard(tag = "toolboxTalk.purpose") {
+                PPCard(radius = HS.CardRadius, tag = "toolboxTalk.purpose") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SmallHeading(stringResource(if (page.uploaded) R.string.hs_about_talk else R.string.hs_purpose), caps = false)
                         Text(page.purpose, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
@@ -102,7 +102,7 @@ internal fun LibraryTalkContent(
                 }
             }
             if (!page.uploaded && page.keyPoints.isNotEmpty()) item {
-                PPCard(tag = "toolboxTalk.keyPoints") {
+                PPCard(radius = HS.CardRadius, tag = "toolboxTalk.keyPoints") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SmallHeading(stringResource(R.string.tbs_key_points), caps = false)
                         KeyPoints(page.keyPoints, HS.TealText)

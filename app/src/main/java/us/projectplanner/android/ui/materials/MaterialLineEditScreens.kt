@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -102,7 +103,7 @@ internal fun MaterialLineEditorContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("materialLine.cancel")) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("materialLine.cancel")) {
                 Text(stringResource(R.string.material_line_cancel), color = Color.White)
             }
             TextButton(onClick = onSave, enabled = ui.saveEnabled, modifier = Modifier.testTag("materialLine.save")) {
@@ -221,7 +222,7 @@ private fun SearchField(query: String, onSearch: (String) -> Unit) {
 /** iOS `matchedCard`: the item, its brand, code and size, ⚙ (this line's details) and ✕ (not this item). */
 @Composable
 private fun MatchedCard(item: MaterialSuggestion, editing: Boolean, onToggleDetails: () -> Unit, onClear: () -> Unit) {
-    PPCard(tag = "materialLine.matched") {
+    PPCard(radius = 20.dp, tag = "materialLine.matched") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -260,7 +261,7 @@ private fun RoundButton(icon: ImageVector, label: String, tint: Color, backgroun
 /** iOS `suggestionsList`: "N matches" / "No items match", each prediction, then "Use “…” as custom item". */
 @Composable
 private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, onPick: (MaterialSuggestion) -> Unit, onUseCustom: () -> Unit) {
-    PPCard(tag = "materialLine.suggestions") {
+    PPCard(radius = 20.dp, tag = "materialLine.suggestions") {
         Text(
             if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else stringResource(R.string.material_line_matches, suggestions.size),
             fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2,
@@ -465,11 +466,16 @@ internal fun MaterialLineAlertDialog(alert: MaterialLineAlert, onDismiss: () -> 
         is MaterialLineAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is MaterialLineAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,
+            title = alert.item?.let { { Text(it, modifier = Modifier.testTag("materialLine.alert.title")) } },
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("materialLine.alert.rulesUnavailable")) },
-            confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("materialLine.alert.retry")) { Text(stringResource(R.string.try_again)) } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.material_line_cancel)) } },
+            // With nothing to repeat (the sheet that asked has closed), the words with OK only.
+            confirmButton = {
+                if (alert.retry != null) TextButton(onClick = onRetry, modifier = Modifier.testTag("materialLine.alert.retry")) { Text(stringResource(R.string.try_again)) }
+                else TextButton(onClick = onDismiss, modifier = Modifier.testTag("materialLine.alert.ok")) { Text(stringResource(R.string.material_line_ok)) }
+            },
+            dismissButton = { if (alert.retry != null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.material_line_cancel)) } },
         )
-        is MaterialLineAlert.SaveFailed -> FailedDialog(stringResource(R.string.material_line_could_not_save), alert.message, onDismiss)
+        is MaterialLineAlert.SaveFailed -> FailedDialog(namedAlertTitle(stringResource(R.string.material_line_could_not_save), alert.item), alert.message, onDismiss)
         is MaterialLineAlert.DeleteFailed -> FailedDialog(stringResource(R.string.materials_could_not_delete), alert.message, onDismiss)
     }
 }

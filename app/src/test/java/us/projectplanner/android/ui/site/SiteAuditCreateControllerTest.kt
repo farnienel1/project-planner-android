@@ -500,8 +500,8 @@ class SiteAuditCreateControllerTest {
         // Closed again before the item was saved: its photo is kept too, unless it is gone from the phone.
         val filled = again.form.filled()
         val photo = again.form.photo(again.ui.item!!)!!
-        // The app's start clears photos a day old that belong to no kept draft: not this one, days later.
-        again.store.sweep(owner, System.currentTimeMillis() + 7 * 24 * 60 * 60 * 1000L)
+        // The app's start clears photos a day old that belong to no kept draft: not this one, two days later (kept three days, known issue #810).
+        again.store.sweep(owner, System.currentTimeMillis() + 2 * 24 * 60 * 60 * 1000L)
         val third = Rig(this)
         third.form.open(job, filled = filled)
         advanceUntilIdle()

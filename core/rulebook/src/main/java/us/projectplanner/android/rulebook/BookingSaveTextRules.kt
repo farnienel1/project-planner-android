@@ -168,14 +168,13 @@ suspend fun RulebookEngine.bookingEditSavedMessage(): String? = textConstant("BO
 suspend fun RulebookEngine.pendingSyncMessage(): String? = textConstant("PENDING_SYNC_MESSAGE")
 
 /**
- * The online Replace's refusals and a save's own refusals (1.125.0, P189 b), read in one go. iOS: `BookingReplaceMessages`
+ * The online Replace's refusals and a save's own refusals (1.125.0, P189 b), read in one go; a Replace its transaction
+ * stops has its words from `onlineReplaceDecision`. iOS: `BookingReplaceMessages`
  * (Rulebook+BookingReplace.swift), `BookingStore.organizationChangedMessage`, `BookingPersonResolution.unresolvedMessage`.
  */
 data class BookingRefusalWords(
     /** `BOOKING_REPLACE_REFUSED_MESSAGE`. */
     val replaceRefused: String,
-    /** `BOOKING_REPLACE_CHANGED_MESSAGE`. */
-    val replaceChanged: String,
     /** `BOOKING_REPLACE_ALREADY_GONE_MESSAGE`. */
     val replaceAlreadyGone: String,
     /** `BOOKING_REPLACE_NOT_SAVED_MESSAGE`. */
@@ -193,10 +192,10 @@ data class BookingRefusalWords(
 /** The words of [BookingRefusalWords]; null when any is missing. */
 suspend fun RulebookEngine.bookingRefusalWords(): BookingRefusalWords? {
     val names = listOf(
-        "BOOKING_REPLACE_REFUSED_MESSAGE", "BOOKING_REPLACE_CHANGED_MESSAGE", "BOOKING_REPLACE_ALREADY_GONE_MESSAGE",
-        "BOOKING_REPLACE_NOT_SAVED_MESSAGE", "BOOKING_REPLACE_NOT_CONFIRMED_MESSAGE", "BOOKING_REPLACE_NOT_SHOWN_MESSAGE",
+        "BOOKING_REPLACE_REFUSED_MESSAGE", "BOOKING_REPLACE_ALREADY_GONE_MESSAGE", "BOOKING_REPLACE_NOT_SAVED_MESSAGE",
+        "BOOKING_REPLACE_NOT_CONFIRMED_MESSAGE", "BOOKING_REPLACE_NOT_SHOWN_MESSAGE",
         "BOOKING_ORGANIZATION_CHANGED_MESSAGE", "BOOKING_PERSON_UNRESOLVED_MESSAGE",
     )
     val words = batch(names.map { RuleCall(it, JsonArray(emptyList()), constant = true) }).map { it.valueOrNull().str() ?: return null }
-    return BookingRefusalWords(words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7])
+    return BookingRefusalWords(words[0], words[1], words[2], words[3], words[4], words[5], words[6])
 }

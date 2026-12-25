@@ -334,16 +334,17 @@ class PeopleOvertimeRulesEmulatorTest {
 
     private suspend fun row(id: String) = stored("organizations/${rig().org}/operatives/$id")!!
 
-    /** The trade and the leave figures, by each person who may, with the copy onto the person's own Operatives row. */
+    /** The trade, the mobile and the leave figures, by each person who may, with the copy onto the person's own Operatives row. */
     @Test fun tradeAndLeaveAreSavedWithTheirRosterRow() = runBlocking<Unit> {
         rig()
         for (who in listOf(mia, admin, sam)) signedIn(who) {
             val (id, row) = operative("trade")
-            val change = UserEdit(edit(id), trade = TradePick("electrician", ""), leave = LeaveEntitlementChange(daysText = "25", carriesOver = true))
+            val change = UserEdit(edit(id), trade = TradePick("electrician", ""), leave = LeaveEntitlementChange(daysText = "25", carriesOver = true), mobile = " 07700 900123 ")
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, change))
             assertEquals("electrician", stored("users/$id")!!.text("tradeTypePreset"))
             assertEquals("25", stored("users/$id")!!["annualLeaveDaysPerYear"].toString())
             assertEquals("electrician", row(row).text("tradeTypePreset") ?: row(row).text("tradeType"))
+            assertEquals("the mobile goes on their row too (§11)", "07700 900123", row(row).text("phone"))
         }
     }
 
@@ -357,6 +358,64 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals("${who.key} $on", UserEditSave.Saved(), editor().save(session, UserEdit(edit(id), active = on)))
             assertEquals(JsonPrimitive(on), stored("users/$id")!!["isActive"])
             assertEquals(JsonPrimitive(on), row(row)["isActive"])
+        }
+    }
+
+    /**
+     * Known issue #734: an admin edits somebody at home in another company. Their membership here is read and written, with
+     * this company's name, line manager and Operatives entry; their own account is as it was, and stays active there.
+     */
+    @Test fun somebodyAtHomeInAnotherCompanyIsEditedForThisOneOnly() = runBlocking<Unit> {
+        val r = rig()
+        val row = "row-${vic.uid}"
+        val membership = "users/${vic.uid}/orgMemberships/${r.org}"
+        val pick = LineManagerPick(listOf(max.uid), none = false)
+        for (who in listOf(admin, sam)) signedIn(who) {
+            r.seed("users/${vic.uid}/orgMemberships", r.org, rigObj("role" to "operative", "accountActive" to true))
+            r.seed("organizations/${r.org}/operatives", row, rigObj("name" to "Vic Tester", "email" to vic.email, "isActive" to true))
+            val account = stored("users/${vic.uid}")
+
+            val page = edit(vic.uid) { it.active }
+            assertEquals(who.key, listOf(true, false, false, false, false), listOf(page.canEdit, page.canChangePhoto, page.canChangeMobile, page.canDelete, page.deleteAllowed))
+            assertEquals(SensitiveFields.OtherCompanys, page.sensitive)
+            assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = pick, name = NameEdit("Vicky", who.key), active = false)))
+            assertEquals(JsonPrimitive(false), stored(membership)!!["accountActive"])
+            assertEquals("Vicky", stored("organizations/${r.org}/memberNames/${vic.uid}")!!.text("firstName"))
+            assertEquals(max.uid, stored("organizations/${r.org}/memberLineManagers/${vic.uid}")!!.text("assignedManagerUserId"))
+            assertEquals(JsonPrimitive(false), row(row)["isActive"])
+
+            // The page now says so, and a name saved later leaves them off on this company's Operatives list.
+            val off = edit(vic.uid) { !it.active && it.selectedLineManagerIds == listOf(max.uid) }
+            assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(off, name = NameEdit("Victor", who.key))))
+            assertEquals(JsonPrimitive(false), row(row)["isActive"])
+            assertTrue(editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))) is UserEditSave.Refused)
+            // Not offered (P796): the security rules refuse it as well, since their account is their own company's.
+            assertTrue(editor().save(session, UserEdit(off, mobile = "07700 900199")) is UserEditSave.Failed)
+            assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
+        }
+        // A manager with Operatives sees the page only, and the rules keep the membership from her.
+        signedIn(mia) {
+            val page = edit(vic.uid)
+            assertEquals(false to false, page.canEdit to page.activeKnown)
+            val asked = found("the membership", listener.listenDocument(membership)) { it.takeIf { rows -> rows.failedSources > 0 || !rows.fromCache } }
+            assertEquals(1, asked.failedSources)
+        }
+    }
+
+    /** Change user type of the same person, there and back: this company's member list and membership, never their own account. */
+    @Test fun theUserTypeOfSomebodyAtHomeInAnotherCompanyChangesHereOnly() = runBlocking<Unit> {
+        val r = rig()
+        r.seed("users/${vic.uid}/orgMemberships", r.org, rigObj("role" to "operative", "accountActive" to true))
+        for (who in listOf(admin, sam)) signedIn(who) {
+            val account = stored("users/${vic.uid}")
+            for ((old, kind) in listOf("operative" to "manager", "manager" to "operative")) {
+                val out = editor().changeType(session, edit(vic.uid) { it.level == old }, kind, emptyMap())
+                assertTrue("${who.key}, $kind: $out", out is UserEditSave.Saved && out.note != null)
+                val membership = stored("users/${vic.uid}/orgMemberships/${r.org}")!!
+                assertEquals("only their user type changed there", kind to JsonPrimitive(true), membership.text("role") to membership["accountActive"])
+                assertEquals(kind, (stored("organizations/${r.org}")!!["members"] as JsonObject).text(vic.uid))
+            }
+            assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
         }
     }
 

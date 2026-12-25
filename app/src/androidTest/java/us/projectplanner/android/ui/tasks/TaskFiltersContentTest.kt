@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.tasks
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.theme.PPAppearance
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +75,10 @@ class TaskFiltersContentTest {
             JobTasksContent(JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, filter = filter(TaskFilterSet(), 0, showsJobFilters = false)), {}, {}, {})
         }
         rule.onNodeWithTag("jobTasks.filters").assertIsDisplayed()
+        // iOS `tasksContent`: Filters and the sort, then the pills.
+        val filters = rule.onNodeWithTag("jobTasks.filters").getUnclippedBoundsInRoot().bottom
+        val pills = rule.onNodeWithTag("jobTasks.pill.active").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        assertTrue("filters end at $filters, pills start at $pills", filters <= pills)
         rule.onNodeWithText("Filters").assertIsDisplayed()
         rule.onNodeWithTag("taskFilter.chips.clearAll").assertDoesNotExist()
     }

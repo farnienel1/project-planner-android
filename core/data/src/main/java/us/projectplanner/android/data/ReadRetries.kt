@@ -8,11 +8,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withTimeoutOrNull
@@ -126,5 +131,20 @@ internal fun <T> Flow<T>.readAgain(asked: Flow<Unit>?, read: (Flow<T>) -> Flow<L
             unanswered.set(live is Live.RulesUnavailable)
             emit(live)
         }
+    }
+}
+
+/**
+ * This page's whole read, started again on each ask while the last thing it said was [unanswered]: every step of it, its own
+ * documents included, not only the last one ([mapLatestAgain]). What it said stands until the new read answers, and a page that
+ * has its answer is never touched. "Couldn't load the rules — try again" ends in this (known issue #792). Null [asked]: as it is.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun <T> Flow<T>.startedAgain(asked: Flow<Unit>?, unanswered: (T) -> Boolean): Flow<T> {
+    if (asked == null) return this
+    val read = this
+    return flow {
+        val stuck = AtomicBoolean(false)
+        emitAll(asked.filter { stuck.get() }.onStart { emit(Unit) }.flatMapLatest { read }.onEach { stuck.set(unanswered(it)) })
     }
 }

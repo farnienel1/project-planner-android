@@ -168,7 +168,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
     when (val offer = signing.offer) {
         is SignOffer.Held -> item {
             // The words over the sheet's Retry, when what holds the signature is that failed read.
-            val failure = if (offer.message == (sheet.labour as? SheetLabour.Waiting)?.message) sheetFailure(sheet)?.words(sheet) else null
+            val failure = if (offer.message == sheet.waitingLabour()?.message) sheetFailure(sheet)?.words(sheet) else null
             Text(
                 failure ?: offer.message, style = MaterialTheme.typography.bodyMedium, color = if (offer.failed || failure != null) PPInk.RedText else PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sheet.signHeld"),
@@ -291,7 +291,7 @@ internal fun SignTimesheetContent(
     val density = LocalDensity.current.density
     PPPage(title = stringResource(R.string.pay_sign_title), tag = "pay.sign", onBack = onBack, systemBar = true) {
         item {
-            PPCard(tag = "pay.sign.approving") {
+            PPCard(radius = 14.dp, tag = "pay.sign.approving") {
                 Text(
                     stringResource(R.string.pay_sign_approving), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     color = PPInk.Ink, modifier = Modifier.padding(14.dp),
@@ -311,7 +311,7 @@ internal fun SignTimesheetContent(
         }
         page.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sign.changes") } }
         item {
-            PPCard(tag = "pay.sign.signature") {
+            PPCard(radius = 14.dp, tag = "pay.sign.signature") {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.pay_sign_your_signature), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                     Text(
@@ -420,7 +420,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInk(points: Lis
 @Composable
 internal fun SheetChangesCard(changes: SheetChanges, tag: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    PPCard(tag = tag) {
+    PPCard(radius = 14.dp, tag = tag) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(changes.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)

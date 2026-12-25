@@ -47,8 +47,10 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.uploadAllowedHint
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -234,6 +236,19 @@ class QualificationsEditorViewModel @Inject constructor(
     fun removeCertificate(id: String) = change { it.removeCertificate(id, stored = !storedRow(id)?.row?.text("certificateUrl").isNullOrBlank()) }
 
     fun cancel() = change { QualificationsDraft() }
+
+    /**
+     * What is pressed and picked and not saved, for `KeepFilledForm`; null while there is nothing, and while it is saved.
+     * Only the presses: the stored row is read again, so what changed on it meanwhile shows and is not written over.
+     */
+    fun filled(): String? = working.value.takeIf { !it.saving && it.draft.hasChanges }?.let { FilledQualifications.of(it.draft).asFilled() }
+
+    /** [filled] back after Android closed the app; a certificate whose copy has gone from the phone is said to be missing. */
+    fun reopen(filled: String) {
+        val before = readFilled<FilledQualifications>(filled) ?: return
+        val gone = if (before.someGone) context.getString(R.string.qualifications_edit_unreadable) else null
+        working.update { if (it.saving || it.draft.hasChanges) it else it.copy(draft = before.back(), problem = gone) }
+    }
 
     /**
      * iOS `OperativeQualificationsEditorView`: what was ticked and typed, `qualificationSearchText` and the picker's search

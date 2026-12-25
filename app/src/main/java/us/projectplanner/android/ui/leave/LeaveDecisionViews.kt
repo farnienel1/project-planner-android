@@ -246,7 +246,7 @@ internal fun PendingDayPanel(day: PendingDayUi, binding: LeaveDecisionsBinding) 
     val ui = binding.ui
     val tag = "personLeave.pending"
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LeavePalette.Card)
             .padding(14.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

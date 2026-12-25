@@ -226,4 +226,26 @@ class ProfilePhotoChangeTest {
         assertFalse(early.exists())
         assertEquals(emptyList<Any>(), photos.sent)
     }
+
+
+    /** Known issue #810: Android closed the app over the square. */
+    @Test fun thePhotoWhoseSquareWasBeingChosenComesBack() = runTest {
+        val change = change()
+        assertNull(change.filled())
+        val taken = photo()
+        change.crop(taken)
+        val kept = change.filled()!!
+        // The page is not open yet: only choosing the square needs it.
+        val back = change(open = false)
+        back.reopen(kept)
+        assertEquals(taken, back.ui.value.cropping)
+        val other = photo()
+        val busy = change().apply { crop(other) }
+        busy.reopen(kept)
+        assertEquals("another photo stays", other, busy.ui.value.cropping)
+        taken.delete()
+        val gone = change()
+        gone.reopen(kept)
+        assertNull(gone.ui.value.cropping)
+    }
 }

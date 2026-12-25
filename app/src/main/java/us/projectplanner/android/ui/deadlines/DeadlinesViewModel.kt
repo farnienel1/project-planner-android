@@ -25,6 +25,7 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.DeadlineEditor
+import us.projectplanner.android.data.DeadlineLinks
 import us.projectplanner.android.data.DeadlineReminderWriting
 import us.projectplanner.android.data.DeadlinesPage
 import us.projectplanner.android.data.DeadlineRow
@@ -32,7 +33,6 @@ import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.attachableAudits
-import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
@@ -82,8 +82,8 @@ data class DeadlineCardUi(
     val siteAuditTitle: String? = null,
     /** `deadlineHistoryLines`, newest first. */
     val history: List<DeadlineHistoryLine> = emptyList(),
-    /** `deadlineDependants`: the deadlines that wait on this one. */
-    val dependants: DeadlineDependants = DeadlineDependants(),
+    /** "Knock-on effects": the deadlines this one waits on, and the ones that wait on it. */
+    val links: DeadlineLinks = DeadlineLinks(),
 ) {
     val hasFile: Boolean get() = fileRef != null || fileName != null
     val hasAttachment: Boolean get() = hasFile || siteAuditId != null
@@ -124,7 +124,7 @@ data class DeadlineCardUi(
                 siteAuditId = item.text("siteAuditId")?.takeIf { it.isNotEmpty() },
                 siteAuditTitle = item.text("siteAuditTitle")?.takeIf { it.isNotEmpty() },
                 history = row.history,
-                dependants = row.dependants,
+                links = row.links,
             )
         }
     }

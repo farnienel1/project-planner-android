@@ -361,10 +361,13 @@ private fun Header(r: ScheduleBookingUi.Ready) {
 
 // MARK: - Dates
 
+/** iOS `ppBookingCard` (PPBookingComponents.swift:99): the cards of the two booking wizards. */
+internal val BookingCardRadius = 18.dp
+
 /** The two steps folded into a summary while the booking is in progress (iOS `collapsedBookingSteps`, 1 Dates, 2 Hours). */
 @Composable
 private fun StepSummary(step: Int, title: String, value: String, onEdit: (Int) -> Unit) {
-    PPCard(Modifier.padding(top = 14.dp), tag = "scheduleOperative.step$step.summary") {
+    PPCard(Modifier.padding(top = 14.dp), radius = BookingCardRadius, tag = "scheduleOperative.step$step.summary") {
         TextThenControls(Modifier.fillMaxWidth().padding(14.dp), text = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CheckCircle, null, tint = PPInk.Green, modifier = Modifier.size(22.dp))
@@ -404,7 +407,7 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
             Spacer(Modifier)
         }
     }
-    PPCard(tag = "scheduleOperative.calendar") {
+    PPCard(radius = BookingCardRadius, tag = "scheduleOperative.calendar") {
         val month = r.month
         if (month == null) {
             Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp), color = PPInk.Ink2)
@@ -501,7 +504,7 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
     TextThenControls(Modifier.fillMaxWidth(), text = { SectionTitle(stringResource(R.string.schedule_booking_hours)) }) {
         if (!r.readyToReview && r.firstDay != null) Box(Modifier.padding(end = 16.dp)) { StepDone(2, onDone) } else Spacer(Modifier)
     }
-    PPCard(tag = "scheduleOperative.hours") {
+    PPCard(radius = BookingCardRadius, tag = "scheduleOperative.hours") {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // iOS `PPSegmentedPills` (ScheduleOperativeView.swift:1082–1092): navy capsule on a grey capsule track,
             // not the system segmented control and not Material's segmented buttons.
@@ -585,7 +588,7 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
         }
     }
     if (r.people.isEmpty()) {
-        PPCard(tag = "scheduleOperative.emptyPeople") {
+        PPCard(radius = BookingCardRadius, tag = "scheduleOperative.emptyPeople") {
             // iOS: the people tile beside the words, then "Add people" over the card's width (ScheduleOperativeView.swift:1246–1275).
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -606,7 +609,7 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
         return
     }
     for (person in r.people) {
-        PPCard(tag = "scheduleOperative.row.${person.key}") {
+        PPCard(radius = BookingCardRadius, tag = "scheduleOperative.row.${person.key}") {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The row opens their own hours (iOS `Button { openPersonHours(op) }`).
                 val editHours = stringResource(R.string.schedule_booking_person_hours_hint, person.name)

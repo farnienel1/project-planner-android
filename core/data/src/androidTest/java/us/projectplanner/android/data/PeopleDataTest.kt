@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -95,13 +96,18 @@ class PeopleDataTest {
         config: JsonObject? = null,
         failing: Set<String> = emptySet(),
         held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
+        otherCompany: OrganizationSessionInputs? = null,
     ): Pair<PeopleData, EditUserData> {
-        val raw = docs.getValue("users").first { it.id == uid }.data
+        val account = (docs.getValue("users") + docs["users/$uid"].orEmpty()).first { it.id == uid }.data
+        // In a second company the session has the rulebook's copy of them, as the app's own.
+        val raw = if (otherCompany == null) account else engine.organizationSessionUser(
+            "orgA", uid, account, otherCompany.membership, otherCompany.membersRole, otherCompany.creatorUserId, otherCompany.lineManagerRecord,
+        )!!.user
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
-        val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw)
+        val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw, otherCompany = otherCompany)
         val listener = Listener(docs, failing, held)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
@@ -135,22 +141,116 @@ class PeopleDataTest {
         assertEquals(true, s.viewerIsAdmin)
     }
 
+    /** Vi's membership of this company, which says whether they are active here. */
+    private val visitorMembership = "users/vi/orgMemberships/orgA"
+
+    /** Vi: an admin on 200 a day in her own company, turned off there; an operative here, whose line manager is Mia. */
+    private fun withVisitor(membership: StoredDocument? = null, creator: String? = null): Map<String, List<StoredDocument>> {
+        val vi = doc(
+            "vi", "organizationId" to "orgB", "role" to "admin", "adminAccess" to true, "firstName" to "Vi", "surname" to "Visitor", "email" to "vi@example.test",
+            "passwordSet" to true, "isActive" to false, "payBasis" to "day", "dayRate" to 200, "employmentType" to "self_employed",
+        )
+        return withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "vi" to "operative"), creator) + mapOf(
+            "users/vi" to listOf(vi), "memberLineManagers" to listOf(doc("vi", "assignedManagerUserIds" to listOf("mia"))),
+            visitorMembership to listOfNotNull(membership),
+        )
+    }
+
+    private suspend fun visitorsPage(viewer: String, membership: StoredDocument? = null, creator: String? = null): EditUserState.Ready =
+        pages(viewer, withVisitor(membership, creator), config = JsonObject(emptyMap())).second.state("vi")
+            .first { it is EditUserState.Ready && it.linkedRow != null && it.selectedLineManagerIds == listOf("mia") } as EditUserState.Ready
+
     /**
-     * Known issue #594: a member whose users document names another company is on Manage Users at their level here. Edit
-     * user does not open for them (#734): a save there would write to the other company's account.
+     * Known issues #594 and #734: a member whose users document names another company is on Manage Users at their level
+     * here, and an admin opens Edit user for them, as on the website and the iPhone. Active is what their membership of
+     * this company says, not their own company's flag.
      */
-    @Test fun aMemberFromAnotherCompanyIsListedButNotEdited() = runTest(timeout = 120.seconds) {
-        val vi = doc("vi", "organizationId" to "orgB", "role" to "admin", "adminAccess" to true, "firstName" to "Vi", "surname" to "Visitor", "passwordSet" to true, "isActive" to true)
-        val docs = withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "vi" to "operative")) +
-            mapOf("users/vi" to listOf(vi), "memberLineManagers" to listOf(doc("vi", "assignedManagerUserIds" to listOf("ollie"))))
-        val (people, edit) = pages("ada", docs)
+    @Test fun aMemberFromAnotherCompanyIsListedAndEdited() = runTest(timeout = 120.seconds) {
+        val (people, edit) = pages("ada", withVisitor())
         val listed = people.people.first { it is PeopleState.Ready && "vi" in it.ids("operatives") } as PeopleState.Ready
         assertEquals(listOf("ada"), listed.ids("admins"))
-        assertEquals(setOf("vi"), listed.visitingIds)
-        assertTrue("got it", edit.state("vi").first { it !is EditUserState.Loading } is EditUserState.NotFound)
+
+        val vi = visitorsPage("ada")
+        assertEquals(true to true, vi.canEdit to vi.canWriteName)
+        assertEquals("operative", vi.level)
+        assertEquals(listOf(true, true, true), listOf(vi.canChangeLineManager, vi.sections.changeUserType, vi.sections.activeAction))
+        assertEquals("no membership of its own: active here, off in her own company", true to true, vi.active to vi.activeKnown)
+        val off = visitorsPage("ada", doc("orgA", "role" to "operative", "accountActive" to false))
+        assertEquals(false to true, off.active to off.activeKnown)
+        assertEquals("a save copies this company's status onto their row here", JsonPrimitive(false), off.linkedRow!!.profile["isActive"])
+
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
         assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
+    }
+
+    /** Known issue #877: what is on a visitor's one account and has no rule for another company has nothing to press here. */
+    @Test fun aVisitorsPayTaxNumbersPhotoMobileAndAccountStayWithTheirOwnCompany() = runTest(timeout = 120.seconds) {
+        val vi = visitorsPage("ada")
+        assertEquals(null to ProfilePay.Hidden, vi.pay to vi.summary.pay)
+        assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
+        assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
+        assertEquals("their pay is not copied onto their row here", true, vi.linkedRow!!.privatePay)
+        // The same company's own operative has every one of them, with the same switches.
+        val ollie = pages("ada", withVisitor(), config = JsonObject(emptyMap())).second.state("ollie")
+            .first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
+        assertTrue(ollie.sensitive is SensitiveFields.Shown)
+        assertEquals(listOf(true, true, true, true), listOf(ollie.canChangePhoto, ollie.canChangeMobile, ollie.canDelete, ollie.deleteAllowed))
+        assertEquals(false, ollie.linkedRow!!.privatePay)
+    }
+
+    /**
+     * Mia made this company, so `editUserAccess` lets her edit Vi though her own user type is manager: the page reads the
+     * membership for her as for an admin, and a save never puts Vi's status in her own company on her row here.
+     */
+    @Test fun theCompanysCreatorIsToldWhetherAVisitorIsActiveHere() = runTest(timeout = 120.seconds) {
+        for (on in listOf(true, false)) {
+            val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to on), creator = "mia")
+            assertEquals(false to true, vi.viewerIsAdmin to vi.canEdit)
+            assertEquals(on to true, vi.active to vi.activeKnown)
+            assertEquals(JsonPrimitive(on), vi.linkedRow!!.profile["isActive"])
+        }
+    }
+
+    /**
+     * Known issue #877: "Change Super Admin" on one's own page. Ada is offered it in her own company, which she made. Cat made
+     * this one too, but her own is another: it can't be passed on from there, and neither her pay nor Delete is there.
+     */
+    @Test fun inASecondCompanyItsCreatorIsNotOfferedChangeSuperAdmin() = runTest(timeout = 120.seconds) {
+        val members = mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "cat" to "admin")
+        val ada = pages("ada", withMembers(members, creator = "ada")).second.state("ada").first { it is EditUserState.Ready } as EditUserState.Ready
+        assertEquals(true to true, ada.superAdmin to (ada.superAdminChange != null))
+
+        val cat = doc(
+            "cat", "organizationId" to "orgB", "role" to "operative", "firstName" to "Cat", "surname" to "Creator", "email" to "cat@example.test",
+            "passwordSet" to true, "isActive" to true, "payBasis" to "day", "dayRate" to 200, "employmentType" to "self_employed", "permissions" to mapOf("operativeMode" to true),
+        )
+        val here = OrganizationSessionInputs(membership = null, membersRole = "admin", creatorUserId = "cat", lineManagerRecord = null)
+        val own = pages("cat", withMembers(members, creator = "cat") + ("users/cat" to listOf(cat)), config = JsonObject(emptyMap()), otherCompany = here)
+            .second.state("cat").first { it is EditUserState.Ready && it.linkedRow != null } as EditUserState.Ready
+        assertEquals(listOf(true, true, true), listOf(own.isSelf, own.superAdmin, own.canEdit))
+        assertNull(own.superAdminChange)
+        assertEquals(null to ProfilePay.Hidden, own.pay to own.summary.pay)
+        assertEquals(false to false, own.canDelete to own.deleteAllowed)
+    }
+
+    /** A manager with Operatives may not edit a visitor, nor read their membership: she views the page, which does not say. */
+    @Test fun aManagerViewsAVisitorAndIsNotToldWhetherTheyAreActive() = runTest(timeout = 120.seconds) {
+        val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
+        assertEquals(false to false, vi.canEdit to vi.activeKnown)
+        assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
+        assertEquals(null, vi.pay)
+    }
+
+    /** Whether they are active here could not be read: the page guesses nothing. */
+    @Test fun aVisitorWhoseMembershipCannotBeReadIsNotOpened() = runTest(timeout = 120.seconds) {
+        // The creator too, whom the security rules refuse it when the company's `members` does not have them as an admin.
+        for ((viewer, creator) in listOf("ada" to null, "mia" to "mia")) {
+            val page = pages(viewer, withVisitor(creator = creator), failing = setOf(visitorMembership)).second.state("vi")
+            assertEquals(EditUserState.RulesUnavailable, page.first { it is EditUserState.RulesUnavailable })
+            val opened = withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { page.first { it is EditUserState.Ready } } }
+            assertNull(viewer, opened)
+        }
     }
 
     /**
@@ -227,9 +327,10 @@ class PeopleDataTest {
         val docs = withMembers(mapOf("ada" to "admin", "nico" to "operative")) + mapOf("users/nico" to listOf(nico))
         val (people, edit) = pages("ada", docs)
         val listed = people.people.first { it is PeopleState.Ready && "nico" in it.ids("managers") } as PeopleState.Ready
-        assertEquals(emptySet<String>(), listed.visitingIds)
+        assertEquals(listOf("ada"), listed.ids("admins"))
         val ready = edit.state("nico").first { it is EditUserState.Ready } as EditUserState.Ready
         assertEquals("manager", ready.level)
+        assertEquals("everything of theirs is here", true to true, ready.deleteAllowed to (ready.sensitive is SensitiveFields.Shown))
     }
 
     @Test fun anUnclaimedInviteIsALeftover() = runTest(timeout = 120.seconds) {
@@ -253,8 +354,9 @@ class PeopleDataTest {
         data(uid, docs).people.first { it is PeopleState.RulesUnavailable || (it is PeopleState.Ready && it.accountTypeSync !is AccountTypeSyncNotice.Loading) }
             .let { (it as PeopleState.Ready).accountTypeSync }
 
-    private fun withMembers(members: Map<String, String>?) =
-        stored() + ("organization" to listOf(if (members == null) doc("orgA", "name" to "Acme Build", "countryCode" to "GB") else doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "members" to members)))
+    private fun withMembers(members: Map<String, String>?, creator: String? = null) = stored() + ("organization" to listOf(doc(
+        "orgA", *listOfNotNull<Pair<String, Any?>>("name" to "Acme Build", "countryCode" to "GB", members?.let { "members" to it }, creator?.let { "creatorUserId" to it }).toTypedArray(),
+    )))
 
     @Test fun aPartlySavedUserTypeIsTheRulebooks() = runTest(timeout = 120.seconds) {
         // Mia's users document says manager, `members.mia` still says admin: only she is listed (iOS

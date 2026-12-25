@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.clients
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -24,7 +25,9 @@ class JobTypesControllerTest {
         val answers = ArrayDeque<JobTypeSave>()
         val calls = mutableListOf<String>()
         override suspend fun blocked(): JobTypeSave? = blockedAnswer
-        override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave { calls += "add $name to $shown"; return answers.removeFirst() }
+        /** A slow connection: when set, an add answers with it, once it is completed. */
+        var hold: CompletableDeferred<JobTypeSave>? = null
+        override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave { calls += "add $name to $shown"; return hold?.await() ?: answers.removeFirst() }
         override suspend fun remove(session: Session, name: String): JobTypeSave { calls += "remove $name"; return answers.removeFirst() }
     }
 
@@ -98,6 +101,27 @@ class JobTypesControllerTest {
         assertEquals("Roofing" to JobTypeProblem.Message("You don't have permission"), c.ui.value.adding to c.ui.value.addProblem)
         c.add()
         assertEquals(JobTypeProblem.RulesUnavailable, c.ui.value.addProblem)
+    }
+
+    /** iOS's Done is never greyed out: a slow save does not hold the person in the form, and a late refusal still says so. */
+    @Test fun doneDuringASaveClosesTheFormAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<JobTypeSave>()
+        val c = controller(FakeEditing().apply { hold = slow })
+        c.openAdd()
+        c.type("Roofing")
+        c.add()
+        assertTrue(c.ui.value.busy)
+        c.closeAdd()
+        assertNull(c.ui.value.adding)
+        c.openAdd()
+        assertNull("no second form while the first name is being added", c.ui.value.adding)
+        slow.complete(JobTypeSave.Failed("You don't have permission"))
+        assertEquals(JobTypeProblem.Message("You don't have permission"), c.ui.value.lateAddProblem)
+        assertNull(c.ui.value.adding)
+        assertNull(c.ui.value.addProblem)
+        assertTrue(c.ui.value.canChange)
+        c.dismissLateAddProblem()
+        assertNull(c.ui.value.lateAddProblem)
     }
 
     @Test fun offlineNothingCanBeAddedOrRemoved() = runTest(UnconfinedTestDispatcher()) {

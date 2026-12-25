@@ -19,6 +19,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.compose.ui.test.assertTextContains
@@ -311,6 +312,18 @@ class EditUserContentTest {
         }
     }
 
+    /** The mobile is typed by whoever may edit the person, and shown to read by anyone else. */
+    @Test fun theMobileIsAFieldOnlyForWhoeverMayEditThePerson() {
+        var page by mutableStateOf(ui().copy(mobile = "07700 900100"))
+        rule.setContent { EditUserContent(PageState.Ready(page), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.mobile"))
+        rule.onNodeWithTag("editUser.mobile").assertTextContains("07700 900100")
+        page = page.copy(mobile = null)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.detail.mobile").assertExists()
+        rule.onNodeWithTag("editUser.mobile").assertDoesNotExist()
+    }
+
     /** Review of #718: the numbers could not be read, so the page says so in place of both fields. */
     @Test fun billingDetailsThatCouldNotBeReadShowNoFields() {
         rule.showUnderEachCondition(content = {
@@ -323,6 +336,43 @@ class EditUserContentTest {
             rule.onNodeWithTag("sensitiveField.editUser.utrNumber.input").assertDoesNotExist()
             if (condition.dark) rule.textOf("editUser.taxIdsNotLoaded").assertStandsOutInDark()
         }
+    }
+
+    /**
+     * Known issue #877: somebody at home in another company. What this company keeps for them is there; their pay, VAT and
+     * UTR, photo and Delete user are not, wherever the page is scrolled to.
+     */
+    @Test fun anotherCompanysPersonShowsOnlyWhatThisCompanyKeeps() {
+        val own = loaded(canDelete = true).copy(canChangePhoto = true)
+        var shown by mutableStateOf(own)
+        rule.setContent { EditUserContent(PageState.Ready(ui(shown)), NoEditUserActions, onCancel = {}) }
+        fun scrollTo(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
+        val theirs = listOf("editUser.camera", "editUser.detail.employment", "editUser.dayRate", "sensitiveField.editUser.utrNumber.input", "editUser.delete")
+        theirs.forEach(::scrollTo)
+
+        shown = own.copy(
+            summary = own.summary.copy(pay = ProfilePay.Hidden, paySource = null), sensitive = SensitiveFields.OtherCompanys,
+            canChangePhoto = false, canDelete = false, active = false,
+        )
+        rule.waitForIdle()
+        listOf("editUser.lineManagers", "editUser.changeUserType", "editUser.activeAction").forEach(::scrollTo)
+        rule.onNodeWithText("Reactivate user").assertIsDisplayed()
+        for (tag in theirs) assertThrows(tag, AssertionError::class.java) { scrollTo(tag) }
+        scrollTo("editUser.chips")
+        rule.onNodeWithText("Inactive").assertIsDisplayed()
+    }
+
+    /** A viewer who may not read whether the person is active here is not told either way. */
+    @Test fun whetherSomebodyIsActiveHereIsLeftOutWhereItIsNotKnown() {
+        var shown by mutableStateOf(loaded(canEdit = false).copy(sensitive = SensitiveFields.OtherCompanys))
+        rule.setContent { EditUserContent(PageState.Ready(ui(shown)), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithText("Active").assertIsDisplayed()
+        shown = shown.copy(activeKnown = false)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.chips").assertIsDisplayed()
+        rule.onNodeWithText("Verified").assertIsDisplayed()
+        rule.onNodeWithText("Active").assertDoesNotExist()
+        rule.onNodeWithText("Inactive").assertDoesNotExist()
     }
 
     /** RULEBOOK §8 `privatePay`: pay that could not be read is said, with Retry, never shown as "no rate" to type over. */
@@ -432,6 +482,21 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.giveAppAccess.send").assertUsable().performClick()
         rule.onNodeWithTag("editUser.giveAppAccess.cancel").assertUsable().performClick()
         assertEquals(listOf("gus@x.test", "send", "close"), calls)
+    }
+
+    /** While the invitation is being sent only Send waits: Cancel still closes the box, as the iPhone's. */
+    @Test fun cancelIsFreeWhileTheInvitationIsBeingSent() {
+        var closed = 0
+        val account = object : AccountActions {
+            override fun closeAppAccess() { closed++ }
+        }
+        rule.setContent {
+            val shown = AccountActionsUi(appAccess = appAccess, busy = true, form = AppAccessForm("gus@x.test"))
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account)
+        }
+        rule.onNodeWithTag("editUser.giveAppAccess.send").assertIsNotEnabled()
+        rule.onNodeWithTag("editUser.giveAppAccess.cancel").performClick()
+        assertEquals(1, closed)
     }
 
     /** Launch checklist 6.7 for the account actions and the app access box. */

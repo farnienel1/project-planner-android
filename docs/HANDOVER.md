@@ -28,7 +28,8 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 | #423 | The site map, and with it Home, a job's page and Create project |
 | #427 (batch 18) | Rulebooks 1.168.0 to 1.171.0 and the screens that waited for them: Weekly report, leave, catalogue figures, sub contractors, Change Super Admin; picture tests like the iPhone's |
 | #428 (batch 19) | Rulebook 1.172.0: My Profile, the file viewer, reminder lines in Notifications, role counts, Health & Safety search; the picture faults; nothing promises what isn't there |
-| batches 20 and 21, this one | Rulebooks 1.173.0 to 1.175.0: Leave settings, Job types, Not synced and Overtime are finished; timesheet saves, Cancel changes, a line manager's decisions in your own figures; qualifications of somebody without a staff row; what you typed on a deadline is kept; a second company's own bookings |
+| #430 (batches 20 and 21) | Rulebooks 1.173.0 to 1.175.0: Leave settings, Job types, Not synced and Overtime are finished; timesheet saves, Cancel changes, a line manager's decisions in your own figures; qualifications of somebody without a staff row; what you typed on a deadline is kept; a second company's own bookings |
+| batch 22, this one | Rulebook 1.176.0; two people saving one task, firm or qualification both keep what they changed; a member whose own company is another one can be edited; the mobile number on Edit user; forms come back when the phone closed the app behind the camera; Cancel stays free while a form is saving; "Must finish first" on a deadline; Weekly report names who it could not get; Home's sizes and the cards' corners as the iPhone's; Try again on every page that says "Couldn't load the rules" |
 
 ### What waits
 
@@ -39,8 +40,8 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
   build it again. Its other part, #777, was built newly for rulebook 1.171.0 and is in batch 21: never merge that branch's version of it. What
   needed no missing rule went in with branch `ready-1167`.
 - **P785 (known issue #840)** is in with batch 21. The iPhone still has to take rulebook 1.173.0.
-- **For batch 22:** `task-two-people`, `firms-two-people`, `home-company-edit` (rulebook 1.174.0), `replace-people-1172` (P712, P713),
-  `empty-signed-copy` (#885) and `save-plan-lows`.
+- **Next, once web has them on main:** rulebook 1.177.0 (an operative's own bookings on two records; its security rules must be published first,
+  the web chat says when) and 1.178.0 (P350 finishes A58, P751 A59, P774 A27, P788 A76).
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
 - **After launch, by web's own list:** P709, P710, P350, P480, P481, P483, P590, P592 to P596, P700 to P702, P111 (e), P530,
   P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
@@ -58,7 +59,7 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#872**: take **#873** next. Proposals are used up to **P794**: take **P795** next. Search first, open branches
+- Known issues are used up to **#888**: take **#889** next. Proposals are used up to **P808** (P797 to P805 and P807 were never used): take **P809** next. Search first, open branches
   included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +36,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
 
 /** One stored document as `parseOrgComplianceDocuments` read it, with its rulebook status. */
+@Serializable
 data class ComplianceEntryView(
     val id: String,
     val section: String,
@@ -62,6 +64,7 @@ data class ComplianceEntryView(
 )
 
 /** One `ORG_COMPLIANCE_SECTIONS` block, its entries in `orgComplianceSortedEntries` order. */
+@Serializable
 data class ComplianceSectionView(
     val key: String,
     val title: String,
@@ -78,6 +81,7 @@ data class ComplianceSectionView(
 )
 
 /** One `ORG_COMPLIANCE_SECTIONS[].documentTypes` row. */
+@Serializable
 data class ComplianceDocumentType(val key: String, val label: String)
 
 /** `orgComplianceCounts`. */
@@ -140,6 +144,7 @@ class ComplianceData(
     val page: Flow<SiteState<CompliancePage>> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
         .flatMapLatest { org -> pageFor(org) }
+        .startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.materials
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -62,6 +66,10 @@ class MaterialLineEditorControllerTest {
     private class FakeEditing(online: Boolean = true) : MaterialLineEditing {
         override val connection = MutableStateFlow(online)
         val answers = ArrayDeque<MaterialLineSave>()
+        /** A slow connection: when set, a save answers with it, once it is completed. */
+        var hold: CompletableDeferred<MaterialLineSave>? = null
+        /** Saves that ran to their answer. */
+        var finished = 0
         val created = mutableListOf<MaterialLineInput>()
         val updated = mutableListOf<List<Any?>>()
         val deleted = mutableListOf<String>()
@@ -71,7 +79,7 @@ class MaterialLineEditorControllerTest {
         override suspend fun create(session: Session, jobId: String, input: MaterialLineInput, kind: String?): MaterialLineSave {
             created += input
             kinds += kind
-            return answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
         val against = mutableListOf<Pair<List<JsonObject>?, Boolean>>()
         override suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean, kind: String?): MaterialLineSave {
@@ -83,7 +91,7 @@ class MaterialLineEditorControllerTest {
             openedEditor: Pair<String?, String?>, catalogue: List<JsonObject>?,
         ): MaterialLineSave {
             updated += listOf(id, input, opened, openedEditor)
-            return answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
         override suspend fun delete(session: Session, id: String): MaterialLineSave {
             deleted += id
@@ -185,6 +193,69 @@ class MaterialLineEditorControllerTest {
         advanceUntilIdle()
         assertEquals(MaterialLineAlert.SaveFailed("Enter a quantity above 0."), c.alert.value)
         assertEquals("Glue", c.editor.value!!.form.name)
+    }
+
+    /**
+     * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's Cancel, never greyed out: a slow save does not
+     * hold the person in the sheet. It carries on, a sheet opened since is left alone, and a late answer that is not a save
+     * says so (a duplicate has no sheet to "Add anyway" from, so its words with OK).
+     */
+    @Test fun cancelDuringASaveClosesTheSheetAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        for ((late, said) in listOf(
+            MaterialLineSave.Failed("permission-denied") to MaterialLineAlert.SaveFailed("permission-denied", "Glue"),
+            MaterialLineSave.Duplicate("Add anyway?") to MaterialLineAlert.SaveFailed("Add anyway?", "Glue"),
+            // Nothing to repeat: the words with OK only, never a Try again that does nothing.
+            MaterialLineSave.RulesUnavailable to MaterialLineAlert.RulesUnavailable(retry = null, "Glue"),
+        )) {
+            val slow = CompletableDeferred<MaterialLineSave>()
+            editing.hold = slow
+            c.openNew("2026-12-21")
+            advanceUntilIdle()
+            c.change(c.editor.value!!.form.copy(name = "Glue"))
+            c.save()
+            assertTrue(c.editor.value!!.busy)
+            c.cancel()
+            assertNull(c.editor.value)
+            c.openNew("2026-12-22")
+            advanceUntilIdle()
+            slow.complete(late)
+            assertEquals("names the material, whose sheet has closed", said, c.alert.value)
+            assertEquals("2026-12-22" to false, c.editor.value!!.let { it.form.dayKey to it.busy })
+            c.dismissAlert()
+            c.cancel()
+        }
+        // Saved after all: nothing to say, and the page is not moved to its day.
+        val slow = CompletableDeferred<MaterialLineSave>()
+        editing.hold = slow
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.change(c.editor.value!!.form.copy(name = "Glue"))
+        c.save()
+        c.cancel()
+        slow.complete(MaterialLineSave.Saved)
+        assertNull(c.alert.value)
+        assertEquals(4, editing.created.size)
+        assertTrue(savedDays.isEmpty())
+    }
+
+    /** Cancel, then Back off the page: a save once started is not dropped half way. */
+    @Test fun aSaveFinishesWhenThePageIsLeftMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<MaterialLineSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val rules = engine()
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), page, session, "job1", onSaved = { savedDays += it }, jobKind = "smallWorks")
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.change(c.editor.value!!.form.copy(name = "Glue"))
+        c.save()
+        c.cancel()
+        page.cancel()
+        assertEquals(1 to 0, editing.created.size to editing.finished)
+        slow.complete(MaterialLineSave.Saved)
+        assertEquals(1, editing.finished)
     }
 
     @Test fun offlineSaveIsGreyedOutWithTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {

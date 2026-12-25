@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.AttachmentOutcome
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploads
@@ -21,6 +22,7 @@ import us.projectplanner.android.ui.files.PickedFile
 // and is put on the stored variation by the rulebook's builder. Only a file proved not to be on it is deleted again.
 
 /** One row of the Evidence card. */
+@Serializable
 data class VariationEvidenceRow(
     val id: String,
     val name: String,

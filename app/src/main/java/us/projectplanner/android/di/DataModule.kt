@@ -967,7 +967,7 @@ object DataModule {
 
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through
-     * the rulebook's `taskAccess`, `taskFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
+     * the rulebook's `taskAccess`, `taskFields`, `taskEditFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
      * "New Task Assigned" and "Task Completed" go out once the task is saved ([TaskNotifier]).
      */
     @Provides @Singleton
@@ -980,7 +980,7 @@ object DataModule {
         auth: AuthRepository,
         notices: BookingLeaveNotices,
     ): TaskEditor = TaskEditor(
-        engine, writer, reader, connectivity.isOnline,
+        engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default), { auth.currentUid },
         TaskNotifier(
             engine = engine,
             context = replayContext,
@@ -1418,7 +1418,7 @@ object DataModule {
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
-    fun provideNagerDateSource(@ApplicationContext context: Context): NagerDateSource = HttpNagerDateSource(context.cacheDir)
+    fun provideNagerDateSource(engine: RulebookEngine, @ApplicationContext context: Context): NagerDateSource = HttpNagerDateSource(engine, context.cacheDir)
 
     /** The maps' pictures from OpenStreetMap (no key), kept in the app's cache folder as its tile policy asks. */
     @Provides @Singleton

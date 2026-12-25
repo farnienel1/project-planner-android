@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -154,11 +156,14 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.error.dueDate").assertTextEquals("Pick a due date.")
     }
 
-    @Test fun editShowsTheStatusAndASaveOnItsWayGreysOutTheBar() {
-        rule.setContent { TaskFormContent(form(editing = true, busy = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+    /** Save is off while it saves; Cancel is not, as on the iPhone. */
+    @Test fun editShowsTheStatusAndASaveOnItsWayCanBeLeft() {
+        var cancels = 0
+        rule.setContent { TaskFormContent(form(editing = true, busy = true), { cancels++ }, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
         rule.onNodeWithText("Edit task").assertExists()
         rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
-        rule.onNodeWithTag("taskForm.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("taskForm.cancel").assertIsEnabled().performClick()
+        assertEquals(1, cancels)
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.status.In Progress"))
         rule.onNodeWithTag("taskForm.status.In Progress").assertExists()
     }
@@ -172,6 +177,38 @@ class TaskEditContentTest {
     }
 
     /** iOS `completeHeroCard` (ProjectDetailView.swift:5752–5784): the task and its job over the checklist. */
+    private val replaced = "Changes saved. Your PDF replaced one somebody else put on this task while you had it open."
+
+    /** What a save says stays to be read. Before, it was cleared as it came up, so it went again at once. */
+    @Test fun whatASaveSaysStaysOnTheScreen() {
+        val said = mutableStateOf<String?>(null)
+        var shown = 0
+        rule.setContent { TaskToast(said.value, { shown++; said.value = null }) {} }
+        said.value = replaced
+        rule.waitForIdle()
+        rule.onNodeWithText(replaced).assertIsDisplayed()
+        assertEquals("not cleared while it is being read", 0, shown)
+    }
+
+    @Test fun theMessageAboutAReplacedPdfCanBeReadAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { TaskToast(replaced, {}) {} }) { _ ->
+            rule.onNodeWithText(replaced).assertIsDisplayed()
+            rule.assertTextsNotCut("task.toast")
+        }
+    }
+
+    /** A save refused after its page was left names its task: another task's page may be the one showing. */
+    @Test fun theAlertOfALeftSaveNamesItsTaskOnEveryPhone() {
+        val said = "The task wasn\u2019t saved. Check your connection and try again."
+        rule.showUnderEachCondition(content = { TaskAlertDialog(TaskAlert.Failed(said, "Replace the fuse board on the third floor"), {}, {}) }) { _ ->
+            rule.onNodeWithTag("task.alert.title").assertIsDisplayed().assertTextEquals("Replace the fuse board on the third floor")
+            rule.onNodeWithTag("task.alert.message").assertIsDisplayed().assertTextEquals(said)
+            rule.assertTextsNotCut("task.alert.title")
+            rule.assertTextsNotCut("task.alert.message")
+            rule.onNodeWithTag("task.alert.ok").assertIsDisplayed()
+        }
+    }
+
     @Test fun theCompletePageNamesTheTaskAndItsJob() {
         rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }
         rule.onNodeWithTag("taskComplete.hero.title", useUnmergedTree = true).assertTextEquals("Fit lights")
@@ -185,6 +222,27 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.confirm"))
         rule.onNodeWithTag("taskComplete.confirm").assertIsNotEnabled()
         rule.onNodeWithTag("taskComplete.saveProgress").assertIsEnabled()
+    }
+
+    @Test fun aFormWhoseJobIsGoneSaysUnknownJob() {
+        val shown = mutableStateOf(form(editing = true))
+        rule.setContent { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.location"))
+        rule.onNodeWithText("P-104 · High Street").assertExists()
+        shown.value = form(editing = true).copy(jobLine = null)
+        rule.onNodeWithText("Unknown job").assertExists()
+    }
+
+    /** iOS `checklistBlockContent`: a line's note under it; TalkBack says which lines are ticked. */
+    @Test fun aChecklistLineShowsItsNoteAndWhetherItIsTicked() {
+        val ui = complete(1)
+        val toggled = mutableListOf<String>()
+        rule.setContent { TaskCompleteContent(ui.copy(items = listOf(ui.items[0].copy(description = "Lock off at the meter"), ui.items[1])), {}, { toggled += it }, {}, {}, {}) }
+        rule.onNodeWithTag("taskComplete.item.0.note", useUnmergedTree = true).assertTextEquals("Lock off at the meter")
+        rule.onNodeWithTag("taskComplete.item.1.note", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("taskComplete.item.0").assertIsOn()
+        rule.onNodeWithTag("taskComplete.item.1").assertIsOff().performClick()
+        assertEquals(listOf("i2"), toggled)
     }
 
     @Test fun aTickedChecklistLetsTheTaskBeCompleted() {

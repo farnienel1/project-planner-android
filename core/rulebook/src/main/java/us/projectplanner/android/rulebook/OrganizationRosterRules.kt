@@ -78,19 +78,53 @@ suspend fun RulebookEngine.organizationLevelFor(
 }
 
 /**
+ * `organizationMemberActive({ organizationId, userId, organization, user, membership }).active` (RULEBOOK §14, §16,
+ * 1.12.0): whether [userId] is active in [organizationId]. A person at home in another company is inactive here only when
+ * their membership here says so; their account's own `isActive` is that other company's. Null: no answer. iOS and web call
+ * it for push notifications only (their Edit user shows the account's `isActive`).
+ *
+ * @param organization the company's document, [user] the person's users document, [membership]
+ *   `users/{uid}/orgMemberships/{orgId}` as stored, null when there is none.
+ */
+suspend fun RulebookEngine.organizationMemberActive(
+    organizationId: String,
+    userId: String,
+    organization: JsonObject?,
+    user: JsonObject?,
+    membership: JsonObject?,
+): Boolean? {
+    val input = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "userId" to JsonPrimitive(userId),
+        "organization" to (organization ?: JsonNull),
+        "user" to (user ?: JsonNull),
+        "membership" to (membership ?: JsonNull),
+    ))
+    return (call("organizationMemberActive", JsonArray(listOf(input))).valueOrNull() as? JsonObject)?.flag("active")
+}
+
+/**
  * `MEMBER_NAMES_COLLECTION` ("memberNames"; RULEBOOK §11 "Names per organisation"): the company's own name for each person,
  * `organizations/{orgId}/memberNames/{uid}`. iOS: `CanonicalBusinessEngine.memberNamesCollection`.
  */
 suspend fun RulebookEngine.memberNamesCollection(): String? = textConstant("MEMBER_NAMES_COLLECTION")?.ifBlank { null }
 
 /**
- * [people] (`parseUserDocument` rows) with this company's own names laid over them: `parseMemberNameDocuments([entries])`,
- * then `applyMemberNames(people, names)`. A person with no entry keeps the name on their users document. Null: no answer.
+ * `parseMemberNameDocuments([entries])`: this company's own names by lower-case users id, for the rules that take
+ * `memberNames`. Null: no answer. iOS: `CanonicalBusinessEngine.parseMemberNames`.
+ */
+suspend fun RulebookEngine.parseMemberNames(entries: List<StoredDocument>): JsonObject? {
+    val stored = JsonArray(entries.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    return call("parseMemberNameDocuments", JsonArray(listOf(stored))).valueOrNull() as? JsonObject
+}
+
+/**
+ * [people] (`parseUserDocument` rows) with this company's own names laid over them: [parseMemberNames], then
+ * `applyMemberNames(people, names)`. A person with no entry keeps the name on their users document. Null: no answer.
  * iOS: `CanonicalBusinessEngine.parseMemberNames` and `memberNamesFor` (`MemberNameOverlay.apply`).
  */
 suspend fun RulebookEngine.withMemberNames(people: List<JsonObject>, entries: List<StoredDocument>): List<JsonObject>? {
-    val stored = JsonArray(entries.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
-    val names = call("parseMemberNameDocuments", JsonArray(listOf(stored))).valueOrNull() as? JsonObject ?: return null
+    val names = parseMemberNames(entries) ?: return null
     val named = call("applyMemberNames", JsonArray(listOf(JsonArray(people), names))).valueOrNull() as? JsonArray ?: return null
     return named.map { it as? JsonObject ?: return null }.takeIf { it.size == people.size }
 }

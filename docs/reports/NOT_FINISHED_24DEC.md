@@ -17,7 +17,8 @@ The app lets you carry on here and doesn't warn you.
 |---|---|---|---|
 | My Timesheets | Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save is refused, on the web app too (643) | Press "Correct this timesheet" if the page offers it; if not, ask the office | Web, P661 |
 | New task | The task isn't yours unless you pick your own name; the iPhone puts you on it, the web app doesn't (782) | Pick your own name | You, then web, P767 |
-| Edit task | Two people changing the files of one task at once: the last to save wins, and what the other added comes off the task (669) | Look at the files again after saving | Android: being built on rulebook 1.174.0 |
+| Edit task | Two people on one task now both keep what they changed, but somebody saving the same task on an iPhone can still take off what you just added (154, 669) | Look at the task again after they have saved | The iPhone app: the same rule |
+| Edit task | It says "Untick one here if the work needs redoing" but has no tick boxes; the iPhone has neither the words nor the boxes, the web app has both (888) | Untick it on the task's Complete page | Android |
 | Site audit PDF | A photo that could not be loaded is a grey box, with no warning (77) | Look through the PDF before you send it | Web, P130 |
 | Photos on tasks, deadlines, site audits, sub contractor documents and Health & Safety | A photo in the HEIC format keeps the place where it was taken inside the file (76, 78, 669, 705) | Set the phone's camera to save JPEG | Web, P131 |
 | Variation, adding a material | Picking a material from the catalogue doesn't change the unit (514) | Check the unit before you save | Web, P593 |
@@ -27,6 +28,7 @@ The app lets you carry on here and doesn't warn you.
 | Leave approvals | When approved leave is taken away, the person gets a line in Notifications; the iPhone sends an email too (850) | Tell them yourself | You |
 | Manage users, Delete user | The other admins are not told (381) | Tell them | Web, P481 |
 | Manage users, Delete user | It doesn't say how many bookings go with the person: the ones from today on are deleted, the earlier ones stay (384, 460) | Look at their bookings first | Web, P540 |
+| Manage users, Delete user | Deleting somebody from their own company deletes them everywhere, a second company they work for too; the question before it does not say so, on every app (877) | Ask them first whether they use another company | You: whether that is right, then web, P796 |
 | Manage users, Delete user | A staff record kept under another email stays on the Operatives or Managers list (380) | Remove it from that list by hand | Web, P480 |
 | Sending a quote or an order | When a supplier's address is refused, the page after sending names it, but the send history still lists that supplier (831) | Check the address and send it to them again | Web, P784 |
 
@@ -37,8 +39,7 @@ The app lets you carry on here and doesn't warn you.
 | My Timesheets | Making your own timesheet document (699) | Use the iPhone or web app; the page says so | Web, P765 |
 | My Timesheets | The "Line manager adjustments" list (401) | Each line your line manager changed shows its old and new amount | Web, P759 |
 | My Timesheets | Somebody who had another login before can see two saved timesheets for one pay run; the iPhone and web app show one (819) | Open both to see which one is right | Web, P781 |
-| My Timesheets, Review Timesheet | An old signed timesheet whose signed copy holds no days can show £0 for labour; the web app works it out again from the bookings (885) | Open it on the web app | Android |
-| My Timesheets | Without a signal it may say "Loading bookings…"; the iPhone shows the last ones it had (401, 793) | Wait for a signal; they then load by themselves | Nobody: the rule. A clearer message: Android |
+| My Timesheets | Without a signal it shows the bookings the phone has, under "you may be offline", but no hours or total; the iPhone shows its totals too (401, 793) | Wait for a signal for the totals | Nobody: a total from half the bookings would be wrong |
 | Review Timesheet | Approving, declining or signing off without a signal; the iPhone keeps it and sends it later (152) | Wait for a signal | Nobody: the rule |
 | Review Timesheet | A new amount typed as "£12" or "1,250" is refused (408) | Type 12 or 1250 | Web, P497 |
 | Payment runs | The strip that shows every day of the month is covered, and the note that a changed payday is waiting for its first day (844) | The page still refuses runs that leave a day out | Web, P788 |
@@ -57,10 +58,10 @@ The app lets you carry on here and doesn't warn you.
 
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
-| Site audit | Changing or deleting one that is already saved (694) | Use the iPhone or web app | Web, P702 |
-| New site audit | Hiding it from operatives: every one made on Android can be seen by the operatives on that job (695) | Make it on the iPhone or web app | Web, P701 |
-| Site audit | The date printed on the photo itself (693) | The audit and its PDF show the day | Web, P700 |
-| Site audit | Photos go up full size, so on a weak signal an audit may not finish (693) | It stays on the phone: press "Retry upload" | Web, P92 |
+| Site audit | Changing one that is already saved (694). The website can't either, and no app can delete one | Use the iPhone | You, then web, P702 |
+| New site audit | Hiding it from operatives: every one made on Android can be seen by the operatives on that job (695) | Make it on the iPhone or web app | You, then web, P701 |
+| Site audit | The date printed on the photo itself (693) | The audit and its PDF show the day | You, then web, P700 |
+| Site audit | Photos go up full size, so on a weak signal an audit may not finish (693) | It stays on the phone: press "Retry upload" | Web, P131 (b) |
 | Site map, and a job's Location | A job whose address has no postcode isn't on the map until it has a pin (689) | On the Site map press "See which", then "Set pin" | Nobody: the iPhone uses Apple's address search |
 | Health & Safety | Sending a new RAMS out to be signed (706) | Use the iPhone | You, then web, P710 |
 
@@ -72,7 +73,6 @@ The app lets you carry on here and doesn't warn you.
 | Tasks | "New task" on the Tasks page itself, which only the web app has (154) | Open the job's own Tasks page, as on the iPhone | Nobody |
 | Tasks, deadlines, variations, site audits | A photo over 10 MB is refused, not made smaller (669, 756, 78) | Use a smaller one | Web, P92 and P263 |
 | New or Edit job | "Create manager" inside the form (781) | Use Add user; once they accept the invite they can be picked, as on the website | Nobody |
-| Deadline | "Must finish first" under "Knock-on effects": what this deadline itself waits on (603) | See it on the iPhone | Web, not asked yet |
 | New or Edit deadline | People are one list by name, without the people on the job first or "Select all live users" (600) | Search for the name | Web, P631 and P632 |
 | Edit deadline | Two people putting a different file on one deadline: the last one stays, on the web app too (601) | Look at the file after saving | Web, P793 |
 | New or Edit deadline | A due date before the start date is refused, as on the web app; the iPhone takes it (600) | Put the dates right | You: which one is right |
@@ -82,7 +82,7 @@ The app lets you carry on here and doesn't warn you.
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
 | Variation Tracker | Moving or renumbering a very old variation can be refused (511) | Open the variation, save it once, then do it again | Nobody |
-| New or Edit variation | The "Half day" and "Day + 2" buttons beside the hours (513) | Type the hours | Web, P592 |
+| New or Edit variation | The "Half day" and "Day + 2" buttons beside the hours (513) | Type the hours | You, then web, P592 |
 | New or Edit variation | The ready-made list of trades (512) | Type the trade | Web, P590 |
 | New or Edit variation | Joining two lines of the same trade, and the warning that a trade is there already (517) | Use the iPhone or web app to join them | Web, P594 and P596 |
 | New or Edit variation | A material with no quantity is refused; the iPhone saves 1 (518) | Type the 1 | Web, P595 |
@@ -92,9 +92,9 @@ The app lets you carry on here and doesn't warn you.
 
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
-| Edit user | Changing somebody's email or mobile (150) | Use the iPhone or web app | Web, P776 |
+| Edit user | Changing somebody's email (150) | Use the iPhone or web app | Web, P776 |
 | Edit user | Changing the employment type and the pay rate in one go: Android asks when the new type starts, and the new rate starts today, as on the iPhone (150) | To choose the rate's day too, save one first, then the other | You: whether every app should ask for both days |
-| Edit user | Somebody whose main company is another one can't be opened (734) | Use the iPhone or web app | Web, P730 |
+| Edit user | Somebody whose main company is another one: their pay, VAT and UTR, photo, mobile number and Delete can't be changed from here (877) | Their own company's admin does it | Web, P796 |
 | Operatives, Managers, Manage users | Searching or filtering the list (251) | Scroll the list, or use the iPhone or web app | Web, P350 |
 | Add user | Sending the sign-up email again after you have left the last page (685) | Use the iPhone or web app | Web, P694 |
 | A person's qualifications | Somebody whose staff record is kept under an old login or another email reads "Profile not linked", as on the website; the iPhone opens it (658) | An admin opens it on the iPhone | You: whether it should open everywhere |
@@ -115,8 +115,8 @@ The app lets you carry on here and doesn't warn you.
 | Reminders | They start once each person has opened the app, and go by what it knew when it was last opened, so one can come for a deadline that is already finished (666) | Open the app now and then | You: whether the server should send them |
 | Reminders | They may come a few minutes late (668) | Allow for it | You: whether to ask people for the "exact alarms" permission |
 | The app's icon | The number of unread notices when a push arrives while the app is closed (81) | Open the app | Web, P5 |
-| Camera and file picker | If the phone closes the app behind them, some forms start again: a deadline, a variation, or a file for qualifications, insurance, sub contractors, Health & Safety, your photo, the logo or the catalogue (810) | Type it or pick it again; nothing wrong is saved | Android |
-| Any page | "Couldn't load the rules — try again" can come with nothing to tap (792) | Go back and open the page again | Nobody: rare |
+| Camera and file picker | If the phone closes the app behind them, forms come back as you left them, apart from two: changes in Edit user not saved before you change the person's photo, and a VAT or UTR number typed on My profile. A form that was still being saved when the app closed is not brought back either (810) | In Edit user, save before you change the photo; after a save that was cut off, look whether it is there, and do it again if not | Android |
+| Parts of a page | A whole page that says "Couldn't load the rules — try again" now has a Try again button; the same words on a part of a page (a list in a form, leave figures) have none (792) | Go back and open the page again | Android: rare |
 
 ## The same on the iPhone
 

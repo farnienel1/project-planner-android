@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.tabs.MainTab
@@ -197,6 +198,15 @@ class MyProfileViewModel @Inject constructor(
     }
 
     fun mobileChanged(text: String) = editState.update { it.copy(mobile = text, mobileNote = null) }
+
+    /**
+     * The mobile number typed and not saved, for `KeepFilledForm`: Android may close the app behind the photo's camera (known
+     * issue #810). The VAT and UTR numbers are not kept: they are sensitive, and would be written to the phone with the page.
+     */
+    fun filled(): String? = editState.value.takeIf { !it.saving }?.mobile
+
+    /** [filled] back. A number typed since stays. */
+    fun reopen(filled: String) = editState.update { if (it.saving || it.mobile != null) it else it.copy(mobile = filled) }
 
     fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = null) }
 
@@ -359,6 +369,7 @@ fun MyProfileScreen(
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val figures by viewModel.figures.collectAsStateWithLifecycle()
     val photo by viewModel.photoChange.ui.collectAsStateWithLifecycle()
+    KeepFilledForm(now = viewModel::filled, reopen = viewModel::reopen)
     val photoSource = rememberProfilePhotoSource(viewModel.photoChange)
     val nav = LocalNavigator.current
     // iOS `ProfileLeaveGuard.onLeave`: Continue on "Unsaved changes" (and a clean Back) throws the drafts away first.

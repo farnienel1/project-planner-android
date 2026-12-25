@@ -66,7 +66,7 @@ internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit
         "done" -> PPSystem.Green to R.string.own_status_done
         else -> PPSystem.Orange to R.string.own_status_waiting
     }
-    PPCard(tag = "pay.sheet.statusCard") {
+    PPCard(radius = 14.dp, tag = "pay.sheet.statusCard") {
         Row(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(dot))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

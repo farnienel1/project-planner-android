@@ -221,6 +221,8 @@ internal fun QualificationLibraryScreen(viewModel: QualificationLibraryViewModel
     val entry by viewModel.entry.ui.collectAsStateWithLifecycle()
     QualificationLibraryContent(ui, query, onBack, viewModel::search, viewModel::choose, keeper, viewModel.entry::add, viewModel.entry::edit, switcher)
     LibraryEntryDialog(entry, viewModel.entry)
+    val notSaved by viewModel.entry.notSaved.collectAsStateWithLifecycle()
+    LibraryEntryNotSaved(notSaved, viewModel.entry::dismissNotSaved)
 }
 
 /**

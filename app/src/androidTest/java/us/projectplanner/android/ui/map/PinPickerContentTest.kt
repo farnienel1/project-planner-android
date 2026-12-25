@@ -91,11 +91,13 @@ class PinPickerContentTest {
         assertTrue(used.isEmpty())
     }
 
-    @Test fun whileSavingNothingCanBePressed() {
+    /** A slow save does not hold the person on the page (the iPhone's closes as it is pressed). */
+    @Test fun whileSavingOnlyCancelCanBePressed() {
         show(office, saving = true)
         rule.onNodeWithTag("pinPicker.use").assertIsNotEnabled()
-        rule.onNodeWithTag("pinPicker.cancel").assertIsNotEnabled()
         rule.onNodeWithText("Saving…").assertIsDisplayed()
+        rule.onNodeWithTag("pinPicker.cancel").performClick()
+        assertEquals(1, cancels)
     }
 
     /** TalkBack and switches, which cannot touch a place on the map: the map's own action puts the pin in its middle. */

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,6 +57,11 @@ internal object RevampColors {
     val RequiredPillFg: Color get() = ppDynamic(Color(0xFFA32D2D), Color(0xFFF88181))
     /** iOS `blueFill` (#185FA5 / #2968B0): Quick Add's Save, white words. */
     val BlueFill: Color get() = ppDynamic(Color(0xFF185FA5), Color(0xFF2968B0))
+    /**
+     * iOS `blue` to `blueLight` behind white initials, from the top left. Dark mode keeps `blueFill` and the light
+     * `blueLight` (#378ADD): white is too faint on iOS's own dark pair (#61A7E8, #7AB8F0).
+     */
+    val InitialsFill: Brush get() = Brush.linearGradient(listOf(BlueFill, Color(0xFF378ADD)))
 }
 
 /**
