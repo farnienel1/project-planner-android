@@ -39,6 +39,7 @@ import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.payRateRequired
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.LeaveYearMonths
 import us.projectplanner.android.rulebook.LinkedRowActor
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -47,6 +48,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.leaveYearFrom
 import us.projectplanner.android.rulebook.leaveYearTo
@@ -228,10 +230,15 @@ interface EditUserRules {
 
     /** `payRateRequiredError` for the person as [change] would leave them ([payRateRequired]). */
     suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = Answered(null)
+
+    /** `deleteUserQuestion(person)`: the words asked before a delete; null without an answer. */
+    suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = null
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs: () -> Long = System::currentTimeMillis) : EditUserRules {
     override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = engine.lineManagerSummaryLabel(person, roster)
+
+    override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = engine.deleteUserQuestion(person)
 
     override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = engine.lineManagerRequiredError(person, roster)
 
@@ -300,8 +307,9 @@ data class EditUserUi(
     val confirmDeactivate: Boolean,
     /** The organisation's zone, for "Last active" (never the phone's). */
     val zone: String,
-    /** iOS "Delete user?" is open. */
+    /** The question before the delete is open, in the rulebook's words ([deleteQuestion]); null words: it gave none, and there is no Delete. */
     val confirmDelete: Boolean = false,
+    val deleteQuestion: DeleteUserQuestion? = null,
     /** The trade as the draft leaves it (the stored one until changed). */
     val trade: TradePick = TradePick("", ""),
     /** `staffTradeLabel` of [trade]: the trade row's value. */
@@ -434,7 +442,7 @@ class EditUserController(
 
     private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
 
-    private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false)
+    private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val question: DeleteUserQuestion? = null)
 
     /** The open [PayQuestion], and the message under the rate field from the last Save. */
     private data class PayChrome(val question: PayQuestion? = null, val rateError: String? = null)
@@ -452,7 +460,7 @@ class EditUserController(
                 EditUserState.RulesUnavailable -> PageState.RulesUnavailable
                 is EditUserState.NotFound -> null
                 is EditUserState.Ready -> present(state, d, c, online)
-                    ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleting = del.busy) }
+                    ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleteQuestion = del.question, deleting = del.busy) }
                     ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
             }
         }
@@ -826,12 +834,24 @@ class EditUserController(
 
     override fun askDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
-        if (deleting == null || !loaded.canDelete || !editing.connection.value) return
+        // Try again in the open question asks the rulebook only, so it needs no connection.
+        if (deleting == null || !loaded.canDelete || !(editing.connection.value || delete.value.confirm)) return
         refusal.value = null
-        delete.update { it.copy(confirm = true) }
+        questionJob?.cancel()
+        questionJob = scope.launch {
+            val question = rules.deleteQuestion(loaded.person)
+            ensureActive()
+            delete.update { it.copy(confirm = true, question = question) }
+        }
     }
 
-    override fun cancelDelete() = delete.update { it.copy(confirm = false) }
+    /** The words for the delete question, on their way; none once it is cancelled. */
+    private var questionJob: Job? = null
+
+    override fun cancelDelete() {
+        questionJob?.cancel()
+        delete.update { it.copy(confirm = false, question = null) }
+    }
 
     /**
      * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
@@ -842,7 +862,7 @@ class EditUserController(
     override fun confirmDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
         val deleter = deleting ?: return
-        if (delete.value.busy || !loaded.canDelete || !editing.connection.value) return
+        if (delete.value.busy || delete.value.question == null || !loaded.canDelete || !editing.connection.value) return
         delete.value = DeleteChrome(confirm = false, busy = true)
         scope.launch {
             val result = deleter.delete(session, loaded)

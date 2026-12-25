@@ -393,6 +393,21 @@ class PeopleDataTest {
         reading.cancel()
     }
 
+    /**
+     * Manage Users' envelope (`signUpResendable`, known issue #685): an administrator's, for a manager or an operative with a
+     * login who has set no password. Gus has no login; an Operatives manager has it on Edit user only, as iOS.
+     */
+    @Test fun theEnvelopeIsForWhoHasNotSetAPassword() = runTest(timeout = 120.seconds) {
+        val may = doc("may", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "firstName" to "May", "surname" to "Boss", "email" to "may@example.test", "passwordSet" to false)
+        val docs = stored() + ("users" to stored().getValue("users") + may)
+        val (people, edit) = pages("ada", docs)
+        assertEquals("May's is on Edit user only", setOf("pat"), people.signUpResendable.first { it.isNotEmpty() })
+        assertTrue((edit.state("may").first { it is EditUserState.Ready } as EditUserState.Ready).canEdit)
+        val (others, theirs) = pages("mia", docs)
+        assertTrue("she may edit him", (theirs.state("pat").first { it is EditUserState.Ready } as EditUserState.Ready).canEdit)
+        assertNull(withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { others.signUpResendable.first { it.isNotEmpty() } } })
+    }
+
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
     @Test fun aMemberWithNoCompanyStoredIsAtHomeHere() = runTest(timeout = 120.seconds) {
         val nico = doc("nico", "role" to "manager", "firstName" to "Nico", "surname" to "Nocompany", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "materials" to true))

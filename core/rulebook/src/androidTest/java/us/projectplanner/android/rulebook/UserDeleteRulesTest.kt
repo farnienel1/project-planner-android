@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,6 +45,17 @@ class UserDeleteRulesTest {
             .filter { it["function"] == JsonPrimitive("staffAccountRoleOf") }
         assertTrue(calls.isNotEmpty())
         for (call in calls) assertEquals("${call["name"]}", call["expected"], engine.staffAccountRoleOf(call.getValue("input").jsonObject))
+    }
+
+    /** `deleteUserQuestion` (1.178.0, P483): every contract case through the wrapper. */
+    @Test fun theDeleteQuestionIsTheContracts() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("deleteUserQuestion") }
+        assertTrue(calls.isNotEmpty())
+        for (call in calls) {
+            fun words(name: String) = call.getValue("expected").jsonObject.getValue(name).jsonPrimitive.content
+            assertEquals("${call["name"]}", DeleteUserQuestion(words("title"), words("message"), words("cancel"), words("confirm")), engine.deleteUserQuestion(call.getValue("input").jsonObject))
+        }
     }
 
     /** An Operatives manager deletes operatives only: with `staffAccountRoleOf` a manager who works as an operative is not one. */

@@ -852,19 +852,8 @@ private fun EditUserDialogs(ui: EditUserUi, actions: EditUserActions, tag: Strin
         )
     }
     if (ui.confirmDelete) {
-        // iOS `EditUserDialogModifier` "Delete user?" (`deleteUserAlertMessage`, its sentence for every person).
-        AlertDialog(
-            onDismissRequest = actions::cancelDelete,
-            title = { Text(stringResource(R.string.edit_user_delete_title)) },
-            text = { Text(stringResource(R.string.edit_user_delete_message, nameOf(ui.loaded.summary.person)), modifier = Modifier.testTag("$tag.deleteMessage")) },
-            confirmButton = {
-                TextButton(onClick = actions::confirmDelete, enabled = ui.online && !ui.deleting, modifier = Modifier.testTag("$tag.deleteConfirm")) {
-                    Text(stringResource(R.string.edit_user_delete_confirm), color = PPInk.RedText)
-                }
-            },
-            dismissButton = { TextButton(onClick = actions::cancelDelete, modifier = Modifier.testTag("$tag.deleteCancel")) { Text(stringResource(R.string.edit_user_cancel)) } },
-            modifier = Modifier.testTag("$tag.deleteDialog"),
-        )
+        // iOS `EditUserDialogModifier` asks in its own words (`deleteUserAlertMessage`).
+        DeleteQuestionDialog(ui.deleteQuestion, enabled = ui.online && !ui.deleting, onConfirm = actions::confirmDelete, onCancel = actions::cancelDelete, onRetry = actions::askDelete, tag = tag)
     }
     ui.question?.let { PayQuestionDialog(it, actions, tag) }
     ui.typeSheet?.let { ChangeUserTypeSheet(it, nameOf(ui.loaded.summary.person), actions) }

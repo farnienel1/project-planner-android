@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hardware
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PriorityHigh
@@ -407,10 +408,10 @@ fun ManageUsersScreen(
                 ui = rowDelete.copy(menuFor = rowDelete.menuFor?.takeIf { online }),
                 online = online,
                 onLongPress = actions::longPress, onDismissMenu = actions::dismissMenu, onChoose = actions::chooseDelete,
-                onCancel = actions::cancel, onConfirm = actions::confirm, onErrorShown = actions::errorShown,
+                onCancel = actions::cancel, onConfirm = actions::confirm, onErrorShown = actions::errorShown, onAskAgain = actions::askAgain,
             )
         },
-        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = it::send, onShown = it::saidShown) },
+        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = it::send, onSignUp = it::resendSignUp, onShown = it::saidShown) },
     )
     deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
 }
@@ -421,16 +422,24 @@ internal data class RowDeleteBinding(
     val online: Boolean,
     val onLongPress: (String) -> Unit,
     val onDismissMenu: () -> Unit,
-    val onChoose: (String) -> Unit,
+    val onChoose: () -> Unit,
     val onCancel: () -> Unit,
     val onConfirm: () -> Unit,
     val onErrorShown: () -> Unit,
+    /** The question again, where the rulebook gave no words for it. */
+    val onAskAgain: () -> Unit,
 )
 
-/** The key on Manage users' rows, from [ManageUsersResetController] (tests pass their own). */
-internal data class RowResetBinding(val ui: RowResetUi, val online: Boolean, val onSend: (String, String) -> Unit, val onShown: () -> Unit)
+/** The key and the envelope on Manage users' rows, from [ManageUsersResetController] (tests pass their own). */
+internal data class RowResetBinding(
+    val ui: RowResetUi,
+    val online: Boolean,
+    val onSend: (String, String) -> Unit,
+    val onSignUp: (String, String) -> Unit,
+    val onShown: () -> Unit,
+)
 
-/** iOS `ManageUserRowView`'s "Email" alert: what came of the password reset email. */
+/** iOS `ManageUserRowView`'s "Email" alert: what came of the password reset or the sign-up email. */
 @Composable
 private fun RowResetDialog(binding: RowResetBinding) {
     if (LocalAppLockCovering.current) return
@@ -445,40 +454,38 @@ private fun RowResetDialog(binding: RowResetBinding) {
     )
 }
 
-/** iOS `keyActionButton`: a purple key on a 30-point chip, a wheel while its email is on its way; off offline or while one is sent. */
+/** iOS `keyActionButton`: a purple key, for somebody who has set a password. */
 @Composable
-private fun ResetKey(row: PersonRowUi, binding: RowResetBinding, tag: String) {
-    val label = stringResource(R.string.manage_users_reset_label)
+private fun ResetKey(row: PersonRowUi, binding: RowResetBinding, tag: String) =
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset", binding.onSend)
+
+/** iOS `signUpActionButton`: a blue envelope, for a manager or an operative who has not. */
+@Composable
+private fun SignUpEnvelope(row: PersonRowUi, binding: RowResetBinding, tag: String) =
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_sign_up_label), Icons.Rounded.MarkEmailUnread, PPInk.Blue, PPInk.Blue, PPInk.BlueTint, "$tag.row.${row.id}.resendSignUp", binding.onSignUp)
+
+/** Both of them: a 30-point chip, a wheel while its email is on its way; off offline or while one is sent. */
+@Composable
+private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: String, icon: ImageVector, wheel: Color, ink: Color, tint: Color, tag: String, onSend: (String, String) -> Unit) {
     val enabled = binding.online && binding.ui.sending == null
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).clickable(enabled = enabled, role = Role.Button) { binding.onSend(row.id, row.email) }
-            .semantics { contentDescription = label }.testTag("$tag.row.${row.id}.reset"),
+        Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).clickable(enabled = enabled, role = Role.Button) { onSend(row.id, row.email) }
+            .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(30.dp).alpha(if (enabled) 1f else 0.55f).clip(RoundedCornerShape(9.dp)).background(PPInk.VioletTint), contentAlignment = Alignment.Center) {
-            if (binding.ui.sending == row.id) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = PPInk.Violet)
-            else Icon(Icons.Rounded.Key, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(15.dp))
+        Box(Modifier.size(30.dp).alpha(if (enabled) 1f else 0.55f).clip(RoundedCornerShape(9.dp)).background(tint), contentAlignment = Alignment.Center) {
+            if (binding.ui.sending == row.id) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = wheel)
+            else Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(15.dp))
         }
     }
 }
 
-/** iOS `ManageUsersView` "Delete User" (its plain sentence; known issue #460) and "Could not delete" alerts. */
+/** The question before a delete, in the rulebook's words (iOS `ManageUsersView` asks in its own), and iOS's "Could not delete". */
 @Composable
 private fun RowDeleteDialogs(binding: RowDeleteBinding) {
     val tag = "manageUsers"
     binding.ui.confirm?.let { target ->
-        AlertDialog(
-            onDismissRequest = binding.onCancel,
-            title = { Text(stringResource(R.string.manage_users_delete_title)) },
-            text = { Text(stringResource(R.string.manage_users_delete_message, target.name), modifier = Modifier.testTag("$tag.deleteMessage")) },
-            confirmButton = {
-                TextButton(onClick = binding.onConfirm, enabled = binding.online && !binding.ui.busy, modifier = Modifier.testTag("$tag.deleteConfirm")) {
-                    Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText)
-                }
-            },
-            dismissButton = { TextButton(onClick = binding.onCancel, modifier = Modifier.testTag("$tag.deleteCancel")) { Text(stringResource(R.string.edit_user_cancel)) } },
-            modifier = Modifier.testTag("$tag.deleteDialog"),
-        )
+        DeleteQuestionDialog(target.question, enabled = binding.online && !binding.ui.busy, onConfirm = binding.onConfirm, onCancel = binding.onCancel, onRetry = binding.onAskAgain, tag = tag)
     }
     binding.ui.error?.takeUnless { LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
@@ -815,8 +822,7 @@ private fun NoRulesNotice(tag: String, icon: ImageVector) {
 
 /**
  * iOS `ManageUserRowView` (ManageUsersView.swift:996–1050): avatar, name over the email (or the ghost badge when there is
- * none), the password key, chevron, and under them the role, trade, ghost and status badges. Its envelope, which sends a
- * sign-up email again, is left out (known issue #685).
+ * none), the password key or the sign-up envelope, chevron, and under them the role, trade, ghost and status badges.
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -845,6 +851,7 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete
                         }
                     }
                     if (rowReset != null && row.id in rowReset.ui.offered) ResetKey(row, rowReset, tag)
+                    else if (rowReset != null && row.id in rowReset.ui.signUpOffered) SignUpEnvelope(row, rowReset, tag)
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
                 }
                 // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
@@ -871,7 +878,7 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText) },
                     leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.RedText) },
-                    onClick = { rowDelete.onChoose(row.name) },
+                    onClick = rowDelete.onChoose,
                     modifier = Modifier.testTag("$tag.row.${row.id}.delete"),
                 )
             }

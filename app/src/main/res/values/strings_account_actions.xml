@@ -3,6 +3,12 @@
     <!-- Edit user's Account actions (iOS ManageUsersView.swift EditUserView actionsChromeSection, giveAppAccessSheet). -->
     <string name="account_actions_password_reset">Send password reset</string>
     <string name="account_actions_password_reset_note">Email a password reset link to this user</string>
+    <!-- Somebody who has not set a password: iOS "Resend sign-up email" for a manager or an operative, the second title for an administrator. -->
+    <string name="account_actions_sign_up">Resend sign-up email (verification code)</string>
+    <string name="account_actions_sign_up_admin">Resend verification email</string>
+    <string name="account_actions_sign_up_note">They have not finished setting a password yet. Resend the invitation email so they receive a new code and setup link.</string>
+    <string name="account_actions_sign_up_admin_sent">Verification email sent successfully to %1$s.</string>
+    <string name="account_actions_sign_up_not_sent">The sign-up email was not sent: %1$s. Please try again.</string>
     <string name="account_actions_leave_report">Annual leave report</string>
     <string name="account_actions_email">Email</string>
     <string name="account_actions_email_hint">name@company.com</string>

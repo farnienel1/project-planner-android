@@ -31,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
@@ -165,7 +166,7 @@ class PeopleContentTest {
         rule.showUnderEachCondition(content = {
             ManageUsersContent(
                 PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
-                rowReset = RowResetBinding(reset, online, { id, email -> sent += "$id $email" }) { reset = reset.copy(said = null) },
+                rowReset = RowResetBinding(reset, online, { id, email -> sent += "$id $email" }, { _, _ -> error("not the envelope") }) { reset = reset.copy(said = null) },
             )
         }) { _ ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
@@ -182,6 +183,34 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.resetSaid").assertDoesNotExist()
         online = false
         rule.onNodeWithTag("manageUsers.row.ollie.reset").assertIsNotEnabled()
+    }
+
+    /** iOS `signUpActionButton` (known issue #685): the envelope for somebody who has not set a password, never beside the key. */
+    @Test fun aRowsEnvelopeSendsTheSignUpEmailAgain() {
+        val sent = mutableListOf<String>()
+        var emails by mutableStateOf(RowResetUi(offered = setOf("gus"), signUpOffered = setOf("ollie", "gus")))
+        var online by mutableStateOf(true)
+        val rows = listOf(ollie.copy(email = "ollie@x.test", passwordSet = false, segment = RosterSegment.Pending), gus)
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(
+                PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
+                rowReset = RowResetBinding(emails, online, { _, _ -> error("not the key") }, { id, email -> sent += "$id $email" }) { emails = emails.copy(said = null) },
+            )
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+            rule.onNodeWithTag("manageUsers.row.ollie.resendSignUp").assertUsable().performClick()
+            rule.onNodeWithTag("manageUsers.row.ollie.reset").assertDoesNotExist()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "ollie ollie@x.test" }, sent)
+        assertEquals("the tap is the envelope's, not the row's", emptyList<String>(), opened)
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.gus"))
+        rule.onNodeWithTag("manageUsers.row.gus.reset").assertExists()
+        rule.onNodeWithTag("manageUsers.row.gus.resendSignUp").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+        rule.runOnIdle { emails = emails.copy(sending = "ollie") }
+        rule.onNodeWithTag("manageUsers.row.ollie.resendSignUp").assertIsNotEnabled()
+        rule.runOnIdle { emails = emails.copy(sending = null); online = false }
+        rule.onNodeWithTag("manageUsers.row.ollie.resendSignUp").assertIsNotEnabled()
     }
 
     /** RULEBOOK §2: every Manage Users change is online only, said at the top of the list (iOS `offlinePolicy.onlineOnlyMessage`). */
@@ -528,29 +557,34 @@ class PeopleContentTest {
         assertEquals(List(PhoneCondition.entries.size) { "https://files.test/cscs.pdf" }, certificates)
     }
 
+    /** As `deleteUserQuestion` answers for Ollie (the contract's own sentence). */
+    private val question = DeleteUserQuestion("Delete user?", "Are you sure you want to delete Ollie Op? This action cannot be undone.", "Cancel", "Delete")
+
     /** A row Delete driven by the test, as [ManageUsersDeleteController] drives it. */
-    private class DeleteDriver {
+    private class DeleteDriver(val question: DeleteUserQuestion?) {
         var ui by mutableStateOf(RowDeleteUi())
         var online by mutableStateOf(true)
         val pressed = mutableListOf<String>()
         var confirmed = 0
+        var askedAgain = 0
         fun binding() = RowDeleteBinding(
             ui = ui, online = online,
             onLongPress = { pressed += it; ui = ui.copy(menuFor = it) },
             onDismissMenu = { ui = ui.copy(menuFor = null) },
-            onChoose = { name -> ui = ui.copy(menuFor = null, confirm = RowDeleteTarget(ui.menuFor.orEmpty(), name)) },
+            onChoose = { ui = ui.copy(menuFor = null, confirm = RowDeleteTarget(ui.menuFor.orEmpty(), question)) },
             onCancel = { ui = ui.copy(confirm = null) },
             onConfirm = { confirmed++; ui = RowDeleteUi(error = "Cannot delete: they still line manage Sam Smith.") },
             onErrorShown = { ui = ui.copy(error = null) },
+            onAskAgain = { askedAgain++ },
         )
     }
 
     /**
-     * iOS `ManageUsersView` row `.contextMenu` "Delete": a long press offers Delete, which asks "Delete User" before
+     * iOS `ManageUsersView` row `.contextMenu` "Delete": a long press offers Delete, which asks in the rulebook's words before
      * anything is sent; a refusal shows "Could not delete" with its message. A tap still opens the person.
      */
     @Test fun aLongPressOffersDeleteWhichAsksFirst() {
-        val driver = DeleteDriver()
+        val driver = DeleteDriver(question)
         rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, { opened += it }, rowDelete = driver.binding()) }
         rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
         rule.onNodeWithTag("manageUsers.row.ollie").performClick()
@@ -558,7 +592,7 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.row.ollie").performTouchInput { longClick() }
         assertEquals(listOf("ollie"), driver.pressed)
         rule.onNodeWithTag("manageUsers.row.ollie.delete").assertIsDisplayed().performClick()
-        rule.onNodeWithText("Delete User").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.deleteTitle").assertTextEquals("Delete user?")
         rule.onNodeWithTag("manageUsers.deleteMessage").assertTextEquals("Are you sure you want to delete Ollie Op? This action cannot be undone.")
         assertEquals(0, driver.confirmed)
         rule.onNodeWithTag("manageUsers.deleteConfirm").performClick()
@@ -569,9 +603,9 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.deleteError").assertDoesNotExist()
     }
 
-    /** "Delete User" while offline: Delete is greyed out, as iOS `.disabled(!smartCache.isOnline)`. */
+    /** The question while offline: Delete is greyed out, as iOS `.disabled(!smartCache.isOnline)`. */
     @Test fun theDeleteAlertsDeleteIsGreyedOutOffline() {
-        val driver = DeleteDriver().apply { online = false; ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", "Ollie Op")) }
+        val driver = DeleteDriver(question).apply { online = false; ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", question)) }
         rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = driver.binding()) }
         rule.onNodeWithTag("manageUsers.deleteConfirm").assertIsNotEnabled()
         rule.onNodeWithTag("manageUsers.deleteCancel").performClick()
@@ -581,7 +615,7 @@ class PeopleContentTest {
     /** The row Delete's menu, drawn whole and pressable. */
     @Test fun theRowDeleteMenuStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(menuFor = "ollie") }.binding())
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver(question).apply { ui = RowDeleteUi(menuFor = "ollie") }.binding())
         }) { _ ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
             rule.onNodeWithTag("manageUsers.row.ollie.delete").assertUsable()
@@ -589,10 +623,10 @@ class PeopleContentTest {
         }
     }
 
-    /** "Delete User", drawn whole with both buttons pressable. */
+    /** The question, drawn whole with both buttons pressable. */
     @Test fun theDeleteAlertStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", "Ollie Op")) }.binding())
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver(question).apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", question)) }.binding())
         }) { _ ->
             rule.onNodeWithTag("manageUsers.deleteMessage").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("manageUsers.deleteConfirm").assertUsable()
@@ -600,11 +634,24 @@ class PeopleContentTest {
         }
     }
 
+    /** The rulebook gave no words: that is said with Try again, and there is no Delete. */
+    @Test fun withoutTheRulebooksQuestionThereIsTryAgainAndNoDelete() {
+        val driver = DeleteDriver(null).apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", null)) }
+        rule.showUnderEachCondition(content = { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = driver.binding()) }) { _ ->
+            rule.onNodeWithTag("manageUsers.deleteQuestion.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again").assertTextNotCut()
+            rule.onNodeWithTag("manageUsers.deleteQuestion.retry").assertUsable().performClick()
+            rule.onNodeWithTag("manageUsers.deleteCancel").assertUsable()
+            rule.onNodeWithTag("manageUsers.deleteConfirm").assertDoesNotExist()
+        }
+        assertEquals(PhoneCondition.entries.size, driver.askedAgain)
+        assertEquals(0, driver.confirmed)
+    }
+
     /** "Could not delete" with a long refusal, drawn whole. */
     @Test fun couldNotDeleteStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val long = "Cannot delete Ollie Op: they still line manage Sam Smith, Pat Lee and Jo Bloggs. Choose a new line manager for each of them first."
         rule.showUnderEachCondition(content = {
-            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(error = long) }.binding())
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver(question).apply { ui = RowDeleteUi(error = long) }.binding())
         }) { _ ->
             rule.onNodeWithTag("manageUsers.deleteError").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("manageUsers.deleteErrorOk").assertUsable()

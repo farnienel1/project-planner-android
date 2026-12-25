@@ -185,6 +185,7 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.data.SignUpEmailResender
 import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.rulebook.lastSeenTimings
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
@@ -892,6 +893,11 @@ object DataModule {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ),
     )
+
+    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
+    @Provides @Singleton
+    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
+        SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline)
 
     /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
     @Provides @Singleton

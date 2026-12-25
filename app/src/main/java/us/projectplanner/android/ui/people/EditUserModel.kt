@@ -28,6 +28,7 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.SentInvitations
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignUpEmailResender
 import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleteReads
@@ -77,6 +78,7 @@ class EditUserViewModel @Inject constructor(
     private val serverReads: UserDeleteReads,
     private val superAdmins: SuperAdminTransfer,
     private val lateInvitations: LateInvitations,
+    private val signUpEmails: SignUpEmailResender,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -143,6 +145,7 @@ class EditUserViewModel @Inject constructor(
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
             pageOpen = { stillOpen.value }, late = { person, why, unsent -> lateInvitations.failed(session, person, why, unsent) },
+            signUp = signUpEmails,
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,

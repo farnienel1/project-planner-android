@@ -30,6 +30,8 @@ import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignUpEmailResending
+import us.projectplanner.android.data.SignUpEmailResult
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.SuperAdminTransferResult
@@ -86,6 +88,8 @@ class AccountActionsControllerTest {
     internal object Words : AccountActionWords {
         override fun resetSent(email: String) = "sent to $email"
         override fun resetNotSent(why: String) = "not sent: $why"
+        override fun signUpSent(email: String, row: SignUpEmailRow) = "$row sent to $email"
+        override fun signUpNotSent(why: String) = "sign-up not sent: $why"
         override fun invited(email: String) = "invited $email"
         override fun emailNotSent(why: String) = "email not sent: $why"
         override fun superAdminPassedOn(name: String) = "passed on to $name"
@@ -131,11 +135,11 @@ class AccountActionsControllerTest {
 
     private val given = AppAccessResult.Given("gus@x.test", null, UnsentInvite("org1", "gus@x.test", "i1"))
 
-    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null, states: MutableStateFlow<EditUserState> = MutableStateFlow(state)): Run {
+    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null, states: MutableStateFlow<EditUserState> = MutableStateFlow(state), signUp: SignUpEmailResending? = null): Run {
         val resets = mutableListOf<String>()
         val giving = Giving(answer)
         val online = MutableStateFlow(true)
-        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable), states, giving, { resets += it; reset }, online, Words, superAdmins = passing)
+        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable), states, giving, { resets += it; reset }, online, Words, superAdmins = passing, signUp = signUp)
         runCurrent()
         return Run(controller, giving, resets, online)
     }
@@ -153,6 +157,43 @@ class AccountActionsControllerTest {
         assertFalse(start(ready(level = "admin")).ui.leaveReport)
         assertFalse(start(ready(level = "manager", superAdmin = true)).ui.leaveReport)
         assertFalse(start(ready(admin = false)).ui.leaveReport)
+    }
+
+    /** iOS `canShowCredentialActions`: one of the two emails, by whether they have set a password; none for a ghost. */
+    @Test
+    fun whoIsOfferedTheSignUpEmailAgain() = runTest {
+        val signUp = SignUpEmailResending { _, _ -> SignUpEmailResult.Sent }
+        fun row(state: EditUserState.Ready) = start(state, signUp = signUp).ui.signUpEmail
+        assertNull(row(ready()))
+        assertEquals(SignUpEmailRow.SIGN_UP, row(ready(passwordSet = false)))
+        assertEquals(SignUpEmailRow.SIGN_UP, row(ready(passwordSet = false, level = "manager", admin = false)))
+        assertEquals(SignUpEmailRow.VERIFICATION, row(ready(passwordSet = false, level = "admin")))
+        assertNull(row(ready(passwordSet = false, canEdit = false)))
+        assertNull(row(ready(passwordSet = false, ghost = true)))
+        assertTrue(start(ready(passwordSet = false), signUp = signUp).ui.any)
+    }
+
+    @Test
+    fun theSignUpEmailSaysWhatCameOfIt() = runTest {
+        for ((result, said) in listOf(
+            SignUpEmailResult.Sent to "SIGN_UP sent to o1@x.test",
+            SignUpEmailResult.NotSent("500") to "sign-up not sent: 500",
+            SignUpEmailResult.NoInvitation("NO OPEN INVITATION") to "NO OPEN INVITATION",
+            SignUpEmailResult.RulesUnavailable to "RULES",
+            SignUpEmailResult.Offline to "ONLINE ONLY",
+        )) {
+            val asked = mutableListOf<String>()
+            val run = start(ready(passwordSet = false), signUp = SignUpEmailResending { _, email -> asked += email; result })
+            run.controller.resendSignUpEmail()
+            runCurrent()
+            assertEquals(said, run.ui.note)
+            assertFalse(run.ui.busy)
+            assertEquals(listOf("o1@x.test"), asked)
+        }
+        val signedUp = start(ready(), signUp = SignUpEmailResending { _, _ -> error("they have set a password") })
+        signedUp.controller.resendSignUpEmail()
+        runCurrent()
+        assertNull(signedUp.ui.note)
     }
 
     @Test
