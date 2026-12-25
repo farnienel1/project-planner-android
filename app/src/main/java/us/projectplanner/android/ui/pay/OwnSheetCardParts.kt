@@ -19,6 +19,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -94,7 +96,7 @@ internal fun LazyListScope.timesheetTopCard(status: OwnSheetStatus?, changes: Sh
     }
 }
 
-/** iOS `TimesheetNextStepCard`: a coloured dot, "Your turn" / "Waiting" / "Done" (or the prompt to generate), the rulebook's one line, then [below]. */
+/** iOS `TimesheetNextStepCard`: a coloured dot, "Your turn" / "Waiting" / "Done" (or the prompt to generate), the rulebook's one line, then [below], with a bar of the dot's colour down the left edge of it all. */
 @Composable
 internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit = {}) {
     val (dot, kicker) = when (status.tone) {
@@ -103,17 +105,19 @@ internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit
         else -> PPSystem.Orange to R.string.own_status_waiting
     }
     SheetPartCard(radius = 14.dp, tag = "pay.sheet.statusCard") {
-        Row(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(dot))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text((status.generatePrompt ?: stringResource(kicker)).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.kicker"))
-                Text(status.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("pay.sheet.statusCard.text"))
-                if (status.generatePrompt != null) {
-                    Text(stringResource(R.string.own_status_elsewhere), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.elsewhere"))
+        Column(Modifier.fillMaxWidth().drawBehind { drawRect(dot, size = Size(4.dp.toPx(), size.height)) }) {
+            Row(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(dot))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text((status.generatePrompt ?: stringResource(kicker)).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.kicker"))
+                    Text(status.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("pay.sheet.statusCard.text"))
+                    if (status.generatePrompt != null) {
+                        Text(stringResource(R.string.own_status_elsewhere), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.elsewhere"))
+                    }
                 }
             }
+            below()
         }
-        below()
     }
 }
 

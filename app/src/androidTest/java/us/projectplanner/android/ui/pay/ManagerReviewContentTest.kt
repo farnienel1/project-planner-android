@@ -503,11 +503,23 @@ class ManagerReviewContentTest {
         words("pay.sheet.earlier", "Original")
     }
 
+    /** iOS `TimesheetTopCard` on Review Timesheet: whose turn it is, its buttons, what changed and the notices; the earlier versions under it. */
+    @Test fun theTopOfTheReviewIsOneCard() {
+        show(sheet(drafted.copy(cards = cards, notices = listOf(SheetNotice("change", "Bookings changed since it was signed.")))))
+        val inTop = hasAnyAncestor(hasTestTag("pay.sheet.topCard"))
+        for (tag in listOf("pay.sheet.statusCard", "pay.manager.revision", "pay.manager.revision.send", "pay.sheet.changes", "pay.sheet.notices")) {
+            rule.onNode(hasTestTag(tag) and inTop, useUnmergedTree = true).assertExists()
+        }
+        onSheet("pay.sheet.earlier")
+        rule.onNode(hasTestTag("pay.sheet.earlier") and inTop, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun theDraftRevisionHoldsUnderEachPhoneCondition() {
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(drafted.copy(cards = cards))), onBack = {}) }) { condition ->
             onSheet("pay.manager.revision.send").assertUsable()
             onSheet("pay.manager.revision.cancel").assertUsable()
             rule.assertTextsNotCut("pay.manager.revision")
+            rule.assertTextsNotCut("pay.sheet.topCard")
             if (condition.dark) rule.onNode(hasText("Cancel revision"), useUnmergedTree = true).assertStandsOutInDark()
         }
     }

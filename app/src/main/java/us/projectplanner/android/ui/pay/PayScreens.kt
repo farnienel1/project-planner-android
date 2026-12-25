@@ -1058,14 +1058,18 @@ internal fun PageState<SheetDetail>.making(signedOff: String?): PageState<SheetD
     return PageState.Ready(ready.value.copy(manager = managed.making(signedOff)), ready.offline)
 }
 
-/** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
+/** iOS `TimesheetNoticesCard`: bookings changed since signing, overlapping bookings: a small coloured dot, then plain words. */
 @Composable
 internal fun SheetNoticesCard(notices: List<SheetNotice>) {
     SheetPartCard(radius = 12.dp, tag = "pay.sheet.notices") {
         notices.forEachIndexed { i, notice ->
-            if (i > 0) RowDivider()
-            Row(Modifier.fillMaxWidth().background(if (notice.info) PPInk.BlueTint else PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {
-                Text(notice.text, color = if (notice.info) PPInk.BlueText else PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            if (i > 0) RowDivider(0.dp)
+            Row(
+                Modifier.fillMaxWidth().testTag("pay.sheet.notice.${notice.id}").padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.padding(top = 5.dp).size(8.dp).clip(CircleShape).background(if (notice.info) PPInk.Blue else PPSystem.Orange))
+                Text(notice.text, color = PPInk.Ink, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             }
         }
     }
