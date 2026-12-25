@@ -409,13 +409,14 @@ class PeopleDataTest {
     }
 
     /**
-     * Gus was given app access (`ghostUpgradeWrites`: his email, and still a person without a login until he accepts): his row
+     * Gus was given app access (`ghostUpgradeWrites`: his email, and still a person without a login until he accepts, with
+     * `passwordSet` false as `ghostCreateWrites` stores it; a record with none reads as true): his row
      * has the envelope, as on the iPhone (`ManageUserRowView.signUpActionButton`), and never the key (known issue #886 (6)).
      * Before that he has no email, so nothing (`theEnvelopeIsForWhoHasNotSetAPassword`).
      */
     @Test fun theEnvelopeIsForSomebodyGivenAppAccessToo() = runTest(timeout = 120.seconds) {
         val invited = stored().getValue("users").map { user ->
-            if (user.id == "gus") StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("gus@example.test")))) else user
+            if (user.id == "gus") StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("gus@example.test")) + ("passwordSet" to JsonPrimitive(false)))) else user
         }
         val docs = stored() + mapOf("users" to invited, "userEmails" to listOf(doc(patMail), doc("gus@example.test")))
         val people = pages("ada", docs).first
