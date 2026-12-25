@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -675,14 +676,17 @@ class MaterialSendListControllerTest {
         val said = mutableListOf<LateReason>()
         pages.sayWhatFailed(model, backgroundScope, page) { said += it }
         advanceUntilIdle()
+        runCurrent()
         c.toggleContact("c1")
         c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
         advanceUntilIdle()
+        runCurrent()
         pages.now(emptyList())
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(said.isEmpty())
         answer.complete(Unit)
         advanceUntilIdle()
+        runCurrent()
         assertEquals(listOf<LateReason>(LateReason.Own(R.string.materials_email_not_sent, list.siteName, "bad address")), said)
         assertNull(c.email.value.error)
     }
