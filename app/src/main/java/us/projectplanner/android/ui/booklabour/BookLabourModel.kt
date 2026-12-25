@@ -328,6 +328,8 @@ class BookLabourModel(
 
     /** A save waiting on its rows' decisions ("Check these days"). */
     private data class Pending(
+        /** Who it is for: the page can be on somebody else by the time it is asked about or booked. */
+        val party: List<BookLabourCandidate>,
         val place: BookLabourPlace,
         val hours: ScheduleHoursChoice,
         val decisions: Map<String, String> = emptyMap(),
@@ -567,6 +569,10 @@ class BookLabourModel(
     private fun partyOf(snap: BookLabourSnapshot, d: Draft): List<BookLabourCandidate> =
         // Book yourself in: the source's one person (the viewer) is always the party.
         if (selfBooking) snap.candidates.take(1) else d.party
+
+    /** Who [p] is for, whoever the page has moved on to since. */
+    private fun partyOf(snap: BookLabourSnapshot, p: Pending): List<BookLabourCandidate> =
+        if (selfBooking) snap.candidates.take(1) else p.party
 
     // MARK: - Step 1
 
@@ -1033,7 +1039,7 @@ class BookLabourModel(
             val input = source.input(snap, session, party, place, hours, emptyMap(), saver) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
             val plan = saver.plan(input, session.timeZone) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
             if (plan.blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
-            val asked = Pending(place, hours, plan = plan, existing = input.existing, warned = warned)
+            val asked = Pending(party, place, hours, plan = plan, existing = input.existing, warned = warned)
             // Book yourself in on one day that already holds one of the viewer's manager schedule bookings: asked first
             // (iOS `runBookingFlow`; the rulebook's `secondBookingPrompt` decides, and says no when the plan already
             // shows the day as an orange row or an exact repeat). Before the leave rows, as iOS asks before its leave gate.
@@ -1126,7 +1132,7 @@ class BookLabourModel(
         // Kept at once: the plan comes a moment later, and a tap on another row before it must add to this one.
         val asked = pending.updateAndGet { p -> p?.copy(decisions = p.decisions + (requestId to decision)) } ?: return
         scope.launch {
-            val party = partyOf(snap, draft.value)
+            val party = partyOf(snap, asked)
             val input = source.input(snap, session, party, asked.place, asked.hours, asked.decisions, saver)
             val plan = input?.let { saver.plan(it, session.timeZone) }
             // Cancelled or booked meanwhile, or another row answered: this plan is an old one, and never opens the list again.
@@ -1139,7 +1145,7 @@ class BookLabourModel(
         }
     }
 
-    /** "Book" on "Check these days". */
+    /** "Book" on "Check these days": the people it lists, also when the page is on somebody else once an earlier save has ended. */
     fun bookChecked() {
         val p = pending.value ?: return
         if (_check.value?.canBook != true || draft.value.saving) return
@@ -1147,7 +1153,7 @@ class BookLabourModel(
         pending.value = null
         scope.launch {
             if (!earlierSavesEnded()) return@launch
-            val input = snapshot?.let { snap -> source.input(snap, session, partyOf(snap, draft.value), p.place, p.hours, p.decisions, saver) }
+            val input = snapshot?.let { snap -> source.input(snap, session, partyOf(snap, p), p.place, p.hours, p.decisions, saver) }
             if (input == null) {
                 draft.update { it.copy(saving = false) }
                 return@launch post(BookLabourAlert.RulesUnavailable)
