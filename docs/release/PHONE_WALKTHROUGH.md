@@ -139,6 +139,22 @@ Still the admin.
 | 59 | With that phone on the cable and the app open, run in Terminal: `~/Library/Android/sdk/platform-tools/adb shell dumpsys meminfo us.projectplanner.android`. This prints how much memory the app uses | A list with a line that starts `TOTAL PSS`. Send me that line | 5.9 | ☐ |
 | 60 | Put the shrunk build on the phone: "Emulator check of the shrunk build" at the end of [the release guide](RELEASE_GUIDE.md), with your phone on the cable instead of the emulator. Sign in as the admin and open Home, **Daily overview** and **Timesheets**. Then do its last step, which puts the everyday app back | The same pages as before, and nowhere "Couldn't load the rules — try again" | 5.3, 6.17 | ☐ |
 
+## The older phone: Android 10 to 12 (about 15 minutes)
+
+With step 57, on the same older phone. GitHub can't run the shared rules on Android 10, so your phone may be the first to do
+it. Do step 61 before you open the app. If you want to send me pictures of the screen, take them before step 67: with the
+app lock on, these phones don't allow any.
+
+| Step | Do this | You should see | Settles | ☐ |
+|---|---|---|---|---|
+| 61 | In the *Play Store*, search for *Android System WebView* and tap *Update*. Do the same for *Chrome*. If there is only *Open*, or no button, they are up to date | Nothing changes in our app. If it ever says **This phone needs an update**, tap **Open the Play Store**, update, and come back: it looks again by itself | 5.8 | ☐ |
+| 62 | Open the app and count the seconds that **Loading the rules…** stays. Close the app (swipe it away), open it and count again | A few seconds at most [Guessing]. Send me both numbers and the phone's name | 5.8, 5.9 | ☐ |
+| 63 | Sign in as the manager. Open **My Schedule**, **Timesheets**, **Warnings** and **Projects** quickly, one after another, without waiting for each to finish | Each page fills in, and nowhere "Couldn't load the rules — try again". If you see it, tell me on which page | 5.8 | ☐ |
+| 64 | **Timesheets**, **Overtime, Expenses & Price Work**, **My Overtime, Expenses & Price Work**, **Price work**, **Add Price Work**. Add one photo with **Take photo** and one with **Choose photo**, then type in the lowest box while the keyboard is up. Tap **Add** | You can reach and read the box you type in. Both photos are on the item. **Choose photo** may open the phone's *Files* instead of a page of pictures: that is right on an older phone | 5.8 | ☐ |
+| 65 | Open the project, **H&S**, then any PDF there, and tap **Share** beside it. Then **My Schedule**, **Add this week to Calendar** | The PDF opens inside the app, and the share list opens both times. Tell me if your calendar app is not in the second one | 5.8 | ☐ |
+| 66 | Sign out and in as the admin. **Settings**, **Organisation Settings Hub**, **Material cut-off**: turn the notification on if it is off, set **Cut-off time** to ten minutes from now and save. Go to Home, then lock the phone. Afterwards put the settings back | A reminder about materials, up to some minutes late (Android decides when). Tell me how late it was, or if it never came. On a Saturday or Sunday, first turn that day on in the same place | 5.8 | ☐ |
+| 67 | **Settings**, turn on **Lock with fingerprint**. Swipe the app away and open it: unlock with your finger. Do it again and use the phone's PIN instead | Both open the app. If you go back without unlocking, it stays locked with an unlock button | 5.8, 6.12 | ☐ |
+
 ## Which steps settle which item
 
 Tick an item on your checklist when all its steps are ticked here.
@@ -147,8 +163,8 @@ Tick an item on your checklist when all its steps are ticked here.
 |---|---|---|---|
 | 2.14 Q4 | A real push on a real phone | 4, 5 | Nothing |
 | 5.3 | The shrunk build on a real phone | 60 | Nothing |
-| 5.8 | Android 10 by hand | 57, on Android 10 | Nothing |
-| 5.9 | Speed and memory on a cheap phone | 58, 59 | I judge the two numbers you send |
+| 5.8 | Android 10 by hand | 57 and 61 to 67, on Android 10 | Nothing |
+| 5.9 | Speed and memory on a cheap phone | 58, 59, 62 | I judge the two numbers you send |
 | 6.3 | Daily overview for today, next to the iPhone | 30, 31 | Nothing |
 | 6.4 | Admin, manager and operative | 1, 2, 3, 6, 14, 15, 29 | Nothing |
 | 6.5 | Two phones | 57 | Nothing |
@@ -157,7 +173,7 @@ Tick an item on your checklist when all its steps are ticked here.
 | 6.8 | The same records as the iPhone and the website | 48 | My own check of the lists; step 48 only backs it up |
 | 6.10 | Wave 2 | 2, 9, 48 | Nothing: GitHub runs the tests |
 | 6.11 | Wave 3, first half | 46, 47, 49, 50, 51 | Nothing: GitHub runs the tests |
-| 6.12 | Wave 3, second half | 18, 32, 34, 48, 49, 50, 52 | Nothing: GitHub runs the tests |
+| 6.12 | Wave 3, second half | 18, 32, 34, 48, 49, 50, 52, 67 | Nothing: GitHub runs the tests |
 | 6.13 | Wave 4 | 20, 41, 42, 43, 51 | Nothing: GitHub runs the tests |
 | 6.14 | Wave 5 | 12, 25, 26, 35, 36, 37 | Nothing: GitHub runs the tests |
 | 6.15 | Wave 6 | 44, 45, 48 | Nothing: GitHub runs the tests |
