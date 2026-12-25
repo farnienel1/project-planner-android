@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.people
 
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -12,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -511,6 +513,25 @@ class EditUserContentTest {
         tester.emulateSavedInstanceStateRestore()
         rule.onNodeWithTag("lineManagersMultiSelect.done").performClick()
         assertEquals(listOf(listOf("m1", "m2") to false), picked)
+    }
+
+    /** Upright the bar stays, on its side it goes with the page. Failed before: another list was drawn then, and the sheet closed with its ticks. */
+    @Test fun theLineManagersStayOpenWithTheirTicksWhenTheBarNoLongerStays() {
+        val actions = Recorder()
+        var height = 800
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            CompositionLocalProvider(LocalConfiguration provides Configuration(LocalConfiguration.current).apply { screenHeightDp = height }) {
+                EditUserContent(PageState.Ready(ui()), actions, onCancel = {})
+            }
+        }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.lineManagers"))
+        rule.onNodeWithTag("editUser.lineManagers").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
+        height = 360
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("lineManagersMultiSelect.done").performClick()
+        assertEquals(listOf("lineManagers [m1, m2] false"), actions.calls)
     }
 
     @Test fun changeUserTypeListsTheRulebooksRowsForTheChosenType() {

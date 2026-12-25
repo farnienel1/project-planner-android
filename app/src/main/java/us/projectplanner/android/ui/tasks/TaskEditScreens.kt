@@ -157,8 +157,8 @@ internal fun TaskFormContent(
         if (!news) return@LaunchedEffect
         val section = TASK_FORM_SECTIONS.indexOfFirst { it in ui.errors }
         if (section < 0) return@LaunchedEffect
-        // What comes after the section's words: past New task's bar and heading, and a title and a card for each section.
-        val next = (if (creating) 2 else 0) + 2 * (section + 1)
+        // What comes after the section's words: past the bar's place in the list and New task's heading, and a title and a card for each section.
+        val next = (if (creating) 2 else 1) + 2 * (section + 1)
         val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
         if (shown.visibleItemsInfo.none { it.index == next && it.offset >= clear }) list.animateScrollToItem(next, -shown.viewportSize.height / 2)
     }
