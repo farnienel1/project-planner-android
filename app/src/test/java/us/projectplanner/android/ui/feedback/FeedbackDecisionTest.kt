@@ -332,6 +332,7 @@ class FeedbackDecisionTest {
             LeaveRequestResult.Refused("taken"),
             LeaveRequestResult.OnlineOnly("Connect to the internet to change this"),
             LeaveRequestResult.RulesUnavailable,
+            LeaveRequestResult.LeaveNotRead,
             LeaveRequestResult.Failed("x"),
             LeaveRequestResult.PartlySent(selfBooked = false, pendingSync = false, savedDayKeys = setOf("2026-12-14"), problem = LeaveRequestResult.Failed("x")),
         ).forEach { assertEquals(it.toString(), FeedbackEvent.ACTION_REFUSED, FeedbackDecision.leave(it)) }

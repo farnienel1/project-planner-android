@@ -419,7 +419,7 @@ private fun VariationsListPage(
                     ),
                     tag = "variations.stats",
                 )
-                StatusBar(count("open"), count("submitted"), count("closed"))
+                if (unread == null) StatusBar(count("open"), count("submitted"), count("closed"))
             }
         },
     ) {

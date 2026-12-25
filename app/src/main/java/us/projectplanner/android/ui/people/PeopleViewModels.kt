@@ -219,7 +219,7 @@ internal fun addEntryAvailable(session: Session, shared: SessionDataViewModel, c
 private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.failedSources > 0 }, ready: (PeopleState.Ready) -> T): PageState<T> = when (this) {
     PeopleState.Loading -> PageState.Loading
     PeopleState.RulesUnavailable -> PageState.RulesUnavailable
-    is PeopleState.Ready -> PageState.Ready(ready(this), offline(this))
+    is PeopleState.Ready -> PageState.Ready(ready(this), offline(this), unread)
 }
 
 /** A page's state from what its search and filter found; offline too when the filter had only the phone's copy to look at. */

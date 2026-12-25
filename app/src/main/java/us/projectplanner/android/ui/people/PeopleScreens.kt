@@ -233,7 +233,8 @@ internal fun RosterContent(
             if (find != null && ready != null) FilterButton(managers, tag) { filtering = true }
         },
         header = {
-            if (ready != null) {
+            // Nobody read: no 0, and nothing to search.
+            if (ready != null && (ui as? PageState.Ready)?.unread == null) {
                 StatsRow(ready.counts, Modifier.padding(top = if (managers) 18.dp else 14.dp), tag)
                 SegmentCapsule(pressed?.let { segmentOf(it.segment) } ?: ready.segment, onSegment, Modifier.padding(top = 20.dp), tag)
                 if (find != null && !managers) {
@@ -625,7 +626,8 @@ internal fun ManageUsersContent(
             }
         },
         header = {
-            if (ready != null) {
+            // Nobody read: no 0, and nothing to search.
+            if (ready != null && (ui as? PageState.Ready)?.unread == null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
                 // While the people are being found, or the rules gave no answer, there is no count to show.
                 val count = if (ready.find.list == PeopleListState.Shown) "${ready.rows.size}" else "\u2014"

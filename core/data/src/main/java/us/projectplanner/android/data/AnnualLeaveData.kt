@@ -174,6 +174,9 @@ sealed interface LeaveBalance {
 
     /** The adjustments read was refused or failed (iOS `AnnualLeaveAdjustmentsModel.readError`). */
     data object AdjustmentsFailed : LeaveBalance
+
+    /** The leave itself was not read ([NotRead]): nothing taken would be a guess. The page says why. */
+    data object LeaveNotRead : LeaveBalance
 }
 
 /** The Annual leave screen, read only. */
@@ -229,6 +232,11 @@ sealed interface AnnualLeaveState {
         val failedSources: Int,
         /** The leave itself could not be read (what the phone holds is shown): the page says so, with Retry. */
         val leaveFailed: Boolean = false,
+        /**
+         * The leave was not read and the phone holds none ([NotRead]): "nothing upcoming", "nobody waiting", a calendar
+         * without anybody away and a balance would each be a guess.
+         */
+        val leaveUnread: NotRead? = null,
         /** Some leave is held: read before, or the person's own still waiting to be sent (iOS `holidayStore.bookings` is not empty). */
         val leaveHeld: Boolean = true,
         /**
@@ -281,6 +289,8 @@ data class TeamLeaveBasis(
     val hero: TeamLeaveHero,
     /** What [hero] was asked with besides the days, so it can be asked again with them. */
     val heroCounts: TeamHeroCounts,
+    /** False: the leave was not read ([NotRead]), so nobody's balance is worked out. */
+    val leaveRead: Boolean = true,
 ) {
     /** The listed person a waiting request belongs to: the one whose records (`leaveRecordsForAccount`) hold it. */
     fun personOf(recordId: String): TeamListPerson? =
@@ -573,6 +583,7 @@ class AnnualLeaveData(
         val clashes = teamClashes(team, people, users.items, leave.items, waiting, today, nonWorking) ?: return unavailable
         val yearLabel = engine.leaveYearLabel(yearStart, yearEnd) ?: return unavailable
         val counts = TeamHeroCounts(clashes.soon.awayTodayCount, clashes.soon.soonCount, waiting.size, people.size, yearLabel)
+        val leaveUnread = leave.notRead()
         val teamBasis = TeamLeaveBasis(
             viewer = team.viewer,
             people = teamRows(people, users.items, operatives.items) ?: return unavailable,
@@ -583,12 +594,13 @@ class AnnualLeaveData(
             waiting = waitingWords,
             hero = engine.teamLeaveHero(counts, emptyList()) ?: return unavailable,
             heroCounts = counts,
+            leaveRead = leaveUnread == null,
         )
 
         // The balance (known issue #15): never shown before the pay record has answered or could not be read, nor without the
         // bank holidays of its own leave years (a month browsed elsewhere does not count) or the adjustments (iOS r306 #9).
         val rangeStatus = rangeYears?.let { holidays.status(it) }
-        val balance = LeaveBalanceInputs.decide(balanceBase, rangeStatus, adjustments) { adjustmentRows ->
+        val balance = LeaveBalanceInputs.decide(leaveUnread, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
             // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true). Their
             // adjustments card lists the ones read under their id, kept by every id they go by (`personIdSet`, iOS
             // `rows(for: ownerIds)`), without who made them (iOS `HolidayView` `AnnualLeaveAdjustmentsCard(showAuthor: false)`).
@@ -609,6 +621,7 @@ class AnnualLeaveData(
             nonWorkingDayKeys = nonWorking,
             balanceBase = balanceBase,
             adjustments = shownAdjustments,
+            leaveUnread = leaveUnread,
         ) // Null: only Book time off says the rules had no answer; the balance and the lists still show.
 
         val rows = listOf(orgDoc, users, operatives, leave)
@@ -636,6 +649,7 @@ class AnnualLeaveData(
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
             leaveFailed = leave.failedSources > 0,
+            leaveUnread = leaveUnread,
             leaveHeld = leave.items.isNotEmpty() || mineRecords.isNotEmpty(),
             waitingWords = waitingWords,
             alsoOff = clashes.alsoOff,
@@ -712,7 +726,7 @@ class AnnualLeaveData(
         val years = TeamLeave.years(engine, bases) ?: return unavailable
         holidayYears.update { it + years.filterNotNull().flatten() }
         val status = years.map { own -> own?.let { holidays.status(it) } }
-        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, status, basis.records, holidays.dayKeys) ?: return unavailable
+        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, status, basis.records, holidays.dayKeys, basis.leaveRead) ?: return unavailable
         val hero = engine.teamLeaveHero(basis.heroCounts, basis.people.map { balances.byPerson[it.id]?.taken }) ?: return unavailable
         val after = basis.waiting.mapNotNull { (recordId, words) ->
             val balance = basis.personOf(recordId)?.let { balances.byPerson[it.id] } ?: return@mapNotNull null

@@ -557,4 +557,16 @@ class MaterialsContentTest {
         rule.onNodeWithTag("catalogue.stats.retry").assertIsDisplayed().performClick()
         assertEquals(1, asks)
     }
+
+    /** Known issue #1227: a catalogue this phone had never read was "No catalogue items yet", with three figures of 0. */
+    @Test fun aCatalogueThatWasNotReadIsNotAnEmptyOne() {
+        rule.setContent {
+            WithSignal(online = false) {
+                MaterialCatalogueContent(PageState.Ready(CatalogueUi(0, emptyList(), null), unread = NotRead.WAITING), "", onBack = {}, onSearch = {}, onItem = {})
+            }
+        }
+        rule.onNodeWithTag("catalogue.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("catalogue.count").assertTextEquals("–")
+        rule.onNodeWithTag("catalogue.empty").assertDoesNotExist()
+    }
 }

@@ -86,13 +86,16 @@ class PeopleDataTest {
         private val held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
         override val retryAsks: Flow<Unit>? = null,
         private val read: MutableList<String>? = null,
+        /** The users list was not read and this phone has none of it: so many reads of it failed (0: no signal). */
+        private val usersNotRead: Int? = null,
     ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             read?.addAll(queries.map { it.collection })
             return if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
             else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         }
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenUsers(organizationId: String) =
+            flowOf(usersNotRead?.let { PlannedRows(emptyList(), fromCache = true, failedSources = it, serverAnswered = it > 0) } ?: PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = flow {
             held[path]?.await()
@@ -114,6 +117,7 @@ class PeopleDataTest {
         rules: RulebookEngine = engine,
         asks: Flow<Unit>? = null,
         read: MutableList<String>? = null,
+        usersNotRead: Int? = null,
     ): Pair<PeopleData, EditUserData> {
         val account = (docs.getValue("users") + docs["users/$uid"].orEmpty()).first { it.id == uid }.data
         // In a second company the session has the rulebook's copy of them, as the app's own.
@@ -125,7 +129,7 @@ class PeopleDataTest {
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw, otherCompany = otherCompany)
-        val listener = Listener(docs, failing, held, asks, read)
+        val listener = Listener(docs, failing, held, asks, read, usersNotRead)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(rules, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
         val people = PeopleData(rules, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
@@ -144,6 +148,14 @@ class PeopleDataTest {
     }
 
     private fun PeopleState.Ready.ids(kind: String) = lists.getValue(kind).map { it.person.text("id") }
+
+    /** Known issue #1227: Users, Managers and Operatives that were not read are not empty lists. */
+    @Test fun peopleWhoWereNotReadAreNotNobody() = runTest(timeout = 120.seconds) {
+        for ((failed, said) in listOf(null to null, 0 to NotRead.WAITING, 1 to NotRead.FAILED)) {
+            val state = pages("ada", stored(), usersNotRead = failed).first.people.first { it !is PeopleState.Loading }
+            assertEquals("failed reads: $failed", said, (state as PeopleState.Ready).unread)
+        }
+    }
 
     @Test fun theListsAreTheRulebooks() = runTest(timeout = 120.seconds) {
         val s = people("ada")

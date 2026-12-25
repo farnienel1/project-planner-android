@@ -715,7 +715,7 @@ class PayViewModel @Inject constructor(
 fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
     PayLoad.Loading -> PageState.Loading
     PayLoad.RulesUnavailable -> PageState.RulesUnavailable
-    is PayLoad.Ready -> PageState.Ready(value, offline)
+    is PayLoad.Ready -> PageState.Ready(value, offline, unread)
 }
 
 /** The version [documentId] of a pay run, to take the place of the timesheet page it was asked on: [visit] is that page's (`Page.visit`). */

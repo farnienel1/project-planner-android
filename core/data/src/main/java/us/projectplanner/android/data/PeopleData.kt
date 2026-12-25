@@ -103,6 +103,8 @@ sealed interface PeopleState {
         val organizationHasNoUsers: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The organisation's people were not read ([NotRead]): nobody on a list is then not known. */
+        val unread: NotRead? = null,
         /** People whose user type was only partly saved (`accountTypeSyncState`). */
         val accountTypeSync: AccountTypeSyncNotice = AccountTypeSyncNotice.Loading,
         /** Self-employed people with no pay rate (`usersMissingPayRate`), once the pay they show is known. */
@@ -478,6 +480,7 @@ class PeopleData(
             organizationHasNoUsers = users.items.isEmpty() && !users.fromCache,
             fromCache = users.fromCache || claims.fromCache,
             failedSources = users.failedSources,
+            unread = users.notRead(),
         )
     }
 

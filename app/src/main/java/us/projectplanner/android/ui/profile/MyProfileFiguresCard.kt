@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.MyProfileSummary
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.TwoSides
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsText
@@ -60,19 +61,19 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
             val s = state.summary
             GroupTitle(stringResource(R.string.figures_title))
             SettingsCard(tag = "myProfileFigures.card") {
-                FigureRow(stringResource(R.string.figures_leave), leaveValue(s, state.leave), leaveDetail(s, state.leave), "myProfileFigures.leave") { onFigure(FigureDestination.AnnualLeave) }
+                FigureRow(stringResource(R.string.figures_leave), figure(leaveValue(s, state.leave), state.unread.leave), if (state.unread.leave == null) leaveDetail(s, state.leave) else null, "myProfileFigures.leave") { onFigure(FigureDestination.AnnualLeave) }
                 CardDivider()
                 FigureRow(
                     stringResource(R.string.figures_hours),
-                    stringResource(R.string.figures_hours_value, state.hoursText),
+                    figure(stringResource(R.string.figures_hours_value, state.hoursText), state.unread.hours),
                     stringResource(R.string.figures_hours_detail),
                     "myProfileFigures.hours",
                 ) { onFigure(FigureDestination.MySchedule) }
                 CardDivider()
                 FigureRow(
                     stringResource(R.string.figures_tasks),
-                    s.openTasks.toString(),
-                    stringResource(R.string.figures_tasks_detail, s.overdueTasks, s.tasksDueThisWeek),
+                    figure(s.openTasks.toString(), state.unread.tasks),
+                    if (state.unread.tasks == null) stringResource(R.string.figures_tasks_detail, s.overdueTasks, s.tasksDueThisWeek) else null,
                     "myProfileFigures.tasks",
                 ) { onFigure(FigureDestination.Tasks) }
                 CardDivider()

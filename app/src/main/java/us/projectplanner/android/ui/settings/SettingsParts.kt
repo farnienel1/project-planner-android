@@ -80,7 +80,7 @@ import us.projectplanner.android.ui.tasks.thumbnailSampleSize
 fun <T> AccountLoad<T>.asPageState(): PageState<T> = when (this) {
     AccountLoad.Loading -> PageState.Loading
     AccountLoad.RulesUnavailable -> PageState.RulesUnavailable
-    is AccountLoad.Ready -> PageState.Ready(value, offline)
+    is AccountLoad.Ready -> PageState.Ready(value, offline, unread)
 }
 
 /**

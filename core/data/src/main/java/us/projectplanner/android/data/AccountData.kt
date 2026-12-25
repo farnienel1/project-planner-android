@@ -59,7 +59,8 @@ import us.projectplanner.android.rulebook.visibleNotificationPreferenceKeys
 sealed interface AccountLoad<out T> {
     data object Loading : AccountLoad<Nothing>
     data object RulesUnavailable : AccountLoad<Nothing>
-    data class Ready<T>(val value: T, val offline: Boolean = false) : AccountLoad<T>
+    /** [unread]: the page's own list has nothing in it and was not read ([NotRead]). */
+    data class Ready<T>(val value: T, val offline: Boolean = false, val unread: NotRead? = null) : AccountLoad<T>
 }
 
 /** The Settings hub (iOS `SettingsView`). Display values only; every decision is a rulebook answer. */
@@ -447,7 +448,7 @@ class AccountData(
         data object Loading : InboxRead
         data object RulesUnavailable : InboxRead
         /** [rows] parsed, [ids] every id the person goes by. */
-        data class Ready(val rows: List<JsonObject>, val ids: List<String>, val offline: Boolean) : InboxRead {
+        data class Ready(val rows: List<JsonObject>, val ids: List<String>, val offline: Boolean, val unread: NotRead?) : InboxRead {
             /** Each row's own moment (a reminder written ahead of time holds the moment it is due). */
             val dueMs: List<Long> = rows.mapNotNull(::createdAtMs)
         }
@@ -470,7 +471,7 @@ class AccountData(
                 ?: return@mapLatest InboxRead.RulesUnavailable
             val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId)
                 ?: return@mapLatest InboxRead.RulesUnavailable
-            InboxRead.Ready(parsed, ids, offline = stored.failedSources > 0)
+            InboxRead.Ready(parsed, ids, offline = stored.failedSources > 0, unread = stored.notRead())
         }
 
     private suspend fun buildInbox(read: InboxRead.Ready, now: Long): AccountLoad<List<InboxRow>> {
@@ -491,7 +492,7 @@ class AccountData(
                 weekStartMs = wholeMs(row, "deepLinkWeekStartMs"),
             )
         }
-        return AccountLoad.Ready(rows, offline = read.offline)
+        return AccountLoad.Ready(rows, offline = read.offline, unread = read.unread)
     }
 
     private companion object {

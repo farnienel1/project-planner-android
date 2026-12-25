@@ -98,6 +98,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.stateItems
@@ -689,12 +690,13 @@ internal fun MaterialCatalogueContent(
         onBack = onBack,
         header = {
             if (ready != null) {
+                val unread = (ui as? PageState.Ready)?.unread
                 // iOS `heroCard` (MaterialsCatalogueFlow.swift:259–283).
                 OverviewTitle(
-                    stringResource(R.string.catalogue_eyebrow), "${ready.total}", stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
+                    stringResource(R.string.catalogue_eyebrow), figure("${ready.total}", unread), stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
                     tile = TitleTileIcon(Icons.Rounded.Inventory2, PPFamily.Trade, 36.dp),
                 )
-                ready.counts?.let { CatalogueFigures(it.value) }
+                if (unread == null) ready.counts?.let { CatalogueFigures(it.value) }
             }
         },
     ) {
@@ -704,6 +706,7 @@ internal fun MaterialCatalogueContent(
             item { EmptyCatalogue(failed = true) }
             return@PPPage
         }
+        // Never read on this phone and no signal: the card in place of "No catalogue items yet".
         stateItems(ui, "catalogue") { c ->
             val matches = c.matches
             when {

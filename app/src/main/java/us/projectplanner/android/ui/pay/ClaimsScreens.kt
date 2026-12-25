@@ -258,7 +258,8 @@ internal fun PayeClaimsContent(
         onBack = onBack,
         subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${it.rangeTitle}" },
     ) {
-        stateItems(state, "pay.claims") { claims ->
+        val unread = (state as? PageState.Ready)?.unread
+        stateItems(state, "pay.claims", saysUnread = true) { claims ->
             val payFailed = claims.payFailed
             when {
                 !claims.visible -> item { ClaimNote(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
@@ -271,7 +272,9 @@ internal fun PayeClaimsContent(
                     }
                 }
                 else -> {
-                    if (claims.rows.isEmpty()) {
+                    if (unread != null) {
+                        item { NotReadCard(unread, "pay.claims") }
+                    } else if (claims.rows.isEmpty()) {
                         ready?.let { item { EmptyCard(it.emptyMessage, "pay.claims.empty") } }
                     } else {
                         claims.rows.forEach { row ->

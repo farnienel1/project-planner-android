@@ -97,6 +97,12 @@ data class LeaveRequestBasis(
     val submitLabel: String,
     val noLineManagerNotice: Boolean,
     val requesterName: String?,
+    /**
+     * The person's leave was not read ([NotRead]), so `leaveRequestCheck` cannot say whether a day is already taken. A request
+     * is then not sent; one made without a signal waits, and is checked against the server's records before it goes
+     * (RULEBOOK §9 "Checking a leave request"; [us.projectplanner.android.data.offline.OutboxReplayer]).
+     */
+    val leaveUnread: NotRead? = null,
 ) {
     /** What `leaveRequestCheck` is given as `balance`: the whole input when it has loaded, else the zone and days off. */
     val checkBalance: JsonObject
@@ -123,12 +129,13 @@ data class LeaveRequestBasis(
             nonWorkingDayKeys: List<String>,
             balanceBase: Map<String, JsonElement>?,
             adjustments: List<JsonObject>?,
+            leaveUnread: NotRead? = null,
         ): LeaveRequestBasis? {
             val requesterName = engine.leaveRequesterName(person, operatives, roster) ?: return null
             val selfBooks = engine.canSelfBookAnnualLeave(person, roster) ?: return null
             val label = engine.leaveSubmitLabel(person, roster) ?: return null
             val lineManager = engine.lineManagerRequiredError(person, roster) ?: return null
-            val balance = if (balanceBase != null && adjustments != null) {
+            val balance = if (leaveUnread == null && balanceBase != null && adjustments != null) {
                 JsonObject(balanceBase - "onDayKey" + mapOf(
                     "nonWorkingDayKeys" to JsonArray(nonWorkingDayKeys.map(::JsonPrimitive)),
                     "adjustments" to JsonArray(adjustments.map { JsonObject(mapOf("days" to (it["days"] ?: JsonNull), "yearKey" to (it["yearKey"] ?: JsonNull))) }),
@@ -150,6 +157,7 @@ data class LeaveRequestBasis(
                 submitLabel = label,
                 noLineManagerNotice = !selfBooks && lineManager.value != null,
                 requesterName = requesterName,
+                leaveUnread = leaveUnread,
             )
         }
     }
@@ -186,6 +194,9 @@ sealed interface LeaveRequestResult {
 
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : LeaveRequestResult
+
+    /** The person's leave was not read, so the days could not be checked ([LeaveRequestBasis.leaveUnread]); nothing was written. */
+    data object LeaveNotRead : LeaveRequestResult
 
     /** The server refused it or it could not be sent; [message] is for the error alert (null: the app's fallback). */
     data class Failed(val message: String?) : LeaveRequestResult
@@ -240,6 +251,7 @@ class LeaveRequester(
     /** Saves [picks] for the signed-in person ([LeaveRequestBasis.uid]). */
     suspend fun submit(basis: LeaveRequestBasis, picks: List<LeavePick>): LeaveRequestResult {
         if (picks.isEmpty()) return LeaveRequestResult.RulesUnavailable
+        if (basis.leaveUnread != null && online.value) return LeaveRequestResult.LeaveNotRead
         val check = engine.leaveRequestCheck(picks, basis.records, basis.checkBalance) ?: return LeaveRequestResult.RulesUnavailable
         check.refusal?.let { return LeaveRequestResult.Refused(it) }
         val ranges = engine.holidayRequestRanges(picks, basis.timeZone) ?: return LeaveRequestResult.RulesUnavailable

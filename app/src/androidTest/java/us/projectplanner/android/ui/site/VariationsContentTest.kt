@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -173,6 +174,8 @@ class VariationsContentTest {
         rule.onNodeWithTag("variations.empty").assertDoesNotExist()
         rule.onNodeWithTag("variations.stats.0.value", useUnmergedTree = true).assertTextEquals("–")
         rule.onNodeWithTag("variations.stats.1.value", useUnmergedTree = true).assertTextEquals("–")
+        // "Open 0 · Submitted 0 · Closed 0" either.
+        rule.onNodeWithTag("variations.counts").assertDoesNotExist()
     }
 
     /** The one card of every such list: with a signal it is still loading; a failed read says so and asks again. */
@@ -190,6 +193,22 @@ class VariationsContentTest {
         rule.onNodeWithText("Could not load this list").assertIsDisplayed()
         rule.onNodeWithTag("list.notRead.retry").performClick()
         rule.runOnIdle { assertEquals(1, asked) }
+    }
+
+    /** A weak signal, or a wifi that asks to sign in: the phone says it is online and nothing comes. The list may still arrive by itself. */
+    @Test fun aListThatNeverComesWithASignalSaysSoAfterTenSeconds() {
+        var why by mutableStateOf<NotRead?>(NotRead.WAITING)
+        var asked = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asked++ }) { WithSignal(online = true) { why?.let { NotReadCard(it, "list") } ?: Text("The list") } } }
+        rule.mainClock.advanceTimeBy(9_000)
+        rule.onNodeWithTag("list.loading").assertIsDisplayed()
+        rule.onNodeWithTag("list.notRead").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(1_100)
+        rule.onNodeWithTag("list.loading").assertDoesNotExist()
+        rule.onNodeWithText("Could not load this list").assertIsDisplayed()
+        rule.onNodeWithTag("list.notRead.retry").performClick()
+        rule.runOnIdle { assertEquals(1, asked); why = null }
+        rule.onNodeWithText("The list").assertIsDisplayed()
     }
 
     @Test fun aListThatWasNotReadUnderEachCondition() {

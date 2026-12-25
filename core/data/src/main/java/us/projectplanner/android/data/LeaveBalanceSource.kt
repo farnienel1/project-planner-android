@@ -405,14 +405,16 @@ internal object LeaveBalanceInputs {
     /**
      * Which balance to show: never a figure before the pay record has answered or could not be read, nor without the bank
      * holidays of its own leave years (a month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
-     * [compute] is [shown]; null from it is returned as null (no answer).
+     * [leaveUnread]: the leave was not read, so the days taken are not known. [compute] is [shown]; null from it is returned as null (no answer).
      */
     suspend fun decide(
+        leaveUnread: NotRead?,
         base: Map<String, JsonElement>?,
         rangeStatus: HolidayStatus?,
         adjustments: LeaveAdjustments?,
         compute: suspend (List<JsonObject>) -> LeaveBalance.Shown?,
     ): LeaveBalance? = when {
+        leaveUnread != null -> LeaveBalance.LeaveNotRead
         base == null || rangeStatus == null -> LeaveBalance.Loading
         rangeStatus == HolidayStatus.Loading -> LeaveBalance.Loading
         rangeStatus == HolidayStatus.Missing -> LeaveBalance.HolidaysMissing

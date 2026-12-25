@@ -81,6 +81,8 @@ sealed interface PersonLeaveState {
         val bankHolidayStatus: HolidayStatus = HolidayStatus.Loaded,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The leave was not read and the phone holds none of anybody's ([NotRead]): the whole page would be a guess. */
+        val leaveUnread: NotRead? = null,
         /** The days of [monthKey] the rulebook calls a weekend (`isWeekendDayKey`, organisation zone): shading only (#116). */
         val weekendDayKeys: Set<String> = emptySet(),
         /**
@@ -388,7 +390,7 @@ class PersonLeaveData(
 
         // Never a figure before the pay record has answered or could not be read, nor without the balance years' bank
         // holidays or (when read) the adjustments.
-        val balance = LeaveBalanceInputs.decide(balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
+        val balance = LeaveBalanceInputs.decide(leave.notRead(), balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
             // The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`, shown when
             // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, kept by every id they go by
             // (`personIdSet`, iOS `rows(for: ownerIds)`), each with who made it.
@@ -411,6 +413,7 @@ class PersonLeaveData(
             bankHolidayStatus = holidays.status(neededYears),
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
+            leaveUnread = leave.notRead(),
             weekendDayKeys = weekend,
             balance = balance,
             adjust = adjust.value,

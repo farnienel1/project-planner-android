@@ -452,7 +452,7 @@ internal fun SiteAuditJobsContent(state: PageState<SiteAuditBrowse>, kind: Strin
     val browse = (state as? PageState.Ready)?.value
     PPPage(
         title = stringResource(if (small) R.string.site_audit_small_works else R.string.site_audit_projects), tag = "siteAuditJobs", onBack = onBack,
-        header = { if (browse != null) SiteAuditJobsHeader(browse, small) },
+        header = { if (browse != null) SiteAuditJobsHeader(browse, small, (state as? PageState.Ready)?.unread) },
     ) {
         stateItems(state, "siteAuditJobs") { ready ->
             item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(R.string.site_audits_chip, stringResource(name), ready.counts[id] ?: 0), tab == id, "siteAuditJobs.tab.$id") { tab = id } } } }
@@ -496,13 +496,13 @@ internal fun SiteAuditJobsContent(state: PageState<SiteAuditBrowse>, kind: Strin
 
 /** iOS `browserNavyHeader` (SiteAuditView.swift:584–604): how many jobs, then how many of them are in each filter. */
 @Composable
-private fun SiteAuditJobsHeader(browse: SiteAuditBrowse, small: Boolean) {
+private fun SiteAuditJobsHeader(browse: SiteAuditBrowse, small: Boolean, unread: NotRead?) {
     OverviewTitle(
-        stringResource(R.string.site_audit_eyebrow), "${browse.counts[ALL_JOBS] ?: 0}",
+        stringResource(R.string.site_audit_eyebrow), figure("${browse.counts[ALL_JOBS] ?: 0}", unread),
         stringResource(if (small) R.string.site_audit_count_small_works else R.string.site_audit_count_projects), "siteAuditJobs", Modifier.padding(top = 12.dp),
     )
     NavyStats(
-        JOB_TABS.filter { (id, _) -> id != ALL_JOBS }.map { (id, name) -> NavyStat("${browse.counts[id] ?: 0}", stringResource(name), "siteAuditJobs.stat.$id") },
+        JOB_TABS.filter { (id, _) -> id != ALL_JOBS }.map { (id, name) -> NavyStat(figure("${browse.counts[id] ?: 0}", unread), stringResource(name), "siteAuditJobs.stat.$id") },
         Modifier.padding(top = 16.dp),
     )
 }

@@ -542,7 +542,7 @@ internal fun QualificationPickerContent(
                 TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
                 if (ui.keeper.allowed) {
                     // Not before the library is read: the name is checked against it.
-                    val canAdd = ui.keeper.enabled && ui.library is PageState.Ready
+                    val canAdd = ui.keeper.enabled && (ui.library as? PageState.Ready)?.let { it.unread == null } == true
                     TextButton(onClick = onAdd, enabled = canAdd, modifier = Modifier.testTag("$tag.add")) {
                         Text(stringResource(R.string.qualifications_add), color = if (canAdd) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
                     }
