@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -190,12 +192,16 @@ class OwnSheetCardsContentTest {
 
     @Test fun aSheetWaitsForNoCardAndSaysWhatIsDoneElsewhere() {
         var shown by mutableStateOf(sheet(null, SheetPayRuns(null, null)))
-        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
+        var asks = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { SheetContent(PageState.Ready(shown), onBack = {}) } }
         rule.onNodeWithTag("pay.sheet.notice.change").assertIsDisplayed()
         none("pay.sheet.statusCard")
         none("pay.sheet.topCard")
         to("pay.sheet.labour.empty").assertExists()
         to("pay.sheet.payRuns.noRules").assertTextEquals("Couldn't load the rules — try again")
+        // Known issue #792: with something to tap.
+        to("pay.sheet.payRuns.retry").performClick()
+        assertEquals(1, asks)
         none("pay.sheet.payRuns.note")
         shown = sheet(OwnSheetCards(status = OwnSheetStatus("Signed off", "done", generatePrompt = "Next: generate your timesheet")))
         rule.waitForIdle()

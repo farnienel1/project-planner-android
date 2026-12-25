@@ -122,6 +122,17 @@ internal suspend fun RulebookEngine.sheetPayRuns(invoicing: JsonObject): List<Sh
     }
 }
 
+/** [page] with its payment runs asked for again on each ask while they had no answer: only the runs, never the sheet. */
+internal fun RulebookEngine.payRunsAgain(page: Flow<PayLoad<SheetDetail>>, invoicing: JsonObject, asked: Flow<Unit>?): Flow<PayLoad<SheetDetail>> {
+    if (asked == null) return page
+    fun missing(load: PayLoad<SheetDetail>): Boolean = (load as? PayLoad.Ready)?.value?.payRuns?.let { it.runs == null } == true
+    return page.mapLatestAgain(asked, ::missing) { load ->
+        val card = (load as? PayLoad.Ready)?.value?.payRuns
+        if (load !is PayLoad.Ready || card == null || card.runs != null) return@mapLatestAgain load
+        load.copy(value = load.value.copy(payRuns = card.copy(runs = sheetPayRuns(invoicing))))
+    }
+}
+
 /** What the cards are worked out from, as `PayData.sheet` read it for the page. */
 data class OwnCardsInput(
     val data: JsonObject,

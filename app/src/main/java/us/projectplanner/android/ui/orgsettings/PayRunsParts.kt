@@ -307,8 +307,9 @@ internal fun PayRunCheckBox(check: PayRunCheck, tag: String) {
     ReasonOrRetry(
         text, tag,
         Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.RedTint)
-            .padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            .padding(12.dp),
         color = PPInk.RedText, style = SettingsText.Subheadline.copy(fontWeight = FontWeight.SemiBold),
+        wordsModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 

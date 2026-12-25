@@ -31,6 +31,17 @@ class DeleteAccountFormTest {
         assertFalse(form.canPress)
     }
 
+    /** Known issue #792: Try again's answer takes the words away and leaves what the page would have opened with. */
+    @Test fun theWordsGoOnceTheAnswerComes() {
+        val waiting = DeleteAccountForm().withStart(DeletionStart.RulesUnavailable)
+        for (answer in listOf(DeletionStart.Delete, DeletionStart.WithCompany("Also the organisation.", acme), DeletionStart.Handover("Make another admin the super admin."))) {
+            val form = waiting.withStart(answer)
+            assertFalse("$answer", form.rulesUnavailable)
+            assertEquals(DeleteAccountForm().withStart(answer), form)
+        }
+        assertTrue(waiting.withStart(DeletionStart.Delete).canPress)
+    }
+
     @Test fun theOnlyMemberIsAskedForTheCompanyOnce() {
         val form = DeleteAccountForm().withStart(DeletionStart.WithCompany("Also the organisation.", acme)).withStart(DeletionStart.WithCompany("x", acme))
         assertEquals(listOf(acme), form.companies)

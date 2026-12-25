@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -185,7 +187,10 @@ class PeopleContentTest {
     /** RULEBOOK §2: every Manage Users change is online only, said at the top of the list (iOS `offlinePolicy.onlineOnlyMessage`). */
     @Test fun offlineSaysSoAtTheTopOfTheList() {
         var message by mutableStateOf<String?>("You are offline. This needs a connection.")
-        rule.showUnderEachCondition(content = { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, offlineMessage = message) }) { condition ->
+        var asks = 0
+        rule.showUnderEachCondition(content = {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, offlineMessage = message) }
+        }) { condition ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("offlinePolicy.onlineOnlyMessage"))
             rule.assertTextsNotCut("offlinePolicy.onlineOnlyMessage")
             if (condition.dark) rule.textOf("offlinePolicy.onlineOnlyMessage").assertStandsOutInDark()
@@ -193,10 +198,13 @@ class PeopleContentTest {
         message = null
         rule.waitForIdle()
         rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertDoesNotExist()
-        // The rules gave no words: the line says so.
+        // The rules gave no words: the line says so, with its Try again (known issue #792).
         message = ""
         rule.waitForIdle()
-        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("offlinePolicy.onlineOnlyMessage"))
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("offlinePolicy.retry").performClick()
+        assertEquals(1, asks)
     }
 
     /** iOS `emptyStateView`: "Add First User" for whoever may add, greyed out offline. */

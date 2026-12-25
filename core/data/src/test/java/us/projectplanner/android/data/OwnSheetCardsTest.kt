@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -316,6 +317,30 @@ class OwnSheetCardsTest {
         answering = true
         retries.askAndWait()
         assertEquals(false to 1, last!!.rulesUnavailable to last!!.leave.size)
+    }
+
+    /** And the payment runs: only they are asked for again; the sheet is not read again. */
+    @Test fun tryAgainAsksForThePaymentRunsAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        var reads = 0
+        val row = Json.parseToJsonElement("""[{"label":"Run","text":"Monday to Sunday"}]""")
+        val engine = CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
+            "capitalizeTimesheetWeekday" to { _ -> JsonPrimitive("Friday") },
+            "paymentRunScheduleRows" to { _ -> if (answering) row else JsonNull },
+        ))
+        val invoicing = json("""{"paymentRunMode":"recurring_timeframe","paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}""")
+        val sheet = flow<PayLoad<SheetDetail>> {
+            reads++
+            emit(PayLoad.Ready(page.copy(payRuns = SheetPayRuns(engine.sheetPayRuns(invoicing), "Paid by noon")), offline = false))
+        }
+        var last: SheetPayRuns? = null
+        backgroundScope.launch { engine.payRunsAgain(sheet, invoicing, retries.asked).collect { last = (it as PayLoad.Ready).value.payRuns } }
+        assertEquals(SheetPayRuns(null, "Paid by noon"), last)
+        answering = true
+        retries.askAndWait()
+        assertEquals(SheetPayRuns(listOf(SheetPayRun(week = "Monday to Sunday", payoutWeekday = "Friday")), "Paid by noon"), last)
+        assertEquals("the sheet is read once", 1, reads)
     }
 
     /** And the person's leave on their reviewer's page. */

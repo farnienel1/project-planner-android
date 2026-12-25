@@ -704,10 +704,17 @@ private fun NoUsersYet(onAdd: (() -> Unit)?, addEnabled: Boolean, tag: String) {
 /** iOS `Label(OfflinePolicy.onlineOnlyMessage, systemImage: "wifi.slash")` in `.caption`; [message] empty: the rules gave no answer. */
 @Composable
 internal fun OnlineOnlyLine(message: String) {
+    if (message.isEmpty()) {
+        RulesUnavailableRow(
+            "offlinePolicy", modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium,
+            wordsTag = "offlinePolicy.onlineOnlyMessage",
+        )
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).testTag("offlinePolicy.onlineOnlyMessage"), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.WifiOff, null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text(message.ifEmpty { stringResource(R.string.engine_failed) }, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
+        Text(message, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
     }
 }
 

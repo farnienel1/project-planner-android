@@ -84,9 +84,12 @@ class EditUserControllerTest {
         val types = mutableListOf<Pair<String, Map<String, Boolean>>>()
         /** Held until this completes, when there is one: a save still running. */
         var running: CompletableDeferred<Unit>? = null
+        /** Holds a type change until it is completed. */
+        var changing: CompletableDeferred<Unit>? = null
         override suspend fun save(session: Session, edit: UserEdit): UserEditSave { saves += edit; running?.await(); return answer }
         override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave {
             types += kind to screen
+            changing?.await()
             return answer
         }
     }
@@ -719,6 +722,44 @@ class EditUserControllerTest {
         assertEquals("it was asked", 2, run.rules.typeKinds.size)
         run.controller.closeTypeSheet()
         answer.complete(Unit)
+        runCurrent()
+        assertNull(run.ui.typeSheet)
+    }
+
+    /** A type tapped just before Apply: its answer must not open the sheet again after the save. */
+    @Test
+    fun aTypeTappedJustBeforeApplyLeavesTheSheetClosed() = runTest {
+        val run = start()
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        run.controller.chooseKind("admin")
+        runCurrent()
+        run.controller.applyType()
+        runCurrent()
+        assertNull("saved and closed", run.ui.typeSheet)
+        answer.complete(Unit)
+        runCurrent()
+        assertNull(run.ui.typeSheet)
+        assertEquals("the type on the screen was saved", "manager", run.editing.types.single().first)
+    }
+
+    /** While the change is being saved another type cannot be picked: it would take the wait and the answer away. */
+    @Test
+    fun whileATypeIsBeingSavedNoOtherCanBePicked() = runTest {
+        val run = start(editing = FakeEditing().apply { changing = CompletableDeferred() })
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        run.controller.applyType()
+        runCurrent()
+        run.controller.chooseKind("operative")
+        runCurrent()
+        assertEquals("manager" to true, run.ui.typeSheet!!.let { it.kind to it.busy })
+        run.editing.changing!!.complete(Unit)
         runCurrent()
         assertNull(run.ui.typeSheet)
     }

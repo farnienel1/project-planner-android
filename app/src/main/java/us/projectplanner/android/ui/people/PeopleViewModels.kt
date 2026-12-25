@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -36,6 +37,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
@@ -287,13 +289,16 @@ class ManageUsersViewModel @Inject constructor(
     val online: StateFlow<Boolean> = connectivity.isOnline
     private val rules = MutableStateFlow<RulebookEngine?>(null)
 
+    /** Somebody pressed Try again (`PlannedListener.retryAsks`), from [open]. */
+    private val retryAsks = MutableStateFlow<Flow<Unit>?>(null)
+
     /**
      * Offline: the rulebook's online-only line at the top of the list (iOS `OfflinePolicy.onlineOnlyMessage`); empty when
-     * the rules gave no answer. Null while online.
+     * the rules gave no answer, and a Try again asks for it again. Null while online.
      */
     val offlineMessage: StateFlow<String?> = combine(rules, online) { engine, isOnline ->
         if (isOnline || engine == null) null else engine.offlineOnlineOnlyMessage().orEmpty()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.startedAgain(retryAsks.flatMapLatest { it ?: emptyFlow() }) { it == "" }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val data = MutableStateFlow<PeopleData?>(null)
     private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
 
@@ -330,6 +335,7 @@ class ManageUsersViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         organizationId.value = session.organizationId
+        retryAsks.value = shared.listener.retryAsks
         rules.value = shared.engine
         val people = peopleData(session, shared, config, this)
         data.value = people

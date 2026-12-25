@@ -867,7 +867,7 @@ class EditUserController(
     override fun chooseKind(kind: String) {
         val loaded = latest.value as? EditUserState.Ready ?: return
         val current = sheet.value ?: return
-        if (current.kind == kind) return
+        if (current.busy || current.kind == kind) return
         chooseKind(loaded, current.storedKind, kind)
     }
 
@@ -913,6 +913,8 @@ class EditUserController(
         val rows = current.rows ?: return
         if (current.busy || current.isNoOp) return
         if (current.promotes && !confirmed) { sheet.value = current.copy(confirmPromote = true); return }
+        // A type tapped just before: its answer would open the sheet again after the save.
+        rowsJob?.cancel()
         sheet.value = current.copy(busy = true, confirmPromote = false, message = null)
         scope.launch {
             // Only the toggles the admin tapped on the sheet: an untouched row is the rulebook's own value
