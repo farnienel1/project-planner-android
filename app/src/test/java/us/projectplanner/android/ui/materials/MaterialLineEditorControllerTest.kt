@@ -52,11 +52,20 @@ class MaterialLineEditorControllerTest {
     private val canned: JsonObject =
         Json.parseToJsonElement(javaClass.getResource("/material-catalogue-canned.json")!!.readText()).jsonObject
 
-    private class Canned(private val calls: List<JsonObject>, private val silent: Set<String> = emptySet()) : RulebookEngine {
+    /** [until]: the answers wait for it, as a rulebook that is still starting. */
+    private class Canned(
+        private val calls: List<JsonObject>, private val silent: Set<String> = emptySet(), private val until: CompletableDeferred<Unit>? = null,
+    ) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            until?.await()
+            return answer(function, args)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            until?.await()
+            return calls.map { answer(it.function, it.args) }
+        }
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
             val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
@@ -106,7 +115,8 @@ class MaterialLineEditorControllerTest {
         timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
+    private fun engine(silent: Set<String> = emptySet(), until: CompletableDeferred<Unit>? = null) =
+        Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent, until)
 
     private fun TestScope.controller(editing: FakeEditing, rules: Canned = engine()) =
         MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1", onSaved = { savedDays += it }, jobKind = "smallWorks")
@@ -267,6 +277,46 @@ class MaterialLineEditorControllerTest {
         c.change(c.editor.value!!.form.copy(name = "Glue"))
         assertEquals("Connect to the internet to change this", c.editor.value!!.blocked)
         assertFalse(c.editor.value!!.saveEnabled)
+    }
+
+    /** The sheet can be typed in while its units are still being read: they must not put back the line as opened. */
+    @Test fun whatIsTypedWhileTheSheetOpensIsKept() = runTest(UnconfinedTestDispatcher()) {
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        c.openNew("2026-12-21")
+        assertTrue("still reading the units", c.editor.value!!.busy)
+        c.change(c.editor.value!!.form.copy(name = "Glue", quantity = "3"))
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Glue" to "3", c.editor.value!!.form.let { it.name to it.quantity })
+        assertTrue(c.editor.value!!.units!!.isNotEmpty())
+        assertTrue(c.editor.value!!.saveEnabled)
+    }
+
+    @Test fun whatIsTypedWhileAStoredLineOpensIsKept() = runTest(UnconfinedTestDispatcher()) {
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        val opened = MaterialLineOpened("line1", MaterialLineInput(name = "Glue", dayKey = "2026-12-21", quantity = "3"), null, null)
+        c.openEdit(opened)
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Level 3", c.editor.value!!.form.notes)
+        assertEquals("Glue", c.editor.value!!.form.name)
+        assertEquals("the save still compares with the line as stored", opened, c.editor.value!!.opened)
+    }
+
+    /** A drum picked while the units are still being read keeps its 50 m. */
+    @Test fun whatIsInAnItemPickedWhileTheSheetOpensIsKept() = runTest(UnconfinedTestDispatcher()) {
+        val read = CompletableDeferred<Unit>()
+        val c = controller(FakeEditing(), engine(until = read))
+        c.openNew("2026-12-21")
+        c.pick(drumItem)
+        read.complete(Unit)
+        advanceUntilIdle()
+        val form = c.editor.value!!.form
+        assertEquals(drumItem, form.selected)
+        assertEquals(listOf("Drum", "50", "m"), listOf(form.orderUnit, form.contentAmount, form.contentMeasure))
     }
 
     @Test fun withoutTheUnitsTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {

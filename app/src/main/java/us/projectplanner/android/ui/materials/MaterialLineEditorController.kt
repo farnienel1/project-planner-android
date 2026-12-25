@@ -267,8 +267,12 @@ class MaterialLineEditorController(
         watching?.cancel()
         watching = scope.launch {
             val units = materialUnitOptions(engine)
-            val shown = if (opened == null && units != null) fit(form, units) else form
-            _editor.value = MaterialLineEditorUi(opened, match(shown, opened), units = units)
+            // The fields can be typed in while the units are read: what was typed is kept, never the form as opened.
+            _editor.update { ui ->
+                val typed = ui?.form ?: return@update null
+                val shown = if (opened == null && units != null) fit(typed, units) else typed
+                MaterialLineEditorUi(opened, match(shown, opened), units = units)
+            }
             rank()
             suggestCategories()
             // iOS greys Save out offline (`OfflinePolicy.isEnabled(.saveMaterialLine, isOnline:)`); asked again on each change.
@@ -346,7 +350,8 @@ class MaterialLineEditorController(
             contentAmount = suggestion.contentAmount,
             contentMeasure = suggestion.contentMeasure,
         )
-        ui.copy(form = ui.units?.let { fit(form, it) } ?: form)
+        // While the units are still being read there is nothing to fit to: [open] fits a new line once they are.
+        ui.copy(form = ui.units?.takeIf { it.isNotEmpty() }?.let { fit(form, it) } ?: form)
     }.also { suggestCategories() }
 
     /** "Use “…” as custom item" (iOS): nothing matched, the search text becomes the item name. */

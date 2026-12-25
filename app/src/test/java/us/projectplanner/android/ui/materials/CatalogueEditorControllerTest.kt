@@ -108,6 +108,7 @@ class CatalogueEditorControllerTest {
         val drum = ui.units!!.first { it.unit == "Drum" }
         assertEquals("Cable on a drum. Add the metres on one drum (50 m).", drum.hint)
         assertEquals(listOf("m"), drum.measures)
+        assertEquals("only metres take a decimal point, so only they get that keyboard (iOS)", listOf("Metre"), ui.units!!.filter { it.decimalQuantity }.map { it.unit })
     }
 
     private val held = canned["refs"]!!.jsonObject["catalogue"]!!.jsonArray.map { it.jsonObject }
@@ -255,6 +256,48 @@ class CatalogueEditorControllerTest {
         slow.complete(CatalogueSave.Saved)
         runCurrent()
         assertEquals(1, editing.finished)
+    }
+
+    /** The sheet can be typed in while its units are still being read: they must not put back the item as opened. */
+    @Test fun whatIsTypedWhileTheSheetOpensIsKept() = runTest {
+        val c = CatalogueEditorController(engine(), FakeEditing(), this, session)
+        c.openNew()
+        assertEquals("still reading the units", emptyList<UnitOption>(), c.editor.value!!.units)
+        c.change(c.editor.value!!.input.copy(name = "Cable", brand = "Prysmian"))
+        advanceUntilIdle()
+        assertEquals("Cable" to "Prysmian", c.editor.value!!.input.let { it.name to it.brand })
+        assertTrue(c.editor.value!!.units!!.isNotEmpty())
+        assertFalse(c.editor.value!!.busy)
+
+        val stored = CatalogueItemInput(name = "Glue", category = "Fixings")
+        c.openEdit("cat1", stored)
+        c.change(c.editor.value!!.input.copy(name = "Glue 5L"))
+        advanceUntilIdle()
+        assertEquals("Glue 5L", c.editor.value!!.input.name)
+        assertEquals("the save still compares with the item as stored", stored, c.editor.value!!.opened)
+    }
+
+    /** Try again under "Couldn't load the rules" keeps what was typed in an opened item, and the item as stored. */
+    @Test fun tryAgainKeepsWhatWasTyped() = runTest {
+        val c = CatalogueEditorController(engine(setOf("MATERIAL_ORDER_UNIT_DETAILS")), FakeEditing(), this, session)
+        val stored = CatalogueItemInput(name = "Glue", category = "Fixings")
+        c.openEdit("cat1", stored)
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Glue 5L"))
+        c.retryUnits()
+        advanceUntilIdle()
+        assertEquals("Glue 5L", c.editor.value!!.input.name)
+        assertEquals(stored, c.editor.value!!.opened)
+    }
+
+    /** Save looks pressable only when it does something: a name, the units, and no save on its way or waiting. */
+    @Test fun saveIsGreyedOutWheneverItWouldDoNothing() {
+        val ready = CatalogueEditorUi(null, CatalogueItemInput(name = "Cable"), opened = null, units = emptyList())
+        assertTrue(ready.saveEnabled)
+        assertFalse(ready.copy(input = CatalogueItemInput(name = " ")).saveEnabled)
+        assertFalse(ready.copy(units = null).saveEnabled)
+        assertFalse(ready.copy(busy = true).saveEnabled)
+        assertFalse(ready.copy(serverWait = ServerWaitState.WAITING).saveEnabled)
     }
 
     /** Cancel while the units are still being read: the sheet does not come back once they are. */

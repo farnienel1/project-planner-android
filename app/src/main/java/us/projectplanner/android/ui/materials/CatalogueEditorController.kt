@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
@@ -28,8 +29,12 @@ import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialOrderUnits
 import us.projectplanner.android.rulebook.text
 
-/** One order unit button: `MATERIAL_ORDER_UNITS` with its `MATERIAL_ORDER_UNIT_DETAILS` label, hint and measures. */
-data class UnitOption(val unit: String, val label: String, val hint: String?, val measures: List<String>)
+/**
+ * One order unit button: `MATERIAL_ORDER_UNITS` with its `MATERIAL_ORDER_UNIT_DETAILS` label, hint and measures, and
+ * whether its quantity may have a decimal point ([decimalQuantity]: the quantity's keyboard, as iOS; the rulebook checks
+ * the quantity itself).
+ */
+data class UnitOption(val unit: String, val label: String, val hint: String?, val measures: List<String>, val decimalQuantity: Boolean = false)
 
 /**
  * The order units in the rulebook's order (`MATERIAL_ORDER_UNITS`) with their `MATERIAL_ORDER_UNIT_DETAILS` label, hint
@@ -45,6 +50,7 @@ internal suspend fun materialUnitOptions(engine: RulebookEngine): List<UnitOptio
             label = detail?.text("label") ?: unit,
             hint = detail?.text("hint"),
             measures = (detail?.get("measures") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
+            decimalQuantity = (detail?.get("decimalQuantity") as? JsonPrimitive)?.booleanOrNull == true,
         )
     }
 }
@@ -67,6 +73,9 @@ data class CatalogueEditorUi(
     val categoryChips: List<String> = emptyList(),
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == input.orderUnit }
+
+    /** Save is greyed out while the name is blank, without the units, or while a save is on its way or waiting. */
+    val saveEnabled: Boolean get() = !busy && serverWait == null && input.name.isNotBlank() && units != null
 }
 
 /** What the catalogue tells the person after a write (iOS alerts). */
@@ -161,24 +170,29 @@ class CatalogueEditorController(
      */
     fun openEdit(id: String, input: CatalogueItemInput) = open(id, input, fitNew = false)
 
-    private fun open(id: String?, input: CatalogueItemInput, fitNew: Boolean) {
+    /** [input] is the item as stored (or an empty new one), [typed] what the fields show: the same, but on [retryUnits]. */
+    private fun open(id: String?, input: CatalogueItemInput, fitNew: Boolean, typed: CatalogueItemInput = input) {
         sheet++
-        _editor.value = CatalogueEditorUi(id, input, opened = null, units = emptyList(), busy = true)
+        val stored = if (id != null) input else null
+        _editor.value = CatalogueEditorUi(id, typed, opened = stored, units = emptyList(), busy = true)
         val mine = sheet
         scope.launch {
             val units = units()
             // Cancelled, or another opened, while the units were read.
             if (sheet != mine) return@launch
-            val shown = if (fitNew && units != null) fit(input, units) else input
-            _editor.value = CatalogueEditorUi(id, shown, opened = if (id != null) input else null, units = units)
+            // The fields can be typed in while the units are read: what was typed is kept, never the item as opened.
+            _editor.update { ui ->
+                val now = ui?.input ?: return@update null
+                CatalogueEditorUi(id, if (fitNew && units != null) fit(now, units) else now, opened = stored, units = units)
+            }
             suggestCategories()
         }
     }
 
-    /** Try again after the units did not load. */
+    /** Try again after the units did not load, with what was typed kept. */
     fun retryUnits() {
         val current = _editor.value ?: return
-        open(current.editingId, current.opened ?: current.input, fitNew = current.editingId == null)
+        open(current.editingId, current.opened ?: current.input, fitNew = current.editingId == null, typed = current.input)
     }
 
     /** A text field changed (name, category, brand, code, what's in one, size). */
@@ -217,7 +231,7 @@ class CatalogueEditorController(
     private fun save(addAnyway: Boolean) {
         val ui = _editor.value ?: return
         // [serverWait]: the save has gone and the server has not answered; another would add the item twice.
-        if (ui.busy || ui.serverWait != null || ui.input.name.isBlank()) return
+        if (!ui.saveEnabled) return
         _editor.value = ui.copy(busy = true, contentError = null)
         val mine = sheet
         scope.launch {

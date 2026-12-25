@@ -343,7 +343,8 @@ private fun QuantityRow(ui: MaterialLineEditorUi, units: List<UnitOption>, onCha
                     onValueChange = { onChange(form.copy(quantity = it)) },
                     placeholder = { Text(stringResource(R.string.material_line_quantity_placeholder)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    // iOS `.keyboardType(detail?.decimalQuantity == true ? .decimalPad : .numberPad)`.
+                    keyboardOptions = KeyboardOptions(keyboardType = if (unit?.decimalQuantity == true) KeyboardType.Decimal else KeyboardType.Number),
                     shape = RoundedCornerShape(11.dp),
                     colors = fieldColors(),
                     modifier = Modifier.fillMaxWidth().testTag("materialLine.quantity"),

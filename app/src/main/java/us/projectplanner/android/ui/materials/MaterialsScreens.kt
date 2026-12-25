@@ -54,6 +54,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,7 +151,8 @@ fun JobMaterialsScreen(
             onClearMatch = c::clearMatch, onToggleDetails = c::toggleDetails, onChange = c::change, onUnit = c::selectUnit,
             onMeasure = c::selectMeasure, onDay = c::pickDay, onRetryUnits = c::retryUnits,
         )
-    } else {
+    }
+    PageUnderSheet(covered = open != null) {
         JobMaterialsContent(
             ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
             refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
@@ -158,6 +160,16 @@ fun JobMaterialsScreen(
         )
     }
     alert?.let { MaterialLineAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert, onAddAnyway = c::addAnyway) }
+}
+
+/**
+ * A page whose sheet is a page over it here: under the iPhone's sheet the page stays as it was left, so after Cancel or
+ * Save [page] comes back where it was scrolled to, with what was open still open.
+ */
+@Composable
+internal fun PageUnderSheet(covered: Boolean, page: @Composable () -> Unit) {
+    val place = rememberSaveableStateHolder()
+    if (!covered) place.SaveableStateProvider("page", page)
 }
 
 /**
@@ -564,12 +576,12 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
                 Spacer(Modifier.height(4.dp))
                 val count = if (send.itemCount == 1) stringResource(R.string.materials_history_one_item) else stringResource(R.string.materials_history_items, send.itemCount)
                 Text(stringResource(R.string.materials_history_sent_by, count, send.sentBy), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (open) Int.MAX_VALUE else 2, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
+                Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
                 if (send.delivery.isNotEmpty()) {
                     Text(stringResource(R.string.wholesaler_required_delivery, send.delivery), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("materialsHistory.send.${send.id}.required"))
                 }
                 if (!open && send.lines.isNotEmpty()) {
-                    Text(send.lines.joinToString(" · ") { it.name }, fontSize = 12.sp, color = PPInk.Ink, maxLines = 2)
+                    Text(send.lines.joinToString(" · ") { it.name }, fontSize = 12.sp, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materialsHistory.send.${send.id}.names"))
                 }
             }
             Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink3)
@@ -635,7 +647,8 @@ fun MaterialCatalogueScreen(
     if (open != null) {
         BackHandler(onBack = c::cancel)
         CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
-    } else {
+    }
+    PageUnderSheet(covered = open != null) {
         MaterialCatalogueContent(
             ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem,
             manage = manage, loaded = loaded, onUploadDownload = onUploadDownload, onAdd = c::openNew, onRetryManage = viewModel::retryManage,
@@ -681,6 +694,10 @@ internal fun MaterialCatalogueContent(
     ) {
         item { CatalogueActions(manage, loaded, onUploadDownload, onAdd, onRetryManage) }
         item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onChange = onSearch) }
+        if (ui is PageState.Ready && ui.offline && ui.value.total == 0) {
+            item { EmptyCatalogue(failed = true) }
+            return@PPPage
+        }
         stateItems(ui, "catalogue") { c ->
             val matches = c.matches
             when {
@@ -691,18 +708,7 @@ internal fun MaterialCatalogueContent(
                     item { Text(stringResource(R.string.catalogue_matches, matches.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("catalogue.matches")) }
                     items(matches, key = { "m.${it.id}" }) { row -> CatalogueRow(row) { onItem(row.id) } }
                 }
-                c.total == 0 -> item {
-                    PPCard(tag = "catalogue.empty") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
-                            Spacer(Modifier.height(12.dp))
-                            // iOS: `.title3` rounded bold (MaterialsCatalogueFlow.swift:383–385).
-                            Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
+                c.total == 0 -> item { EmptyCatalogue(failed = false) }
                 else -> c.groups.forEach { group ->
                     val open = group.category in expanded
                     item(key = "g.${group.category}") {
@@ -724,6 +730,21 @@ internal fun MaterialCatalogueContent(
                     if (open) items(group.rows, key = { "i.${it.id}" }) { row -> CatalogueRow(row) { onItem(row.id) } }
                 }
             }
+        }
+    }
+}
+
+/** iOS `emptyCatalogue`; [failed]: the read failed and nothing is held, so it is not known that the catalogue is empty (iOS `store.errorMessage`). */
+@Composable
+private fun EmptyCatalogue(failed: Boolean) {
+    PPCard(tag = if (failed) "catalogue.failed" else "catalogue.empty") {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
+            Spacer(Modifier.height(12.dp))
+            // iOS: `.title3` rounded bold (MaterialsCatalogueFlow.swift:383–385).
+            Text(stringResource(if (failed) R.string.catalogue_failed_title else R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(if (failed) R.string.catalogue_failed_detail else R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
         }
     }
 }
@@ -824,7 +845,8 @@ fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewMode
     if (open != null) {
         BackHandler(onBack = c::cancel)
         CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
-    } else {
+    }
+    PageUnderSheet(covered = open != null) {
         CatalogueItemContent(
             ui, onBack,
             manage = manage,
