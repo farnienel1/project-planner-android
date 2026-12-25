@@ -90,13 +90,25 @@ suspend fun RulebookEngine.usersMissingLineManager(roster: List<JsonObject>): Li
     call("usersMissingLineManager", args(JsonArray(roster))).valueOrNull().texts()
 
 /**
- * `usersMissingPayRate(roster)`: ids of active self-employed people with no rate above 0 (a missing employment type
- * reads as self-employed; one person's same-id rows count together). RULEBOOK 1.14.0 §8, §11. Pass the rows with the
- * pay the screen shows: while `privatePay` is on, each users document with its pay profile laid over
- * (`overlayPayProfile`). iOS: `CanonicalBusinessEngine.usersMissingPayRate(roster:)` (`PayRateRequiredRulebook`).
+ * `organizationUsersMissingPayRate({ organizationId, privatePay, roster, payProfiles })` (1.184.0, P811; RULEBOOK §8, §11):
+ * ids of active self-employed people with no rate above 0 in the open company (a missing employment type reads as
+ * self-employed; one person's same-id rows count together). A rate somebody has at another company is none here, and while
+ * [privatePay] is off they are not listed: it is changed there. [roster]: the users rows, each with the company its account
+ * names in `organizationId`; [payProfiles]: this company's `parsePayProfileDocument` answers, none while [privatePay] is off.
+ * iOS: `CanonicalBusinessEngine.usersMissingPayRate(roster:)` (`PayRateRequiredRulebook`), until its hand-off v1.184.0.
  */
-suspend fun RulebookEngine.usersMissingPayRate(roster: List<JsonObject>): List<String>? =
-    call("usersMissingPayRate", args(JsonArray(roster))).valueOrNull().texts()
+suspend fun RulebookEngine.organizationUsersMissingPayRate(
+    organizationId: String,
+    privatePay: Boolean,
+    roster: List<JsonObject>,
+    payProfiles: List<JsonObject>,
+): List<String>? = call(
+    "organizationUsersMissingPayRate",
+    args(JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId), "privatePay" to JsonPrimitive(privatePay),
+        "roster" to JsonArray(roster), "payProfiles" to JsonArray(payProfiles),
+    ))),
+).valueOrNull().texts()
 
 /** `PAY_RATE_REQUIRED_MESSAGE`. Null with no answer (no fallback text). iOS: `CanonicalBusinessEngine.payRateRequiredMessage`. */
 suspend fun RulebookEngine.payRateRequiredMessage(): String? = textConstant("PAY_RATE_REQUIRED_MESSAGE")
@@ -135,9 +147,10 @@ suspend fun RulebookEngine.canViewPeoplePay(viewer: JsonObject, subjects: List<J
  * `payEditorStartingValues(person, profile, { privatePay, organizationId })`: `{ record, pay: { payBasis, dayRate, hourlyRate },
  * rate, employmentType, source }`, the pay a profile shows. iOS: `AppUser.payShown` / `UserStore.payEditorRecord`.
  *
- * [organizationId] is the open company, and [person] names their own in its `organizationId` (1.181.0, P811): while private pay
- * is on, the rate on the account of somebody whose own company is another one is left out. Read `record`, never [person],
- * whichever the `source` is.
+ * [organizationId] is the open company, and [person] names their own in its `organizationId` (1.181.0, P811): the rate on the
+ * account of somebody whose own company is another one is left out, with private pay on and off (1.184.0). Read `record`, never
+ * [person], whichever the `source` is. For a pay page only: the app's lists of people keep the pay as it is stored, which
+ * timesheets are worked out with.
  */
 suspend fun RulebookEngine.payEditorStartingValues(person: JsonObject, profile: JsonObject?, privatePay: Boolean, organizationId: String): JsonObject? =
     call(

@@ -5,10 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,12 +14,11 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.StoredDocument
 
 /*
  * The Manage Users pay-rate notice's inputs (parity A55) with a stand-in engine. The canned answers only echo or name
- * what they were given; who is listed is whatever `usersMissingPayRate` is canned to answer, so these tests check what
- * Kotlin sends and how it reads the answer, never the rule. The real rule runs on the emulator (core/rulebook
+ * what they were given; who is listed is whatever `organizationUsersMissingPayRate` is canned to answer, so these tests check
+ * what Kotlin sends and how it reads the answer, never the rule. The real rule runs on the emulator (core/rulebook
  * PeopleRulesTest.selfEmployedPeopleWithNoRateAreListed, core/data PeopleDataTest).
  */
 
@@ -50,52 +47,48 @@ private const val ZONE = "Europe/London"
 private val sam = obj("id" to s("sam"), "email" to s("sam@x.test"), "displayName" to s("Sam Self"), "formerUserIds" to JsonArray(listOf(s("inv-sam"))), "employmentType" to s("self_employed"))
 private val pia = obj("id" to s("pia"), "email" to s("pia@x.test"), "displayName" to s("Pia Paye"), "formerUserIds" to JsonArray(emptyList()), "employmentType" to s("paye"))
 
-private val samStored = StoredDocument("sam", obj("firstName" to s("Sam"), "employmentType" to s("self_employed")))
-private val piaStored = StoredDocument("pia", obj("firstName" to s("Pia"), "employmentType" to s("paye")))
-
 private val samProfile = obj("subjectId" to s("inv-sam"), "fields" to obj("payBasis" to s("day"), "dayRate" to JsonPrimitive(0)))
 
 private fun rules(missing: List<String>): Map<String, (JsonArray) -> JsonElement> = mapOf(
-    "overlayPayProfile" to { a -> if (a[1] is JsonObject) JsonObject(a[0].jsonObject + a[1].jsonObject["fields"]!!.jsonObject) else a[0] },
-    "parseUserDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0]) + ("read" to JsonPrimitive(true))) },
-    "usersMissingPayRate" to { _ -> JsonArray(missing.map(::s)) },
+    "organizationUsersMissingPayRate" to { _ -> JsonArray(missing.map(::s)) },
     "PAY_RATE_REQUIRED_MESSAGE" to { _ -> s(MESSAGE) },
 )
 
 class PayRateNoticeBuilderTest {
-    private val leave = obj("daysPerYear" to JsonPrimitive(28))
+    /** Ada, signed in to org1. */
+    private fun ada(document: JsonObject = obj("organizationId" to s("org1"))) =
+        Session("ada", "ada@x.test", "org1", "Acme", ZONE, "admin", obj("id" to s("ada")), document)
 
-    private suspend fun notice(engine: PayRateCanned, profiles: RosterPayProfiles, active: List<JsonObject> = listOf(sam, pia), stored: List<StoredDocument> = listOf(samStored, piaStored)) =
-        PayRateNoticeBuilder(engine, ZONE).notice(active, stored, profiles, leave)
+    private suspend fun notice(engine: PayRateCanned, profiles: RosterPayProfiles, active: List<JsonObject> = listOf(sam, pia), session: Session = ada()) =
+        PayRateNoticeBuilder(engine, session).notice(active, profiles)
+
+    private fun asked(privatePay: Boolean, roster: List<JsonObject>, profiles: List<JsonObject> = emptyList()) = JsonArray(listOf(obj(
+        "organizationId" to s("org1"), "privatePay" to JsonPrimitive(privatePay), "roster" to JsonArray(roster), "payProfiles" to JsonArray(profiles),
+    )))
 
     @Test fun withPrivatePayOffTheListedRowsGoInAsRead() = runTest {
         val engine = PayRateCanned(rules(listOf("sam")))
         assertEquals(PayRateNotice.Shown(listOf(sam), MESSAGE), notice(engine, RosterPayProfiles.Off))
-        assertEquals(JsonArray(listOf(JsonArray(listOf(sam, pia)))), engine.argsOf("usersMissingPayRate"))
-        // Nothing is laid over or read again: the users documents hold the pay.
-        assertEquals(0, engine.named("overlayPayProfile"))
-        assertEquals(0, engine.named("parseUserDocument"))
+        assertEquals(asked(privatePay = false, roster = listOf(sam, pia)), engine.argsOf("organizationUsersMissingPayRate"))
     }
 
-    @Test fun withPrivatePayOnEachStoredDocumentGetsItsProfileThenIsReadBack() = runTest {
+    /** This company's pay records go beside the rows: the rule lays Sam's, kept under his invite id, over him itself. */
+    @Test fun withPrivatePayOnTheRecordsGoInBesideTheRows() = runTest {
         val engine = PayRateCanned(rules(listOf("sam")))
-        val read = RosterPayProfiles.Read(mapOf("inv-sam" to samProfile))
-        assertEquals(PayRateNotice.Shown(listOf(sam), MESSAGE), notice(engine, read))
-        // Sam's profile is found under his former id; Pia has none (JSON null, so the stored document stays).
-        val overlays = engine.calls.filter { it.first == "overlayPayProfile" }.map { it.second }
-        assertEquals(listOf(JsonArray(listOf(samStored.data, samProfile)), JsonArray(listOf(piaStored.data, JsonNull))), overlays)
-        // Read back by the users reader with the organisation's leave defaults and zone, as the roster reader does.
-        val parsed = engine.calls.filter { it.first == "parseUserDocument" }.map { it.second }
-        assertEquals(
-            listOf(
-                JsonArray(listOf(s("sam"), JsonObject(samStored.data + mapOf("payBasis" to s("day"), "dayRate" to JsonPrimitive(0))), obj("timeZone" to s(ZONE), "annualLeaveDefaults" to leave))),
-                JsonArray(listOf(s("pia"), piaStored.data, obj("timeZone" to s(ZONE), "annualLeaveDefaults" to leave))),
-            ),
-            parsed,
-        )
-        val roster = (engine.argsOf("usersMissingPayRate")[0] as JsonArray).map { it.jsonObject }
-        assertEquals(listOf("sam", "pia"), roster.map { (it["id"] as JsonPrimitive).content })
-        assertEquals(JsonPrimitive(0), roster[0]["dayRate"])
+        assertEquals(PayRateNotice.Shown(listOf(sam), MESSAGE), notice(engine, RosterPayProfiles.Read(mapOf("inv-sam" to samProfile))))
+        assertEquals(asked(privatePay = true, roster = listOf(sam, pia), profiles = listOf(samProfile)), engine.argsOf("organizationUsersMissingPayRate"))
+        // Switched on with nobody's record there yet is still on.
+        notice(engine, RosterPayProfiles.Read(emptyMap()))
+        assertEquals(asked(privatePay = true, roster = listOf(sam, pia)), engine.argsOf("organizationUsersMissingPayRate"))
+    }
+
+    /** Ada's own company is org2 (P811): her row has the open one, so the rule is told hers from the session. */
+    @Test fun theSignedInPersonIsSentWithTheirOwnCompany() = runTest {
+        val row = obj("id" to s("ada"), "organizationId" to s("org1"))
+        val engine = PayRateCanned(rules(listOf("ada")))
+        val session = ada(obj("organizationId" to s("org1"), "homeOrganizationId" to s("org2")))
+        assertEquals("the row on the notice stays the list's", PayRateNotice.Shown(listOf(row), MESSAGE), notice(engine, RosterPayProfiles.Off, listOf(row, sam), session))
+        assertEquals(asked(privatePay = false, roster = listOf(JsonObject(row + ("organizationId" to s("org2"))), sam)), engine.argsOf("organizationUsersMissingPayRate"))
     }
 
     @Test fun theNamesFollowTheListOrderAndOnlyListedPeopleShow() = runTest {
@@ -120,9 +113,7 @@ class PayRateNoticeBuilderTest {
 
     @Test fun untilThePayIsKnownNothingIsListed() = runTest {
         val engine = PayRateCanned(rules(listOf("sam")))
-        assertEquals(PayRateNotice.Loading, notice(engine, RosterPayProfiles.Loading))
-        // A stored document the users reader already has, but the stored listener not yet: wait, never read as no rate.
-        assertEquals(PayRateNotice.Loading, notice(engine, RosterPayProfiles.Read(emptyMap()), stored = listOf(piaStored)))
+        for (waiting in listOf(RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading)) assertEquals(PayRateNotice.Loading, notice(engine, waiting))
         assertTrue(engine.calls.isEmpty())
     }
 
@@ -138,12 +129,12 @@ class PayRateNoticeBuilderTest {
     @Test fun noAnswerAnywhereIsRulesUnavailable() = runTest {
         assertEquals(PayRateNotice.RulesUnavailable, notice(PayRateCanned(rules(listOf("sam"))), RosterPayProfiles.RulesUnavailable))
         val read = RosterPayProfiles.Read(mapOf("inv-sam" to samProfile))
-        for (gone in listOf("overlayPayProfile", "parseUserDocument", "usersMissingPayRate", "PAY_RATE_REQUIRED_MESSAGE")) {
+        for (gone in listOf("organizationUsersMissingPayRate", "PAY_RATE_REQUIRED_MESSAGE")) {
             assertEquals(gone, PayRateNotice.RulesUnavailable, notice(PayRateCanned(rules(listOf("sam")) - gone), read))
         }
-        assertEquals(PayRateNotice.RulesUnavailable, notice(PayRateCanned(rules(listOf("sam")) - "usersMissingPayRate"), RosterPayProfiles.Off))
+        assertEquals(PayRateNotice.RulesUnavailable, notice(PayRateCanned(rules(listOf("sam")) - "organizationUsersMissingPayRate"), RosterPayProfiles.Off))
         // An answer that is not a list of ids is no answer.
-        val odd = rules(listOf("sam")) + ("usersMissingPayRate" to { _: JsonArray -> obj("ids" to JsonArray(listOf(s("sam")))) })
+        val odd = rules(listOf("sam")) + ("organizationUsersMissingPayRate" to { _: JsonArray -> obj("ids" to JsonArray(listOf(s("sam")))) })
         assertEquals(PayRateNotice.RulesUnavailable, notice(PayRateCanned(odd), RosterPayProfiles.Off))
     }
 }

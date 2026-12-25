@@ -227,7 +227,7 @@ class QualificationsRulesTest {
     @Test fun aPersonsRowIsTheirEmailsThenTheirIdsThenANewOne() = runTest {
         val rows = objsOf("""[{"id":"OP-1","email":"Ann@site.test","updatedAtMs":1},{"id":"u-ben","email":"old@site.test","updatedAtMs":2}]""")
         suspend fun plan(id: String, email: String, level: String = "admin", loaded: Boolean = true, list: List<JsonObject> = rows) =
-            engine.qualificationRowPlan(objOf("""{"id":"$id","email":"$email"}"""), level, list, loaded)
+            engine.qualificationRowPlan(objOf("""{"id":"$id","email":"$email"}"""), level, list, emptyList(), loaded)
         assertEquals(QualificationRowPlan("existing", "OP-1", true, null), plan("u-ann", "ann@site.test "))
         assertEquals(QualificationRowPlan("existing", "u-ben", true, null), plan("u-ben", "ben@site.test", "manager"))
         assertEquals(QualificationRowPlan("create", "u-cal", true, null), plan("u-cal", "cal@site.test"))
@@ -238,6 +238,45 @@ class QualificationsRulesTest {
         val twice = objsOf("""[{"id":"a","email":"cal@site.test","updatedAtMs":1000},{"id":"b","email":"cal@site.test","updatedAtMs":2000}]""")
         assertEquals("b", plan("u-cal", "cal@site.test", list = twice)?.rowId)
         assertEquals("b", plan("u-cal", "cal@site.test", list = twice.reversed())?.rowId)
+    }
+
+    private fun contract(function: String) = (TestEngine.json("CrossPlatformContract.json") as JsonObject).getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it.text("function") == function }
+
+    private fun JsonObject.rows(name: String) = (this[name] as? JsonArray).orEmpty().map { it.jsonObject }
+
+    /**
+     * 1.184.0 (#658): the row under an old login, linked to them or on another email of theirs opens, a colleague's never
+     * does; an account on the same email that is switched off or never joined is no colleague.
+     */
+    @Test fun whoseRowOpensIsTheContracts() = runTest {
+        val samples = contract("qualificationRowPlan")
+        assertTrue("${samples.size}", samples.count { "users" in it.getValue("input").jsonObject } >= 12)
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val plan = engine.qualificationRowPlan(
+                input.getValue("person").jsonObject, input.text("viewerLevel")!!, input.rows("operatives"), input.rows("users"),
+                listLoaded = input.getValue("listLoaded").jsonPrimitive.content == "true",
+            )
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(
+                sample.text("name"),
+                QualificationRowPlan(expected.text("decision")!!, expected.text("rowId"), expected.getValue("viewerMayCreate").jsonPrimitive.content == "true", expected.text("message")),
+                plan,
+            )
+        }
+        assertEquals(engine.textConstant("QUALIFICATION_ROW_OF_COLLEAGUE_MESSAGE")!!, samples.first { it.text("name")!!.startsWith("a shared email, the row is linked") }.getValue("expected").jsonObject.text("message"))
+    }
+
+    @Test fun aRowThatOpensIsNeverMadeASecondTime() = runTest {
+        val samples = contract("operativeRowDuplicateOf")
+        assertTrue("${samples.size}", samples.size >= 4)
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val draft = input.getValue("draft").jsonObject
+            val answer = engine.operativeRowDuplicateOf(JsonObject(input - "draft"), draft.text("id")!!, draft.text("email")!!)
+            assertEquals(sample.text("name"), Answered((sample["expected"] as? JsonObject)?.text("existingRowId")), answer)
+        }
     }
 
     @Test fun somebodyAlreadyOnTheListIsFoundBeforeARowIsMade() = runTest {

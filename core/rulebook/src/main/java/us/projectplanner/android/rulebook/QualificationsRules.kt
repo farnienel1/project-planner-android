@@ -300,19 +300,29 @@ data class QualificationRowPlan(val decision: String, val rowId: String?, val vi
         /** The Operatives list has not loaded, so their row could not be seen: [message]. */
         const val WAIT = "wait"
 
-        /** Somebody with no email and no row: [message]. */
+        /** Somebody with no email and no row, or the entry on their email is a colleague's: [message]. */
         const val NONE = "none"
     }
 }
 
 /**
- * `qualificationRowPlan({ person, viewerLevel, operatives, listLoaded })`: [person] is `{ id, email }`, [viewerLevel] the
- * viewer's `permissionLevelOf`, [operatives] the rows as `parseOperativeDocument` reads them. Null: no answer. iOS: not
- * yet (`OperativeProfileLinkPolicy.decide`, in Swift).
+ * `qualificationRowPlan({ person, viewerLevel, operatives, users, listLoaded })`: [person] is `{ id, email, formerUserIds }`,
+ * [viewerLevel] the viewer's `permissionLevelOf`, [operatives] the rows as `parseOperativeDocument` reads them, [users] every
+ * users document of the company as stored with its `id`, never folded by email (1.184.0, #658): with them it also finds the
+ * row stored under an old login, linked to them or on another email of theirs, and never opens a colleague's
+ * (`QUALIFICATION_ROW_OF_COLLEAGUE_MESSAGE`). Null: no answer. iOS: not yet (`OperativeProfileLinkPolicy.existingRow` and
+ * `decide`, in Swift).
  */
-suspend fun RulebookEngine.qualificationRowPlan(person: JsonObject, viewerLevel: String, operatives: List<JsonObject>, listLoaded: Boolean): QualificationRowPlan? {
+suspend fun RulebookEngine.qualificationRowPlan(
+    person: JsonObject,
+    viewerLevel: String,
+    operatives: List<JsonObject>,
+    users: List<JsonObject>,
+    listLoaded: Boolean,
+): QualificationRowPlan? {
     val input = JsonObject(mapOf(
-        "person" to person, "viewerLevel" to JsonPrimitive(viewerLevel), "operatives" to JsonArray(operatives.map(::ruleRow)), "listLoaded" to JsonPrimitive(listLoaded),
+        "person" to person, "viewerLevel" to JsonPrimitive(viewerLevel), "operatives" to JsonArray(operatives.map(::ruleRow)),
+        "users" to JsonArray(users), "listLoaded" to JsonPrimitive(listLoaded),
     ))
     val answer = call("qualificationRowPlan", args(input)).valueOrNull() as? JsonObject ?: return null
     val plan = QualificationRowPlan(
@@ -330,8 +340,8 @@ suspend fun RulebookEngine.qualificationRowPlan(person: JsonObject, viewerLevel:
 
 /**
  * `operativeRowDuplicateOf({ ...context, draft: { id, email } })` (§11): the row that already is the person a new row [id]
- * with [email] would be for; an answered null when there is none. [context] is `bookingPersonIdForWrite`'s. Null: no
- * answer, so no row is made.
+ * with [email] would be for; an answered null when there is none. [context] is `bookingPersonIdForWrite`'s, its `users` every
+ * account of the company as stored: their `formerUserIds` are read there (1.184.0). Null: no answer, so no row is made.
  */
 suspend fun RulebookEngine.operativeRowDuplicateOf(context: JsonObject, id: String, email: String): Answered<String>? {
     val draft = JsonObject(mapOf("id" to JsonPrimitive(id), "email" to JsonPrimitive(email)))

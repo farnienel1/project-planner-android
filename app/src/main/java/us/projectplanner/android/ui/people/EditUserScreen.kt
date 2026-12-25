@@ -602,18 +602,19 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         }
         val pay = loaded.summary.pay
         val editable = ui.pay?.takeIf { it.canChange }
+        val elsewhere = ui.pay?.elsewhereMessage
         if (editable != null) {
             RateField(editable, enabled = !ui.saving, actions, tag)
+            RowDivider(start = 58.dp)
+        } else if (elsewhere != null) {
+            // Whose pay it is to change (`homeCompanyEditRefusal`), and no rate: it is another company's (1.184.0, P811).
+            PayElsewhereRow(elsewhere, "$tag.payElsewhere")
             RowDivider(start = 58.dp)
         } else if (pay is ProfilePay.Shown) {
             val rate = pay.rate?.let {
                 if (pay.basis == "hourly") stringResource(R.string.person_rate_per_hour, it) else stringResource(R.string.person_rate_per_day, it)
             } ?: "—"
             StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
-            // Whose pay it is to change (`homeCompanyEditRefusal`, 1.179.0): the sentence a save would be refused in.
-            ui.pay?.elsewhereMessage?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp).testTag("$tag.payElsewhere"))
-            }
             RowDivider(start = 58.dp)
         }
         // The trade (1.146.0, P303): editable where `editUserAccess(...).sections.trade`, the rulebook's list
@@ -1107,6 +1108,19 @@ internal fun StaticRow(icon: ImageVector, tint: Color, background: Color, label:
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, fontSize = 11.sp, color = PPInk.Ink2)
             Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** "Pay rate" with the rulebook's sentence in the place of an amount, whole however long the name in it is. */
+@Composable
+private fun PayElsewhereRow(message: String, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.person_pay_rate), fontSize = 11.sp, color = PPInk.Ink2)
+            Text(message, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag(tag))
         }
     }
 }

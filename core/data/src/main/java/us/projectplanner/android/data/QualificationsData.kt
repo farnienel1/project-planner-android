@@ -129,8 +129,8 @@ data class MyQualification(val row: JsonObject, val expiryDayKey: String?)
 
 sealed interface MyQualifications {
     /**
-     * No `operatives` row is this person's and the viewer cannot make one: [message] is the rulebook's. [loading]: the list
-     * of rows has not come from the server yet, so nobody can say.
+     * No `operatives` row is this person's and the viewer cannot make one, or the one on their email is a colleague's:
+     * [message] is the rulebook's. [loading]: the list of rows has not come from the server yet, so nobody can say.
      */
     data class NotLinked(val message: String, val loading: Boolean = false) : MyQualifications
 
@@ -176,8 +176,14 @@ internal suspend fun RulebookEngine.qualificationsOf(
 ): MyQualifications? {
     val person = users.firstOrNull { it.text("id") == personId } ?: session.user.takeIf { personId == session.uid }
     val email = person?.text("email").orEmpty()
-    val asked = JsonObject(mapOf("id" to JsonPrimitive(personId), "email" to JsonPrimitive(email)))
-    val plan = qualificationRowPlan(asked, session.permissionLevel, operatives.items, listLoaded = operatives.serverAnswered && operatives.failedSources == 0) ?: return null
+    val asked = JsonObject(mapOf(
+        "id" to JsonPrimitive(personId), "email" to JsonPrimitive(email), "formerUserIds" to (person?.get("formerUserIds") ?: JsonArray(emptyList())),
+    ))
+    // Every account of the company, not folded by email: they say whose an entry under an old login or a shared email is (#658).
+    val accounts = storedUsers.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+    val plan = qualificationRowPlan(
+        asked, session.permissionLevel, operatives.items, accounts, listLoaded = operatives.serverAnswered && operatives.failedSources == 0,
+    ) ?: return null
     val rowId = plan.rowId
     if (rowId == null) return MyQualifications.NotLinked(plan.message ?: return null, loading = plan.decision == QualificationRowPlan.WAIT)
     if (plan.decision == QualificationRowPlan.CREATE) {

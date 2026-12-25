@@ -113,7 +113,7 @@ sealed interface AccountTypeSyncUi {
 
 /**
  * The Manage Users notice of self-employed people with no pay rate (iOS `usersMissingPayRateNotice`; rulebook
- * `usersMissingPayRate`, `PAY_RATE_REQUIRED_MESSAGE`).
+ * `organizationUsersMissingPayRate`, `PAY_RATE_REQUIRED_MESSAGE`).
  */
 sealed interface PayRateUi {
     /** Waiting for the `privatePay` switch or the pay profiles: nothing shows, as iOS. */
