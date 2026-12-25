@@ -495,4 +495,66 @@ class OwnTimesheetLabourTest {
             assertNull("no answer is never a guess", build(LabourCanned(rules - "formatOverviewHours")))
         }
     }
+    // MARK: Days booked while they were a manager (RULEBOOK §8, 1.183.0)
+
+    private val moved = inputs.copy(
+        managerSiteBookings = listOf("""{"id":"M-1","userId":"U-1","dateMs":1793750400000}""", """{"id":"M-2","userId":"U-1","dateMs":1793836800000}""").map { json(it).jsonObject },
+        ownManagerDays = OwnManagerDays("U-1", otherSheets = listOf(json("""{"exportedAt":1}""").jsonObject), answered = true),
+    )
+
+    private fun ids(rows: JsonElement?) = (rows as JsonArray).map { it.jsonObject.getValue("id").jsonPrimitive.content }
+
+    /** The canned labour lines, and one line of £270 for each manager site booking given; the rulebook puts M-1 on the sheet and leaves M-2 out. */
+    private fun movedRules(change: JsonElement = JsonNull): Map<String, (JsonArray) -> JsonElement?> {
+        val all = json(LINES).jsonObject
+        val (days, labour) = all.getValue("lines").jsonArray.map { it.jsonObject }.partition { it.getValue("id").jsonPrimitive.content.startsWith("mgr-") }
+        return answers(change = change, owner = { input ->
+            val pay = (input["payrollLines"] as JsonArray).sumOf { it.jsonObject.getValue("amount").jsonPrimitive.doubleOrNull!! }
+            totals(pay, 0.0, 0.0, pay)
+        }) + mapOf<String, (JsonArray) -> JsonElement?>(
+            "timesheetPayrollLines" to { a ->
+                JsonObject(all + ("lines" to JsonArray(labour + ids(a[0].jsonObject["managerSiteBookings"]).map { JsonObject(days.single() + ("id" to JsonPrimitive("mgr-$it-normal"))) })))
+            },
+            "ownTimesheetManagerBookings" to { a -> JsonArray((a[0].jsonObject["managerSiteBookings"] as JsonArray).filter { it.jsonObject["id"] == JsonPrimitive("M-1") }) },
+        )
+    }
+
+    /** The lines and the total are of the days the rulebook puts on the sheet; whether anything changed is asked of every booking. */
+    @Test fun whichManagerDaysAreOnTheSheetIsTheRulebooks() = runTest {
+        val change = json("""{"changed":true,"exported":false,"reopened":true,"waitingFor":"person","bookingsChanged":true,"message":null}""")
+        val engine = LabourCanned(movedRules(change))
+        val sheet = json("""{"operativeSignedAt":1}""").jsonObject
+        val ready = build(engine, sheet, operativeSigned = true, inputs = moved) as SheetLabour.Ready
+        val labour = listOf("op-B-1-normal", "op-B-2-normal", "op-B-2-ot")
+        assertEquals(labour + "mgr-M-1-normal", ready.lines.map { it.id })
+        assertEquals("£997.50", ready.totals.total)
+        assertEquals("what is signed is made from these", labour + "mgr-M-1-normal", ids(JsonArray(ready.payrollLines)))
+        assertTrue(ready.mustSignAgain)
+
+        val asked = engine.argsOf("ownTimesheetManagerBookings").single()[0].jsonObject
+        assertEquals(listOf(JsonPrimitive("U-1"), sheet, change, json("""[{"exportedAt":1}]""")), listOf("personId", "sheet", "change", "otherSheets").map(asked::get))
+        assertEquals(listOf("M-1", "M-2"), ids(asked["managerSiteBookings"]))
+        assertEquals("the change is of every booking", listOf("M-1", "M-2"), ids(engine.argsOf("signedTimesheetChangeForPeriod").single()[0].jsonObject["managerSiteBookings"]))
+        assertEquals("and so is the card that lists it", labour + "mgr-M-1-normal" + "mgr-M-2-normal", ids(JsonArray(ready.linesOfEveryBooking)))
+    }
+
+    /** Nobody signed, and the other sheets could not be read: the rule is told both. Without its answer there is no page. */
+    @Test fun theRuleIsToldWhatIsNotThereAndNeverStoodInFor() = runTest {
+        val engine = LabourCanned(movedRules())
+        val unread = moved.copy(ownManagerDays = OwnManagerDays("U-1", otherSheets = null, answered = true))
+        assertTrue(build(engine, inputs = unread) is SheetLabour.Ready)
+        val asked = engine.argsOf("ownTimesheetManagerBookings").single()[0].jsonObject
+        assertEquals(listOf<JsonElement?>(JsonNull, JsonNull), listOf("change", "otherSheets").map(asked::get))
+        assertNull(build(LabourCanned(movedRules() - "ownTimesheetManagerBookings"), inputs = unread))
+    }
+
+    /** A manager's own sheet, a reviewer's page, the export: every booking, worked out once, and the rule is never asked. */
+    @Test fun everywhereElseEveryBookingCounts() = runTest {
+        val engine = LabourCanned(movedRules())
+        val ready = build(engine, inputs = moved.copy(ownManagerDays = null)) as SheetLabour.Ready
+        assertEquals(listOf("op-B-1-normal", "op-B-2-normal", "op-B-2-ot", "mgr-M-1-normal", "mgr-M-2-normal"), ready.lines.map { it.id })
+        assertEquals("£1267.50", ready.totals.total)
+        assertEquals(1, engine.argsOf("timesheetPayrollLines").size)
+        assertTrue(engine.argsOf("ownTimesheetManagerBookings").isEmpty())
+    }
 }

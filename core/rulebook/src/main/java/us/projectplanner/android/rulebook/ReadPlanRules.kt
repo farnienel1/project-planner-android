@@ -128,7 +128,8 @@ sealed interface PlannedQuery {
      * [skipRefused]: a list read under many ids where the security rules may refuse some (an old login whose people
      * record is gone). When they refuse the whole read, each value is asked on its own and only the refused ones are left
      * out, named in `PlannedRows.skipped` (web `queryIdsSkippingRefused`). Never set where the answer is signed or paid
-     * from: a refused read there must stay a failed one. Not used together with [newest].
+     * from: a refused read there must stay a failed one. The one exception is the rulebook's own: an operative's days from
+     * when they were a manager ([bookingQueryPlan], 1.183.0), where a refusal means none. Not used together with [newest].
      *
      * With [op] [ID_STARTS_WITH] ([field] is then [DOCUMENT_ID]): the documents whose own id starts with one of the values.
      */
@@ -214,17 +215,33 @@ suspend fun RulebookEngine.jobQueryPlan(viewer: JsonObject, documentIds: List<St
     )
 
 /**
- * `bookingQueryPlan(viewer, visibleJobIds, { ownBookingIds, enforced })`: the reads of `bookings`,
+ * `bookingQueryPlan(viewer, visibleJobIds, { ownBookingIds, ownManagerBookingIds, enforced })`: the reads of `bookings`,
  * `managerSiteBookings` and `subcontractorBookings`. iOS: `FirebaseBackend.bookingReadSources` (which passes
  * `ownBookingIds` only when it has some; so does this).
+ *
+ * [ownManagerBookingIds] (1.183.0, §17): whoever does not read every booking then also reads the manager site bookings under
+ * these ids, their days from when they were a manager; an empty list still asks under their login. Null: no such read, as
+ * before. The security rules refuse that read until the ones of 1.183.0 are published, and a refusal means none, never a
+ * failed read (web marks it `optional`): the query comes back with [PlannedQuery.Where.skipRefused]. Any other error is a
+ * failed read as ever. iOS has no `ownManagerBookingIds` yet.
  */
-suspend fun RulebookEngine.bookingQueryPlan(viewer: JsonObject, ownBookingIds: List<String>, enforced: Boolean): List<PlannedQuery>? {
+suspend fun RulebookEngine.bookingQueryPlan(
+    viewer: JsonObject,
+    ownBookingIds: List<String>,
+    enforced: Boolean,
+    ownManagerBookingIds: List<String>? = null,
+): List<PlannedQuery>? {
     val options = buildMap {
         if (ownBookingIds.isNotEmpty()) put("ownBookingIds", strings(ownBookingIds))
+        ownManagerBookingIds?.let { put("ownManagerBookingIds", strings(it)) }
         put("enforced", JsonPrimitive(enforced))
     }
     return plannedQueries(call("bookingQueryPlan", args(viewer, JsonArray(emptyList()), JsonObject(options))).valueOrNull())
+        ?.map { if (it is PlannedQuery.Where && it.collection == MANAGER_SITE_BOOKINGS) it.copy(skipRefused = true) else it }
 }
+
+/** The manager site bookings' collection, as the plan names it. */
+private const val MANAGER_SITE_BOOKINGS = "managerSiteBookings"
 
 /** `leaveQueryPlan`'s answer. [readsEveryLeave]: the queries read the whole company's leave, not only the viewer's own. */
 data class LeaveReadPlan(val queries: List<PlannedQuery>, val readsEveryLeave: Boolean)

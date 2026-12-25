@@ -107,6 +107,13 @@ class OwnSheetCardsTest {
         assertEquals("the pay run's own versions", Json.parseToJsonElement(chain), asked.getValue("timesheetRevisionDue").single().jsonObject["chain"])
     }
 
+    /** RULEBOOK §8, 1.183.0: a day from when they were a manager that is not on this sheet still counts for what changed. */
+    @Test fun whatChangedIsWorkedOutFromEveryBooking() = runTest {
+        val every = listOf(json("""{"id":"l1"}"""), json("""{"id":"mgr-1"}"""))
+        build(input = input(labour.copy(linesOfEveryBooking = every)))
+        assertEquals(JsonArray(every), asked.getValue("timesheetSignedLiveLines")[0])
+    }
+
     @Test fun twoLineManagersOrAnUnknownOneAreNotNamed() = runTest {
         for (ids in listOf("""[{"id":"m1","name":"Pat","resolved":true},{"id":"m2","name":"Lee","resolved":true}]""", """[{"id":"m1","name":"Unknown person","resolved":false}]""")) {
             build(answers("lineManagerSummary" to json("""{"ids":$ids}""")))

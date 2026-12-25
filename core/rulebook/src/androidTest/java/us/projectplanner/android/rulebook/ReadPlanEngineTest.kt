@@ -55,6 +55,39 @@ class ReadPlanEngineTest {
         assertEquals(listOf("u1", "old1", "alias", "op7"), engine.ownReadIdsForAccount(account, operatives, "org1", ownReadsOnly = true))
     }
 
+    /**
+     * Rulebook 1.183.0 (§17), the contract's samples through the wrapper: with `ownManagerBookingIds` somebody who does not
+     * read every booking also reads the manager site bookings under those ids, and a refusal of that read alone is "none".
+     */
+    @Test fun theBookingPlanIsTheContractsAndOnlyTheManagerDaysMayBeRefused() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.text("function") == "bookingQueryPlan" }
+        assertEquals("samples in the contract", 16, samples.size)
+        for (sample in samples) {
+            val (viewer, _, options) = sample.getValue("args").jsonArray.toList()
+            fun ids(name: String) = options.jsonObject[name]?.jsonArray?.map { it.jsonPrimitive.content }
+            val expected = sample.getValue("expected").jsonObject.getValue("queries").jsonArray.map { it.jsonObject }.map { q ->
+                PlannedQuery.Where(
+                    q.text("collection")!!, q.text("field")!!, q.text("op")!!, q.getValue("values").jsonArray.map { it.jsonPrimitive.content },
+                    skipRefused = q.text("collection") == "managerSiteBookings",
+                )
+            }
+            val asked = engine.bookingQueryPlan(viewer.jsonObject, ids("ownBookingIds")!!, options.jsonObject.flag("enforced")!!, ids("ownManagerBookingIds"))
+            assertEquals(sample.text("name"), expected, asked)
+        }
+        // No other id of theirs: still asked for under the login. Somebody who reads every booking reads as before.
+        val operative = objOf("""{"role":{"isOperativeMode":true},"uid":"u1","ids":["u1"]}""")
+        assertEquals(
+            listOf(PlannedQuery.Where("managerSiteBookings", "userId", "in", listOf("u1"), skipRefused = true)),
+            engine.bookingQueryPlan(operative, listOf("u1"), enforced = true, ownManagerBookingIds = emptyList())!!.filter { it.collection == "managerSiteBookings" },
+        )
+        val admin = objOf("""{"role":{"isAdmin":true},"uid":"u1","ids":["u1"]}""")
+        assertEquals(
+            listOf("bookings", "managerSiteBookings", "subcontractorBookings").map(PlannedQuery::All),
+            engine.bookingQueryPlan(admin, listOf("u1"), enforced = true, ownManagerBookingIds = listOf("u1")),
+        )
+    }
+
     /** P718: whose notifications the inbox reads, in what order and how many. */
     @Test fun theInboxPlanIsMyNewest150() = runTest {
         assertEquals(

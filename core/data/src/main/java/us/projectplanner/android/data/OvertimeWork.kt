@@ -182,7 +182,7 @@ class OvertimeWork(
         val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
         val empty = engine.textConstant("OVERTIME_NO_LINES_MESSAGE")
         val labourRows = labourBookings(b, hidden.personId, ids.orEmpty())
-        val siteRows = siteBookings(b, ids.orEmpty())
+        val siteRows = siteBookings(b, hidden.personId, ids.orEmpty())
         if (ids == null || totalLabel == null || empty == null || labourRows == null || siteRows == null) return flowOf(PayLoad.RulesUnavailable)
         val rows = combine(
             labourRows,

@@ -121,8 +121,8 @@ class LastSyncedTest {
     }
 
     /**
-     * An operative's plan asks for their own bookings only (`bookingQueryPlan`), so the managers' schedule is an empty list
-     * without the server. My Schedule and Home read it all the same: opened offline, they must not say "Last updated" now.
+     * The plan here does not name the managers' schedule (`bookingQueryPlan` without `ownManagerBookingIds`): that is an empty
+     * list without the server. My Schedule and Home read it all the same: opened offline, they must not say "Last updated" now.
      */
     @Test fun aListTheServerIsNeverAskedForDoesNotCount() = runTest {
         val own = json("""{"queries":[{"collection":"bookings","kind":"own","field":"operativeId","op":"in","values":["u1"]}]}""")

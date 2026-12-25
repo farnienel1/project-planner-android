@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingIdsForAccount
+import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.bookingQueryPlan
 import us.projectplanner.android.rulebook.canScheduleOperatives
@@ -174,6 +175,12 @@ data class ReadViewer(
     val allOwnBookingIds: List<String> = ownBookingIds,
     /** As [ownBookingIds], by the [operativeOwnLeave] switch: what `leaveQueryPlan` is given. */
     val ownLeaveIds: List<String> = ownBookingIds,
+    /**
+     * As [ownBookingIds], without the email and the Operatives rows: what a manager site booking of theirs can be stored
+     * under, so an operative also reads their days from when they were a manager (rulebook 1.183.0, §17; web
+     * `readPlan.ts`). What `bookingQueryPlan` is given; null (tests only): it is not asked for them.
+     */
+    val ownManagerBookingIds: List<String>? = null,
 )
 
 /**
@@ -551,6 +558,10 @@ class OrganizationData(
         // count in the open company is the rulebook's, by the switch that governs each read (known issue #730, P727).
         val own = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = enforcedReads) ?: return null
         val ownLeave = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = operativeOwnLeave) ?: return null
+        // A manager site booking is stored under an account, never under an Operatives row or an email (rulebook 1.183.0).
+        val ownManager = engine.ownReadIdsForAccount(
+            JsonObject(account(storedIds) + ("email" to JsonNull)), JsonArray(emptyList()), org, ownReadsOnly = enforcedReads,
+        ) ?: return null
         val all = engine.bookingIdsForAccount(account(ids), rows) ?: return null
         val viewer = JsonObject(mapOf(
             "role" to role,
@@ -571,6 +582,7 @@ class OrganizationData(
             operativeOwnLeave = operativeOwnLeave,
             allOwnBookingIds = all,
             ownLeaveIds = ownLeave,
+            ownManagerBookingIds = ownManager,
         )
     }
 
@@ -665,7 +677,7 @@ class OrganizationData(
         when {
             viewer is ViewerState.RulesUnavailable || start is DownloadStart.RulesUnavailable -> Planned.RulesUnavailable
             viewer !is ViewerState.Ready || start !is DownloadStart.From -> Planned.Loading
-            else -> engine.bookingQueryPlan(viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.enforcedReads)
+            else -> viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds) }
                 ?.let { Planned.Ready(it, start.fromMs) } ?: Planned.RulesUnavailable
         }
     }.distinctUntilChanged()
@@ -678,7 +690,7 @@ class OrganizationData(
 
     /**
      * The rows of the plan's queries that pass [filter]. [heard] when the server has answered them all: never for a plan that
-     * asks nothing (an operative's has no manager schedule), as [PlannedListener] answers that by itself, offline too.
+     * asks nothing (an operative's has no subcontractor bookings), as [PlannedListener] answers that by itself, offline too.
      */
     private fun Flow<Planned>.rows(
         filter: (PlannedQuery) -> Boolean,
@@ -757,13 +769,13 @@ class OrganizationData(
      * answer after that, so a page opened again does not go through a shorter list first.
      */
     private val namingLists: List<StateFlow<Live?>> =
-        listOf<Flow<Live?>>(tasks, deadlineJobKeys, operatives, managers).map { it.stateIn(scope, sharing, null) }
+        listOf<Flow<Live?>>(tasks, deadlineJobKeys, operatives, managers, managerBookings).map { it.stateIn(scope, sharing, null) }
 
     /**
      * The reads of projects and small works, from `jobQueryPlan`. Staff list both collections, and the listeners restart only
      * when the plan itself changes, so not while bookings change. An operative reads the jobs they are on (RULEBOOK §21, P26;
-     * known issue #11), as web `replanOperativeJobs`: every booking's `projectId`, and `operativeJobIds` over the tasks and the
-     * deadlines that name them. The security rules let them read both: the whole `tasks` collection and that one settings
+     * known issue #11), as web `replanOperativeJobs`: every booking's `projectId`, the `bookingJobId` of the days they were booked
+     * as a manager, and `operativeJobIds` over the tasks and the deadlines that name them. The security rules let them read both: the whole `tasks` collection and that one settings
      * document, then each job by its own id.
      *
      * Waits for the bookings only: the jobs named so far are read at once, so Up next, My schedule and the person's own
@@ -804,10 +816,13 @@ class OrganizationData(
 
     /** [naming]: [namingLists], as far as each has answered. */
     private suspend fun namedJobPlanOf(viewer: ReadViewer, bookings: Live.Rows, naming: List<Live?>): JobPlan {
-        val (tasks, deadlines, operatives, managers) = naming.map { (it as? Live.Rows)?.items.orEmpty() }
+        val (tasks, deadlines, operatives, managers, managerDays) = naming.map { (it as? Live.Rows)?.items.orEmpty() }
         // The bookings are the viewer's own already (`bookingQueryPlan`): every one's job is read, a cancelled one's too, for
         // the pages that show it. So the rule is asked about the tasks and the deadlines only, as web asks it.
         val booked = bookings.items.mapNotNull { it.text("projectId")?.trim()?.ifEmpty { null } }
+        val managed = managerDays.mapNotNull { day ->
+            (engine.bookingJobId(JsonObject(day + ("collection" to JsonPrimitive("managerSiteBookings")))) ?: return JobPlan(Planned.RulesUnavailable)).value
+        }
         val named = engine.operativeJobIds(viewer.viewer, JsonObject(mapOf(
             "operatives" to JsonArray(operatives),
             "managers" to JsonArray(managers),
@@ -816,7 +831,7 @@ class OrganizationData(
             "tasks" to JsonArray(tasks),
             "deadlineJobIds" to JsonArray(deadlines.mapNotNull { it["id"] }),
         ))) ?: return JobPlan(Planned.RulesUnavailable)
-        val queries = engine.jobQueryPlan(viewer.viewer, (booked + named).distinct().sorted(), viewer.enforcedReads)
+        val queries = engine.jobQueryPlan(viewer.viewer, (booked + managed + named).distinct().sorted(), viewer.enforcedReads)
             ?: return JobPlan(Planned.RulesUnavailable)
         val answered = naming.filterIsInstance<Live.Rows>() + bookings
         val silent = naming.any { it == null }
