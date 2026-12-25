@@ -66,7 +66,7 @@ internal class EditUserKept(private val controller: () -> EditUserController?) {
     }
 }
 
-/** How long a photo waits for the page's person before it says it could not be sent. */
+/** How long a photo waits for the page's person; then it says "Couldn't load the rules — try again" ([ProfilePhotoChange]). */
 private const val PAGE_WAIT_MILLIS = 15_000L
 
 /** Edit user for one person, live. */
