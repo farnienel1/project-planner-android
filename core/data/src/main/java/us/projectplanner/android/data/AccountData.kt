@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageMaterialCatalogue
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
@@ -27,7 +28,6 @@ import us.projectplanner.android.rulebook.employmentLabels
 import us.projectplanner.android.rulebook.employmentTypeOnDay
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
-import us.projectplanner.android.rulebook.notificationInboxQueryPlan
 import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination

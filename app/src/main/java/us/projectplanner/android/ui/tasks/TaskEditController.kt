@@ -296,8 +296,8 @@ class TaskEditController(
     fun openNew(board: TaskBoardState.Ready, jobId: String) {
         scope.launch {
             val retry = { openNew(board, jobId) }
-            val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry)
-            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry)
+            val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry = retry)
+            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry = retry)
             val draft = TaskDraft(locationId = jobId, priority = priority, dueDayKey = today)
             limitTasks = board.allTasks
             open(board, null, draft, jobId)
@@ -546,7 +546,7 @@ class TaskEditController(
                 val limit = engine.jobTaskLimitError(ui.draft.locationId, latestTasks() ?: limitTasks)
                 if (limit == null) {
                     _form.update { it?.copy(busy = false) }
-                    return@launch rulesUnavailable(::saveForm)
+                    return@launch rulesUnavailable(retry = ::saveForm)
                 }
                 limit.value?.let { message ->
                     _form.update { it?.copy(busy = false) }
