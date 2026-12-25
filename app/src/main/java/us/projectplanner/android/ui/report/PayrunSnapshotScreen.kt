@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -173,7 +174,7 @@ internal fun PayrunSnapshotContent(
 @Composable
 private fun PeriodRow(option: PayrunPeriodOption, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { if (option.enabled) onClick() }
+        Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton) { if (option.enabled) onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp).testTag("payrunSnapshot.period.${option.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -222,7 +223,7 @@ private fun PersonCard(item: PayrunSnapshotRow, columns: List<String>, onOpen: (
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("payrunSnapshot.row.${row.personId}.name"))
+                        Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f, fill = false).testTag("payrunSnapshot.row.${row.personId}.name"))
                         if (!row.active) {
                             Text(stringResource(R.string.payrun_not_active), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 6.dp))
                         }

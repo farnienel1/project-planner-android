@@ -436,6 +436,32 @@ class PayContentTest {
         rule.onNodeWithText("Total £120.00").assertIsDisplayed()
     }
 
+    /** ✕ and ✓ keep their size beside "Crossed (not saved)" and why an item is left out. Before, on a small phone the words left ✓ no room. */
+    @Test fun aReviewersMarksKeepTheirSizeWhateverIsSaidBesideThemOnEveryPhone() {
+        val decided = mutableListOf<String>()
+        val claims = PayeClaims(
+            "Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review")), "£120.00", "26 Nov – 25 Dec", reviewer = true,
+        )
+        val ui = ClaimsUi(decisions = mapOf("pw1" to "rejected"), outcomeLabels = mapOf("pw1" to "Not theirs — left out."))
+        rule.showUnderEachCondition(content = {
+            PayeClaimsContent(
+                PageState.Ready(claims), "priceWork", onBack = {}, words = PageState.Ready(claimWords()), ui = ui,
+                actions = ClaimActions(onDecide = { id, decision -> decided += "$id:$decision" }),
+            )
+        }) {
+            rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.row.pw1"))
+            rule.assertTextsNotCut("pay.claims.row.pw1")
+            // Squeezed, a button keeps its height and loses its width.
+            listOf("reject", "approve").forEach { mark ->
+                val button = rule.onNodeWithTag("pay.claims.row.pw1.$mark").assertUsable()
+                val size = button.fetchSemanticsNode().size
+                assertEquals("pay.claims.row.pw1.$mark in $it", size.height, size.width)
+                button.performClick()
+            }
+        }
+        assertEquals(PhoneCondition.entries.flatMap { listOf("pw1:rejected", "pw1:approved") }, decided)
+    }
+
     private fun claimWords() = ClaimWords(
         "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
         "Saving changes sends it back to Needs review.", "They are not notified.", "Job number", "Evidence", "Photos and PDFs.",

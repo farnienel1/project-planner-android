@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
@@ -356,6 +359,7 @@ private fun Mark(icon: ImageVector, look: String, colour: Color, label: String, 
 
 // MARK: - A request to return
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions, labels: OvertimeLabels) {
     PPCard(tag = "overtime.request.${card.card.id}") {
@@ -376,7 +380,11 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                             FigureStack(look.oldFigure, true, look.newFigure, "overtime.review.$id.figure")
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Side by side as on the iPhone where there is room; else ✕ ✓ ⚙ go under the words, never squeezed out by them.
+                    FlowRow(
+                        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         line.look?.takeIf { it.label.isNotEmpty() }?.let { look ->
                             val (colour, tint) = when {
                                 look.cross == FILLED -> PPInk.Red to PPInk.RedTint
@@ -385,21 +393,28 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                             }
                             StatusPill(look.label, colour, tint)
                         }
-                        line.staleLabel?.let { StatusPill(it, PPInk.Amber, PPInk.AmberTint, Modifier.testTag("overtime.lineOutcome")) }
-                        Spacer(Modifier.weight(1f))
+                        // A whole sentence: on corners of 12, a pill's round ends would cut into its lines.
+                        line.staleLabel?.let {
+                            Text(
+                                it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText,
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(PPInk.AmberTint).padding(horizontal = 11.dp, vertical = 5.dp).testTag("overtime.lineOutcome"),
+                            )
+                        }
                         val look = line.look
                         val booking = line.item.booking
                         if (page.canDecide && booking != null && line.item.theirs && look != null) {
-                            DecisionButtons(
-                                look = look,
-                                enabled = ui.enabled(OvertimeOfflineAction.DECIDE),
-                                cross = stringResource(R.string.ot_cross_decider),
-                                tick = stringResource(R.string.ot_tick_decider),
-                                tag = "overtime.review.$id",
-                                onCross = { c.decide(id, "cross") },
-                                onTick = { c.decide(id, "tick") },
-                                onCog = { c.openDeciderCog(booking, line.item.line) },
-                            )
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                                DecisionButtons(
+                                    look = look,
+                                    enabled = ui.enabled(OvertimeOfflineAction.DECIDE),
+                                    cross = stringResource(R.string.ot_cross_decider),
+                                    tick = stringResource(R.string.ot_tick_decider),
+                                    tag = "overtime.review.$id",
+                                    onCross = { c.decide(id, "cross") },
+                                    onTick = { c.decide(id, "tick") },
+                                    onCog = { c.openDeciderCog(booking, line.item.line) },
+                                )
+                            }
                         }
                     }
                 }

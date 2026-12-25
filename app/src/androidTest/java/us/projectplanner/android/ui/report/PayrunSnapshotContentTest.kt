@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.report
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -81,6 +83,25 @@ class PayrunSnapshotContentTest {
         rule.onNodeWithTag("payrunSnapshot.period.paye").performClick()
         rule.onNodeWithTag("payrunSnapshot.period.custom").performClick()
         assertEquals(listOf("custom"), picks)
+    }
+
+    /** iOS `.isSelected`: TalkBack says which period is chosen. Before, only the drawn mark did. */
+    @Test fun theChosenPeriodSaysItIsChosen() {
+        show(PayrunSnapshotUiState.Ready(ui(), offline = false))
+        rule.onNodeWithTag("payrunSnapshot.period.paymentRun").assertIsSelected()
+        rule.onNodeWithTag("payrunSnapshot.period.paye").assertIsNotSelected()
+        rule.onNodeWithTag("payrunSnapshot.period.custom").assertIsNotSelected()
+    }
+
+    /** Before, a long name took the whole line and "not active" had none of it. */
+    @Test fun aLongNameLeavesRoomForNotActiveUnderEachCondition() {
+        val left = ollie.copy(row = ollie.row.copy(name = "Christopher Montgomery Featherstone", active = false))
+        rule.showUnderEachCondition(content = {
+            PayrunSnapshotContent(PayrunSnapshotUiState.Ready(ui(rows = listOf(left)), offline = false), onClose = {}, onRetry = {}, onPick = {}, onCustom = { _, _ -> }, onOpen = {})
+        }) {
+            rule.onNodeWithTag("payrunSnapshot.page").performScrollToNode(hasTestTag("payrunSnapshot.row.ollie"))
+            rule.onNodeWithText("not active", useUnmergedTree = true).assertUsable().assertTextNotCut()
+        }
     }
 
     @Test fun aLinkedCellOpensTheSheet() {

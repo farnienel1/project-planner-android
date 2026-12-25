@@ -345,6 +345,33 @@ class OvertimeLinesContentTest {
         rule.assertTextsNotCut("overtime.review.b1.text")
     }
 
+    /**
+     * A line the decider has changed, whose booking changed since it was sent: both are said whole, and ✕ ✓ ⚙ keep their size.
+     * Before, the words took the row's whole width and the buttons had none of it, so the line could not be decided and the
+     * request not returned.
+     */
+    @Test fun theDecidersMarksKeepTheirSizeWhateverIsSaidBesideThemOnEveryPhone() {
+        val stale = "Changed since they sent it — it goes back to them to send again."
+        val needsMark = OvertimeChoiceLook("idle", "idle", "filled", true, "2h", "1.5h", "Changed — tick or cross it", false)
+        val ui = review(canDecide = true)
+        val card = ui.view!!.cards.single()
+        val said = ui.copy(view = ui.view!!.copy(cards = listOf(card.copy(lines = listOf(card.lines.single().copy(look = needsMark, staleLabel = stale))))))
+        val calls = Recorder()
+        rule.showUnderEachCondition(content = { OvertimeWorkContent(said, calls, onBack = {}) }) {
+            scrollTo("overtime.review.b1")
+            rule.onNodeWithTag("overtime.lineOutcome").assertUsable().assertTextEquals(stale).assertTextNotCut()
+            rule.onNodeWithText(needsMark.label).assertUsable().assertTextNotCut()
+            // Squeezed, a button keeps its height and loses its width.
+            listOf("cross", "tick", "cog").forEach { mark ->
+                val button = rule.onNodeWithTag("overtime.review.b1.$mark").assertUsable()
+                val size = button.fetchSemanticsNode().size
+                assertEquals("overtime.review.b1.$mark in $it", size.height, size.width)
+                button.performClick()
+            }
+        }
+        assertEquals(PhoneCondition.entries.flatMap { listOf("decide:b1:cross", "decide:b1:tick", "deciderCog:b1") }, calls.calls)
+    }
+
     // MARK: - A request whose bookings were all deleted (P97, known issue #72 (8))
 
     private val unreadable = "Can't read this booking — it is left out of this Return."
