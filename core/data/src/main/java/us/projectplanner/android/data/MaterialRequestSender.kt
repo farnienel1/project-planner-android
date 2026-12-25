@@ -23,9 +23,10 @@ import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
 import us.projectplanner.android.rulebook.materialOrderRecipientCheck
 import us.projectplanner.android.rulebook.materialOrderSendRefusedMessage
 import us.projectplanner.android.rulebook.materialSendLineQuantityFields
-import us.projectplanner.android.rulebook.materialSendRecordCreateFields
+import us.projectplanner.android.rulebook.MaterialSendWrite
+import us.projectplanner.android.rulebook.materialSendRecordCreateDocument
 import us.projectplanner.android.rulebook.materialSendRetryStep
-import us.projectplanner.android.rulebook.materialSendStatusWriteFields
+import us.projectplanner.android.rulebook.materialSendStatusUpdate
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.organizationDayStartMs
@@ -133,9 +134,9 @@ interface MaterialEmailSending {
  *   press's id, so the function never emails it twice (iOS `MaterialRequestRetryIds`).
  * - **Trying again by itself**: `materialSendRetryStep` after a dropped connection or an unconfirmed send, with the same
  *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
- * - **After a send**: each line's `materialSendStatusWriteFields(status, requestType)` plus `lastSentAt` (this phone's
- *   time, as iOS) as a partial update with `writeMetadataFields(uid, 'android')`, then the send record from
- *   `materialSendRecordCreateFields` written whole on its new id with the write metadata. As iOS, a failed status or
+ * - **After a send**: each line's `materialSendStatusUpdate(status, requestType, now)` (this phone's time, as iOS) as a
+ *   partial update with `writeMetadataFields(uid, 'android')`, then the send record from
+ *   `materialSendRecordCreateDocument` written whole on its new id with the write metadata. As iOS, a failed status or
  *   record write does not undo or hide the send (it is logged).
  * - **An address the email service refused** (web `MaterialsSendListSheet.tsx`, owner decision 3 Nov; iOS only logs it):
  *   the sender is told which, and how many it went to, as the function answered. The record still names everybody it was
@@ -274,29 +275,29 @@ class MaterialRequestSender(
     }
 
     /**
-     * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields, `lastSentAt` as a
-     * Timestamp of this phone's time and the write metadata. The current status is the line reader's (iOS reads the
+     * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields for a send at this
+     * phone's time, and the write metadata. The current status is the line reader's (iOS reads the
      * server copy first; the list is a live listener).
      */
     private suspend fun recordStatuses(session: Session, input: MaterialSendInput) {
-        val sentAt = writer.timestamp(nowMs())
+        val sentAt = nowMs()
         for (line in input.lines) {
             val id = line.text("id") ?: continue
-            val fields = engine.materialSendStatusWriteFields(line.text("status"), input.requestType)
-            if (fields == null) {
+            val update = engine.materialSendStatusUpdate(line.text("status"), input.requestType, sentAt)
+            if (update == null) {
                 log("materials/send: email sent; no rulebook answer for a line's status")
                 continue
             }
-            val write = RulebookWrite(JsonObject(fields + (LAST_SENT_AT to JsonPrimitive(LAST_SENT_AT_TOKEN))))
+            val (fields, tokens) = stored(update)
             val result = writer.update(
-                path = "organizations/${session.organizationId}/materials/$id", write = write, uid = session.uid,
-                trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = mapOf(LAST_SENT_AT_TOKEN to sentAt),
+                path = "organizations/${session.organizationId}/materials/$id", write = RulebookWrite(fields), uid = session.uid,
+                trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
             )
             if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; a line's status was not written: ${result.forLog()}")
         }
     }
 
-    /** The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateFields`. */
+    /** The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateDocument`. */
     private suspend fun recordSend(session: Session, input: MaterialSendInput, lines: List<JsonObject>, sentBy: String, recordId: String, delivery: String?) {
         val materialsDate = engine.organizationDayStartMs(input.dayKey, session.timeZone)
         val deliveryMs = delivery?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
@@ -313,26 +314,33 @@ class MaterialRequestSender(
         )
         materialsDate?.let { record["materialsDate"] = JsonPrimitive(it) }
         deliveryMs?.let { record["deliveryRequiredAt"] = JsonPrimitive(it) }
-        val fields = engine.materialSendRecordCreateFields(JsonObject(record))
-        if (fields == null) {
+        val document = engine.materialSendRecordCreateDocument(JsonObject(record))
+        if (document == null) {
             log("materials/send: email sent; no rulebook answer for the send record")
             return
         }
-        // The builder hands instants back as epoch milliseconds; they are stored as Timestamps (iOS
-        // `ScriptFirestoreValue.timestamp`), through the writer's tokens.
-        val tokens = LinkedHashMap<String, Any?>()
-        val stored = JsonObject(fields.mapValues { (key, value) ->
-            val ms = (value as? JsonPrimitive)?.takeIf { key in INSTANT_FIELDS && !it.isString }?.content?.toDoubleOrNull()?.toLong()
-                ?: return@mapValues value
-            val token = "__material_send_record_${key}__"
-            tokens[token] = writer.timestamp(ms)
-            JsonPrimitive(token)
-        }.filterValues { it !is JsonNull })
+        val (fields, tokens) = stored(document)
         val result = writer.create(
-            path = "organizations/${session.organizationId}/materialSendRecords/$recordId", fields = stored, uid = session.uid,
+            path = "organizations/${session.organizationId}/materialSendRecords/$recordId", fields = JsonObject(fields.filterValues { it !is JsonNull }), uid = session.uid,
             trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
         )
         if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; the send record was not written: ${result.forLog()}")
+    }
+
+    /**
+     * [write]'s fields with the instants the rulebook names (epoch milliseconds) as Timestamps (iOS
+     * `ScriptFirestoreValue.timestamp`), through the writer's tokens.
+     */
+    private fun stored(write: MaterialSendWrite): Pair<JsonObject, Map<String, Any?>> {
+        val tokens = LinkedHashMap<String, Any?>()
+        val fields = write.set.mapValues { (key, value) ->
+            val ms = (value as? JsonPrimitive)?.takeIf { key in write.timestampFields && !it.isString }?.content?.toDoubleOrNull()?.toLong()
+                ?: return@mapValues value
+            val token = "__material_send_${key}__"
+            tokens[token] = writer.timestamp(ms)
+            JsonPrimitive(token)
+        }
+        return JsonObject(fields) to tokens
     }
 
     /** What went wrong, without Firestore's message (it can hold the document's path). */
@@ -363,9 +371,5 @@ class MaterialRequestSender(
          * backstop for the whole, as the send cannot be cancelled. Plumbing, not a rule.
          */
         const val SEND_LIMIT_MS = 3L * MaterialRequestEmailPayload.TIMEOUT_MS
-        private const val LAST_SENT_AT = "lastSentAt"
-        private const val LAST_SENT_AT_TOKEN = "__material_last_sent_at__"
-        /** The record's instants (iOS `materialSendRecordPayload` turns the same three into Timestamps). */
-        private val INSTANT_FIELDS = setOf("sentAt", "materialsDate", "deliveryRequiredAt")
     }
 }

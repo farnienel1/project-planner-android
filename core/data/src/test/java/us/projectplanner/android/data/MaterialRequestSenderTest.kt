@@ -35,7 +35,7 @@ import java.time.Instant
  * rows (`parseMaterialLineDocument`), and each entry of `calls` is a function, the exact arguments Android must pass and
  * the rulebook's answer. The fake engine answers only a call whose arguments match exactly, so these tests also prove
  * the input Android builds: the role to `canSendMaterialOrders`, the addresses to `materialOrderRecipientCheck`, the
- * status and type to `materialSendStatusWriteFields` and the record to `materialSendRecordCreateFields` (iOS
+ * status and type to `materialSendStatusUpdate` and the record to `materialSendRecordCreateDocument` (iOS
  * `MaterialsSendListSheet.proceedSend`, `FirebaseBackend.materialSendRecordPayload`). The real engine is tested on the
  * emulator (`MaterialRequestRulesTest`).
  */
@@ -187,7 +187,7 @@ class MaterialRequestSenderTest {
         val logged = mutableListOf<String>()
         val sink = FakeSink().apply { answerAtOnce = Result.failure(IllegalStateException("No document at organizations/org1/materials/m1")) }
         sender(engine(), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
-        sender(engine(silent = setOf("materialSendStatusWriteFields", "materialSendRecordCreateFields")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
+        sender(engine(silent = setOf("materialSendStatusUpdate", "materialSendRecordCreateDocument")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
             .send(session, input())
         assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
         assertTrue("a write that failed is still logged: $logged", logged.any { "was not written" in it })
@@ -237,6 +237,22 @@ class MaterialRequestSenderTest {
         assertEquals(listOf("2no lengths", "10no"), recordLines.map { it["quantityText"] })
         assertEquals("u1", record["updatedBy"])
         assertEquals("android", record["updatedFrom"])
+    }
+
+    /** Which stored fields are moments is the rulebook's answer (P404): one it does not name is stored as it came. */
+    @Test fun onlyTheFieldsTheRulebookNamesAreStoredAsTimestamps() = runTest {
+        val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }.map { call ->
+            val answer = call["answer"] as? JsonObject
+            if (answer == null || "timestampFields" !in answer) return@map call
+            JsonObject(call + ("answer" to JsonObject(answer + ("timestampFields" to JsonArray(listOf(JsonPrimitive("materialsDate")))))))
+        }
+        val sink = FakeSink()
+        sender(Canned(calls), sink, FakeTransport(sentAnswer)).send(session, input())
+        val line = sink.written.first { (path, _) -> path.contains("/materials/") }.second
+        assertFalse("$line", "TIMESTAMP" in line["lastSentAt"].toString())
+        val record = sink.sets.single().second
+        assertFalse("$record", "TIMESTAMP" in record["sentAt"].toString())
+        assertEquals("TIMESTAMP(1796860800000)", record["materialsDate"])
     }
 
     @Test fun aQuoteOfAnOrderedLineKeepsItOrdered() = runTest {

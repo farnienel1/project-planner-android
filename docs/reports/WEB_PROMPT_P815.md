@@ -8,9 +8,9 @@ Who may see Daily Overview is worked out in four places: not in operative mode, 
 
 | Where | How | Somebody who may not |
 |---|---|---|
-| Rulebook | only inside `homeQuickActionChoices` (`staff-daily`) | the card is not offered |
+| Rulebook | only for the tile on Home: `homeQuickActionEligible` and `homeQuickActionChoices` (`staff-daily`) | the card is not offered |
 | Website | `lib/permissions.ts` `canViewDailyOverview`; `DailyOverviewScreen.tsx` asks it | sent to the dashboard |
-| Android | `DailyOverviewViewModel.canOpen`, from `taskViewerRole` and `effectivePermissions` | the page closes (since branch `tester-operative`) |
+| Android | `mayOpenDailyOverview`: `homeQuickActionEligible('staff-daily', …)`, the tile's answer (since branch `rules-left`) | the page closes (since branch `tester-operative`) |
 | iPhone | `UserStore.canViewDailyOverview`, asked for Home's card only | **the page opens.** Its rows are `dailyOverviewDay`'s, told who is looking (`dailyOverviewScopeFor`): an operative gets an empty day, a manager without the permission sees themselves and their own team |
 
 Three links lead to the page without asking:
@@ -39,4 +39,4 @@ Three links lead to the page without asking:
 
 ## Android after the sync
 
-`DailyOverviewViewModel.canOpen` asks `canOpenDailyOverview`; the inbox and Not synced pass it on. Known issue #1040.
+`mayOpenDailyOverview` asks `canOpenDailyOverview`; the inbox and Not synced pass it on. Known issue #1040.

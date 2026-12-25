@@ -1,5 +1,5 @@
 {
- "about": "Made by running the packed canonical-business.js 1.128.0 with node. Each call: a function, the exact arguments Android passes, the answer.",
+ "about": "Made by running the packed canonical-business.js 1.128.0 with node. Each call: a function, the exact arguments Android passes, the answer. The answers of materialSendStatusUpdate and materialSendRecordCreateDocument are those answers in the shape 1.179.0 gives them (web lib/canonical/materialSend.ts), written by hand; MaterialRequestRulesTest asks the real engine.",
  "rulebook": "1.128.0",
  "refs": {
   "now": 1796900000000,
@@ -268,47 +268,87 @@
    "answer": false
   },
   {
-   "function": "materialSendStatusWriteFields",
+   "function": "materialSendStatusUpdate",
    "args": [
     "draft",
-    "order"
+    "order",
+    1796900000000
    ],
    "answer": {
-    "status": "ordered",
-    "lastSentRequestType": "Order"
+    "set": {
+     "status": "ordered",
+     "lastSentRequestType": "Order",
+     "lastSentAt": 1796900000000
+    },
+    "timestampFields": [
+     "lastSentAt"
+    ],
+    "serverTimeFields": [
+     "updatedAt"
+    ]
    }
   },
   {
-   "function": "materialSendStatusWriteFields",
+   "function": "materialSendStatusUpdate",
    "args": [
     "draft",
-    "quote"
+    "quote",
+    1796900000000
    ],
    "answer": {
-    "status": "sentForQuote",
-    "lastSentRequestType": "Quote"
+    "set": {
+     "status": "sentForQuote",
+     "lastSentRequestType": "Quote",
+     "lastSentAt": 1796900000000
+    },
+    "timestampFields": [
+     "lastSentAt"
+    ],
+    "serverTimeFields": [
+     "updatedAt"
+    ]
    }
   },
   {
-   "function": "materialSendStatusWriteFields",
+   "function": "materialSendStatusUpdate",
    "args": [
     "ordered",
-    "order"
+    "order",
+    1796900000000
    ],
    "answer": {
-    "status": "ordered",
-    "lastSentRequestType": "Order"
+    "set": {
+     "status": "ordered",
+     "lastSentRequestType": "Order",
+     "lastSentAt": 1796900000000
+    },
+    "timestampFields": [
+     "lastSentAt"
+    ],
+    "serverTimeFields": [
+     "updatedAt"
+    ]
    }
   },
   {
-   "function": "materialSendStatusWriteFields",
+   "function": "materialSendStatusUpdate",
    "args": [
     "ordered",
-    "quote"
+    "quote",
+    1796900000000
    ],
    "answer": {
-    "status": "ordered",
-    "lastSentRequestType": "Quote"
+    "set": {
+     "status": "ordered",
+     "lastSentRequestType": "Quote",
+     "lastSentAt": 1796900000000
+    },
+    "timestampFields": [
+     "lastSentAt"
+    ],
+    "serverTimeFields": [
+     "updatedAt"
+    ]
    }
   },
   {
@@ -338,7 +378,7 @@
    "answer": 1796860800000
   },
   {
-   "function": "materialSendRecordCreateFields",
+   "function": "materialSendRecordCreateDocument",
    "args": [
     {
      "id": "r1",
@@ -391,46 +431,54 @@
     }
    ],
    "answer": {
-    "id": "r1",
-    "projectId": "j1",
-    "requestType": "Order",
-    "sentAt": 1796900000000,
-    "sentBy": "Ada Admin",
-    "recipients": [
-     {
-      "name": "Sam",
-      "email": "sam@supplies.test",
-      "wholesalerName": "TEST-Supplies"
-     },
-     {
-      "name": "One Off",
-      "email": "One@Other.test"
-     }
-    ],
-    "lines": [
-     {
-      "materialId": "m1",
-      "name": "Pipe",
-      "quantity": 2,
-      "unit": "Length",
-      "brand": "N/A",
-      "productCode": "P1",
-      "quantityText": "2no lengths"
-     },
-     {
-      "materialId": "m2",
-      "name": "Back box",
-      "quantity": 10,
-      "unit": "Number",
-      "quantityText": "10no"
-     }
-    ],
-    "materialsDate": 1796860800000,
-    "deliveryRequiredAt": 1796976000000
+    "documentId": "r1",
+    "set": {
+     "id": "r1",
+     "projectId": "j1",
+     "requestType": "Order",
+     "sentAt": 1796900000000,
+     "sentBy": "Ada Admin",
+     "recipients": [
+      {
+       "name": "Sam",
+       "email": "sam@supplies.test",
+       "wholesalerName": "TEST-Supplies"
+      },
+      {
+       "name": "One Off",
+       "email": "One@Other.test"
+      }
+     ],
+     "lines": [
+      {
+       "materialId": "m1",
+       "name": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "N/A",
+       "productCode": "P1",
+       "quantityText": "2no lengths"
+      },
+      {
+       "materialId": "m2",
+       "name": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "quantityText": "10no"
+      }
+     ],
+     "materialsDate": 1796860800000,
+     "deliveryRequiredAt": 1796976000000
+    },
+    "timestampFields": [
+     "sentAt",
+     "materialsDate",
+     "deliveryRequiredAt"
+    ]
    }
   },
   {
-   "function": "materialSendRecordCreateFields",
+   "function": "materialSendRecordCreateDocument",
    "args": [
     {
      "id": "r1",
@@ -482,41 +530,48 @@
     }
    ],
    "answer": {
-    "id": "r1",
-    "projectId": "j1",
-    "requestType": "Quote",
-    "sentAt": 1796900000000,
-    "sentBy": "Ada Admin",
-    "recipients": [
-     {
-      "name": "Sam",
-      "email": "sam@supplies.test",
-      "wholesalerName": "TEST-Supplies"
-     },
-     {
-      "name": "One Off",
-      "email": "One@Other.test"
-     }
-    ],
-    "lines": [
-     {
-      "materialId": "m1",
-      "name": "Pipe",
-      "quantity": 2,
-      "unit": "Length",
-      "brand": "N/A",
-      "productCode": "P1",
-      "quantityText": "2no lengths"
-     },
-     {
-      "materialId": "m2",
-      "name": "Back box",
-      "quantity": 10,
-      "unit": "Number",
-      "quantityText": "10no"
-     }
-    ],
-    "materialsDate": 1796860800000
+    "documentId": "r1",
+    "set": {
+     "id": "r1",
+     "projectId": "j1",
+     "requestType": "Quote",
+     "sentAt": 1796900000000,
+     "sentBy": "Ada Admin",
+     "recipients": [
+      {
+       "name": "Sam",
+       "email": "sam@supplies.test",
+       "wholesalerName": "TEST-Supplies"
+      },
+      {
+       "name": "One Off",
+       "email": "One@Other.test"
+      }
+     ],
+     "lines": [
+      {
+       "materialId": "m1",
+       "name": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "N/A",
+       "productCode": "P1",
+       "quantityText": "2no lengths"
+      },
+      {
+       "materialId": "m2",
+       "name": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "quantityText": "10no"
+      }
+     ],
+     "materialsDate": 1796860800000
+    },
+    "timestampFields": [
+     "sentAt",
+     "materialsDate"
+    ]
    }
   },
   {
@@ -777,7 +832,7 @@
    }
   },
   {
-   "function": "materialSendRecordCreateFields",
+   "function": "materialSendRecordCreateDocument",
    "args": [
     {
      "id": "r1",
@@ -817,36 +872,44 @@
     }
    ],
    "answer": {
-    "id": "r1",
-    "projectId": "j1",
-    "requestType": "Order",
-    "sentAt": 1796900000000,
-    "sentBy": "Ada Admin",
-    "recipients": [
-     {
-      "name": "Sam",
-      "email": "sam@supplies.test",
-      "wholesalerName": "TEST-Supplies"
-     },
-     {
-      "name": "One Off",
-      "email": "One@Other.test"
-     }
-    ],
-    "lines": [
-     {
-      "materialId": "m3",
-      "name": "Cable",
-      "quantity": 2,
-      "unit": "Drum",
-      "brand": "N/A",
-      "productCode": "P1",
-      "lengthDisplay": "50 m",
-      "quantityText": "2no 50m drums"
-     }
-    ],
-    "materialsDate": 1796860800000,
-    "deliveryRequiredAt": 1796976000000
+    "documentId": "r1",
+    "set": {
+     "id": "r1",
+     "projectId": "j1",
+     "requestType": "Order",
+     "sentAt": 1796900000000,
+     "sentBy": "Ada Admin",
+     "recipients": [
+      {
+       "name": "Sam",
+       "email": "sam@supplies.test",
+       "wholesalerName": "TEST-Supplies"
+      },
+      {
+       "name": "One Off",
+       "email": "One@Other.test"
+      }
+     ],
+     "lines": [
+      {
+       "materialId": "m3",
+       "name": "Cable",
+       "quantity": 2,
+       "unit": "Drum",
+       "brand": "N/A",
+       "productCode": "P1",
+       "lengthDisplay": "50 m",
+       "quantityText": "2no 50m drums"
+      }
+     ],
+     "materialsDate": 1796860800000,
+     "deliveryRequiredAt": 1796976000000
+    },
+    "timestampFields": [
+     "sentAt",
+     "materialsDate",
+     "deliveryRequiredAt"
+    ]
    }
   }
  ]
