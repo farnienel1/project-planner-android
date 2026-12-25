@@ -2,7 +2,8 @@ name: App UI tests (Android 10)
 
 # The app's own emulator tests (app/src/androidTest), as app-ui-tests.yml runs them, on Android 10 (API 29), the oldest
 # phone the app supports (known issue #3). By hand only: GitHub, Actions, "App UI tests (Android 10)", Run workflow.
-# No merge waits for it.
+# Start it on `main`: no merge waits for it there. Started on a pull request's branch it is one more check on that commit,
+# and docs/coordinator/autoland.sh waits for every check there and stops at a red one.
 #
 # They show pages with made-up states, so they don't need the rule engine, which this emulator can't run: its WebView is
 # too old and can't be updated without the Play Store. A test that fails here and passes in app-ui-tests is a fault on

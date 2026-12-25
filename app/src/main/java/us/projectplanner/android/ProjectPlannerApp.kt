@@ -120,7 +120,8 @@ class ProjectPlannerApp : Application() {
         appScope.launch { CacheWeeklyReportFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
         // A toolbox talk's PDF holds signatures (A54).
         appScope.launch { ToolboxTalkPdfFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
-        // The overtime, price work and expense reports, and the copies of picked photos and documents.
+        // The overtime, price work, expense and site audit reports, the variations workbook, the week's calendar, and the
+        // copies of photos and documents taken or picked.
         appScope.launch { SignedOutFiles.clearWithTheAccount(auth.user.map { it?.uid }, cacheDir) }
     }
 }

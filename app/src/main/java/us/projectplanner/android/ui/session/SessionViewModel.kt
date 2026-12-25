@@ -101,6 +101,8 @@ class SessionViewModel @Inject constructor(
                 } else {
                     // The person is known: the app lock reads their choice, locks a restored session and offers itself
                     // after a password sign-in (iOS `activateAppLockIfSignedIn` on the auth uid). Same person again: no-op.
+                    // Always before [SessionUi.SignedIn] below: the signed-in app is drawn only once this person's lock is off
+                    // (`HeldUntilFirstUnlock`), so the lock must be theirs, and up if they use one, by then.
                     appLock.activate(user.uid)
                     // A switch belongs to the person who asked for it, until a session has opened for it.
                     val pending = target?.takeIf { it.uid == user.uid && it != settled }

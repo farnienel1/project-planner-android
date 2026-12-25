@@ -29,7 +29,7 @@ The full plan is `docs/ANDROID_ARCHITECTURE.md` §12. This file says what exists
 
 1. Fast tests: `./gradlew testDebugUnitTest`
 2. Rulebook and session tests: start an emulator in Android Studio (Device Manager → ▶), then `./gradlew :core:rulebook:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest`
-3. The app's screen tests: `./gradlew :app:connectedDebugAndroidTest`. CI runs them on every PR that changes app or core code (`app-ui-tests`), so there is no need to run them by hand for each PR; run them on the Mac only to check a screen on a different emulator size or API level. For **Android 10**, start the workflow **App UI tests (Android 10)** by hand on GitHub (`app-ui-tests-api29.yml`): the same tests in the same 8 parts, and no merge waits for it.
+3. The app's screen tests: `./gradlew :app:connectedDebugAndroidTest`. CI runs them on every PR that changes app or core code (`app-ui-tests`), so there is no need to run them by hand for each PR; run them on the Mac only to check a screen on a different emulator size or API level. For **Android 10**, start the workflow **App UI tests (Android 10)** by hand on GitHub (`app-ui-tests-api29.yml`), with **main** as the branch: the same tests in the same 8 parts, and no merge waits for it there. On a pull request's branch the merge script would wait for it, and stop if it is red.
 
 ## Still to come
 
