@@ -75,8 +75,8 @@ interface WriteSink {
 
     /**
      * Reads the document at [path] from the server, never from the phone's copy, and calls [onRead] once: with it as
-     * rulebook JSON, or with null when it is missing or the server did not show it (refused, no signal). A fake that
-     * holds no server keeps the default.
+     * rulebook JSON, or with null when it is missing, when the server did not show it (refused, no signal) or when this
+     * phone has unsent changes to it. A fake that holds no server keeps the default.
      */
     fun readFromServer(path: String, onRead: (JsonObject?) -> Unit) = onRead(null)
 

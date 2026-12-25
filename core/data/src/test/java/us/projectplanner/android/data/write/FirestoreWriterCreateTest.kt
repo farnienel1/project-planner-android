@@ -211,9 +211,11 @@ class FirestoreWriterCreateTest {
             path, leaveDays, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = false, wait = null, onSettledAfterTimeout = { heard = it },
         )
         assertEquals(WriteResult.PendingSync, result)
+        assertTrue(pending.isPending(path))
         sink.onServer[path] = leaveDays
         sink.finish!!(Refusal("permission-denied"))
         assertNull(heard)
+        assertFalse(pending.isPending(path))
     }
 
     /** A document written over what may already stand there is never looked into: its content proves nothing. */

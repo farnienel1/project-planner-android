@@ -87,7 +87,9 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
     override fun readFromServer(path: String, onRead: (JsonObject?) -> Unit) {
         db.document(path).get(Source.SERVER).addOnCompleteListener { task ->
             val snapshot = if (task.isSuccessful) task.result else null
-            onRead(if (snapshot?.exists() == true) FirestoreJson.document(snapshot.data) else null)
+            // Firestore lays this phone's own unsent writes over the server's copy: such a copy proves nothing.
+            val servers = snapshot != null && snapshot.exists() && !snapshot.metadata.hasPendingWrites()
+            onRead(if (servers) FirestoreJson.document(snapshot.data) else null)
         }
     }
 
