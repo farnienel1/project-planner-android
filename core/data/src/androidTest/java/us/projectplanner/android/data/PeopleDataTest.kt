@@ -408,6 +408,25 @@ class PeopleDataTest {
         assertNull(withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { others.signUpResendable.first { it.isNotEmpty() } } })
     }
 
+    /**
+     * Gus was given app access (`ghostUpgradeWrites`: his email, and still a person without a login until he accepts): his row
+     * has the envelope, as on the iPhone (`ManageUserRowView.signUpActionButton`), and never the key (known issue #886 (6)).
+     * Before that he has no email, so nothing (`theEnvelopeIsForWhoHasNotSetAPassword`).
+     */
+    @Test fun theEnvelopeIsForSomebodyGivenAppAccessToo() = runTest(timeout = 120.seconds) {
+        val invited = stored().getValue("users").map { user ->
+            if (user.id == "gus") StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("gus@example.test")))) else user
+        }
+        val docs = stored() + mapOf("users" to invited, "userEmails" to listOf(doc(patMail), doc("gus@example.test")))
+        val people = pages("ada", docs).first
+        val listed = people.people.first { it is PeopleState.Ready && "gus" in it.ids("operatives") } as PeopleState.Ready
+        assertEquals("No app login · Invited", listed.lists.getValue("operatives").single { it.person.text("id") == "gus" }.ghostBadge)
+        assertEquals(setOf("gus", "pat"), people.signUpResendable.first { it.size > 1 })
+        // A password on a record without a login gives no key: there is no account to reset.
+        val keys = withEmails().filterNot { it.id == "gus" } + invited.filter { it.id == "gus" }.map { StoredDocument(it.id, JsonObject(it.data + ("passwordSet" to JsonPrimitive(true)))) }
+        assertFalse("gus" in pages("ada", docs + ("users" to keys)).first.passwordResettable.first { it.isNotEmpty() })
+    }
+
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
     @Test fun aMemberWithNoCompanyStoredIsAtHomeHere() = runTest(timeout = 120.seconds) {
         val nico = doc("nico", "role" to "manager", "firstName" to "Nico", "surname" to "Nocompany", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "materials" to true))

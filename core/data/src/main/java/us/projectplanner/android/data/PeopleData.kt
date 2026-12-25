@@ -404,12 +404,17 @@ class PeopleData(
      * viewer edit, as Edit user's "Send password reset". Nobody before the organisation is read or without a rulebook
      * answer, which is asked for again as [lists] is.
      */
-    val passwordResettable: Flow<Set<String>> = mayEmail { ready -> KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.passwordSet } }
+    val passwordResettable: Flow<Set<String>> = mayEmail { ready ->
+        KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.ghostBadge.isEmpty() && it.passwordSet }
+    }
 
     /**
      * Whose sign-up email the viewer may send again from their row (iOS `ManageUserRowView.signUpActionButton`), by users id:
      * for an administrator, a manager or an operative who has not set a password, whom `editUserAccess(...).canEdit` lets them
-     * edit. Edit user offers it to whoever may edit the person, an Operatives manager too. Asked as [passwordResettable] is.
+     * edit. Somebody given app access has no login until they accept, but an email and an invitation ("No app login · Invited",
+     * `isGhostInvited`): they have it too, as on the iPhone, and nowhere else, since Edit user has no such row for them there
+     * either (known issue #886 (6)). Edit user offers it to whoever may edit the person, an Operatives manager too. Asked as
+     * [passwordResettable] is.
      */
     val signUpResendable: Flow<Set<String>> = mayEmail { ready ->
         if (!ready.viewerIsAdmin) emptyList() else listOf(MANAGERS, OPERATIVES).flatMap { ready.lists[it].orEmpty() }.filterNot { it.passwordSet }
@@ -417,7 +422,7 @@ class PeopleData(
 
     private val RosterRow.passwordSet: Boolean get() = (person["passwordSet"] as? JsonPrimitive)?.content == "true"
 
-    /** Those of [chosen] with a login and an email whom the viewer may edit; nobody until it is known. */
+    /** Those of [chosen] with an email whom the viewer may edit; nobody until it is known. */
     private fun mayEmail(chosen: (PeopleState.Ready) -> List<RosterRow>): Flow<Set<String>> =
         combine(lists, storedDocuments, organizationDocument) { state, stored, live -> Triple(state, stored, live) }
             .mapLatestAgain(org.asked, { it == null }) { (state, stored, live) -> mayEmail(state, stored, live, chosen) }
@@ -428,7 +433,7 @@ class PeopleData(
     private suspend fun mayEmail(state: PeopleState, stored: List<StoredDocument>, organization: Live, chosen: (PeopleState.Ready) -> List<RosterRow>): Set<String>? {
         val ready = state as? PeopleState.Ready ?: return emptySet()
         val company = (organization as? Live.Rows)?.items?.firstOrNull() ?: return emptySet()
-        val withEmail = chosen(ready).filter { it.ghostBadge.isEmpty() && !it.person.text("email").isNullOrBlank() }.mapNotNull { it.person.text("id") }.toSet()
+        val withEmail = chosen(ready).filterNot { it.person.text("email").isNullOrBlank() }.mapNotNull { it.person.text("id") }.toSet()
         val people = stored.filter { it.id in withEmail }.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
         val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
         val may = engine.mayEditUsers(viewer, people, company.text("creatorUserId"), session.organizationId) ?: return null
