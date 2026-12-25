@@ -487,14 +487,15 @@ class OrganizationData(
 
     /**
      * Loading while the people lists load; RulesUnavailable when a list or a viewer rule had no answer. No plan is ever
-     * made on a guess, and the screens can tell "still loading" from "Couldn't load the rules".
+     * made on a guess, and the screens can tell "still loading" from "Couldn't load the rules". Worked out again each time
+     * the reads start again; until then who it was last stands ([answerStands]), and with it every list planned from it.
      */
     val viewer: Flow<ViewerState> = combine(users, operatives, platformConfig, askRounds) { users, operatives, config, _ ->
         if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@combine ViewerState.RulesUnavailable
         users as Live.Rows
         operatives as Live.Rows
         buildViewer(users.items, operatives.items, config)?.let(ViewerState::Ready) ?: ViewerState.RulesUnavailable
-    }.onStart { emit(ViewerState.Loading) }.distinctUntilChanged().shareIn(scope, sharing, 1)
+    }.onStart { emit(ViewerState.Loading) }.answerStands(ViewerState.Loading) { it is ViewerState.Ready }.shareIn(scope, sharing, 1)
 
     private suspend fun buildViewer(roster: List<JsonObject>, operatives: List<JsonObject>, config: JsonObject?): ReadViewer? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null
@@ -597,6 +598,9 @@ class OrganizationData(
      * any day screen still gets its bookings, as on iOS, where the stores start from today. An empty list is skipped:
      * the download never starts unbounded by accident (the whole history is a separate, explicit request,
      * [needWholeBookingHistory]).
+     *
+     * Each time the reads start again the rulebook is asked again, with nothing downloaded yet, and its answer is what is
+     * read. Until it answers the last start stands ([answerStands]), as the bookings downloaded from it do.
      */
     val downloadStart: Flow<DownloadStart> = flow {
         var loadedFrom: String? = null
@@ -632,7 +636,7 @@ class OrganizationData(
             downloadStartUnansweredState.value = false
             emit(DownloadStart.From(ms))
         }
-    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+    }.answerStands(DownloadStart.Loading) { it is DownloadStart.From }.shareIn(scope, sharing, 1)
 
     // MARK: Bookings (iOS BookingStore, ManagerScheduleStore, SubcontractorBookingStore)
 
