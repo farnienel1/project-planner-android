@@ -63,6 +63,31 @@ class HealthSafetyUploadRulesTest {
         assertEquals(listOf("uploaded", "Why", "https://f/2"), listOf(talk.text("source"), talk.text("purpose"), talk.text("fileURL")))
     }
 
+    private fun samples(function: String): List<JsonObject> = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it["function"] == JsonPrimitive(function) }.also { assertTrue("the contract has samples of $function", it.isNotEmpty()) }
+
+    /** P709 (1.184.0): what an upload stores, null when it is stored already. */
+    @Test fun aNewRowIsTheRulebooks() = runTest {
+        for (function in listOf("newRamsDocument", "newOtherHealthSafetyDocument", "newCompanyToolboxTalk")) samples(function).forEach { sample ->
+            val input = sample.getValue("args").jsonArray[0].jsonObject
+            val answer = when (function) {
+                "newRamsDocument" -> engine.newRamsDocument(input)
+                "newOtherHealthSafetyDocument" -> engine.newOtherHealthSafetyDocument(input)
+                else -> engine.newCompanyToolboxTalk(input)
+            }
+            val wanted = (sample["expected"] as? JsonObject)?.let { expected ->
+                NewHealthSafetyRow(expected.getValue("row").jsonObject, expected.getValue("timestampFields").jsonArray.map { (it as JsonPrimitive).content })
+            }
+            assertEquals("$function: ${sample["name"]}", Maybe(wanted), answer)
+        }
+    }
+
+    @Test fun aRamsStatusIsOneWordForEveryApp() = runTest {
+        val cases = samples("ramsDocumentStatus")
+        val wanted = cases.map { it.getValue("expected").jsonObject }.map { RamsDocumentStatus(it.text("text")!!, it["active"] == JsonPrimitive(true)) }
+        assertEquals(wanted, engine.ramsDocumentStatuses(cases.map { (it.getValue("args").jsonArray[0] as JsonPrimitive).content }))
+    }
+
     @Test fun aStoredInstantInARowComesBackAsItWas() = runTest {
         val stored = objOf("""{"ramsDocuments":[{"id":"R1","title":"Old","uploadedAt":{"seconds":5,"nanoseconds":7}}]}""")
         val next = objOf("""{"ramsDocuments":[{"id":"N","title":"New","uploadedAt":{"seconds":9,"nanoseconds":0}},{"id":"R1","title":"Old","uploadedAt":{"seconds":5,"nanoseconds":7}}]}""")

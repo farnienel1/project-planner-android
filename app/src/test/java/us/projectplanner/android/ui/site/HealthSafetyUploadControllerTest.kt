@@ -106,7 +106,7 @@ class HealthSafetyUploadControllerTest {
         c.edit { it.copy(title = "  Roof RAMS ", reviewDay = "2027-01-04") }
         assertEquals("day 2027-01-04", c.ready.reviewText)
         c.save()
-        assertEquals(HsNewDocument.Rams("ID-1", "Roof RAMS", null, "2027-01-04") to null, uploads.saved.single())
+        assertEquals(HsNewDocument.Rams("ID-1", "Roof RAMS", "General", "2027-01-04") to null, uploads.saved.single())
         assertNull("the page closes once saved", c.form.value)
         assertNull("and says nothing", c.outcome.value)
     }

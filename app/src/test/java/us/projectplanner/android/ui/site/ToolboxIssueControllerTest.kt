@@ -25,8 +25,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.data.RamsSignatureRequest
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssueRequest
@@ -36,6 +38,7 @@ import us.projectplanner.android.data.ToolboxPlatformTalks
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RamsSignatureCopy
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ToolboxPeopleSources
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
@@ -80,6 +83,9 @@ class ToolboxIssueControllerTest {
                 "toolboxTalkDetailText" -> JsonPrimitive("TBT-GEN-001 · library · General")
                 "storedFileTarget" -> JsonObject(mapOf("kind" to JsonPrimitive("url"), "url" to args[0]))
                 "toolboxTalkRecipientChoices" -> sample(function, if (word("trade") == "Live") "only the people booked" else if (input["alreadySentUserIds"] != JsonArray(emptyList())) "sending to more people" else "everyone")
+                "RAMS_SIGNATURE_COPY" -> Json.parseToJsonElement("""{"button":"Send for signatures","heading":"Send RAMS for signatures","intro":"Choose everyone."}""")
+                "ramsSignatureRequest" -> args[0].jsonArray.firstOrNull { it.jsonObject["ramsDocumentId"] == args[1] } ?: JsonNull
+                "ramsRecipientChoices" -> sample(function, if (word("trade") == "Live") "the people booked" else "everybody who can sign")
                 "toolboxRecipientsSelectedText" -> JsonPrimitive(args[0].jsonPrimitive.int.let { if (it == 0) "Select at least one recipient." else "$it selected" })
                 "toolboxScheduleDefaults" -> Json.parseToJsonElement("""{"dayKey":"2026-12-25","time":"08:00"}""")
                 "toolboxScheduleTime" -> sample(function, if (word("time") == "08:00") "a coming day" else "a time that has passed")
@@ -92,6 +98,7 @@ class ToolboxIssueControllerTest {
 
     private val issued = mutableListOf<ToolboxIssueRequest>()
     private val added = mutableListOf<ToolboxAddPeopleRequest>()
+    private val signed = mutableListOf<RamsSignatureRequest>()
     private var answer: suspend () -> ToolboxIssueOutcome = { ToolboxIssueOutcome.Saved("ID-1") }
     private val roster = listOf(JsonObject(mapOf("id" to JsonPrimitive("U-1"))))
     private val empty = JsonArray(emptyList())
@@ -107,7 +114,7 @@ class ToolboxIssueControllerTest {
             job = flowOf(ToolboxIssueController.JobTalks(ToolboxJob("p1", false, "Station Road"), stored)),
             platformTalks = flowOf(ToolboxPlatformTalks.Ready(empty, failed = true)),
             people = people,
-            issue = { issued += it; answer() }, addPeople = { added += it; answer() },
+            issue = { issued += it; answer() }, addPeople = { added += it; answer() }, askToSign = { signed += it; answer() },
             nowMs = { 1_798_104_600_000 }, newId = { "ID-${++next}" },
         )
         backgroundScope.launch { controller.page.collect { } }
@@ -349,6 +356,54 @@ class ToolboxIssueControllerTest {
         // A new talk opened next never shows the add page's people list.
         c.openIssue()
         assertEquals("5 talks", c.ready().library?.countText)
+    }
+
+    // MARK: A RAMS to be signed (P710)
+
+    private val roofRams = HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", null, null, null, null)
+    private val sentRams = HsIssueView("I2", "Roof RAMS", "R1", "Roofing", true, null, null, null, null, "awaiting", 1, recipientUserIds = listOf("old-bob"))
+    private val ramsCopy = RamsSignatureCopy("Send for signatures", "Send RAMS for signatures", "Choose everyone.")
+
+    /** The people on the RAMS's request are left out; the chips and "Live" are the rulebook's; one id for every press. */
+    @Test fun aRamsIsSentToWhoeverMustSignIt() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned()
+        val c = controller(engine)
+        backgroundScope.launch { c.ramsCopy.collect { } }
+        assertEquals(ramsCopy, c.ramsCopy.value)
+        c.openSign(roofRams, listOf(sentTalk, sentRams), ramsCopy)
+        assertNull("a RAMS picks no talk", c.ready().library)
+        assertEquals(listOf("All", "Live", "General"), c.ready().people.trades)
+        fun asked() = engine.asked.last { it.first == "ramsRecipientChoices" }.second
+        assertEquals(JsonArray(listOf(JsonPrimitive("old-bob"))), asked()["alreadySentUserIds"])
+        c.edit { it.copy(peopleTrade = "Live") }
+        assertEquals(JsonPrimitive("Live"), asked()["trade"])
+        assertTrue(engine.asked.none { it.first == "toolboxTalkRecipientChoices" })
+        c.togglePerson("u-ann")
+        answer = { ToolboxIssueOutcome.Failed("") }
+        c.send { }
+        assertEquals("the page says it was a RAMS", true, c.outcome.value?.rams)
+        answer = { ToolboxIssueOutcome.Saved("I2") }
+        var opened: String? = "nothing"
+        c.send { opened = it }
+        assertEquals(listOf("ID-1", "ID-1"), signed.map { it.issueId })
+        assertEquals(RamsSignatureRequest(ToolboxJob("p1", false, "Station Road"), "ID-1", "R1", listOf("u-ann"), roster), signed.last())
+        assertNull(opened)
+        assertNull(c.form.value)
+        assertTrue(issued.isEmpty() && added.isEmpty())
+        // Another RAMS, never sent: nobody is left out, and it has an id of its own.
+        c.openSign(roofRams.copy(id = "R2"), listOf(sentTalk, sentRams), ramsCopy)
+        assertEquals(JsonArray(emptyList()), asked()["alreadySentUserIds"])
+        assertEquals("ID-2", c.form.value?.issueId)
+    }
+
+    @Test fun withoutTheRulesARamsIsNotSent() = runTest(UnconfinedTestDispatcher()) {
+        for (function in listOf("ramsSignatureRequest", "ramsRecipientChoices")) {
+            val c = controller(Canned(silent = setOf(function)))
+            c.openSign(roofRams, listOf(sentRams), ramsCopy)
+            assertEquals(function, PageState.RulesUnavailable, c.page.value)
+            c.send { }
+        }
+        assertTrue(signed.isEmpty())
     }
 
     /** What a press came to is said in the rulebook's own sentences (1.166.0), loaded before the press is sent. */

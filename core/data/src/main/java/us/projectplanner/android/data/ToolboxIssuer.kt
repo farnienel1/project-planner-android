@@ -25,6 +25,8 @@ import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.ramsSignatureRequest
+import us.projectplanner.android.rulebook.ramsSignatureWrite
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
 import us.projectplanner.android.rulebook.toolboxTalkAddRecipientsWrite
@@ -60,7 +62,17 @@ data class ToolboxAddPeopleRequest(
     val roster: List<JsonObject>,
 )
 
-/** What sending a talk came to. The screen words each one; none is a guess. */
+/** One press of "Send for signatures" on a RAMS. */
+data class RamsSignatureRequest(
+    val job: ToolboxJob,
+    /** Made once when the sheet opened: the id of the RAMS's request when it has none yet. */
+    val issueId: String,
+    val ramsId: String,
+    val recipientUserIds: List<String>,
+    val roster: List<JsonObject>,
+)
+
+/** What sending a talk or a RAMS came to. The screen words each one; none is a guess. */
 sealed interface ToolboxIssueOutcome {
     /**
      * The server has everything this press asked for. [notTold]: people whose notification could not be written (the talk
@@ -124,6 +136,8 @@ sealed interface ToolboxIssueOutcome {
  *   (`earlierTry`), which tells them under the ids of the first try.
  * - **More people** (`toolboxTalkAddRecipientsWrite`) are added on the copy of the document that holds the talk: the
  *   shared one, else the older one (`missingIssue` on a copy: the next is asked).
+ * - **A RAMS** ([askToSign], P710; iOS `issueRams`) goes out through `ramsSignatureWrite` in the same way. It has one request:
+ *   the first press makes it, a later one adds people. Nobody gets a notice, as on the iPhone and the website.
  * - **Notices** are the rulebook's rows, one per person, written only once the server has the save. Their ids are fixed,
  *   and neither [BookingLeaveNotices] nor the security rules let a stored row be written over.
  *
@@ -227,6 +241,50 @@ class ToolboxIssuer(
         Step(ToolboxIssueOutcome.Refused(refused?.message ?: noAnswer()))
     }
 
+    /**
+     * iOS "Send for signatures" → `issueRams`: [request]'s people are asked to sign the RAMS. The copy of the document that
+     * holds its request is asked first, else the one that holds the RAMS (`missingIssue` on a copy: the next is asked).
+     */
+    suspend fun askToSign(session: Session, request: RamsSignatureRequest): ToolboxIssueOutcome = run(session, request.job, "rams:${request.ramsId}") { paths, press ->
+        val at = nowMs()
+        val copies = paths.map { it to read(it) }
+        val (asked, others) = copies.partition { (_, stored) -> ramsRequest(stored, request.ramsId) != null }
+        var refused: ToolboxTalkWrite? = null
+        for ((path, stored) in asked + others) {
+            val plan = engine.ramsSignatureWrite(JsonObject(jobInput(request.job, request.roster, at) + mapOf(
+                "stored" to (stored ?: JsonNull),
+                "issueId" to JsonPrimitive(request.issueId),
+                "ramsDocument" to JsonObject(mapOf("id" to JsonPrimitive(request.ramsId))),
+                "recipientUserIds" to texts(request.recipientUserIds),
+                "sender" to session.user,
+            ))) ?: noAnswer()
+            when (plan.action) {
+                ToolboxWriteAction.REFUSED -> {
+                    if (refused == null) refused = plan
+                    if (plan.refusal != MISSING_ISSUE) break
+                }
+                ToolboxWriteAction.NONE -> {
+                    // Everybody picked is on it: by this very press when its answer was lost, else by somebody's before.
+                    val row = ramsRequest(stored, request.ramsId)
+                    val landed = press.landed(people(row))
+                    return@run Step(if (landed.isEmpty()) ToolboxIssueOutcome.NobodyNew else ToolboxIssueOutcome.Saved(row?.text("id") ?: request.issueId))
+                }
+                else -> {
+                    val row = ramsRequest(plan.plan["update"] as? JsonObject, request.ramsId) ?: noAnswer()
+                    val added = plan.addedUserIds ?: recipientIds(row)
+                    press.open = press.before + Added(ids(added), added, at)
+                    write(path, plan)
+                    return@run Step(ToolboxIssueOutcome.Saved(row.text("id") ?: request.issueId))
+                }
+            }
+        }
+        Step(ToolboxIssueOutcome.Refused(refused?.message ?: noAnswer()))
+    }
+
+    /** The RAMS's request in a stored document, or in the `update` of a plan (`ramsSignatureRequest`). */
+    private suspend fun TransactionWriter.ramsRequest(data: JsonObject?, ramsId: String): JsonObject? =
+        (engine.ramsSignatureRequest(storedHsRows(data ?: return null, "issues"), ramsId) ?: noAnswer()).value
+
     /** A press of Issue found stored: whom that press was to tell. An add's people are in the rulebook's own answer. */
     private fun List<Carried>.issueNotices(): List<JsonObject> = filterIsInstance<Issued>().flatMap { it.notices }
 
@@ -278,8 +336,10 @@ class ToolboxIssuer(
     }
 
     /** The people an issue's row names, their ids as `normalizeDocumentId` gives them. */
-    private suspend fun TransactionWriter.people(issue: JsonObject?): Set<String> =
-        ids((issue?.get("recipientUserIds") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty())
+    private suspend fun TransactionWriter.people(issue: JsonObject?): Set<String> = ids(recipientIds(issue))
+
+    private fun recipientIds(issue: JsonObject?): List<String> =
+        (issue?.get("recipientUserIds") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
 
     private suspend fun TransactionWriter.ids(userIds: List<String>): Set<String> =
         if (userIds.isEmpty()) emptySet() else engine.normalizeDocumentIds(userIds)?.toSet() ?: noAnswer()

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -33,7 +34,7 @@ import java.io.IOException
  * goes to the rulebook's path and its link into the row; one transaction adds only that row, and every row already
  * stored goes back as it was read; a row that is not saved has its file deleted again; an answer that never came is
  * looked up, never guessed. The canned answers copy web lib/canonical recordsDocuments.ts and jobFilePaths.ts for these
- * inputs; the real ones: core/rulebook `HealthSafetyUploadRulesTest`; the real security rules:
+ * inputs, and healthSafetyUploads.ts (P709); the real ones: core/rulebook `HealthSafetyUploadRulesTest`; the real security rules:
  * `HealthSafetyUploadRulesEmulatorTest`.
  */
 class HealthSafetyUploadsTest {
@@ -72,6 +73,18 @@ class HealthSafetyUploadsTest {
     /** The rows the write builder was given, one list per run. */
     private val sent = mutableListOf<JsonObject>()
 
+    /** What the row builders were given, one a run. */
+    private val built = mutableListOf<JsonObject>()
+
+    /** A row builder as the pack: null for an id that is stored, else [fields] without what was not given. */
+    private fun newRow(a: JsonArray, vararg instants: String, fields: (JsonObject) -> List<Pair<String, Any?>>): JsonElement {
+        val input = a[0].jsonObject
+        built += input
+        if (input.getValue("stored").jsonArray.any { it.jsonObject["id"]?.jsonPrimitive?.content?.lowercase() == input.str("id").lowercase() }) return JsonNull
+        val row = obj("id" to input["id"], "title" to input["title"], *fields(input).filter { it.second != null }.toTypedArray())
+        return obj("row" to row, "timestampFields" to instants.filter { it in row })
+    }
+
     private fun answers(): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
@@ -94,12 +107,40 @@ class HealthSafetyUploadsTest {
             sent += a[1].jsonObject
             obj("set" to a[1].jsonObject, "remove" to listOf<Any>())
         },
+        // As web healthSafetyUploads.ts for these inputs: one "Roof RAMS" of version 3 is the highest a test stores.
+        "newRamsDocument" to { a ->
+            newRow(a, "uploadedAt", "reviewDate") {
+                val versions = it.getValue("stored").jsonArray.mapNotNull { row -> (row.jsonObject["version"] as? JsonPrimitive)?.content?.toInt() }
+                listOf(
+                    "trade" to it["trade"], "version" to (versions.maxOrNull() ?: 0) + 1, "status" to "Active", "uploadedAt" to it["nowMs"], "reviewDate" to it["reviewDateMs"],
+                    "fileURL" to it["fileURL"], "fileName" to it["fileName"],
+                )
+            }
+        },
+        "newOtherHealthSafetyDocument" to { a ->
+            newRow(a, "uploadedAt") {
+                listOf(
+                    "trade" to it["trade"], "category" to if (it["siteWide"] == JsonPrimitive(true)) "site_wide" else "Trade", "uploadedAt" to it["nowMs"],
+                    "fileURL" to it["fileURL"], "fileName" to it["fileName"], "issuableToClient" to it["issuableToClient"],
+                )
+            }
+        },
+        "newCompanyToolboxTalk" to { a ->
+            newRow(a, "updatedAt") {
+                listOf(
+                    "category" to it["category"], "isGeneral" to it["general"], "trades" to it["trades"], "purpose" to it["purpose"], "keyPoints" to emptyList<Any>(),
+                    "source" to "uploaded", "ownerOrganizationId" to it["ownerOrganizationId"], "status" to "approved", "version" to 1, "updatedAt" to it["nowMs"], "fileURL" to it["fileURL"],
+                )
+            }
+        },
+        "mergeHealthSafetyRowCopies" to { a -> JsonArray(listOf(a[0], a[1]).flatMap { it.jsonArray }) },
         "taskViewerRole" to { _ -> obj("isAdmin" to false, "isManager" to true) },
         "fileDeletePermission" to { _ -> obj("allowed" to deleteAllowed) },
     )
 
     private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "manager", obj("id" to "u1"), obj("role" to "manager"))
     private val path = "organizations/org1/settings/healthSafety_projects_P1"
+    private val olderPath = "organizations/org1/settings/healthSafety_P1"
     private val ramsFile = "organizations/org1/healthSafety/P1/rams/u1_5000.pdf"
     private val link = "https://files.example.test/one"
     private val rams = HsNewDocument.Rams("NEW", "Roof RAMS", "Roofing", "2027-01-04")
@@ -144,7 +185,7 @@ class HealthSafetyUploadsTest {
         assertEquals(
             listOf(
                 mapOf(
-                    "id" to "NEW", "title" to "Roof RAMS", "trade" to "Roofing", "reviewDate" to "TIMESTAMP(1798934400000)",
+                    "id" to "NEW", "title" to "Roof RAMS", "trade" to "Roofing", "version" to 1L, "status" to "Active", "reviewDate" to "TIMESTAMP(1798934400000)",
                     "uploadedAt" to "TIMESTAMP(5000)", "fileURL" to link, "fileName" to "Roof.pdf",
                 ),
                 mapOf("id" to "R1", "title" to "Old", "uploadedAt" to "TIMESTAMP(1796115600007)", "webOnly" to true),
@@ -155,11 +196,28 @@ class HealthSafetyUploadsTest {
         assertTrue(store.deletes.isEmpty())
     }
 
-    @Test fun aRamsWithoutAFileOrTradeSavesOnlyWhatWasGiven() = runTest {
+    /** P710: an upload saves the document only; nobody is asked to sign it. */
+    @Test fun aRamsWithoutAFileSavesOnlyItsRow() = runTest {
         sink.docs[path] = obj("ramsDocuments" to listOf<Any>())
-        assertEquals(HsUploadOutcome.Saved, save(rams.copy(trade = null), file = null))
+        assertEquals(HsUploadOutcome.Saved, save(rams.copy(trade = "General"), file = null))
         assertTrue(store.puts.isEmpty())
-        assertEquals(setOf("id", "title", "reviewDate", "uploadedAt"), rows(sink.committedUpdates.single().second, "ramsDocuments").single().keys)
+        val fields = sink.committedUpdates.single().second
+        assertEquals(setOf("id", "title", "trade", "version", "status", "reviewDate", "uploadedAt"), rows(fields, "ramsDocuments").single().keys)
+        assertEquals(setOf("ramsDocuments", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+    }
+
+    /** P709: the version counts on from the job's stored RAMS, those of its older document among them; only the shared one is written. */
+    @Test fun theVersionCountsOnFromBothStoredCopies() = runTest {
+        sink.docs[path] = obj("ramsDocuments" to listOf(obj("id" to "R1", "title" to "Roof RAMS", "version" to 1, "fileURL" to "https://files.example.test/first")))
+        sink.docs[olderPath] = obj("ramsDocuments" to listOf(obj("id" to "R2", "title" to "Roof RAMS", "version" to 3)))
+        assertEquals(HsUploadOutcome.Saved, save(file = null))
+        assertEquals(
+            "only what the version is worked out from",
+            element(listOf(obj("id" to "R1", "title" to "Roof RAMS", "version" to 1), obj("id" to "R2", "title" to "Roof RAMS", "version" to 3))), built.single()["stored"],
+        )
+        val (written, fields) = sink.committedUpdates.single()
+        assertEquals(path, written)
+        assertEquals(listOf("NEW" to 4, "R1" to 1), rows(fields, "ramsDocuments").map { it["id"] to (it["version"] as Number).toInt() })
     }
 
     @Test fun theFirstDocumentOfAJobMakesItsDocument() = runTest {
@@ -182,8 +240,8 @@ class HealthSafetyUploadsTest {
         assertEquals(listOf("T2", "T1"), talks.map { it["id"] })
         assertEquals(
             mapOf(
-                "id" to "T2", "title" to "Site rules", "category" to "Roofing", "trades" to listOf("Roofing"), "purpose" to "What to know",
-                "source" to "uploaded", "ownerOrganizationId" to "org1", "updatedAt" to "TIMESTAMP(5000)", "fileURL" to link,
+                "id" to "T2", "title" to "Site rules", "category" to "Roofing", "isGeneral" to false, "trades" to listOf("Roofing"), "purpose" to "What to know",
+                "keyPoints" to emptyList<Any>(), "status" to "approved", "version" to 1L, "source" to "uploaded", "ownerOrganizationId" to "org1", "updatedAt" to "TIMESTAMP(5000)", "fileURL" to link,
             ),
             talks.first(),
         )
@@ -302,8 +360,11 @@ class HealthSafetyUploadsTest {
             assertEquals(silent, HsUploadOutcome.RulesUnavailable, save(with = uploads(answers() - silent)))
         }
         assertEquals("nothing sent", emptyList<String>() to 0, store.puts to sink.transactionRuns)
-        assertEquals(HsUploadOutcome.RulesUnavailable, save(with = uploads(answers() - "healthSafetyDocumentWriteFields")))
-        assertEquals("the sent file is deleted again", listOf(ramsFile), store.deletes)
+        for (silent in listOf("healthSafetyDocumentWriteFields", "newRamsDocument")) {
+            store.deletes.clear()
+            assertEquals(silent, HsUploadOutcome.RulesUnavailable, save(with = uploads(answers() - silent)))
+            assertEquals("the sent file is deleted again", listOf(ramsFile), store.deletes)
+        }
         assertTrue(sink.committedMerges.isEmpty())
     }
 }

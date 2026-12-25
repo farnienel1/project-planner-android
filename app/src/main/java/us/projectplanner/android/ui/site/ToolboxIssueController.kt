@@ -23,8 +23,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.data.RamsSignatureRequest
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssueRequest
@@ -32,6 +34,7 @@ import us.projectplanner.android.data.ToolboxJob
 import us.projectplanner.android.data.ToolboxPeople
 import us.projectplanner.android.data.ToolboxPlatformTalks
 import us.projectplanner.android.data.openableStoredFileRefs
+import us.projectplanner.android.rulebook.RamsSignatureCopy
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ToolboxIssueCopy
 import us.projectplanner.android.rulebook.ToolboxIssueOutcomeCopy
@@ -41,6 +44,9 @@ import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.rulebook.ToolboxScheduleTime
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.ramsRecipientChoices
+import us.projectplanner.android.rulebook.ramsSignatureCopy
+import us.projectplanner.android.rulebook.ramsSignatureRequest
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxIssueCopy
 import us.projectplanner.android.rulebook.toolboxIssueOutcomeCopy
@@ -62,14 +68,24 @@ import java.util.UUID
  * What a press came to, and the rulebook's sentences for it (`TOOLBOX_ISSUE_COPY`, `toolboxTalkNotNotifiedText`): empty when
  * it has none of its own (a refusal carries its message).
  */
-data class ToolboxIssueEnd(val outcome: ToolboxIssueOutcome, val words: List<String>)
+data class ToolboxIssueEnd(
+    val outcome: ToolboxIssueOutcome,
+    val words: List<String>,
+    /** A RAMS was being sent, not a talk. */
+    val rams: Boolean = false,
+)
 
-/** What the open "Issue toolbox talk" or "Send to further operatives" page holds: only what the person typed and picked. */
+/** The RAMS to be signed, with the sheet's words and the RAMS requests the page shows (`id`, `ramsDocumentId`, `recipientUserIds`). */
+data class RamsToSign(val rams: HsRamsView, val copy: RamsSignatureCopy, val requests: List<JsonObject>)
+
+/** What the open "Issue toolbox talk", "Send to further operatives" or "Send RAMS for signatures" page holds: only what the person typed and picked. */
 data class ToolboxIssueForm(
-    /** A new talk's id, made once when the form opens; or the issue more people are sent. */
+    /** A new talk's or RAMS request's id, made once when the form opens; or the issue more people are sent. */
     val issueId: String,
     /** The talk already sent, when more people are being added to it; null on a new one. */
     val adding: HsIssueView? = null,
+    /** The RAMS to be signed; null for a talk. */
+    val signing: RamsToSign? = null,
     val talk: ToolboxPickerTalk? = null,
     val talkSearch: String = "",
     val talkTrade: String? = null,
@@ -82,7 +98,10 @@ data class ToolboxIssueForm(
     val chosen: List<String> = emptyList(),
     /** "Sign as issuer", ticked when the page opens as on web (the iPhone has no such box). Not on "Send to further operatives". */
     val includeIssuer: Boolean = true,
-)
+) {
+    /** A new talk: the page picks it, its time and "Sign as issuer". The other pages only choose people. */
+    val newTalk: Boolean get() = adding == null && signing == null
+}
 
 /** A person chosen for the talk, for "Names selected recipients". */
 data class ToolboxChosenPerson(val userId: String, val name: String)
@@ -93,7 +112,7 @@ data class ToolboxSchedulePart(val choice: ToolboxScheduleChoice, val dayText: S
 /** The page's rulebook answers for [ToolboxIssueForm]. */
 data class ToolboxIssuePage(
     val copy: ToolboxIssueCopy,
-    /** Null on "Send to further operatives": the talk is chosen already. */
+    /** Null on "Send to further operatives" and for a RAMS: the talk or RAMS is chosen already. */
     val library: ToolboxTalkPicker?,
     /** A platform library document could not be read, so some of its talks may be missing. */
     val libraryIncomplete: Boolean,
@@ -131,7 +150,7 @@ data class ToolboxTalkPage(
 )
 
 /**
- * The state behind both pages (parity A54; iOS `HSIssueTalkSheet` and `HSAddRecipientsSheet`). Every list, chip, word and
+ * The state behind the three pages (parity A54; iOS `HSIssueTalkSheet`, and `HSAddRecipientsSheet` for a talk and for a RAMS). Every list, chip, word and
  * time is the rulebook's; this only holds what was typed and picked and hands it over. One per Health & Safety page.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -145,6 +164,7 @@ class ToolboxIssueController(
     people: Flow<ToolboxPeople>,
     private val issue: suspend (ToolboxIssueRequest) -> ToolboxIssueOutcome,
     private val addPeople: suspend (ToolboxAddPeopleRequest) -> ToolboxIssueOutcome,
+    private val askToSign: suspend (RamsSignatureRequest) -> ToolboxIssueOutcome,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase(Locale.ROOT) },
 ) {
@@ -190,41 +210,51 @@ class ToolboxIssueController(
 
     private data class Library(val picker: ToolboxTalkPicker?, val talks: Talks)
 
-    private data class LibraryAsk(val adding: Boolean, val search: String, val trade: String?)
+    private data class LibraryAsk(val newTalk: Boolean, val search: String, val trade: String?)
 
     private val library: Flow<Part<Library>> = combine(
-        open.map { LibraryAsk(it.adding != null, it.talkSearch, it.talkTrade) }.distinctUntilChanged(), talks,
+        open.map { LibraryAsk(it.newTalk, it.talkSearch, it.talkTrade) }.distinctUntilChanged(), talks,
     ) { ask, talks -> ask to talks }.mapLatest { (ask, talks) ->
         when (talks) {
             Part.Loading -> Part.Loading
             Part.NoAnswer -> Part.NoAnswer
             is Part.Value ->
-                if (ask.adding) Part.Value(Library(null, talks.value))
+                if (!ask.newTalk) Part.Value(Library(null, talks.value))
                 else part(engine.toolboxTalkPicker(talks.value.platform, talks.value.stored, ask.search, ask.trade)?.let { Library(it, talks.value) })
         }
     }
 
-    private data class People(val sent: List<String>, val shown: ToolboxRecipientChoices, val names: Map<String, String>, val roster: List<JsonObject>, val offline: Boolean, val unread: NotRead?)
+    private data class People(val ask: PeopleAsk, val shown: ToolboxRecipientChoices, val names: Map<String, String>, val roster: List<JsonObject>, val offline: Boolean, val unread: NotRead?)
 
-    private data class PeopleAsk(val sent: List<String>, val search: String, val trade: String?)
+    /** [sent]: who has the talk already; for a RAMS ([signing]) its request says it. */
+    private data class PeopleAsk(val sent: List<String>, val signing: RamsToSign?, val search: String, val trade: String?) {
+        fun isFor(form: ToolboxIssueForm) = sent == form.adding?.recipientUserIds.orEmpty() && signing == form.signing
+    }
 
     private val peopleShown: Flow<Part<People>> = combine(
-        open.map { PeopleAsk(it.adding?.recipientUserIds.orEmpty(), it.peopleSearch, it.peopleTrade) }.distinctUntilChanged(), people, talks,
+        open.map { PeopleAsk(it.adding?.recipientUserIds.orEmpty(), it.signing, it.peopleSearch, it.peopleTrade) }.distinctUntilChanged(), people, talks,
     ) { ask, people, talks -> Triple(ask, people, talks) }.mapLatest { (ask, people, talks) ->
         when {
             people is ToolboxPeople.RulesUnavailable || talks is Part.NoAnswer -> Part.NoAnswer
             people !is ToolboxPeople.Ready || talks !is Part.Value -> Part.Loading
-            else -> {
-                val jobId = talks.value.job.jobId
-                // Everybody first: a person chosen under another chip or search keeps their name in the chosen list.
-                val all = engine.toolboxTalkRecipientChoices(people.sources, jobId, ask.sent, "", null)
-                val shown = if (ask.search.isBlank() && ask.trade == null) all
-                else engine.toolboxTalkRecipientChoices(people.sources, jobId, ask.sent, ask.search, ask.trade)
-                if (all == null || shown == null) Part.NoAnswer
-                else Part.Value(People(ask.sent, shown, all.groups.flatMap { it.people }.associate { it.userId to it.name }, people.roster, people.offline, people.unread))
-            }
+            else -> part(peopleFor(ask, people, talks.value.job.jobId))
         }
     }
+
+    private suspend fun peopleFor(ask: PeopleAsk, people: ToolboxPeople.Ready, jobId: String): People? {
+        val sent = if (ask.signing == null) ask.sent
+        else (engine.ramsSignatureRequest(ask.signing.requests, ask.signing.rams.id) ?: return null).value?.let { recipientIds(it) }.orEmpty()
+        suspend fun choices(search: String, trade: String?) =
+            if (ask.signing == null) engine.toolboxTalkRecipientChoices(people.sources, jobId, sent, search, trade)
+            else engine.ramsRecipientChoices(people.sources, jobId, sent, search, trade)
+        // Everybody first: a person chosen under another chip or search keeps their name in the chosen list.
+        val all = choices("", null) ?: return null
+        val shown = if (ask.search.isBlank() && ask.trade == null) all else choices(ask.search, ask.trade) ?: return null
+        return People(ask, shown, all.groups.flatMap { it.people }.associate { it.userId to it.name }, people.roster, people.offline, people.unread)
+    }
+
+    private fun recipientIds(issue: JsonObject): List<String> =
+        (issue["recipientUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
 
     private val schedule: Flow<Part<ToolboxSchedulePart>> = open.map { it.time }.distinctUntilChanged().mapLatest { time ->
         val choice = time ?: engine.toolboxScheduleDefaults(nowMs(), timeZone) ?: return@mapLatest Part.NoAnswer
@@ -247,7 +277,7 @@ class ToolboxIssueController(
         val lib = (library as Part.Value<*>).value as Library
         val folk = (people as Part.Value<*>).value as People
         // The lists still answer for the form opened before this one: wait for this one's.
-        if (folk.sent != form.adding?.recipientUserIds.orEmpty() || (lib.picker == null) != (form.adding != null)) return@mapLatest PageState.Loading
+        if (!folk.ask.isFor(form) || (lib.picker != null) != form.newTalk) return@mapLatest PageState.Loading
         val chosen = form.chosen.mapNotNull { id -> folk.names[id]?.let { ToolboxChosenPerson(id, it) } }
         val selected = engine.toolboxRecipientsSelectedText(chosen.size) ?: return@mapLatest PageState.RulesUnavailable
         PageState.Ready(
@@ -273,6 +303,9 @@ class ToolboxIssueController(
             is PageState.Ready -> if (state.value.issueId == form?.issueId) PageState.Ready(state.value.page, state.offline) else PageState.Loading
         }
     }.stateIn(scope, sharing, PageState.Loading)
+
+    /** `RAMS_SIGNATURE_COPY`, for the button on a RAMS's own page too; null until the rulebook has answered. */
+    val ramsCopy: StateFlow<RamsSignatureCopy?> = flow { emit(engine.ramsSignatureCopy()) }.stateIn(scope, sharing, null)
 
     // MARK: The Library tab
 
@@ -350,6 +383,18 @@ class ToolboxIssueController(
         if (_form.value == null) _form.value = ToolboxIssueForm(issueId = sent.id, adding = sent)
     }
 
+    /** iOS `HSRamsDocumentDetailView`'s "Send for signatures": who must sign [rams]. [issues] are the page's, [copy] is [ramsCopy]. */
+    fun openSign(rams: HsRamsView, issues: List<HsIssueView>, copy: RamsSignatureCopy) {
+        if (_form.value != null) return
+        val requests = issues.filter { it.rams }.map { issue ->
+            JsonObject(mapOf(
+                "id" to JsonPrimitive(issue.id), "ramsDocumentId" to JsonPrimitive(issue.reference.orEmpty()),
+                "recipientUserIds" to JsonArray(issue.recipientUserIds.map(::JsonPrimitive)),
+            ))
+        }
+        _form.value = ToolboxIssueForm(issueId = newId(), signing = RamsToSign(rams, copy, requests))
+    }
+
     /** Closes the page. Not while a press is being sent: its answer still has to be shown. */
     fun close() {
         if (!_sending.value) _form.value = null
@@ -372,7 +417,7 @@ class ToolboxIssueController(
         edit { it.copy(chosen = if (on) (it.chosen + userIds).distinct() else it.chosen - userIds.toSet()) }
 
     /**
-     * "Issue now" / "Schedule talk" / "Add recipients". A press while one is being sent does nothing. Saved, or already
+     * "Issue now" / "Schedule talk" / "Add recipients" / "Send for signatures". A press while one is being sent does nothing. Saved, or already
      * sent: the page closes and [onSent] gets the issue whose people should be shown (null: nothing to open). Anything
      * else keeps the page open with everything picked, and the same issue id for the next press; only when an earlier
      * press had sent another talk does the one picked now get an id of its own, so the next press sends it.
@@ -381,10 +426,11 @@ class ToolboxIssueController(
         val form = _form.value ?: return
         val ready = (built.value as? PageState.Ready)?.value?.takeIf { it.issueId == form.issueId } ?: return
         if (!_sending.compareAndSet(expect = false, update = true)) return
+        val rams = form.signing != null
         scope.launch {
             val end = try {
-                loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it)) } }
-                    ?: ToolboxIssueEnd(ToolboxIssueOutcome.RulesUnavailable, emptyList())
+                loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it), rams) } }
+                    ?: ToolboxIssueEnd(ToolboxIssueOutcome.RulesUnavailable, emptyList(), rams)
             } finally {
                 _sending.value = false
             }
@@ -446,6 +492,7 @@ class ToolboxIssueController(
     private suspend fun submit(form: ToolboxIssueForm, ready: Built): ToolboxIssueOutcome {
         val people = form.chosen.filter { it in ready.eligible }
         form.adding?.let { return addPeople(ToolboxAddPeopleRequest(ready.talks.job, form.issueId, it.title, people, ready.roster)) }
+        form.signing?.let { return askToSign(RamsSignatureRequest(ready.talks.job, form.issueId, it.rams.id, people, ready.roster)) }
         val talk = form.talk?.let { picked ->
             (engine.toolboxTalkById(ready.talks.platform, ready.talks.stored, picked.id) ?: return ToolboxIssueOutcome.RulesUnavailable).value
         }

@@ -277,7 +277,7 @@ class HealthSafetyUploadController(
         val title = form.title.trim()
         val trade = form.trade?.trim()?.ifEmpty { null }
         return when (form.kind) {
-            HsUploadKind.Rams -> HsNewDocument.Rams(form.id, title, trade, page.reviewDay)
+            HsUploadKind.Rams -> HsNewDocument.Rams(form.id, title, trade ?: GENERAL, page.reviewDay)
             HsUploadKind.Other -> HsNewDocument.Other(form.id, title, trade, form.category, form.issuableToClient)
             HsUploadKind.Talk -> {
                 // iOS starts on General, which a talk stores as no trade at all.

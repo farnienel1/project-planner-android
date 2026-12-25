@@ -107,6 +107,7 @@ import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.keptWhileReadAgain
+import us.projectplanner.android.rulebook.RamsSignatureCopy
 import us.projectplanner.android.rulebook.fileNameSafeText
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -317,6 +318,7 @@ class HealthSafetyViewModel @Inject constructor(
             people = sources.people,
             issue = { issuer.issue(session, it) },
             addPeople = { issuer.addPeople(session, it) },
+            askToSign = { issuer.askToSign(session, it) },
         )
         val temporary = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
         _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, ToolboxTalkPdfFiles(context.resources, folder = temporary)::write)
@@ -388,7 +390,7 @@ class HealthSafetyViewModel @Inject constructor(
 
     private val _issuing = MutableStateFlow<ToolboxIssueController?>(null)
 
-    /** "Issue toolbox talk" and "Send to further operatives"; kept here so the open form survives the phone turning. */
+    /** "Issue toolbox talk", "Send to further operatives" and "Send RAMS for signatures"; kept here so the open form survives the phone turning. */
     val issuing: StateFlow<ToolboxIssueController?> = _issuing
 }
 
@@ -514,7 +516,16 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         }
         val shownKey = documentKey
         if (page != null && shownKey != null) {
-            HsDocumentDialog(page, shownKey, HsDocumentActions(onClose = { documentKey = null }, onOpen = { viewing = it }, onShare = { shares?.start(it) }, onReport = { reporting = it }))
+            val copy = ramsSignatureWords(issuing)
+            HsDocumentDialog(page, shownKey, HsDocumentActions(
+                onClose = { documentKey = null }, onOpen = { viewing = it }, onShare = { shares?.start(it) }, onReport = { reporting = it },
+                signLabel = copy?.button,
+                // iOS closes the RAMS's page, then opens the people.
+                onSign = { rams ->
+                    documentKey = null
+                    if (copy != null) issuing?.openSign(rams, page.issues, copy)
+                },
+            ))
         }
         uploading?.let { HealthSafetyUploading(it, mayUpload = page?.operativeMode == false, onPicked = viewModel::uploadPicked) }
         issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
@@ -545,6 +556,13 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     removeOutcome?.let { RemoveOutcomeAlert(it, onClose = viewModel::dismissRemoveOutcome) }
     val remindOutcome by viewModel.remindOutcome.collectAsStateWithLifecycle()
     remindOutcome?.let { RemindOutcomeAlert(it, onClose = viewModel::dismissRemindOutcome) }
+}
+
+/** [ToolboxIssueController.ramsCopy]; null while there is none. */
+@Composable
+private fun ramsSignatureWords(issuing: ToolboxIssueController?): RamsSignatureCopy? {
+    val copy by (issuing ?: return null).ramsCopy.collectAsStateWithLifecycle()
+    return copy
 }
 
 /** The open issuing page and its last outcome ([ToolboxIssueController]); a talk that was already sent opens its own page. */
@@ -828,7 +846,7 @@ internal fun HealthSafetyContent(
                             title = doc.title,
                             meta = stringResource(R.string.hs_rams_meta, doc.trade, doc.version),
                             uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
-                            badge = statusText(doc.status),
+                            badge = doc.status,
                             url = doc.url,
                             noun = stringResource(R.string.viewer_noun_rams),
                             onOpenFile = onOpenFile,
@@ -896,9 +914,6 @@ internal fun assignedShown(mine: List<HsIssueView>, showAll: Boolean): List<HsIs
 /** iOS: the category with "_" as spaces, each word capitalised ("site_wide" → "Site Wide"). Display only. */
 internal fun categoryText(category: String): String =
     category.replace('_', ' ').split(' ').joinToString(" ") { word -> word.lowercase(Locale.UK).replaceFirstChar { it.titlecase(Locale.UK) } }
-
-/** iOS `status.capitalized` ("live" → "Live"). Display only. */
-internal fun statusText(status: String): String = status.replaceFirstChar { it.titlecase(Locale.UK) }
 
 /** iOS `HSEmptyState` (HSComponents.swift:945): a grey 54 tile with [icon], the words under it, all in the middle. */
 @Composable
