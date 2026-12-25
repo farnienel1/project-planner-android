@@ -30,6 +30,7 @@ import us.projectplanner.android.data.JobFormContext
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.JobFormState
 import us.projectplanner.android.data.JobSaveOutcome
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.OfflineGate
@@ -79,6 +80,15 @@ class JobFormViewModelTest {
         JobFormViewModel.present(
             JobFormState.Ready(context(job)), input, 14, "0 months, 14 days", required, offline, busy = false, refusals = JobFormRefusals(), baseline = baseline,
         ) as JobFormUi.Ready
+
+    /** Known issue #1410: the managers sheet said there is nobody to choose of a people list this phone never read. */
+    @Test fun peopleThatWereNotReadAreToldToTheManagersSheet() {
+        val ui = JobFormViewModel.present(
+            JobFormState.Ready(context().copy(candidates = emptyList(), candidatesUnread = NotRead.WAITING)), full, 14, "0 months, 14 days", incomplete, null,
+            busy = false, refusals = JobFormRefusals(), baseline = null,
+        ) as JobFormUi.Ready
+        assertEquals(NotRead.WAITING, ui.candidatesUnread)
+    }
 
     @Test fun theCountAndMessageAreTheRulebooks() {
         val ui = present(incomplete)

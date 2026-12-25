@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.MyTimesheets
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnPayWait
 import us.projectplanner.android.data.OwnSheetChange
 import us.projectplanner.android.data.PayRun
@@ -31,6 +32,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.offline.WithSignal
 
 /** My Timesheets (A65, iOS `MyTimesheetsHubView`): this pay run, the sheets that wait, and every run before this one. */
 @RunWith(AndroidJUnit4::class)
@@ -124,6 +126,16 @@ class MyTimesheetsContentTest {
         assertEquals("the triangle opens no sheet", emptyList<String>(), opened)
         to("pay.mine.past.${due.key}").performClick()
         assertEquals(listOf("sheet1"), opened)
+    }
+
+    /** Known issue #1410: sheets this phone had never read left every past pay run as "Saved draft", also the signed ones. */
+    @Test fun sheetsThatWereNotReadAreNotDraftsNorNone() {
+        rule.setContent { WithSignal(online = false) { MyTimesheetsContent(PageState.Ready(mine.copy(pending = emptyList(), past = listOf(untouched)), unread = NotRead.WAITING), onBack = {}, onOpen = { doc, _, _ -> opened += doc }) } }
+        assertEquals("no 0", 2, rule.onAllNodesWithText("–", useUnmergedTree = true).fetchSemanticsNodes().size)
+        to("pay.mine.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("pay.mine.past.${untouched.key}").assertDoesNotExist()
+        to("pay.mine.current").performClick()
+        assertEquals("this pay run still opens", listOf("sheet7"), opened)
     }
 
     /** iOS `ownPayReady`: no list, and no count, before the person's own pay is known. */

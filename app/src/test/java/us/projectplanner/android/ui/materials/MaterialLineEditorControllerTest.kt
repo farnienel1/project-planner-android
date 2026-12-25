@@ -32,6 +32,7 @@ import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.MaterialSuggestion
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
@@ -488,6 +489,19 @@ class MaterialLineEditorControllerTest {
         val (_, input, before, _) = editing.updated.single()
         assertEquals(MaterialLineForm.OTHER, (input as MaterialLineInput).category)
         assertEquals("", (before as MaterialLineInput).category)
+    }
+
+    /** Known issue #1410: "No items match" was said of a catalogue this phone never read. */
+    @Test fun aCatalogueThatWasNotReadIsToldToTheSheet() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing())
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.setPool(MaterialSuggestionPool.Empty, NotRead.WAITING)
+        advanceUntilIdle()
+        assertEquals(NotRead.WAITING, c.editor.value!!.catalogueUnread)
+        c.setPool(MaterialSuggestionPool(listOf(drumItem), emptyList()))
+        advanceUntilIdle()
+        assertNull(c.editor.value!!.catalogueUnread)
     }
 
     @Test fun anOpenedCatalogueLineIsMatchedOnceTheCatalogueIsRead() = runTest(UnconfinedTestDispatcher()) {

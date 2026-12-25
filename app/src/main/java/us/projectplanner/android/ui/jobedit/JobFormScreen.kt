@@ -96,6 +96,7 @@ import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.clients.clientEditorHost
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -1067,7 +1068,8 @@ private fun ManagersPickSheet(ui: JobFormUi.Ready, onDone: (Set<String>) -> Unit
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
                 if (ui.pickRows.isEmpty()) item {
-                    Text(
+                    if (ui.candidatesUnread != null) NotReadCard(ui.candidatesUnread, "jobForm.pickSheet")
+                    else Text(
                         if (ui.hasNoCandidates) ui.noCandidatesMessage else stringResource(R.string.job_form_all_added),
                         color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                             .testTag(if (ui.hasNoCandidates) "jobForm.pickSheet.noCandidates" else "jobForm.pickSheet.allAdded"),

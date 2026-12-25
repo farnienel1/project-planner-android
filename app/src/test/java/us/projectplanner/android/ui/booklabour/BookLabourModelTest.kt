@@ -56,6 +56,7 @@ import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.ManagedJob
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
@@ -402,6 +403,15 @@ class BookLabourModelTest {
         assertEquals(listOf(listOf("Operative"), listOf("Manager")), ui.people.map { it.roleChips })
         assertEquals("Wednesday 16 Dec", ui.dayLine)
         assertFalse(ui.multiSelect)
+    }
+
+    /** Known issue #1410: a people list this phone never read said "Everyone is booked", unread jobs "No live projects". */
+    @Test
+    fun peopleAndJobsThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
+        val unread = snapshot(candidates = emptyList()).copy(peopleUnread = NotRead.WAITING, jobsUnread = NotRead.FAILED)
+        val ui = backgroundScope.harness(Source(unread), noClash()).model.ready()
+        assertEquals(NotRead.WAITING, ui.unread)
+        assertEquals(NotRead.FAILED, ui.jobsUnread)
     }
 
     @Test

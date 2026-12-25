@@ -354,7 +354,8 @@ class WorksListViewModel @Inject constructor(
         latestPicker = picker
         val open = sheetState.value ?: return@withLock
         if (picker == null) return@withLock
-        if (!open.ready) {
+        // Opened before its jobs were read, it has no row and no tick yet: it starts once they come.
+        if (!open.ready || open.unread != null) {
             sheetState.update { it?.startedFrom(picker) }
             refreshShown(engine)
             return@withLock
@@ -397,6 +398,7 @@ class WorksListViewModel @Inject constructor(
         startsFromPrefill = picker.startsFromPrefill,
         counts = picker.counts,
         tabIds = picker.tabIds,
+        unread = picker.unread,
     )
 
     /** The visit of the tab and the menu picks last shown ([visited]); null before the first. */

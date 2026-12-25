@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -37,6 +38,7 @@ import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.dates.PickerDay
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.dates.PickerWeekday
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -145,6 +147,14 @@ class ScheduleSubcontractorContentTest {
         rule.assertFamilyTile("scheduleSubcontractor.jobHeader", PPFamily.Sites, 44.dp)
         rule.runOnIdle { job = ready().copy(smallWorks = true) }
         rule.assertFamilyTile("scheduleSubcontractor.jobHeader", PPFamily.Trade, 44.dp)
+    }
+
+    /** Known issue #1410: "No sub contractors available. Add one first." was said of a list this phone never read. */
+    @Test fun firmsThatWereNotReadAreNotNone() {
+        val ui = ready(firms = emptyList(), noFirms = true).copy(firmsUnread = NotRead.WAITING)
+        rule.setContent { WithSignal(online = false) { ScheduleSubcontractorContent(ui, ScheduleSubcontractorActions()) } }
+        on("scheduleSubcontractor.notRead").assertExists()
+        rule.onNodeWithTag("scheduleSubcontractor.none").assertDoesNotExist()
     }
 
     @Test fun noFirmsSaysAddOneFirst() {

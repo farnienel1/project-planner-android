@@ -25,12 +25,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** The ⚙ My list picker (A38, wave 3 slice 1) for fixed states. */
@@ -62,6 +64,17 @@ class MyWorksPickerContentTest {
         rule.onNodeWithTag("myWorksPicker.loading").assertIsDisplayed()
         rule.onNodeWithTag("myWorksPicker.save").assertIsNotEnabled()
         rule.onNodeWithTag("myWorksPicker.cancel").assertIsEnabled()
+    }
+
+    /** Known issue #1410: jobs this phone had never read were "none", and Save would have stored a list without them. */
+    @Test fun jobsThatWereNotReadAreNotNone() {
+        val sheet = PickerSheet(kind = "projects", ready = true, counts = mapOf("all" to 0), unread = NotRead.WAITING)
+        rule.setContent { WithSignal(online = false) { MyWorksPickerContent(WorksKind.Projects, sheet, "My Projects") } }
+        rule.onNodeWithTag("myWorksPicker.list").performScrollToNode(hasTestTag("myWorksPicker.notRead"))
+        rule.onNodeWithTag("myWorksPicker.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("myWorksPicker.empty").assertDoesNotExist()
+        rule.onNodeWithText("All · 0").assertDoesNotExist()
+        rule.onNodeWithTag("myWorksPicker.save").assertIsNotEnabled()
     }
 
     @Test fun offlineSaveIsGreyWithTheRulebooksMessage() {

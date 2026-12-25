@@ -73,6 +73,8 @@ sealed interface LeaveReportState {
          * what `BankHolidayService` has). The page says nothing of it, as the website and iOS (known issue #95).
          */
         val holidaysMissing: Boolean = false,
+        /** No leave record is on this phone and none was read: [report] and its total then say nothing (known issue 1410). */
+        val unread: NotRead? = null,
     ) : LeaveReportState
 }
 
@@ -339,6 +341,7 @@ class LeaveReportData(
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
             holidaysMissing = holidayStatus == HolidayStatus.Missing,
+            unread = leave.notRead(),
         )
     }
 }

@@ -28,7 +28,13 @@ sealed interface ToolboxPeople {
      * [roster] is every users document, for the writes; [offline]: a list is this phone's copy, not the server's, so
      * somebody may be missing.
      */
-    data class Ready(val sources: ToolboxPeopleSources, val roster: List<JsonObject>, val offline: Boolean) : ToolboxPeople
+    data class Ready(
+        val sources: ToolboxPeopleSources,
+        val roster: List<JsonObject>,
+        val offline: Boolean,
+        /** The people list has nothing in it and was not read ([NotRead]). */
+        val unread: NotRead? = null,
+    ) : ToolboxPeople
 }
 
 /** `TOOLBOX_PLATFORM_LIBRARY_DOC_IDS` in order: the first document with talks (`toolboxPlatformLibraryTalks`) is the platform's library. */
@@ -90,6 +96,7 @@ class ToolboxIssueData internal constructor(
             ),
             roster = rows[0].items,
             offline = rows.any { it.failedSources > 0 } || bookings.any { it.fromCache },
+            unread = rows[0].notRead(),
         )
     }.onStart { needWholeHistory() }
 

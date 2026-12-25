@@ -707,6 +707,8 @@ class PayData(
         val offline: Boolean,
         /** [users] are the server's, not this phone's copy of them. */
         val rosterLoaded: Boolean = false,
+        /** Nobody is in [users] because the list of people was not read. */
+        val rosterUnread: NotRead? = null,
     ) {
         fun user(id: String): JsonObject? = users.firstOrNull { it.text("id") == id }
         fun member(id: String): JsonObject? = members.firstOrNull { it.text("id") == id }
@@ -764,7 +766,7 @@ class PayData(
         val bookingPlan = viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds) }
         val offline = orgTimedOut || listOf(users, operatives, orgDoc).any { it.failedSources > 0 }
         return PayLoad.Ready(
-            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline, rosterLoaded = !users.fromCache && users.failedSources == 0),
+            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline, rosterLoaded = !users.fromCache && users.failedSources == 0, rosterUnread = users.notRead()),
             offline = offline,
         )
     }
@@ -1235,6 +1237,8 @@ class PayData(
         return PayLoad.Ready(
             UserTimesheets(b.today, seesEvery, rowsShown.filter { it.bucket == "awaiting" }, rowsShown.filter { it.bucket == "signed" }, exported, runs, b.run),
             offline = b.offline || offline || (sheets.isNotEmpty() && (bookings as? TeamBookings.Waiting)?.failed == true),
+            // Known issue 1410. Without the list of people nobody's sheet is listed either.
+            unread = if (waiting.isEmpty() && exported.isEmpty()) rows.notRead() ?: b.rosterUnread else null,
         )
     }
 
@@ -1294,7 +1298,9 @@ class PayData(
         )
         val counted: Flow<PayLoad<TimesheetsLanding>> = if (!showsUsers) flowOf(PayLoad.Ready(landing, offline)) else userTimesheets.map { queue ->
             when (queue) {
-                is PayLoad.Ready -> PayLoad.Ready(landing.copy(awaiting = queue.value.awaiting.size, signed = queue.value.signed.size, exported = queue.value.exported.size), offline || queue.offline)
+                // Lists that were not read have no figures ("–"), as while they load: never 0.
+                is PayLoad.Ready -> if (queue.unread != null) PayLoad.Ready(landing, offline || queue.offline)
+                else PayLoad.Ready(landing.copy(awaiting = queue.value.awaiting.size, signed = queue.value.signed.size, exported = queue.value.exported.size), offline || queue.offline)
                 PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
                 PayLoad.Loading -> PayLoad.Ready(landing, offline)
             }
@@ -1359,7 +1365,7 @@ class PayData(
             .settled({ listOf(it) }) { rows, offline ->
                 val theirs = sheetsOfPerson(rows.documents, own)?.let { ownSheets(it, b, selfSigned) } ?: return@settled PayLoad.RulesUnavailable
                 span.value = theirs.span
-                PayLoad.Ready(theirs, offline)
+                PayLoad.Ready(theirs, offline, unread = rows.notRead())
             }
             .onStart { emit(PayLoad.Loading) }
         val bookings = span.flatMapLatest { days ->
@@ -1383,6 +1389,7 @@ class PayData(
                     val (last, checked) = kept.bookings to kept.checked
                     val live = { sheet: Sheet -> last?.takeIf { checked[sheet.documentId] == sheet.data } }
                     buildMine(sheets.value, b, current, selfSigned, pay.profile, live, sheets.offline || pay.offline || held?.offline == true)
+                        .let { if (it is PayLoad.Ready) it.copy(unread = sheets.unread) else it }
                         .also { kept.page = it as? PayLoad.Ready; kept.profile = pay.profile }
                 }
                 else -> { if (kept.profile != pay.profile) kept.page = null; PayLoad.Loading }
@@ -2176,7 +2183,7 @@ class PayData(
                     if (read == null) return@map PayLoad.RulesUnavailable
                     if (state != RosterPayProfiles.SwitchLoading) fromRows = state == RosterPayProfiles.Off
                     types = read
-                    PayLoad.Ready(rows.map { it.copy(paye = read[it.id]) }, b.offline)
+                    PayLoad.Ready(rows.map { it.copy(paye = read[it.id]) }, b.offline, unread = b.rosterUnread.takeIf { rows.isEmpty() })
                 }
             }
         })

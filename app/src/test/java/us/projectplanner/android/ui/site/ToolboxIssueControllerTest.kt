@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssueRequest
@@ -118,6 +119,15 @@ class ToolboxIssueControllerTest {
     // MARK: The Library tab
 
     /** iOS `managerLibrary`: the same talks as the issue form's, with the tab's own search and chip. */
+    /** Known issue #1410: "nobody to send it to" was said of a people list this phone never read. */
+    @Test fun peopleThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
+        people.value = (people.value as ToolboxPeople.Ready).copy(unread = NotRead.WAITING)
+        val c = controller()
+        c.openIssue()
+        backgroundScope.launch { c.page.collect { } }
+        assertEquals(NotRead.WAITING, (c.page.value as PageState.Ready).value.peopleUnread)
+    }
+
     @Test fun theLibraryTabHasItsOwnSearchAndChip() = runTest(UnconfinedTestDispatcher()) {
         val engine = Canned()
         val c = controller(engine)

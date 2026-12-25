@@ -37,6 +37,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.rulebook.ToolboxIssueCopy
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
@@ -222,6 +223,13 @@ class ToolboxIssueContentTest {
         assertEquals(null, form.peopleTrade)
         reach("toolboxIssue.search").performTextInput("ann")
         assertEquals("ann", form.peopleSearch)
+    }
+
+    /** Known issue #1410. */
+    @Test fun peopleThatWereNotReadAreNotNobody() {
+        show(issuePage.copy(people = people.copy(groups = emptyList()), peopleUnread = NotRead.FAILED))
+        reach("toolboxIssue.people.notRead")
+        rule.onNodeWithTag("toolboxIssue.noPeople").assertDoesNotExist()
     }
 
     @Test fun nobodyMatching() {

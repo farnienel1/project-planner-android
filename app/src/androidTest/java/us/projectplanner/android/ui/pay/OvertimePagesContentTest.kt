@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeReportItem
 import us.projectplanner.android.data.OvertimeWaiting
@@ -35,6 +36,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.offline.WithSignal
 
 /** Users' overtime with its search and filter, and the requests waiting on the ranges page (A68). */
 @RunWith(AndroidJUnit4::class)
@@ -46,6 +48,13 @@ class OvertimePagesContentTest {
     private fun assertListed(vararg ids: String) = people.forEach { person ->
         val row = rule.onNodeWithTag("pay.overtimePeople.row.${person.id}")
         if (person.id in ids) row.assertIsDisplayed() else row.assertDoesNotExist()
+    }
+
+    /** Known issue #1410: people this phone had never read were "nobody to show". */
+    @Test fun peopleWhoWereNotReadAreNotNobody() {
+        rule.setContent { WithSignal(online = false) { OvertimePeopleContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), "Users' overtime", onBack = {}, onOpen = {}) } }
+        rule.onNodeWithTag("pay.overtimePeople.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("pay.overtimePeople.empty").assertDoesNotExist()
     }
 
     /** iOS `OvertimeUsersListView`: a search by name and Everyone / PAYE / Self-employed; somebody whose pay is not known is only under Everyone. */

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -132,7 +133,7 @@ internal fun MaterialLineEditorContent(
             if (ui.suggestionsUnavailable) {
                 item { RulesUnavailableRow("materialLine.suggestions", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
             } else {
-                item { Suggestions(form.query, ui.suggestions, onPick, onUseCustom) }
+                item { Suggestions(form.query, ui.suggestions, ui.catalogueUnread, onPick, onUseCustom) }
             }
         }
         if (matched == null) item { Hint() }
@@ -267,12 +268,13 @@ private fun RoundButton(icon: ImageVector, label: String, tint: Color, backgroun
     ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp)) }
 }
 
-/** iOS `suggestionsList`: "N matches" / "No items match", each prediction, then "Use “…” as custom item". */
+/** iOS `suggestionsList`: "N matches" / "No items match", each prediction, then "Use “…” as custom item". [unread]: nothing found in a catalogue nobody read. */
 @Composable
-private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, onPick: (MaterialSuggestion) -> Unit, onUseCustom: () -> Unit) {
+private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, unread: NotRead?, onPick: (MaterialSuggestion) -> Unit, onUseCustom: () -> Unit) {
     PPCard(radius = 20.dp, tag = "materialLine.suggestions") {
         Text(
-            if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else stringResource(R.string.material_line_matches, suggestions.size),
+            if (suggestions.isEmpty() && unread != null) stringResource(if (unread == NotRead.FAILED) R.string.list_not_read_failed else R.string.list_not_read)
+            else if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else stringResource(R.string.material_line_matches, suggestions.size),
             fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).testTag("materialLine.suggestions.count"),
         )

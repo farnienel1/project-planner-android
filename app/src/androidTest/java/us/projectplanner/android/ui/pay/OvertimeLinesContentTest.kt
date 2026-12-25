@@ -30,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OvertimeCardView
 import us.projectplanner.android.data.OvertimeChoiceLook
 import us.projectplanner.android.data.OvertimeCogStart
@@ -55,6 +56,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.scrollIntoReach
+import us.projectplanner.android.ui.offline.WithSignal
 
 /**
  * The overtime lines page (iOS `OvertimeLinesView`) with made-up states and no Firebase or rulebook: every word and
@@ -158,6 +160,14 @@ class OvertimeLinesContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
         rule.onNodeWithTag("overtime.lines.retry").assertIsDisplayed().performClick()
         assertEquals(listOf("retry"), calls.calls)
+    }
+
+    /** Known issue #1410: bookings this phone had never read were "No overtime in this range." */
+    @Test fun bookingsThatWereNotReadAreNotNoOvertime() {
+        val ui = mine(page = minePage(lines = emptyList()))
+        rule.setContent { WithSignal(online = false) { OvertimeWorkContent(ui.copy(page = PayLoad.Ready(minePage(lines = emptyList()), offline = true, unread = NotRead.WAITING)), Recorder(), onBack = {}) } }
+        rule.onNodeWithTag("overtime.lines.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.lines.empty").assertDoesNotExist()
     }
 
     /** Their own pay details could not be read (#625): no list, and no "you can't see this". */

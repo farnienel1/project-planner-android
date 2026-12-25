@@ -34,6 +34,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.BookLabourLeaveCover
 import us.projectplanner.android.data.BookLabourLocation
 import us.projectplanner.android.data.BookLabourPlace
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
 import us.projectplanner.android.rulebook.PersonDayHoursLine
 import us.projectplanner.android.ui.assertCornerRadius
@@ -44,6 +45,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.booking.Breakdown
 import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.booking.TimeField
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.schedule.ScheduleHoursPiece
 import us.projectplanner.android.ui.schedulewizard.WizardBlock
 import us.projectplanner.android.ui.schedulewizard.WizardSlotUi
@@ -312,6 +314,22 @@ class BookLabourContentTest {
             rule.onNodeWithTag("bookLabourFlow.breakWarning.back").assertUsable()
             rule.assertTextsNotCut("bookLabourFlow.breakWarning")
         }
+    }
+
+    /** Known issue #1410. */
+    @Test fun peopleThatWereNotReadAreNotEveryoneIsBooked() {
+        val ui = ready(list = BookLabourList.EMPTY, people = emptyList()).copy(unread = NotRead.WAITING)
+        rule.setContent { WithSignal(online = false) { BookLabourContent(ui, BookLabourActions()) } }
+        rule.onNodeWithTag("bookLabourFlow.notRead").assertExists()
+        rule.onNodeWithTag("bookLabourFlow.empty").assertDoesNotExist()
+    }
+
+    /** Known issue #1410. */
+    @Test fun jobsThatWereNotReadAreNotNoLiveProjects() {
+        val ui = ready(step = BookLabourStep.Jobs(smallWorks = false)).copy(jobsUnread = NotRead.WAITING)
+        rule.setContent { WithSignal(online = false) { BookLabourContent(ui, BookLabourActions()) } }
+        rule.onNodeWithTag("bookLabourFlow.jobs.notRead").assertExists()
+        rule.onNodeWithTag("bookLabourFlow.noJobs").assertDoesNotExist()
     }
 
     @Test fun everyoneIsBooked() {

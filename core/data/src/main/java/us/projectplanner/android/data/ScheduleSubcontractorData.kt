@@ -41,6 +41,8 @@ data class ScheduleSubcontractorSnapshot(
     val holidayStatus: HolidayStatus = HolidayStatus.Loaded,
     val fromCache: Boolean = false,
     val failedSources: Int = 0,
+    /** [firms] has nothing in it and was not read ([NotRead]). */
+    val firmsUnread: NotRead? = null,
 )
 
 sealed interface ScheduleSubcontractorState {
@@ -128,6 +130,7 @@ class ScheduleSubcontractorData(
             holidayStatus = years.status(setOf(year, year + 1)),
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            firmsUnread = firms.notRead(),
         ))
     }
 }

@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssueRequest
@@ -101,6 +102,8 @@ data class ToolboxIssuePage(
     /** `toolboxRecipientsSelectedText`: "Select at least one recipient." or "3 selected". */
     val selectedText: String,
     val schedule: ToolboxSchedulePart,
+    /** The people were not read: nobody to choose is then not the rulebook's "nobody". */
+    val peopleUnread: NotRead? = null,
 )
 
 /** What the Library tab holds: what was typed, the chip tapped (null: the first, "All") and the talk whose page is open. */
@@ -201,7 +204,7 @@ class ToolboxIssueController(
         }
     }
 
-    private data class People(val sent: List<String>, val shown: ToolboxRecipientChoices, val names: Map<String, String>, val roster: List<JsonObject>, val offline: Boolean)
+    private data class People(val sent: List<String>, val shown: ToolboxRecipientChoices, val names: Map<String, String>, val roster: List<JsonObject>, val offline: Boolean, val unread: NotRead?)
 
     private data class PeopleAsk(val sent: List<String>, val search: String, val trade: String?)
 
@@ -218,7 +221,7 @@ class ToolboxIssueController(
                 val shown = if (ask.search.isBlank() && ask.trade == null) all
                 else engine.toolboxTalkRecipientChoices(people.sources, jobId, ask.sent, ask.search, ask.trade)
                 if (all == null || shown == null) Part.NoAnswer
-                else Part.Value(People(ask.sent, shown, all.groups.flatMap { it.people }.associate { it.userId to it.name }, people.roster, people.offline))
+                else Part.Value(People(ask.sent, shown, all.groups.flatMap { it.people }.associate { it.userId to it.name }, people.roster, people.offline, people.unread))
             }
         }
     }
@@ -255,6 +258,7 @@ class ToolboxIssueController(
                     library = lib.picker, libraryIncomplete = lib.talks.failed,
                     people = folk.shown, chosen = chosen, selectedText = selected,
                     schedule = (schedule as Part.Value<*>).value as ToolboxSchedulePart,
+                    peopleUnread = folk.unread,
                 ),
                 lib.talks, folk.names.keys, folk.roster,
             ),

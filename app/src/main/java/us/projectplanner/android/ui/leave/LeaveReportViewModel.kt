@@ -116,6 +116,7 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
                         holidaysMissing = state.holidaysMissing,
                     ),
                     offline = state.failedSources > 0,
+                    unread = state.unread,
                 )
             }
         }

@@ -97,6 +97,7 @@ import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -408,7 +409,8 @@ private fun Band(r: BookLabourUi.Ready) {
 private fun androidx.compose.foundation.lazy.LazyListScope.peopleItems(r: BookLabourUi.Ready, actions: BookLabourActions) {
     when (r.list) {
         BookLabourList.EMPTY -> item {
-            StateCard(Icons.Rounded.CheckCircleOutline, stringResource(R.string.book_labour_empty_title), stringResource(R.string.book_labour_empty_message), "bookLabourFlow.empty")
+            if (r.unread != null) NotReadCard(r.unread, "bookLabourFlow")
+            else StateCard(Icons.Rounded.CheckCircleOutline, stringResource(R.string.book_labour_empty_title), stringResource(R.string.book_labour_empty_message), "bookLabourFlow.empty")
         }
         BookLabourList.LIST -> {
             item { PeopleCard(r, actions) }
@@ -806,7 +808,8 @@ private fun ListRow(tag: String, onClick: () -> Unit, leading: @Composable () ->
 private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabourUi.Ready, smallWorks: Boolean, actions: BookLabourActions) {
     if (r.jobsTotal == 0) {
         item {
-            StateCard(
+            if (r.jobsUnread != null) NotReadCard(r.jobsUnread, "bookLabourFlow.jobs")
+            else StateCard(
                 if (smallWorks) Icons.Rounded.Construction else Icons.Rounded.FolderOpen,
                 stringResource(if (smallWorks) R.string.book_labour_no_live_small_works else R.string.book_labour_no_live_projects),
                 stringResource(R.string.book_labour_create_work),

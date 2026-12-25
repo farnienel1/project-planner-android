@@ -73,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OvertimeCardView
 import us.projectplanner.android.data.OvertimeChoiceLook
 import us.projectplanner.android.data.OvertimeLineView
@@ -87,6 +88,7 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -138,7 +140,7 @@ internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack:
         when (val page = ui.page) {
             PayLoad.Loading -> item { LoadingRow("overtime.lines") }
             PayLoad.RulesUnavailable -> rulesMissing(c)
-            is PayLoad.Ready -> body(page.value, ui, c)
+            is PayLoad.Ready -> body(page.value, page.unread, ui, c)
         }
     }
     ui.confirm?.let { confirm ->
@@ -165,7 +167,7 @@ private fun LazyListScope.rulesMissing(c: OvertimePageActions) {
     }
 }
 
-private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions) {
+private fun LazyListScope.body(page: OvertimePage, unread: NotRead?, ui: OvertimeUi, c: OvertimePageActions) {
     if (page.payFailed) {
         item { Note(stringResource(R.string.pay_own_details_failed), "overtime.lines.payFailed") }
         return
@@ -180,9 +182,10 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
     }
     val view = ui.view ?: return
     val labels = ui.labels ?: return
-    if (page.incomplete) item { Note(stringResource(R.string.ot_incomplete), "overtime.lines.incomplete", PPInk.RedText) }
+    if (page.incomplete && unread == null) item { Note(stringResource(R.string.ot_incomplete), "overtime.lines.incomplete", PPInk.RedText) }
     ui.offlineMessage?.let { item { Note(it, "overtime.lines.offline", PPInk.Ink2) } }
-    if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
+    if (unread != null) item { NotReadCard(unread, "overtime.lines") }
+    else if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
     items(view.lines.size) { i -> LineCard(view.lines[i], ui, c) }
     if (page.lines.isNotEmpty()) {
         item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, page.totalText), "overtime.lines.total", PPInk.Ink) }

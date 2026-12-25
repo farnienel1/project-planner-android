@@ -51,8 +51,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 
@@ -90,6 +92,8 @@ data class PickerSheet(
     val counts: Map<String, Int> = emptyMap(),
     /** `worksInTab` ids (lower-cased) per chip; `all` keeps every row. */
     val tabIds: Map<String, Set<String>> = emptyMap(),
+    /** There is no row because the jobs were not read: the sheet says so instead of "none", and there is nothing to save. */
+    val unread: NotRead? = null,
     /** The rows the chip and `worksListSearch` keep; null when the rules gave no answer. */
     val shown: List<PickerRow>? = emptyList(),
     /**
@@ -145,7 +149,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             )
             TextButton(
                 onClick = actions.onSave,
-                enabled = sheet.ready && sheet.blocked == null,
+                enabled = sheet.ready && sheet.blocked == null && sheet.unread == null,
                 modifier = Modifier.testTag("myWorksPicker.save"),
             ) { Text(stringResource(R.string.works_picker_save), fontWeight = FontWeight.SemiBold) }
         }
@@ -203,7 +207,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                     ).forEach { (tab, label) ->
                         val selected = sheet.chip == tab
                         Text(
-                            stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0),
+                            if (sheet.unread == null) stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0) else stringResource(label),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             // iOS `WorksRevampFilterChip`: the card colour with a hairline when not picked, the words in ink.
@@ -225,6 +229,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                 shown == null -> item(key = "rules") {
                     RulesUnavailableRow("myWorksPicker", modifier = Modifier.padding(16.dp))
                 }
+                sheet.unread != null -> item(key = "notRead") { NotReadCard(sheet.unread, "myWorksPicker") }
                 shown.isEmpty() -> item(key = "empty") {
                     Text(
                         stringResource(if (projects) R.string.works_picker_none_projects else R.string.works_picker_none_small_works),

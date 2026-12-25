@@ -60,6 +60,7 @@ import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -161,6 +162,7 @@ internal fun SelectPeopleContent(
         }
         when {
             picker.loading -> item { LoadingRow("selectOperatives") }
+            picker.unread != null -> item { NotReadCard(picker.unread, "selectOperatives") }
             picker.rows.isEmpty() -> item {
                 // iOS `emptyState` (SelectOperativesView.swift:219–233).
                 Column(Modifier.fillMaxWidth().padding(24.dp).testTag("selectOperatives.empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {

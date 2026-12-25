@@ -26,6 +26,7 @@ import org.junit.Test
 import us.projectplanner.android.data.BankHoliday
 import us.projectplanner.android.data.BankHolidayYears
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.ScheduleHoursPrefill
 import us.projectplanner.android.data.SubcontractorDayTimes
@@ -184,6 +185,14 @@ class ScheduleSubcontractorModelTest {
         assertEquals(QuickChips.READY, ui.quickChips)
         assertEquals(SubBlocked.NoFirm, ui.blocked)
         assertTrue(ui.selectedDays.isEmpty())
+    }
+
+    /** Known issue #1410. */
+    @Test
+    fun firmsThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        source.state.value = ScheduleSubcontractorState.Ready(snapshot(emptyList()).copy(firmsUnread = NotRead.WAITING))
+        assertEquals(NotRead.WAITING, backgroundScope.harness(source).model.ready().firmsUnread)
     }
 
     @Test

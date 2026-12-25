@@ -30,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -206,6 +207,16 @@ class JobFormContentTest {
         show(ready(creating = false, input = filled.copy(managers = listOf(mo, fay))))
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.manager.old"))
         rule.onNodeWithText("Former manager — no longer a manager", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    /** Known issue #1410: the sheet said there is no manager to choose of a people list this phone never read. */
+    @Test fun peopleThatWereNotReadAreNotNoManagers() {
+        val ui = ready(creating = false).copy(pickRows = emptyList(), hasNoCandidates = true, noCandidatesMessage = "No managers yet.", candidatesUnread = NotRead.FAILED)
+        show(ui)
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.managers.add").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.notRead").assertExists()
+        rule.onNodeWithTag("jobForm.pickSheet.noCandidates").assertDoesNotExist()
     }
 
     @Test fun thePickSheetHandsBackTheTicks() {

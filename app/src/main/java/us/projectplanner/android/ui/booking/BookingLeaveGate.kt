@@ -56,6 +56,12 @@ class BookingLeaveGate {
     /** True from [hold] until [runSingle] has finished its check (the editor is closed then, but the save is not done). */
     private val checking = AtomicBoolean(false)
 
+    /** Counts the visits of the page ([closeForNewVisit]). */
+    private val visits = AtomicLong(0)
+
+    /** The visit the save being checked was made in: its question is asked in that visit only. */
+    private val savedIn = AtomicLong(0)
+
     /**
      * True while a save is being checked or a question is up: the screens open no editor meanwhile (iOS checks
      * `leaveGate.pending`; there the check does not suspend, here it waits on the engine).
@@ -68,7 +74,7 @@ class BookingLeaveGate {
      * the launch was cancelled before [runSingle] started.
      */
     fun hold() {
-        checking.set(true)
+        if (!checking.getAndSet(true)) savedIn.set(visits.get())
     }
 
     /** The check is over (a question it asked, if any, keeps the gate busy until answered). */
@@ -116,8 +122,12 @@ class BookingLeaveGate {
         onBook.remove(id)
     }
 
-    /** The page is opened again: a question its last visit left up goes, and nothing is saved (iOS: `leaveGate` goes with the view). */
+    /**
+     * The page is opened again: a question its last visit left up goes, and nothing is saved (iOS: `leaveGate` goes with the
+     * view). So does one that a check of that visit, still running, would ask (known issue 1314).
+     */
     fun closeForNewVisit() {
+        visits.incrementAndGet()
         _ui.value?.let { cancel(it.id) }
     }
 
@@ -138,7 +148,7 @@ class BookingLeaveGate {
         rulesUnavailable: () -> Unit,
         save: () -> Unit,
     ) {
-        checking.set(true)
+        hold()
         try {
             runCheck(check, target, request, people, timeZone, rulesUnavailable, save)
         } finally {
@@ -174,7 +184,7 @@ class BookingLeaveGate {
             LeaveCheck.RulesUnavailable -> rulesUnavailable()
             // Defensive: a question already up would mean a second save got past the hosts' open guards ([isOpen]).
             // Nothing is saved unasked.
-            is LeaveCheck.Ask -> if (!ask(answer.heading, answer.rows, answer.bookedLabel, save)) rulesUnavailable()
+            is LeaveCheck.Ask -> if (savedIn.get() == visits.get() && !ask(answer.heading, answer.rows, answer.bookedLabel, save)) rulesUnavailable()
         }
     }
 

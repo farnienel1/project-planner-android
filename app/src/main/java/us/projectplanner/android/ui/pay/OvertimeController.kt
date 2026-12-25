@@ -295,7 +295,7 @@ class OvertimeController(
         val p = ready() ?: return@run null
         val result = toItsEnd { actions.direct(p, item, decision) }
         Feedback.saved(FeedbackOutcomes.overtimeSave(result))
-        say(if (result == OvertimeWriteResult.NotAllowed) OvertimeMessage.Kind.NotAllowed else message(result, null))
+        say(message(result, null))
         result
     }
 
@@ -461,7 +461,7 @@ class OvertimeController(
         OvertimeWriteResult.PendingSync -> OvertimeMessage.Kind.PendingSync
         is OvertimeWriteResult.OnlineOnly -> OvertimeMessage.Text(result.message)
         is OvertimeWriteResult.Refused -> OvertimeMessage.Text(result.message)
-        OvertimeWriteResult.NotAllowed -> null
+        OvertimeWriteResult.NotAllowed -> OvertimeMessage.Kind.NotAllowed
         OvertimeWriteResult.RulesUnavailable -> OvertimeMessage.Kind.RulesUnavailable
         is OvertimeWriteResult.Failed -> OvertimeMessage.Text(result.message)
     }

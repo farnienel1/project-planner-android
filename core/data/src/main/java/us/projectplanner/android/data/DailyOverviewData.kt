@@ -74,6 +74,10 @@ sealed interface DailyOverviewState {
          * and whether the server has answered ([bookingsArrived]; the site map's card).
          */
         val bookingReads: List<Live.Rows> = emptyList(),
+        /** The people list has nothing in it and was not read ([NotRead]): nobody unbooked is then not "Everyone is booked". */
+        val usersUnread: NotRead? = null,
+        /** As [usersUnread], of [jobs]: none is then not "No live projects". */
+        val jobsUnread: NotRead? = null,
     ) : DailyOverviewState {
         /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): Book labour's two lists of jobs. */
         val everyJob: List<JsonObject> get() = jobs + twinSmallWorks
@@ -209,6 +213,8 @@ class DailyOverviewData(
             viewer = viewer.viewer.viewer,
             organization = orgData,
             bookingReads = listOf(bookings, managerBookings).map { it.copy(items = emptyList(), stored = emptyList()) },
+            usersUnread = users.notRead(),
+            jobsUnread = jobs.notRead(),
         )
     }
 }
