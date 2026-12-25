@@ -160,7 +160,7 @@ class KeyboardRoomTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) {
                 Box(Modifier.fillMaxSize().imePadding()) {
                     WithSaveBar(
-                        bar = { StickySaveBar(dirty = true, saving = false, onSave = {}, tag = "bar.save", blockedMessage = "Connect to the internet to change this", tellsWhatSaveDoes = true) },
+                        bar = { StickySaveBar(dirty = true, saving = false, onSave = {}, tag = "bar.save", blockedMessage = "Connect to the internet to change this") },
                     ) { Box(Modifier.fillMaxSize().testTag("bar.page")) }
                 }
             }
@@ -174,7 +174,7 @@ class KeyboardRoomTest {
 
     /** "Saving…" stays on the button while the keyboard is open. */
     @Test fun theSaveBarStillSaysSavingAboveTheKeyboard() {
-        showWithTheKeyboardUp { StickySaveBar(dirty = true, saving = true, onSave = {}, tag = "bar.save", tellsWhatSaveDoes = true) }
+        showWithTheKeyboardUp { StickySaveBar(dirty = true, saving = true, onSave = {}, tag = "bar.save") }
         rule.onNodeWithTag("bar.save.sentence").assertDoesNotExist()
         rule.onNodeWithText("Saving…", useUnmergedTree = true).assertExists()
     }
