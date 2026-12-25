@@ -30,6 +30,17 @@ class ReadPlanRulesTest {
         )
     }
 
+    /** The inbox's plan (`notificationInboxQueryPlan`): only the newest rows, as many as the plan says. */
+    @Test fun aPlanMayAskForTheNewestOnly() {
+        fun inbox(end: String) = plan("""{"queries":[{"collection":"notifications","kind":"own","field":"userId","op":"==","values":["u1"],$end}]}""")
+        assertEquals(
+            listOf(PlannedQuery.Where("notifications", "userId", "==", listOf("u1"), PlannedQuery.Newest("createdAt", 150))),
+            inbox(""""orderBy":"createdAt","direction":"desc","limit":150"""),
+        )
+        assertNull("oldest first is not known here", inbox(""""orderBy":"createdAt","direction":"asc","limit":150"""))
+        assertNull("no limit", inbox(""""orderBy":"createdAt","direction":"desc""""))
+    }
+
     @Test fun anEmptyPlanReadsNothing() {
         assertEquals(emptyList<PlannedQuery>(), plan("""{"readsEveryBooking":false,"queries":[]}"""))
     }

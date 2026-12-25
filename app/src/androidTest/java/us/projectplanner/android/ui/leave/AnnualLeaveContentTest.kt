@@ -61,11 +61,13 @@ class AnnualLeaveContentTest {
             colours = LeaveDayColours(if (d == 11) "approvedFull" else if (d == 18) "pending" else if (d % 7 in setOf(5, 6)) "weekend" else "none", "selected"),
         )
     }
-    /** `leaveRowsForPerson`'s rows, as node printed them for these records (rulebook 1.145.0). */
+    /** Rows, headings and sentences as `leavePhoneLists` gives them (rulebook 1.176.0). */
     private val mine = LeaveListRow("h1", "Fri 11 Dec – Tue 15 Dec · 3 days", "Full day", "approved", "Approved", "green")
-    private val asked = LeaveListRow("h2", "Fri 18 Dec", "AM", "pending", "Awaiting approval", "amber")
-    private val declined = LeaveListRow("h3", "Mon 21 Dec", "Full day", "rejected", "Declined", "red", note = "Manager note: Too many off that week")
-    private val cancelling = LeaveListRow("h4", "Wed 30 Dec", "PM", "cancelling", "Cancellation pending", "amber")
+    private val asked = LeaveListRow("h2", "Fri 18 Dec · AM", "AM", "pending", "Pending approval", "amber")
+    private val declined = LeaveListRow("h3", "Mon 21 Dec", "Full day", "rejected", "Rejected", "red", note = "Manager note: Too many off that week")
+    private val cancelling = LeaveListRow("h4", "Wed 30 Dec · PM", "PM", "cancelling", "Cancellation requested", "green", waiting = "Cancellation pending manager approval")
+    private val upcomingWords = LeaveListWords("Upcoming leave", "", "Approved and pending leave from today onwards will show here, grouped by the days you booked.")
+    private val requestsWords = LeaveListWords("Your requests", "These are waiting on your line manager, including cancellations.", "Nothing is waiting on a decision. New requests and cancellation requests will appear here.")
     private val waiting = LeaveRow("h2", "Ollie Op", "Fri 18 Dec · AM · 0.5 days", cancellation = false, alsoOff = "Also off: Bob Fox")
 
     private val ollie = TeamPersonRow("ollie", "Ollie Op", "Electrician", TeamRowBalance("12.5", hasAllowance = true, allowance = "25", over = false))
@@ -79,6 +81,7 @@ class AnnualLeaveContentTest {
     private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(ollie)) = LeaveUi.Ready(
         page = page, teamVisible = teamVisible, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
         teamHero = teamHeroUi, upcoming = listOf(mine, asked), requests = listOf(asked, declined), waiting = listOf(waiting),
+        upcomingWords = upcomingWords, requestsWords = requestsWords,
         team = TeamListUi(trades = listOf("Electrician", "Plumber"), people = people, teamIsEmpty = people.isEmpty()),
         teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.",
         teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
@@ -126,11 +129,11 @@ class AnnualLeaveContentTest {
         scrollTo("leave.requests.note")
         rule.onNodeWithText("These are waiting on your line manager, including cancellations.").assertIsDisplayed()
         scrollTo("leave.request.h2")
-        rule.onNodeWithTag("leave.request.h2.title").assertTextEquals("Fri 18 Dec")
+        rule.onNodeWithTag("leave.request.h2.title").assertTextEquals("Fri 18 Dec · AM")
         rule.onNodeWithTag("leave.request.h2.slot").assertTextEquals("AM")
-        rule.onNodeWithTag("leave.request.h2.status").assertTextEquals("Awaiting approval")
+        rule.onNodeWithTag("leave.request.h2.status").assertTextEquals("Pending approval")
         scrollTo("leave.request.h3")
-        rule.onNodeWithTag("leave.request.h3.status").assertTextEquals("Declined")
+        rule.onNodeWithTag("leave.request.h3.status").assertTextEquals("Rejected")
         // Approved leave with nothing asked is not a request.
         rule.onNodeWithTag("leave.request.h1").assertDoesNotExist()
     }
@@ -139,11 +142,13 @@ class AnnualLeaveContentTest {
     @Test fun leaveWaitingToBeCancelledSaysWhoItWaitsFor() {
         show(ready().copy(upcoming = listOf(cancelling), requests = listOf(cancelling)))
         scrollTo("leave.upcoming.h4")
-        rule.onNodeWithTag("leave.upcoming.h4.status").assertTextEquals("Cancellation pending")
+        rule.onNodeWithTag("leave.upcoming.h4.status").assertTextEquals("Cancellation requested")
         rule.onNodeWithTag("leave.upcoming.h4.cancellationWaiting").assertTextEquals("Cancellation pending manager approval")
         rule.onNodeWithTag("leave.upcoming.h4.requestCancellation").assertDoesNotExist()
         scrollTo("leave.request.h4")
         rule.onNodeWithTag("leave.request.h4.cancellationWaiting").assertIsDisplayed()
+        // Only where the rulebook says so.
+        rule.onNodeWithTag("leave.request.h4.note").assertDoesNotExist()
     }
 
     @Test fun noLeaveShowsTheIphonesSentences() {

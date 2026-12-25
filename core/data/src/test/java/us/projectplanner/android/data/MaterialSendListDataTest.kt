@@ -44,10 +44,16 @@ class MaterialSendListDataTest {
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            if (function == "MATERIAL_STATUS_LABELS") return RuleAnswer.Value(statusLabels)
             val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
                 ?: return RuleAnswer.NoAnswer("not canned: $function $args")
             return RuleAnswer.Value(hit["answer"]!!)
         }
+    }
+
+    private companion object {
+        /** `MATERIAL_STATUS_LABELS`, as the rulebook gives it (1.176.0); `MaterialsRulesTest` asks the real one. */
+        val statusLabels = Json.parseToJsonElement("""{"draft":"Draft","sentForQuote":"Sent for quote","ordered":"Ordered"}""")
     }
 
     private fun engine(silent: Set<String> = emptySet()) = Canned(rows("calls"), silent)
@@ -74,6 +80,7 @@ class MaterialSendListDataTest {
         assertEquals(listOf("zeta Supplies", "Alpha Wholesale"), list.wholesalers.map { it.text("name") })
         assertEquals("IE", list.countryCode)
         assertEquals(delivery, list.deliveryAt)
+        assertEquals("the rulebook's words for a line's status", mapOf("draft" to "Draft", "sentForQuote" to "Sent for quote", "ordered" to "Ordered"), list.statusLabels)
     }
 
     @Test fun noStoredCountryIsTheParsersDefault() = runTest {
@@ -94,6 +101,7 @@ class MaterialSendListDataTest {
 
     @Test fun noAnswerOrNoOrganisationIsRulesUnavailable() = runTest {
         assertEquals(ReadState.RulesUnavailable, MaterialSendListData.assemble(engine(setOf("parseCompanyDetails")), sources(), "j1", "2026-12-10", delivery))
+        assertEquals("no words of its own", ReadState.RulesUnavailable, MaterialSendListData.assemble(engine(setOf("MATERIAL_STATUS_LABELS")), sources(), "j1", "2026-12-10", delivery))
         assertEquals(ReadState.RulesUnavailable, MaterialSendListData.assemble(engine(), sources(lines = Live.RulesUnavailable), "j1", "2026-12-10", delivery))
         assertEquals(ReadState.RulesUnavailable, MaterialSendListData.assemble(engine(), sources(orgDoc = live(emptyList())), "j1", "2026-12-10", delivery))
     }

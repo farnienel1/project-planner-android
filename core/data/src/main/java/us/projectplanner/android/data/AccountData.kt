@@ -16,7 +16,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageMaterialCatalogue
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
@@ -28,6 +27,7 @@ import us.projectplanner.android.rulebook.employmentLabels
 import us.projectplanner.android.rulebook.employmentTypeOnDay
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.notificationInboxQueryPlan
 import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
@@ -154,20 +154,6 @@ data class InboxRow(
     /** `parseNotificationDocument`'s `deepLinkWeekStartMs`: the week a timesheet notice is about (iOS `deepLinkWeekStart`). */
     val weekStartMs: Long? = null,
 )
-
-/**
- * How many of the newest notifications are read. RULEBOOK §1 "Bounded downloads" says 150 and exports no constant for it
- * (proposal P718), so web (`INBOX_LISTENER_LIMIT`) and iOS name the number in the app too.
- */
-private const val INBOX_NEWEST = 150
-
-/**
- * [uid]'s newest [INBOX_NEWEST] notifications by `createdAt`, as web `notificationStore.loadNotifications` and iOS
- * `NotificationService.startNotificationsListenerIfNeeded` listen. Older ones are not read, so an old unread one no
- * longer keeps the bell's dot on (known issue #719).
- */
-internal fun inboxQuery(uid: String): List<PlannedQuery> =
-    listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(uid), PlannedQuery.Newest("createdAt", INBOX_NEWEST)))
 
 /**
  * The signed-in person's own pages: Settings hub, My Profile, My notifications and the notifications inbox. Read only.
@@ -424,7 +410,7 @@ class AccountData(
     // MARK: Notifications inbox
 
     /**
-     * The inbox: the person's newest `notifications` rows ([inboxQuery]), read by `parseNotificationDocument`, kept by
+     * The inbox: the person's newest `notifications` rows ([inboxRows]), read by `parseNotificationDocument`, kept by
      * `inboxNotificationVisibleToUser` with every id the person
      * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt` in the script
      * (`visibleSortedInboxNotifications`, in trips of 250 with the sort in the last), each with its `notificationDestination`.
@@ -464,14 +450,21 @@ class AccountData(
         }
     }
 
+    /**
+     * This person's newest notifications, as `notificationInboxQueryPlan` says (P718): older ones are not read, so an old
+     * unread one does not keep the bell's dot on (known issue #719). Null while the rulebook gives no plan.
+     */
+    private fun inboxRows(): Flow<PlannedRows?> = untilAnswered { engine.notificationInboxQueryPlan(session.uid) }
+        .flatMapLatest { plan -> if (plan == null) flowOf(null) else listener.listen(session.organizationId, plan) }
+
     private fun inboxRead(): Flow<InboxRead> = combine(
-        listener.listen(session.organizationId, inboxQuery(session.uid)),
+        inboxRows(),
         org.viewer,
         // Pull to refresh: the reader and the inbox rules are asked again; the same answer changes nothing.
         listener.askRounds(),
     ) { rows, viewer, _ -> rows to viewer }
         .mapLatest { (stored, viewer) ->
-            if (viewer is ViewerState.RulesUnavailable) return@mapLatest InboxRead.RulesUnavailable
+            if (stored == null || viewer is ViewerState.RulesUnavailable) return@mapLatest InboxRead.RulesUnavailable
             if (viewer !is ViewerState.Ready) return@mapLatest InboxRead.Loading
             val ids = (viewer.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
                 ?: return@mapLatest InboxRead.RulesUnavailable

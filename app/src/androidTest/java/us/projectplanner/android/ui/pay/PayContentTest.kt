@@ -417,7 +417,7 @@ class PayContentTest {
         "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
         "Saving changes sends it back to Needs review.", "They are not notified.", "Job number", "Evidence", "Photos and PDFs.",
         "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted", "No evidence", "Up to 20.",
-        "Not drawn", "Unreadable", emptyMap(),
+        "Not drawn", "Unreadable", emptyMap(), emptyMessage = "No price work in this range.",
     )
 
     @Test fun offlineClaimActionsAreGreyedOutWithTheRulebooksMessage() {
@@ -509,6 +509,7 @@ class PayContentTest {
         listOf("payeClaims.list.add", "payeClaims.list.generate", "payeClaims.list.approve").forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
         shown = claims.copy(timesheets = TimesheetClaims(emptyList(), "£0.00"))
         rule.onNodeWithTag("pay.claims.timesheets.empty").assertIsDisplayed()
+        rule.onNodeWithText("No price work in this range.").assertIsDisplayed()
         shown = claims.copy(timesheets = TimesheetClaims(emptyList(), null, failed = true))
         rule.onNodeWithTag("pay.claims.timesheets.failed").assertIsDisplayed()
         rule.onNodeWithTag("pay.claims.timesheets.empty").assertDoesNotExist()

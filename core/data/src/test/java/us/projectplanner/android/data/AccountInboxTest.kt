@@ -63,6 +63,10 @@ class AccountInboxTest {
             JsonPrimitive(a[0].jsonArray.count { it.shown(a[2].jsonPrimitive.long) && it.jsonObject["isRead"] == JsonPrimitive(false) })
         },
         "notificationDestination" to { JsonNull },
+        // As the rulebook answers it (1.176.0); `ReadPlanReadersTest` asks the real one.
+        "notificationInboxQueryPlan" to { a ->
+            json("""{"queries":[{"collection":"notifications","kind":"own","field":"userId","op":"==","values":[${a[0]}],"orderBy":"createdAt","direction":"desc","limit":150}]}""")
+        },
     )
 
     private fun note(id: String, atMs: Long, type: String = "booking_created", read: Boolean = false) =
@@ -121,6 +125,18 @@ class AccountInboxTest {
         data.inbox.first { it is AccountLoad.Ready }
         val mine = listOf(PlannedQuery.Where("notifications", "userId", "==", listOf("ollie"), PlannedQuery.Newest("createdAt", 150)))
         assertEquals(listOf(mine, mine), store.asked)
+    }
+
+    /** How many are read is the rulebook's (`notificationInboxQueryPlan`): with no plan nothing is asked for, and the bell shows no dot. */
+    @Test fun withNoPlanNothingIsReadUntilTheRulebookAnswers() = runTest {
+        var silent = true
+        val store = Store(MutableStateFlow(listOf(note("n1", start - minute))))
+        val plan = rules.getValue("notificationInboxQueryPlan")
+        val data = account(store, rules + ("notificationInboxQueryPlan" to { a: JsonArray -> if (silent) JsonNull else plan(a) }))
+        assertEquals(AccountLoad.RulesUnavailable, data.inbox.first { it != AccountLoad.Loading })
+        assertTrue(store.asked.isEmpty())
+        silent = false
+        assertEquals(listOf("n1"), ids(data.inbox.first { it is AccountLoad.Ready }))
     }
 
     // MARK: Pull to refresh

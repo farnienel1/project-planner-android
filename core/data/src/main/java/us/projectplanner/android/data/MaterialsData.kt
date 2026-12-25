@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.materialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialSendDeliveries
 import us.projectplanner.android.rulebook.materialSendLineTexts
+import us.projectplanner.android.rulebook.materialStatusLabels
 import us.projectplanner.android.rulebook.materialTexts
 import us.projectplanner.android.rulebook.materialsNearestDayWithLines
 import us.projectplanner.android.rulebook.organizationWeek
@@ -158,6 +159,8 @@ data class JobMaterials(
     val draftDay: String? = null,
     /** The banner's "Cut-off 16:00 today" (`resolveMaterialCutOffClock`, `formatMaterialCutOffClock`); null leaves the line out, as iOS. */
     val cutOff: String? = null,
+    /** What each line's status is called, by status (`MATERIAL_STATUS_LABELS`). */
+    val statusLabels: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -298,6 +301,7 @@ class JobMaterialsData(
                 line.copy(sentDayKey = sentDay, sentDaysAgo = daysAgo)
             }
         val mayManage = engine.canManageMaterialLines(session.uid, session.userDocument, session.email, day.map { it.row }) ?: return unavailable
+        val statusLabels = engine.materialStatusLabels() ?: return unavailable
         val operativeMode = role.flag("isOperativeMode") == true
         val draftDay = selected.takeIf { !operativeMode && (anyNotSent(lines.items) ?: return unavailable) }
         return lines.ready(
@@ -312,6 +316,7 @@ class JobMaterialsData(
                 operativeMode = operativeMode,
                 draftDay = draftDay,
                 cutOff = sources.cutOff.takeIf { draftDay != null },
+                statusLabels = statusLabels,
             ),
         )
     }

@@ -29,7 +29,6 @@ import us.projectplanner.android.data.AnnualLeaveState
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveDayColours
-import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
@@ -46,7 +45,7 @@ import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
-import us.projectplanner.android.rulebook.LeavePersonRow
+import us.projectplanner.android.rulebook.LeavePhoneRow
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.rulebook.OwnLeaveRowAction
@@ -148,8 +147,8 @@ sealed interface BookMessage {
 }
 
 /**
- * One of your own leave records on My leave (iOS `HolidayRowView`), every word `leaveRowsForPerson`'s (1.144.0, P20):
- * Kotlin adds only the note, "Pending sync" and the action the rulebook answered for the same record.
+ * One of your own leave records on My leave (iOS `HolidayRowView`), every word `leavePhoneLists`' (1.152.0, P20): Kotlin
+ * adds only "Pending sync". A person's page fills it from its own lists.
  */
 data class LeaveListRow(
     val id: String,
@@ -159,13 +158,13 @@ data class LeaveListRow(
     val slot: String,
     /** One of [us.projectplanner.android.rulebook.LeaveRowStatus]. */
     val status: String,
-    /** "Approved", "Awaiting approval", "Cancellation pending", "Declined". */
+    /** "Approved", "Pending approval", "Cancellation requested", "Rejected". */
     val statusText: String,
     /** One of [us.projectplanner.android.rulebook.LeaveRowTone]. */
     val tone: String,
     /**
      * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action): the rulebook's
-     * `ownLeaveRowAction` answered `requestCancellation` (1.131.0, P272; [us.projectplanner.android.data.LeaveRecordRow.action]).
+     * `leavePhoneLists` answered `requestCancellation` (`ownLeaveRowAction`, 1.131.0, P272).
      * Kotlin never decides who may ask to cancel. Only under "Upcoming leave", as on the iPhone.
      */
     val canRequestCancellation: Boolean = false,
@@ -182,12 +181,17 @@ data class LeaveListRow(
      * none.
      */
     val note: String? = null,
+    /** "Cancellation pending manager approval", on My leave only: said to the person who asked, never to who looks at their page. */
+    val waiting: String? = null,
     /**
      * The rulebook's `OFFLINE_PENDING_SYNC_LABEL` when the record is queued on this phone or Firestore still holds its
      * write after the wait (iOS `PendingSyncIndicator(leave:)`); null otherwise.
      */
     val pendingSync: String? = null,
 )
+
+/** A leave list's heading, the sentence under it and what it says when empty, as the rulebook words them. */
+data class LeaveListWords(val title: String = "", val note: String = "", val empty: String = "")
 
 /** One request on "Waiting for you" (iOS `teamRequestCard`). Display only. */
 data class LeaveRow(
@@ -334,9 +338,9 @@ sealed interface LeaveUi {
         /** Blank cells before the 1st (weeks start on Monday, as the iPhone's UK calendar). */
         val leadingBlanks: Int,
         val days: List<LeaveDayCell>,
-        /** "Upcoming leave": `leaveRowsForPerson`'s `upcoming`, in its order. */
+        /** "Upcoming leave": `leavePhoneLists`' `upcoming`, in its order. */
         val upcoming: List<LeaveListRow>,
-        /** "Your requests": `leaveRowsForPerson`'s `requests`, then its `declined`, each in its order. */
+        /** "Your requests": `leavePhoneLists`' `requests` (what waits and what was declined), in its order. */
         val requests: List<LeaveListRow>,
         val waiting: List<LeaveRow>,
         val team: TeamListUi,
@@ -360,6 +364,9 @@ sealed interface LeaveUi {
         val bookUnavailable: Boolean = false,
         /** The reader's records behind [waiting] (id → record), for the decisions they offer (`LeaveDecider.offers`). */
         val waitingRecords: Map<String, JsonObject> = emptyMap(),
+        /** [upcoming]'s and [requests]' headings and sentences, the rulebook's (`LEAVE_PHONE_LIST_COPY`). */
+        val upcomingWords: LeaveListWords = LeaveListWords(),
+        val requestsWords: LeaveListWords = LeaveListWords(),
     ) : LeaveUi
 }
 
@@ -600,6 +607,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 days = dayCells(state.dayKinds, state.todayKey, state.dayColours, state.bankHolidays, state.weekendDayKeys).map { it.copy(spokenDate = state.spokenDays[it.dayKey]) },
                 upcoming = upcoming(state),
                 requests = requests(state),
+                upcomingWords = state.lists.upcoming.let { LeaveListWords(it.title, it.note, it.emptyText) },
+                requestsWords = state.lists.requests.let { LeaveListWords(it.title, it.note, it.emptyText) },
                 waiting = state.waiting.map { record ->
                     val id = record.text("id").orEmpty()
                     val listed = state.team?.personOf(id)?.row
@@ -686,39 +695,39 @@ class AnnualLeaveViewModel @Inject constructor(
 
 
         /**
-         * "Upcoming leave" (iOS `upcomingLeaveSection`): `leaveRowsForPerson`'s `upcoming`, each with what its record
-         * offers (`ownLeaveRowAction`, P272, P300). [pendingSync] is given the record's id and whether it is queued here.
+         * "Upcoming leave" (iOS `upcomingLeaveSection`): `leavePhoneLists`' `upcoming`, each with what it offers
+         * (`ownLeaveRowAction`, P272, P300). [pendingSync] is given the record's id and whether it is queued here.
          */
         internal fun upcoming(state: AnnualLeaveState.Ready, pendingSync: (String, Boolean) -> String? = { _, _ -> null }): List<LeaveListRow> {
-            val records = state.mine.associateBy { it.record.text("id") }
-            return state.lists.upcoming.map { row ->
-                val record = records[row.id]
-                listRow(row, record, pendingSync).copy(
-                    canRequestCancellation = record?.action == OwnLeaveRowAction.REQUEST_CANCELLATION,
-                    canRemove = record?.action == OwnLeaveRowAction.REMOVE,
-                )
-            }
+            val queued = queuedIds(state)
+            return state.lists.upcoming.rows.map { listRow(it, queued, pendingSync) }
         }
 
         /**
-         * "Your requests" (iOS `ownRequestsSection`, no buttons): `leaveRowsForPerson`'s `requests`, then its
-         * `declined`, each in the rulebook's order. A record in both lists shows once, as on the iPhone.
+         * "Your requests" (iOS `ownRequestsSection`, no buttons): `leavePhoneLists`' `requests`, what waits and what was
+         * declined together, in the rulebook's order.
          */
         internal fun requests(state: AnnualLeaveState.Ready, pendingSync: (String, Boolean) -> String? = { _, _ -> null }): List<LeaveListRow> {
-            val records = state.mine.associateBy { it.record.text("id") }
-            return (state.lists.requests + state.lists.declined).distinctBy { it.id }.map { listRow(it, records[it.id], pendingSync) }
+            val queued = queuedIds(state)
+            return state.lists.requests.rows.map { listRow(it, queued, pendingSync) }
         }
 
-        private fun listRow(row: LeavePersonRow, record: LeaveRecordRow?, pendingSync: (String, Boolean) -> String?) = LeaveListRow(
+        /** The records still queued on this phone. */
+        private fun queuedIds(state: AnnualLeaveState.Ready): Set<String?> = state.mine.filter { it.pendingSync }.map { it.record.text("id") }.toSet()
+
+        private fun listRow(row: LeavePhoneRow, queued: Set<String?>, pendingSync: (String, Boolean) -> String?) = LeaveListRow(
             id = row.id,
             title = row.title,
             slot = row.slotText,
             status = row.status,
             statusText = row.statusText,
             tone = row.tone,
+            canRequestCancellation = row.action == OwnLeaveRowAction.REQUEST_CANCELLATION,
+            canRemove = row.action == OwnLeaveRowAction.REMOVE,
             // The rulebook's note as given; no status check in Kotlin (known issue #96, P159).
-            note = record?.note,
-            pendingSync = pendingSync(row.id, record?.pendingSync == true),
+            note = row.noteText.ifEmpty { null },
+            waiting = row.waitingText.ifEmpty { null },
+            pendingSync = pendingSync(row.id, row.id in queued),
         )
 
         /**

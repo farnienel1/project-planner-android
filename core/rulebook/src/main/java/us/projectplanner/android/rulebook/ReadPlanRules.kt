@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 /*
  * Typed calls for what the organisation's data is read from (rulebook §17 "Reads are enforced", §9, §27): who the
@@ -175,13 +176,25 @@ internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
                 } else {
                     val op = q["op"].asText() ?: return null
                     if (op != "in" && op != "==") return null
-                    PlannedQuery.Where(collection, q["field"].asText() ?: return null, op, q["values"].asStrings() ?: return null)
+                    // Only the newest rows (the inbox): a plan ordered any other way is one this app does not know.
+                    val newest = q["orderBy"].asText()?.let { field ->
+                        if (q["direction"].asText() != "desc") return null
+                        PlannedQuery.Newest(field, (q["limit"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: return null)
+                    }
+                    PlannedQuery.Where(collection, q["field"].asText() ?: return null, op, q["values"].asStrings() ?: return null, newest)
                 }
             }
             else -> return null
         }
     }
 }
+
+/**
+ * `notificationInboxQueryPlan(uid)` (1.170.0, P718): the signed-in person's newest notifications, how many of them and in
+ * which order. iOS: its own number in Swift (`NotificationService.startNotificationsListenerIfNeeded`).
+ */
+suspend fun RulebookEngine.notificationInboxQueryPlan(uid: String): List<PlannedQuery>? =
+    plannedQueries(call("notificationInboxQueryPlan", args(JsonPrimitive(uid))).valueOrNull())
 
 /**
  * `jobQueryPlan(viewer, { documentIds, enforced })`: the job reads (`projects`, `smallWorks`). [documentIds] are the
