@@ -128,6 +128,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.figure
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
@@ -507,7 +508,7 @@ private fun ExportNotice(notice: VariationsExportNotice) {
             stringResource(R.string.viewer_cannot_open),
             color = PPInk.RedText,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).testTag("variations.export.failed"),
+            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).spokenWhenItAppears().testTag("variations.export.failed"),
         )
     }
 }

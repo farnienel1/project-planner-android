@@ -106,6 +106,8 @@ import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.rememberTypedText
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.schedule.WhenClosed
@@ -555,7 +557,7 @@ private fun ContinueBar(r: BookLabourUi.Ready, actions: BookLabourActions) {
         )
         val blocks = r.continueBlocks
         if (blocks == null) {
-            Text(stringResource(R.string.book_labour_blocks_unavailable), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText, modifier = Modifier.testTag("bookLabourFlow.blocksUnavailable"))
+            Text(stringResource(R.string.book_labour_blocks_unavailable), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("bookLabourFlow.blocksUnavailable"))
         } else if (blocks.isNotEmpty()) {
             MultiPersonBlocks(blocks.map { BlockUi(it.personKey, it.name, "", it.message) }, r.removeLabel, actions.onUntick)
         }
@@ -603,7 +605,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: Bo
             placeholder = { Text(r.placeSearchPlaceholder) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("bookYourself.search"),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).spokenHint(r.placeSearchPlaceholder, typed).testTag("bookYourself.search"),
         )
     }
     item { GroupTitle(stringResource(R.string.book_yourself_company_locations)) }
@@ -833,7 +835,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             placeholder = { Text(stringResource(if (smallWorks) R.string.book_labour_search_small_works else R.string.book_labour_search_projects)) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("bookLabourFlow.search"),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).spokenHint(stringResource(if (smallWorks) R.string.book_labour_search_small_works else R.string.book_labour_search_projects), typed.text).testTag("bookLabourFlow.search"),
         )
     }
     item { GroupTitle(stringResource(if (smallWorks) R.string.book_labour_active_small_works else R.string.book_labour_active_projects, r.jobs.size)) }

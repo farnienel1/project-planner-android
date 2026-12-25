@@ -48,6 +48,7 @@ import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.theme.PPColor
@@ -148,7 +149,7 @@ fun SwitchOrganisationContent(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = PPInk.RedText,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("switchOrganisation.error"),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).spokenWhenItAppears().testTag("switchOrganisation.error"),
                 )
             }
         }

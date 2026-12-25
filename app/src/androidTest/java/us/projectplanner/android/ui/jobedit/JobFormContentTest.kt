@@ -30,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
+import us.projectplanner.android.ui.assertIsSaidAsItAppears
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -183,7 +184,7 @@ class JobFormContentTest {
             rule.onNodeWithTag("jobForm.page").performScrollToIndex(0)
             rule.runOnIdle { ui = ready(creating, error = JobFormError.Message("Somebody else changed this job.")) }
             rule.waitForIdle()
-            rule.onNodeWithTag("jobForm.error").assertIsDisplayed()
+            rule.onNodeWithTag("jobForm.error").assertIsDisplayed().assertIsSaidAsItAppears()
             // Gone back up to look: nothing pulls the page down again.
             rule.onNodeWithTag("jobForm.page").performScrollToIndex(0)
             rule.runOnIdle { ui = ui.copy(durationDays = 15) }

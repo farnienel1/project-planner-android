@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -94,7 +95,7 @@ class MaterialsContentTest {
         rule.onNodeWithTag("materials.title").assertTextEquals("Materials")
         rule.onNodeWithTag("materials.week.title").assertTextEquals("7 – 13 Dec 2026")
         rule.onNodeWithTag("materials.week.count").assertTextEquals("3 items this week")
-        rule.onNodeWithTag("materials.day.2026-12-10.dot", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("materials.day.2026-12-10.dot", useUnmergedTree = true).assertExists().assertContentDescriptionEquals("Has materials")
         rule.onNodeWithTag("materials.day.2026-12-08.dot", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("materials.dayTitle").assertTextEquals("8 Dec · 2 items")
         rule.onNodeWithTag("materials.line.m1.quantity").assertTextEquals("2no 50m drums")

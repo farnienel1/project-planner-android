@@ -64,6 +64,7 @@ import us.projectplanner.android.rulebook.ghostUpgradeWords
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.rememberTypedText
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.feedback.Feedback
 
 /** The "Give app access" box: the email as typed and why it was refused. */
@@ -463,7 +464,7 @@ internal fun AppAccessDialog(ui: AccountActionsUi, actions: AccountActions, tag:
                     modifier = Modifier.fillMaxWidth().testTag("$tag.giveAppAccess.email"),
                 )
                 Text(words.help, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                form.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.giveAppAccess.error")) }
+                form.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.giveAppAccess.error")) }
             }
         },
         confirmButton = {

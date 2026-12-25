@@ -116,6 +116,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -446,7 +447,7 @@ private fun MessageBanner(message: TrackerMessage, reopenLabel: String, canReope
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(messageText(message), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink, modifier = Modifier.testTag("variationTracker.message.text"))
+                Text(messageText(message), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink, modifier = Modifier.spokenWhenItAppears().testTag("variationTracker.message.text"))
                 message.reopen?.let { row ->
                     TextButton(onClick = { onReopen(row) }, enabled = canReopen, modifier = Modifier.heightIn(min = 48.dp).testTag("variationTracker.message.reopen")) {
                         Text(reopenLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -581,7 +582,7 @@ internal fun VariationNumberBody(ui: NumberChangeUi, labels: VariationTrackerLab
             modifier = Modifier.fillMaxWidth().testTag("variationNumberChange.field").spokenField(title, ui.typed),
         )
         ui.error?.let {
-            Text(messageText(it), style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("variationNumberChange.error"))
+            Text(messageText(it), style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.spokenWhenItAppears().testTag("variationNumberChange.error"))
         }
     }
 }

@@ -43,6 +43,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertEveryControlIsNamed
+import us.projectplanner.android.ui.assertIsSaidAsItAppears
 import us.projectplanner.android.ui.scrollIntoReach
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -204,6 +206,14 @@ class SignInContentTest {
         rule.onNodeWithTag("signIn.showPassword").assertContentDescriptionEquals("Hide password")
     }
 
+    /** Known issue 1330: each field keeps its name once typed in, and a hidden password is never said. */
+    @Test fun eachFieldSaysWhichItIsAndNotTheHiddenPassword() {
+        show(SignInUi(email = "sam@example.com", password = "secret12", ready = true))
+        rule.onNodeWithTag("signIn.email").assertContentDescriptionEquals("Email, sam@example.com")
+        rule.onNodeWithTag("signIn.password").assertContentDescriptionEquals("Password")
+        rule.assertEveryControlIsNamed()
+    }
+
     @Test fun whileSigningInTheButtonIsOffButStillSaysWhatItIs() {
         val calls = show(SignInUi(email = "sam@example.com", password = "secret12", busy = true))
         // The words give way to a spinner; TalkBack must still hear "Sign In", not a nameless button.
@@ -233,7 +243,7 @@ class SignInContentTest {
     @Test fun whenTheRulesDontLoadItSaysSoAndSignInCanBeTriedAgain() {
         // SignInViewModel's answer when offline and the rulebook can't give its offline sentence.
         val calls = show(SignInUi(email = "sam@example.com", password = "secret12", error = "Couldn't load the rules — try again"))
-        rule.onNodeWithTag("signIn.error").performScrollTo().assertIsDisplayed().assertTextContains("Couldn't load the rules — try again")
+        rule.onNodeWithTag("signIn.error").performScrollTo().assertIsDisplayed().assertIsSaidAsItAppears().assertTextContains("Couldn't load the rules — try again")
         rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsEnabled().performClick()
         assertEquals(1, calls.signIns)
     }

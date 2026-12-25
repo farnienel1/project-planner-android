@@ -8,6 +8,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
@@ -1274,8 +1275,8 @@ internal fun AdjustedAmount(amount: String, was: String, decision: String, tag: 
 private fun AmountOverOld(amount: String, was: String, colour: Color, tag: String) {
     val spoken = stringResource(R.string.pay_amount_changed_spoken, was, amount)
     Column(Modifier.testTag(tag).semantics(mergeDescendants = true) { contentDescription = spoken }, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(was, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough)
-        Text(amount, fontWeight = FontWeight.Bold, color = colour)
+        Text(was, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough, modifier = Modifier.spokenByItsRow())
+        Text(amount, fontWeight = FontWeight.Bold, color = colour, modifier = Modifier.spokenByItsRow())
     }
 }
 

@@ -48,6 +48,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.AnnualLeaveTeamSort
 import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
@@ -120,7 +121,7 @@ private fun PickerPill(title: String, options: List<Pair<String, String>>, chose
                 .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f, fill = false))
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.spokenByItsRow().weight(1f, fill = false))
             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = LeavePalette.Ink2, modifier = Modifier.size(20.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

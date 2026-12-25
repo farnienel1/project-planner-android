@@ -109,6 +109,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.figure
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -399,7 +400,7 @@ private fun FirmSearch(query: String, onSearch: (String) -> Unit, tag: String) {
             focusedBorderColor = PPColor.OnNavyStroke, unfocusedBorderColor = PPColor.OnNavyStroke,
             focusedPlaceholderColor = PPColor.OnNavySecondary, unfocusedPlaceholderColor = PPColor.OnNavySecondary,
         ),
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp).testTag(tag),
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp).spokenHint(stringResource(R.string.subcontractors_search), query).testTag(tag),
     )
 }
 

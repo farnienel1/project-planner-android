@@ -51,6 +51,7 @@ import us.projectplanner.android.data.HomeUpNextDay
 import us.projectplanner.android.data.HomeUpNextRow
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.theme.PPFont
@@ -160,7 +161,7 @@ internal fun HomeSheetSections(
 @Composable
 private fun HomeSectionHeader(title: String, action: String, actionTag: String, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f).spokenAsHeading())
         Text(
             action,
             style = MaterialTheme.typography.bodyMedium,

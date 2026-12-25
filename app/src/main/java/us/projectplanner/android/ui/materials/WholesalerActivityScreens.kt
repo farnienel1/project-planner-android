@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.theme.PPFamily
@@ -164,7 +165,7 @@ internal fun WholesalerHistoryContent(
                         val shown = MaterialsFormat.medium(day)
                         val label = stringResource(R.string.wholesaler_history_change_day, shown)
                         TextButton(onClick = { pickingDay = true }, modifier = Modifier.testTag("wholesalerHistory.day").semantics { contentDescription = label }) {
-                            Text(shown, fontSize = 15.sp, color = PPInk.BlueText)
+                            Text(shown, fontSize = 15.sp, color = PPInk.BlueText, modifier = Modifier.spokenByItsRow())
                         }
                     }
                 }

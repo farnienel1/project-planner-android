@@ -52,6 +52,7 @@ import us.projectplanner.android.rulebook.TaskFilterChoice
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenByItsRow
 
 /**
  * Filters (n), the sort menu, and the active filter chips with ✕ and Clear all (iOS `TaskFilterSortBar`). [tag] is the
@@ -82,7 +83,7 @@ internal fun TaskFilterSortBar(ui: TaskFilterUi, tag: String, onShowFilters: () 
                 ) {
                     Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(ui.sortLabel, style = MaterialTheme.typography.bodyMedium, color = PPInk.Blue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ui.sortLabel, style = MaterialTheme.typography.bodyMedium, color = PPInk.Blue, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.spokenByItsRow())
                 }
                 DropdownMenu(expanded = sorting, onDismissRequest = { sorting = false }) {
                     ui.sorts.forEach { (key, label) ->
@@ -112,7 +113,7 @@ internal fun TaskFilterSortBar(ui: TaskFilterUi, tag: String, onShowFilters: () 
                             .padding(horizontal = 10.dp, vertical = 6.dp).testTag("$tag.chip.${chip.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
+                        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText, modifier = Modifier.spokenByItsRow())
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.Rounded.Close, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(12.dp))
                     }

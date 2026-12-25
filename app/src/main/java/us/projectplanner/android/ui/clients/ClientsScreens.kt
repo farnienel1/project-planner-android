@@ -110,6 +110,8 @@ import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.PageUnderSheet
@@ -645,9 +647,9 @@ internal fun AddJobTypeContent(ui: JobTypesEditUi, onType: (String) -> Unit = {}
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = PPInk.Line),
-                    modifier = Modifier.fillMaxWidth().testTag("$tag.name"),
+                    modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.job_type_name), ui.adding.orEmpty()).testTag("$tag.name"),
                 )
-                ui.addProblem?.let { Text(problemText(it), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.error")) }
+                ui.addProblem?.let { Text(problemText(it), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.error")) }
                 ui.blocked?.let { OfflineNote(it, "$tag.offline") }
             }
         }

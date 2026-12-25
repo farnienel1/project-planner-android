@@ -177,4 +177,6 @@
     <string name="schedule_clear_days">Clear</string>
     <string name="schedule_choose_days">Choose days</string>
     <string name="schedule_ok">OK</string>
+    <!-- The day strip's dot for a day with bookings, for TalkBack. -->
+    <string name="schedule_strip_booked">Booked</string>
 </resources>

@@ -50,6 +50,8 @@ import us.projectplanner.android.rulebook.OnboardingChecklist
 import us.projectplanner.android.rulebook.OnboardingItem
 import us.projectplanner.android.rulebook.OrgComplianceReminder
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SettingsText
@@ -190,7 +192,7 @@ private fun GettingStartedCard(
             drawStopIndicator = {},
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = checklist.progressLabel }.testTag("home.gettingStarted.progress"),
         )
-        Text(checklist.progressLabel, style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("home.gettingStarted.progressLabel"))
+        Text(checklist.progressLabel, style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.spokenByItsRow().testTag("home.gettingStarted.progressLabel"))
         checklist.items.forEach { item -> GettingStartedItem(item, optionalLabel) { onItem(item.destination) } }
         hideProblem?.let { problem ->
             Text(
@@ -202,7 +204,7 @@ private fun GettingStartedCard(
                 ),
                 style = SettingsText.Footnote,
                 color = PPInk.RedText,
-                modifier = Modifier.testTag("home.gettingStarted.hideError"),
+                modifier = Modifier.spokenWhenItAppears().testTag("home.gettingStarted.hideError"),
             )
         }
     }
@@ -234,7 +236,7 @@ private fun GettingStartedCard(
 private fun GettingStartedItem(item: OnboardingItem, optionalLabel: String, onClick: () -> Unit) {
     val label = stringResource(if (item.done) R.string.home_getting_started_item_done else R.string.home_getting_started_item_open, item.title)
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = label }
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = label }
             .testTag("home.gettingStarted.${item.key}"),
         verticalAlignment = Alignment.Top,
     ) {
@@ -252,6 +254,8 @@ private fun GettingStartedItem(item: OnboardingItem, optionalLabel: String, onCl
                 fontWeight = FontWeight.SemiBold,
                 color = if (item.done) PPInk.Ink2 else PPInk.Ink,
                 textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                // "(optional)" is not in the row's description.
+                modifier = if (item.optional) Modifier else Modifier.spokenByItsRow(),
             )
             Text(item.detail, style = SettingsText.Footnote, color = PPInk.Ink2)
         }
@@ -302,7 +306,7 @@ internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier
     val name = avatar?.name.orEmpty()
     Row(
         modifier.size(40.dp).clip(CircleShape).border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("home.profile"),
     ) {
@@ -314,7 +318,7 @@ internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier
                 Text(
                     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
                     fontSize = points, lineHeight = with(LocalDensity.current) { 16.dp.toSp() }, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
-                    modifier = Modifier.testTag("home.profile.initials"),
+                    modifier = Modifier.spokenByItsRow().testTag("home.profile.initials"),
                 )
             }
         }

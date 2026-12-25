@@ -85,7 +85,10 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.TwoSides
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -306,7 +309,7 @@ private fun SectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector,
     Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
         IconTile(icon, family, 36.dp)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.spokenAsHeading())
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
@@ -554,7 +557,7 @@ internal fun ExcludedUsersPicker(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("$tag.search"),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).spokenHint(stringResource(R.string.org_warn_picker_search), query).testTag("$tag.search"),
             )
         }
         stateItems(people.asPageState(), tag) { list ->
@@ -600,8 +603,8 @@ private fun PickRow(title: String, detail: String, ticked: Boolean, tag: String,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.spokenByItsRow())
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.spokenByItsRow())
         }
         Icon(
             if (ticked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,

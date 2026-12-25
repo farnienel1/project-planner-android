@@ -54,6 +54,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.bookingCreatedNoticeType
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.accountData
 import javax.inject.Inject
@@ -200,7 +201,7 @@ fun BookingToastBanner(text: String, modifier: Modifier = Modifier) {
             text,
             style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
             color = Color.White,
-            modifier = Modifier.weight(1f).testTag("bookingToast.text"),
+            modifier = Modifier.weight(1f).spokenWhenItAppears().testTag("bookingToast.text"),
         )
     }
 }
