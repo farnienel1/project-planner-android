@@ -163,6 +163,71 @@ class FirestoreWriterCreateTest {
         assertEquals(refusal, heard)
     }
 
+    private val leaveDays = JsonObject(
+        mapOf("userId" to JsonPrimitive("olly"), "days" to JsonPrimitive(1.5), "reason" to JsonPrimitive("Carried over"), "yearKey" to JsonPrimitive("2026-01-01")),
+    )
+
+    /** [leaveDays] as the server holds them once saved (this fake's server time is a text). */
+    private val savedLeaveDays = JsonObject(
+        leaveDays + mapOf("updatedBy" to "u1", "updatedFrom" to "android", "createdAt" to "SERVER_TIME", "updatedAt" to "SERVER_TIME").mapValues { JsonPrimitive(it.value) },
+    )
+
+    /** Extra leave days sent by a phone that was refused, with [stored] on the server; what the save and its late hook came to. */
+    private suspend fun refusedLeaveDays(stored: JsonObject?, code: String = "permission-denied"): WriteResult {
+        val path = "organizations/o1/annualLeaveAdjustments/n1"
+        val sink = FakeSink().apply {
+            answerAtOnce = Result.failure(Refusal(code))
+            if (stored != null) onServer[path] = stored
+        }
+        return writer(sink).create(path, leaveDays, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null)
+    }
+
+    /**
+     * Known issue #1493: the days were saved, the answer was lost, and Firestore's second send was refused because such a
+     * record may never be changed. Told as failed, the manager would add the days twice.
+     */
+    @Test fun aNewDocumentSavedWithItsAnswerLostIsSaved() = runTest {
+        assertEquals(WriteResult.Saved, refusedLeaveDays(savedLeaveDays))
+    }
+
+    @Test fun aRefusedNewDocumentStaysRefused() = runTest {
+        val stored = savedLeaveDays
+        fun refused(result: WriteResult, code: String = "permission-denied") = assertEquals(code, (result as WriteResult.Failed).code)
+        refused(refusedLeaveDays(null))
+        refused(refusedLeaveDays(JsonObject(stored + ("days" to JsonPrimitive(2)))))
+        refused(refusedLeaveDays(JsonObject(stored + ("updatedBy" to JsonPrimitive("u2")))))
+        refused(refusedLeaveDays(JsonObject(stored - "reason")))
+        // Only a refusal is looked into: nothing else comes from a second send.
+        refused(refusedLeaveDays(stored, code = "invalid-argument"), "invalid-argument")
+    }
+
+    /** The same after the wait has run out: whoever follows the late answer hears that it was saved, and Pending sync goes. */
+    @Test fun aLateAnswerLostTheSameWayIsSavedToo() = runTest {
+        val path = "organizations/o1/annualLeaveAdjustments/n1"
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val pending = PendingWrites()
+        var heard: Any? = "nothing"
+        val result = FirestoreWriter(engine, sink, pending).create(
+            path, leaveDays, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = false, wait = null, onSettledAfterTimeout = { heard = it },
+        )
+        assertEquals(WriteResult.PendingSync, result)
+        assertTrue(pending.isPending(path))
+        sink.onServer[path] = leaveDays
+        sink.finish!!(Refusal("permission-denied"))
+        assertNull(heard)
+        assertFalse(pending.isPending(path))
+    }
+
+    /** A document written over what may already stand there is never looked into: its content proves nothing. */
+    @Test fun aRefusedSetOverADocumentThatMayStandStaysRefused() = runTest {
+        val path = "organizations/o1/worksListPicks/u1"
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")); onServer[path] = fields }
+        val merged = writer(sink).setMerge(path, fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = false)
+        val whole = writer(sink).setDocument(path, fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = false)
+        assertTrue(merged is WriteResult.Failed)
+        assertTrue(whole is WriteResult.Failed)
+    }
+
     /** A sink that throws never took the write: `onSending` is not called, so the caller still deletes its files. */
     @Test fun aSinkThatThrowsIsNeverSending() = runTest {
         for (update in listOf(false, true)) {

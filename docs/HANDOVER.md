@@ -10,7 +10,7 @@ it is history.
 
 **Where it stands.** With batches 30 and 31, **81 of the 82 screens** are ✅. The last one, A78 (error reports), waits for the owner to switch Crashlytics
 on. Rulebook **1.184.0** is in, the newest on web's main on 25 Dec. **The owner has tried none of it on a real phone yet**, so what is left on the launch
-checklist is his: the walkthrough on a phone, Firebase and Google Play. Launch stays 1 January. What a user would miss is
+checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
 **What to do next, in this order:** (1) faults the owner finds on a phone; (2) a new rulebook version once it is on web's main; (3) after launch, what
@@ -42,7 +42,8 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | batches 26 and 27 | Rulebook 1.181.0 and what the owner answered on 25 Dec: typed amounts, a variation's hours, a new task's maker, the date on an audit's photo, a deadline's people, the question before a delete, the other line managers' notice, the grey "Generate Timesheet" |
 | #437 (batch 28), #438 (batch 29) | Rulebooks 1.182.0 and 1.183.0: where a notice opens, deleting on a shared email, somebody's own email, a manager's own days, hiding and changing a site audit, a first qualification by a manager |
 | #439 (batch 30) | Rulebook 1.184.0 and the owner's five answers: "Send for signatures", the lines of share links, the company map, the staff entry of an old login, no other company's pay; the photos of a saved site audit |
-| batch 31 | A quote or order that fails after its page was left is said over the app; every row file applied to the two tables; the final not-finished list |
+| #440 (batch 31, with batch 30 in it) | A quote or order that fails after its page was left is said over the app; a delete whose answer was lost is no longer told as failed; every row file applied to the two tables; the final not-finished list |
+| `lost-answer-creates` | The same for a new record: extra leave days saved with the answer lost can no longer be added twice |
 
 ### Open with the website, none needed for launch
 

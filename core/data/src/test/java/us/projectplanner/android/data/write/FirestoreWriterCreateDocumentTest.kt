@@ -45,6 +45,17 @@ class FirestoreWriterCreateDocumentTest {
         )
     }
 
+    /** Known issue #1493: the booking was saved, its answer lost, and Firestore's second send refused. Nothing there: refused. */
+    @Test fun aBookingSavedWithItsAnswerLostIsSaved() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        suspend fun send() = writer(sink).createDocument(bookingPath, booking, "u1", SyncWriteTrigger.USER_ACTION)
+        assertTrue(send() is WriteResult.Failed)
+        // As the fake wrote it: its times are texts.
+        val written = sink.sets.single().second.mapValues { (_, v) -> if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v as String) }
+        sink.onServer[bookingPath] = JsonObject(written)
+        assertEquals(WriteResult.Saved, send())
+    }
+
     @Test fun aNewSubcontractorBookingIsWrittenWhole() = runTest {
         val sink = FakeSink()
         val result = writer(sink).createDocument("organizations/o1/subcontractorBookings/S-1", subcontractor, "u1", SyncWriteTrigger.USER_ACTION)
