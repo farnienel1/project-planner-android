@@ -81,6 +81,7 @@ import android.content.Context
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -95,6 +96,7 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploader
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.MaterialCatalogueData
 import us.projectplanner.android.data.MaterialSuggestions
@@ -131,6 +133,7 @@ import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.materials.PageUnderSheet
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -165,13 +168,27 @@ class VariationsViewModel @Inject constructor(
     private val saving: VariationEditor,
     private val uploads: AttachmentUploader,
     @ApplicationContext private val context: Context,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<VariationsData?>(null)
     private val _export = MutableStateFlow<VariationsExportController?>(null)
     private val _editor = MutableStateFlow<VariationEditorController?>(null)
 
     /** Add, Edit and the status control ([VariationEditorController]), once [open] has run. */
     val editor: StateFlow<VariationEditorController?> = _editor
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]), under the alert's own title. */
+    override val failed: Flow<LateReason?>
+        get() = _editor.flatMapLatest { it?.alert ?: flowOf(null) }.map { alert ->
+            when {
+                alert == null || alert.about == VariationAlert.About.EDIT -> null
+                alert.error == VariationEditorError.Rules -> LateReason.NoRules(context.getString(alert.title))
+                else -> LateReason.Words(context.resources.variationErrorText(alert.error), context.getString(alert.title))
+            }
+        }
+
+    override fun failedTold() {
+        _editor.value?.dismissAlert()
+    }
 
     /** The Excel export's controller, once [open] has run. */
     val export: StateFlow<VariationsExportController?> = _export

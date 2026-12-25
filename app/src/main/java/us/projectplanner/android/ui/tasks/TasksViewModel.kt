@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.FilteredTasks
 import us.projectplanner.android.data.JobTasksState
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LeaveApprovalsData
 import us.projectplanner.android.data.LeaveApprovalsState
 import us.projectplanner.android.data.LeaveDecider
@@ -44,6 +45,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.leave.HubLeaveDecisions
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
 import us.projectplanner.android.ui.leave.LeaveDecisionsController
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -142,7 +144,7 @@ class TasksHubViewModel @Inject constructor(
     private val editing: Provider<TaskEditor>,
     private val attaching: Provider<TaskAttachingFactory>,
     private val decider: Provider<LeaveDecider>,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     /** [TasksData.hub] of the open session. */
     private val source = MutableStateFlow<((Flow<String?>) -> Flow<TaskHubState>)?>(null)
     private val engine = MutableStateFlow<RulebookEngine?>(null)
@@ -155,6 +157,13 @@ class TasksHubViewModel @Inject constructor(
     private val _controller = MutableStateFlow<TaskEditController?>(null)
     /** Start / Complete / Reopen on the cards (parity A42); null until [open]. */
     val controller: StateFlow<TaskEditController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
+    }
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     private val scope = MutableStateFlow<String?>(null)
     private var preference: TaskFilterPreference? = null
@@ -382,7 +391,7 @@ class JobTasksViewModel @Inject constructor(
     private val filterStore: TaskFilterStore,
     private val editing: Provider<TaskEditor>,
     private val attaching: Provider<TaskAttachingFactory>,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     /** Every task ([TasksData.board]), and the job's ([TasksData.job]). */
     private class Source(val board: Flow<TaskBoardState>, val job: Flow<JobTasksState>, val jobId: String)
 
@@ -391,6 +400,13 @@ class JobTasksViewModel @Inject constructor(
     private val _controller = MutableStateFlow<TaskEditController?>(null)
     /** New task and a card's Edit task (parity A42); null until [open]. */
     val controller: StateFlow<TaskEditController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
+    }
 
     /** The board as last read, for the New task form's people and job. */
     private val board: StateFlow<TaskBoardState> = source
@@ -594,7 +610,7 @@ sealed interface TaskDetailUi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, private val attaching: TaskAttachingFactory) : ViewModel() {
+class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, private val attaching: TaskAttachingFactory) : ViewModel(), SaysWhatFailed {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
     private val engine = MutableStateFlow<RulebookEngine?>(null)
 
@@ -612,6 +628,13 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
     private val _controller = MutableStateFlow<TaskEditController?>(null)
     /** Edit, Start / Complete / Reopen, Save progress and Delete (parity A42); null until [open]. */
     val controller: StateFlow<TaskEditController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
+    }
 
     /**
      * The page's buttons ([TaskEditController.actionsFor]), asked again as the task or the connection changes. Null

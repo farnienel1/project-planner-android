@@ -40,10 +40,12 @@ import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ManagedJob
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.holding
+import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.secondBookingPromptInput
 import us.projectplanner.android.rulebook.BookLabourDraft
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
@@ -300,7 +302,9 @@ class BookLabourModel(
      */
     private val selfBooking: Boolean = false,
     /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
-    private val refusedAfterLeaving: () -> Unit = {},
+    private val refusedAfterLeaving: (LateReason) -> Unit = {},
+    /** Whether this visit's page is still open ([us.projectplanner.android.ui.nav.OpenPages]): Back closes it, and the save goes on. */
+    private val pageOpen: () -> Boolean = { true },
     /** The screen closes ([booked]: a booking was saved). */
     private val onClose: (booked: Boolean) -> Unit = {},
 ) {
@@ -1078,7 +1082,7 @@ class BookLabourModel(
             try {
                 work()
             } catch (stopped: CancellationException) {
-                if (!isActive) refusedAfterLeaving()
+                if (!isActive) refusedAfterLeaving(LateReason.Booking)
                 throw stopped
             }
         }
@@ -1176,13 +1180,17 @@ class BookLabourModel(
     private suspend fun save(p: Pending, planned: Planned? = null) {
         val page = currentCoroutineContext()
         var saved: BookingSaveInput? = null
+        // Opened again before its turn, so nothing was saved: no answer of the rulebook's was missing.
+        var left = false
         // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
         val report = withContext(NonCancellable) {
             saver.save(session) { kept ->
                 // Left before its turn, or while its list was waited for: nothing is saved on bookings no longer kept up to date.
-                if (!page.isActive) return@save null
+                left = !page.isActive
+                if (left) return@save null
                 val snap = storedHolding(kept)
-                if (!page.isActive) return@save null
+                left = !page.isActive
+                if (left) return@save null
                 val input = when {
                     snap == null -> null
                     planned != null && planned.snapshot === snap -> planned.input
@@ -1193,10 +1201,10 @@ class BookLabourModel(
             }
         }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-        // Back, and the page opened again meanwhile: that page is another visit's, so it is left alone (it does not
-        // close), and what was not saved is said over the app.
-        if (!page.isActive) {
-            if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
+        // Back meanwhile: what was not saved is said over the app, with the reason. A page opened since is another visit's,
+        // so it is left alone (it does not close).
+        if (!(page.isActive && pageOpen())) {
+            (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
             return
         }
         val input = saved ?: run {

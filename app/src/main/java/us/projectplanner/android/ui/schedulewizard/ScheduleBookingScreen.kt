@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
 import us.projectplanner.android.ui.materials.PageUnderSheet
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -142,9 +143,11 @@ fun ScheduleBookingScreen(
     kind: String?,
     onClose: () -> Unit,
     onBooked: (List<String>) -> Unit,
+    /** The page this is drawn on, to know when it has closed ([us.projectplanner.android.ui.nav.OpenPages]). */
+    page: Page? = null,
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
+    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, shared.openPages.isOpen(page)) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     viewModel.asking.collectAsStateWithLifecycle()

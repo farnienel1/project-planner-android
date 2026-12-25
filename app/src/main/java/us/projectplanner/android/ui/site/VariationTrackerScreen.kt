@@ -31,6 +31,10 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,6 +117,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -133,12 +138,31 @@ class VariationTrackerViewModel @Inject constructor(
     private val reads: UserDeleteReads,
     private val notices: VariationNotices,
     private val editor: VariationEditor,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<VariationsData?>(null)
     private val actions = MutableStateFlow<VariationTrackerActions?>(null)
 
     private val _controller = MutableStateFlow<VariationTrackerController?>(null)
     internal val controller: StateFlow<VariationTrackerController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?>
+        get() = _controller.flatMapLatest { c -> if (c == null) flowOf(null) else combine(c.message, c.number) { said, sheet -> sheet?.error ?: said } }
+            .map { said ->
+                val words = said?.text
+                when {
+                    said == null || said.tone == TrackerMessage.Tone.Ok -> null
+                    words != null -> LateReason.Words(words)
+                    said.fallback == TrackerMessage.Fallback.NotSaved -> LateReason.Own(R.string.variation_tracker_not_unlocked)
+                    said.fallback == TrackerMessage.Fallback.NoName -> LateReason.Own(R.string.variation_editor_no_name)
+                    else -> LateReason.NoRules()
+                }
+            }
+
+    override fun failedTold() {
+        _controller.value?.closeNumber()
+        _controller.value?.dismissMessage()
+    }
 
     val state: StateFlow<SiteState<VariationsPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }

@@ -3,8 +3,12 @@ package us.projectplanner.android.ui.schedulesub
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.ScheduleSubcontractorData
@@ -44,13 +48,14 @@ class ScheduleSubcontractorViewModel @Inject constructor(
     val closed: StateFlow<List<String>?> = _closed
 
     /** Opens the screen on [jobId] (`kind` "smallWorks" for a small works job) for the page visit [visit]. */
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String) {
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String, pageOpen: Flow<Boolean> = flowOf(true)) {
         val started = visits.start(visit) {
             _model.value = null
             _closed.value = null
         }
         if (!started) return
         val scope = visits.scope
+        val stillOpen = pageOpen.stateIn(scope, SharingStarted.Eagerly, true)
         val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
         val collection = if (kind == SMALL_WORKS) SMALL_WORKS else PROJECTS
         val data = ScheduleSubcontractorData(engine, sources, shared.bankHolidays, jobId, collection)
@@ -64,7 +69,8 @@ class ScheduleSubcontractorViewModel @Inject constructor(
             scope = scope,
             gate = gate,
             asked = shared.listener.retryAsks,
-            refusedAfterLeaving = { lateRefusals.refusedFor(session.uid) },
+            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session.uid, why) },
+            pageOpen = { stillOpen.value },
             onClose = { days -> _closed.value = days },
         )
         model.start()

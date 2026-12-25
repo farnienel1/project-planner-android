@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.LateReason
 
 /**
  * A view model that is found again when its page is opened again (a list), so it still has what the last visit typed and
@@ -26,6 +27,18 @@ interface StartsAgain {
 }
 
 /**
+ * A view model whose page says itself what could not be saved (an alert, or a line on a form). A save goes on after Back, so
+ * its answer can come once the page has closed: [OpenPages.sayWhatFailed] has it said over the app then.
+ */
+interface SaysWhatFailed {
+    /** Why the last change was not saved, as the page says it; null while it says nothing. */
+    val failed: Flow<LateReason?>
+
+    /** [failed] was handed to the app: the page, opened again, does not say it a second time. */
+    fun failedTold()
+}
+
+/**
  * The pages open now, kept beside the session's view models ([PageHost]'s `onPages` tells it). Those outlive their page, and
  * the page itself cannot tell them that it closed: a push tap closes a page that is covered, or closes one and opens the same
  * one again in one step.
@@ -36,6 +49,7 @@ class OpenPages {
 
     private val open = MutableStateFlow<List<Open>>(emptyList())
     private val watched = HashSet<StartsAgain>()
+    private val saying = HashSet<SaysWhatFailed>()
     private val tabVisits = HashMap<StartsAgain, String>()
 
     /** The pages open now, first to last. */
@@ -68,7 +82,22 @@ class OpenPages {
         }
     }
 
-    /** The same for a tab's own list, which is not a page: [visit] changes each time the iPhone would build the tab anew. */
+    /**
+     * Gives [late] what [model] could not save ([SaysWhatFailed.failed]) when its [page] has closed by the time it is known,
+     * until [scope] ends. What comes while the page is open is the page's own to say, and is left to it.
+     */
+    fun sayWhatFailed(model: SaysWhatFailed, scope: CoroutineScope, page: Page, late: (LateReason) -> Unit) {
+        if (!saying.add(model)) return
+        scope.launch {
+            model.failed.distinctUntilChanged().collect { why ->
+                if (why == null || open.value.any { it.page == page }) return@collect
+                late(why)
+                model.failedTold()
+            }
+        }
+    }
+
+    /** [startAgainAfter] for a tab's own list, which is not a page: [visit] changes each time the iPhone would build the tab anew. */
     fun tabVisit(model: StartsAgain, visit: String) {
         val last = tabVisits.put(model, visit)
         if (last != null && last != visit) model.startAgain()

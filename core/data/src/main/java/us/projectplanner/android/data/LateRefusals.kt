@@ -4,35 +4,70 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+
+/** Why a change was not saved, as the app says it under "Change not saved" when no page is left to say it on. */
+sealed interface LateReason {
+    /** The rulebook's words for a booking (`LATE_REFUSAL_MESSAGE`): "... Please check the booking and try again." */
+    data object Booking : LateReason
+
+    /** The words the page itself would have shown; [about]: what the change was about, as it is called on the page. */
+    data class Words(val text: String, val about: String? = null) : LateReason
+
+    /** The same, where the page's words are the app's own: the string [id], round the [detail] it takes. */
+    data class Own(val id: Int, val about: String? = null, val detail: String? = null) : LateReason
+
+    /** No rulebook answer: "Couldn't load the rules — try again". */
+    data class NoRules(val about: String? = null) : LateReason
+}
 
 /**
- * A booking write the server refused after its wait had run out (the save already showed "Pending sync"). iOS posts
- * `SDKPendingWrites.lateRefusalNotification` and shows its app-wide "Change not saved" alert once; Android counts
- * the refusals here and the app's alert host shows the rulebook's words (`LATE_REFUSAL_TITLE`, `LATE_REFUSAL_MESSAGE`)
- * once for the refusals not yet shown. One per app ([BookingSaver]'s `lateRefusal`). A booking page left while it was
- * saving tells it too, when something was not saved ([refusedFor]): there is no page left to say it on.
+ * What was not saved and has no page to say it: a booking write the server refused after its wait had run out (the save
+ * already showed "Pending sync"), and a save that ended refused, or failed, once its page had been left. iOS posts
+ * `SDKPendingWrites.lateRefusalNotification` and shows its app-wide "Change not saved" alert once; the app's alert host
+ * says each [LateReason] waiting here once, the same one never twice in a row. One per app ([BookingSaver]'s
+ * `lateRefusal`).
  */
 class LateRefusals(
     /** The account signed in now; null: not checked. */
     private val signedInUid: (() -> String?)? = null,
 ) {
-    private val unseen = MutableStateFlow(0)
+    private val unseen = MutableStateFlow<List<LateReason>>(emptyList())
 
-    /** How many late refusals have not been shown yet. */
-    val pending: StateFlow<Int> = unseen.asStateFlow()
+    /** What has not been said yet, oldest first. */
+    val pending: StateFlow<List<LateReason>> = unseen.asStateFlow()
 
-    /** A late refusal was heard. */
-    fun refused() {
-        unseen.update { it + 1 }
+    /** A late refusal of a booking was heard. */
+    fun refused() = add(LateReason.Booking)
+
+    /** A save of [uid]'s did not go through once they had left its page. Not told to another account that has signed in since. */
+    fun refusedFor(uid: String, why: LateReason = LateReason.Booking) {
+        if (signedInUid == null || signedInUid.invoke() == uid) add(why)
     }
 
-    /** A save of [uid]'s was refused after they had left its page. Not told to another account that has signed in since. */
-    fun refusedFor(uid: String) {
-        if (signedInUid == null || signedInUid.invoke() == uid) refused()
-    }
+    private fun add(why: LateReason) = unseen.update { if (why in it) it else it + why }
 
-    /** The alert was dismissed: every refusal heard so far has been shown. */
+    /** [why] was read: the next one, when there is one, is said after it. */
+    fun told(why: LateReason) = unseen.update { it - why }
+
+    /** Nothing waits any more (somebody else signs in). */
     fun shown() {
-        unseen.value = 0
+        unseen.value = emptyList()
     }
+}
+
+/**
+ * What the app says of a booking save whose page has been left, in the words the page would have shown (`bookingSaveOutcome`).
+ * Null: everything asked for was saved. A plan that could not book yet has no page left to decide on: the rulebook's
+ * "Please check the booking and try again."
+ */
+fun BookingSaveOutcome.lateReason(): LateReason? = if (!leavesSomethingUnsaved) null else when (this) {
+    is BookingSaveOutcome.Finished -> when {
+        rulesUnavailable -> LateReason.NoRules()
+        // Part of it was saved: the title says so ("Some bookings not saved"), which "Change not saved" does not.
+        text.kind == BookingSaveOutcomeText.SAVED_WITH_PROBLEM -> LateReason.Words(text.message, about = text.title)
+        else -> LateReason.Words(text.message)
+    }
+    is BookingSaveOutcome.NotReady -> LateReason.Booking
+    BookingSaveOutcome.RulesUnavailable, BookingSaveOutcome.Unworded -> LateReason.NoRules()
 }

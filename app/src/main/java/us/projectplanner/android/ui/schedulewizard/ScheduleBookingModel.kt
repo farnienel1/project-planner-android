@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.schedulewizard
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.booking.breakdownOf
 import us.projectplanner.android.ui.booking.Timeline
@@ -312,7 +314,9 @@ class ScheduleBookingModel(
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
     /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
-    private val refusedAfterLeaving: () -> Unit = {},
+    private val refusedAfterLeaving: (LateReason) -> Unit = {},
+    /** Whether this visit's page is still open ([us.projectplanner.android.ui.nav.OpenPages]): Back closes it, and the save goes on. */
+    private val pageOpen: () -> Boolean = { true },
     /** The screen closes; [bookedDays] are the days just booked (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -877,6 +881,8 @@ class ScheduleBookingModel(
         if (ready.selectedDays != d.days || ready.people.map { it.key } != here) return
         draft.update { it.copy(saving = true) }
         scope.launch {
+            // Opened again before its turn, so nothing was saved: no answer of the rulebook's was missing.
+            var left = false
             // Once started, every booking is written even if Back is pressed and the page opened again meanwhile, as Book labour.
             val report = withContext(NonCancellable) {
                 // Another page's save may still be writing: the bookings are read in this save's turn, once they hold what
@@ -884,15 +890,19 @@ class ScheduleBookingModel(
                 saver.save(session) { kept ->
                     // Left before its turn, or while its list was waited for: this page's bookings are no longer kept up to
                     // date, so nothing is saved on them.
-                    if (!this@launch.isActive) return@save null
+                    left = !this@launch.isActive
+                    if (left) return@save null
                     val snap = stored.holding(kept) { listOf(it.labour, it.schedule) }
-                    if (!this@launch.isActive) return@save null
+                    left = !this@launch.isActive
+                    if (left) return@save null
                     snap?.let { inputOn(it, d) }
                 }
             }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            // This visit is over: the page opened since is left alone, and what was not saved is said over the app.
-            if (isActive) finished(report, d) else if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
+            // This visit is over, or its page has closed: a page opened since is left alone, and what was not saved is said
+            // over the app, with the reason.
+            if (!left && isActive && pageOpen()) finished(report, d)
+            else (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
         }
     }
 

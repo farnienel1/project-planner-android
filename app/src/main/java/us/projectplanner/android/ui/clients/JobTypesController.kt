@@ -2,14 +2,18 @@ package us.projectplanner.android.ui.clients
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import us.projectplanner.android.R
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.JobTypesEditing
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -60,6 +64,20 @@ class JobTypesController(
 ) {
     private val _ui = MutableStateFlow(JobTypesEditUi())
     val ui: StateFlow<JobTypesEditUi> = _ui
+
+    /** What was not added or taken off, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = _ui.map { ui ->
+        ui.lateAddProblem?.let { late(it.problem, it.name) } ?: (ui.removeProblem ?: ui.addProblem)?.let { late(it, null) }
+    }
+
+    private fun late(problem: JobTypeProblem, name: String?): LateReason = when (problem) {
+        JobTypeProblem.AlreadyThere -> LateReason.Own(R.string.job_type_exists, name)
+        JobTypeProblem.RulesUnavailable -> LateReason.NoRules(name)
+        is JobTypeProblem.Message -> LateReason.Words(problem.text, name)
+    }
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() = _ui.update { it.copy(lateAddProblem = null, removeProblem = null, addProblem = null) }
 
     init {
         scope.launch { editing.connection.collectLatest { refreshBlocked() } }

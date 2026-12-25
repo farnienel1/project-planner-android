@@ -3,9 +3,11 @@ package us.projectplanner.android.ui.clients
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -13,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.data.ClientSave
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.ServerWaitState
@@ -70,6 +73,21 @@ class ClientEditorController(
 
     private val _alert = MutableStateFlow<ClientAlert?>(null)
     val alert: StateFlow<ClientAlert?> = _alert
+
+    /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = _alert.map { alert ->
+        when (alert) {
+            is ClientAlert.NotSaved -> LateReason.Words(alert.message, alert.client)
+            is ClientAlert.NotDeleted -> LateReason.Words(alert.message, alert.client)
+            is ClientAlert.RulesUnavailable -> LateReason.NoRules(alert.client)
+            is ClientAlert.Created, null -> null
+        }
+    }
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() {
+        if (_alert.value !is ClientAlert.Created) _alert.value = null
+    }
 
     private val _confirmDelete = MutableStateFlow(false)
     val confirmDelete: StateFlow<Boolean> = _confirmDelete

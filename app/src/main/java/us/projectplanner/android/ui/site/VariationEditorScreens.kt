@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.site
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -876,6 +877,26 @@ internal fun variationErrorText(error: VariationEditorError): String = when (err
     }
 }
 
+/** [variationErrorText] where no page is drawn: what the app says once the page has closed. */
+internal fun Resources.variationErrorText(error: VariationEditorError): String = when (error) {
+    is VariationEditorError.Words -> error.text
+    VariationEditorError.Hours -> getString(R.string.variation_editor_hours_unavailable)
+    VariationEditorError.Rules -> getString(R.string.engine_failed)
+    VariationEditorError.NoName -> getString(R.string.variation_editor_no_name)
+    VariationEditorError.NotRead -> getString(R.string.variation_editor_not_read)
+    is VariationEditorError.SavedWithoutFiles -> when (val why = error.why) {
+        null -> getQuantityString(R.plurals.variation_evidence_not_uploaded, error.count, error.count)
+        else -> getString(R.string.variation_evidence_saved_but, variationErrorText(why))
+    }
+    is VariationEditorError.EvidenceOverLimit ->
+        getString(R.string.variation_evidence_full, error.limit) + ". " + getQuantityString(R.plurals.variation_evidence_not_added, error.count, error.count)
+    is VariationEditorError.FileNotRemoved -> getString(R.string.variation_evidence_not_removed, variationErrorText(error.why))
+    is VariationEditorError.TradeNotSaved -> {
+        val why = variationErrorText(error.why)
+        getString(R.string.variation_editor_trade_not_saved, error.trade, if (why.lastOrNull()?.isLetterOrDigit() == true) "$why." else why)
+    }
+}
+
 @Composable
 private fun ErrorLine(error: VariationEditorError, tag: String = "variationEditor.error") {
     Text(
@@ -1008,18 +1029,21 @@ internal fun SubmitVariationDialog(onSubmit: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
-/** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
-@Composable
-internal fun VariationAlertDialog(alert: VariationAlert, onDismiss: () -> Unit) {
-    if (LocalAppLockCovering.current) return
-    val title = when (alert.about) {
+/** The alert's title, on the page and when the app says it ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+internal val VariationAlert.title: Int
+    get() = when (about) {
         VariationAlert.About.STATUS -> R.string.variation_status_failed
         VariationAlert.About.EDIT -> R.string.variation_editor_edit
         VariationAlert.About.SAVE -> R.string.variation_editor_save_variation
     }
+
+/** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
+@Composable
+internal fun VariationAlertDialog(alert: VariationAlert, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(title), modifier = Modifier.testTag("variation.alert.title")) },
+        title = { Text(stringResource(alert.title), modifier = Modifier.testTag("variation.alert.title")) },
         text = { Text(variationErrorText(alert.error), modifier = Modifier.testTag("variation.alert.message")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("variation.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )
