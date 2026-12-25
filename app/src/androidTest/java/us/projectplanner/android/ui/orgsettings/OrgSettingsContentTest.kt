@@ -309,6 +309,7 @@ class OrgSettingsContentTest {
         assertEquals("a refused save stays", 0, closed)
         val saved = changed.copy(warnings = null, notes = mapOf(OrgSettingsSave.Warnings to OrgNote.Saved))
         rule.runOnIdle { edit = saved }
+        rule.waitForIdle()
         rule.waitUntil(5_000) { closed == 1 }
         rule.runOnIdle { fromWarnings = false; edit = changed }
         rule.onNodeWithTag("orgSettings.warnings.save").performClick()

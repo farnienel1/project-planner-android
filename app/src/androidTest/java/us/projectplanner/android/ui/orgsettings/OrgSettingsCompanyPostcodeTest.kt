@@ -157,6 +157,7 @@ class OrgSettingsCompanyPostcodeTest {
         rule.waitForIdle()
         assertEquals("a refused save stays", 0, closed)
         edit = changed.copy(company = null, notes = mapOf(OrgSettingsSave.Company to OrgNote.Saved))
+        rule.waitForIdle()
         rule.waitUntil(5_000) { closed == 1 }
     }
 
@@ -172,6 +173,7 @@ class OrgSettingsCompanyPostcodeTest {
         rule.mainClock.advanceTimeBy(2_000)
         assertEquals("no answer yet", 0, closed)
         edit = changed.copy(company = null, notes = mapOf(OrgSettingsSave.Company to OrgNote.Saved))
+        rule.waitForIdle()
         rule.waitUntil(5_000) { closed == 1 }
     }
 

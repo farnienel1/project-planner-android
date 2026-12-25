@@ -658,7 +658,8 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
                     AuditTypeTile(draft.type, 31.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            listOfNotNull(draft.type, draft.job?.let { jobLine(it.jobNumber, it.siteName) }).joinToString(" · "),
+                            // iOS `SiteAuditItemsStepView`: "General · J-1 High Street", no dot between the number and the name.
+                            listOfNotNull(draft.type, draft.job?.let { listOf(it.jobNumber, it.siteName).filter(String::isNotBlank).joinToString(" ") }).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                         )
                         Text(

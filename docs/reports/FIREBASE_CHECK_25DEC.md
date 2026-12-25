@@ -26,7 +26,7 @@ button's own list of runs shows that; this chat could open neither.
 | 6 | `notifications`: `userId ==`, newest first by `createdAt`, 150 at most | Everyone, own inbox | Made index `notifications` (`userId` up, `createdAt` down) | There. If it were not live, the phone asks again without the order |
 | 7 | `bookings`, `managerSiteBookings`: whole, `date >=` | Staff | Automatic; rules: staff read all | OK |
 | 8 | `subcontractorBookings`: whole | Staff | Automatic; rules: staff read all | OK. Operatives are never sent this list |
-| 9 | `bookings` `operativeId ==`; `managerSiteBookings` `userId ==` (timesheets, export) | The person, their reviewer | Automatic; rules: staff, or the person's own `bookings` | OK. See "Open on the website" for somebody moved from manager to operative |
+| 9 | `bookings` `operativeId ==`; `managerSiteBookings` `userId ==` (timesheets, export) | The person, their reviewer | Automatic; rules: staff, or the person's own `bookings` | OK |
 | 10 | `projects`, `smallWorks`: whole for staff, by document id for operatives | All | Automatic; rules: only staff may list | OK |
 | 11 | `holidayBookings`: whole for staff; `userId in` **or** `operativeId in` for an operative | All | Automatic; rules: staff, or the person's own | OK |
 | 12 | `settings` (timesheets, variation items): `userId ==`, `userId in`, `weekStartKey ==`, `exportedAt !=`, `recordType ==`, or by the start of the document's id | Own, reviewers, admins | Automatic; rules: own, the reviewer's people, admins; variation items staff only | OK. Where one person's sheets are refused, only those are left out |
@@ -78,7 +78,5 @@ button's own list of runs shows that; this chat could open neither.
 
 ## Open on the website (not Android's to change)
 
-Its list of 24 Dec has faults that change the security rules and are not built yet: a person always reading their own manager
-bookings (row 9: today somebody moved from manager to operative during a pay run has those days missing, on every app,
-where the `enforcedReads` switch is on), and only staff changing a job's deadlines. When they are merged the Firestore rules are published again. No
-index is needed for either as Android asks today.
+Two points are with the website chat. When they are merged, the Firestore rules are published again. No index is needed for either as
+Android asks today.
