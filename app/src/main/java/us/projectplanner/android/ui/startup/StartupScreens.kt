@@ -23,21 +23,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.auth.SignInGround
 
+/**
+ * While the rules start: a spinner on the sign-in page's dark ground, without words. The iPhone has no such page (it
+ * opens on sign-in or Home). The screen reader says "Opening Project Planner".
+ */
 @Composable
 fun StartingScreen() {
-    CenteredMessage {
-        CircularProgressIndicator()
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.engine_starting), style = MaterialTheme.typography.bodyLarge)
+    val label = stringResource(R.string.engine_starting)
+    SignInGround {
+        CircularProgressIndicator(
+            color = Color.White,
+            modifier = Modifier.align(Alignment.Center).semantics { contentDescription = label }.testTag("starting"),
+        )
     }
 }
 
@@ -58,7 +69,7 @@ fun EngineFailedScreen(onRetry: () -> Unit) {
 @Composable
 fun UnsupportedPhoneScreen(onRetry: () -> Unit) {
     val context = LocalContext.current
-    // Only after it was left: asking as the page first shows would replace it with "Loading the rules…" and show it again, for ever.
+    // Only after it was left: asking as the page first shows would replace it with the start page and show it again, for ever.
     var left by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { left = true }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {

@@ -64,7 +64,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 
 /**
- * A plain gate: a message, optional Try again, and Sign Out. Used for "Organization not found" (iOS shows it as its
+ * A plain gate: a message, optional Try again, and Sign Out. Used for "Organisation not found" (iOS shows it as its
  * error line, with no gate view of its own). The iPhone's gate views are below.
  */
 @Composable
