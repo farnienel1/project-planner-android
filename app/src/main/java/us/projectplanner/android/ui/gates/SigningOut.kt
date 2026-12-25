@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -23,7 +25,8 @@ import us.projectplanner.android.ui.applock.LocalAppLockCovering
 
 /**
  * Over the page while somebody signs out with nothing waiting: the box of "Finishing sync…" ([SignOutQuestion]) without words, as
- * the iPhone has none for this. Nothing can be tapped or typed under it, as it would go with the sign-out. Not over the app lock.
+ * the iPhone has none for this. Nothing can be tapped or typed under it, as it would go with the sign-out. Not over the app lock,
+ * which has a spinner of its own (`AppLockContent`).
  */
 @Composable
 fun SigningOutCover() {
@@ -45,7 +48,7 @@ fun SigningOutScreen() {
 
 /** TalkBack says "Sign Out, in progress". */
 @Composable
-private fun SigningOutSpinner(modifier: Modifier = Modifier) {
+internal fun SigningOutSpinner(modifier: Modifier = Modifier, color: Color = ProgressIndicatorDefaults.circularColor) {
     val spoken = stringResource(R.string.sign_out)
-    CircularProgressIndicator(modifier.size(24.dp).semantics { contentDescription = spoken }, strokeWidth = 2.5.dp)
+    CircularProgressIndicator(modifier.size(24.dp).semantics { contentDescription = spoken }, color = color, strokeWidth = 2.5.dp)
 }

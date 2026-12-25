@@ -143,7 +143,8 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
             }
             // Over the app while someone is signed in, gates and the forced update included (iOS's lock window sits at
             // alert + 1, above the root view's whole ZStack).
-            AppLockOverlayHost(onSignOut = session::signOut, viewModel = appLock)
+            val signingOut by session.signingOut.collectAsStateWithLifecycle()
+            AppLockOverlayHost(onSignOut = session::signOut, signingOut = signingOut, viewModel = appLock)
         }
     }
 }

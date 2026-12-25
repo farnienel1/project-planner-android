@@ -21,12 +21,14 @@ import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -85,6 +87,24 @@ class AppLockContentTest {
         rule.onNodeWithTag("appLock.signOut").performClick()
         rule.onNodeWithTag("appLock.signOutConfirm").performClick()
         assertTrue(signedOut)
+    }
+
+    /** Known issue 1080: without a signal it takes seconds, and the lock is up for them. A second press would do nothing. */
+    @Test fun whileSigningOutTheLockSaysSoAndOffersNothingToPress() {
+        var signingOut by mutableStateOf(false)
+        rule.setContent { AppLockContent(fingerprint, onUnlock = {}, onSignOut = { signingOut = true }, signingOut = signingOut) }
+        rule.onNodeWithTag("appLock.signingOut").assertDoesNotExist()
+        val title = rule.onNodeWithTag("appLock.title").getUnclippedBoundsInRoot()
+        rule.onNodeWithTag("appLock.signOut").performClick()
+        rule.onNodeWithTag("appLock.signOutConfirm").performClick()
+        rule.onNodeWithTag("appLock.signingOut").assertIsDisplayed().assertContentDescriptionEquals("Sign Out")
+        rule.onNodeWithTag("appLock.signOut").assertDoesNotExist()
+        rule.onNodeWithTag("appLock.unlock").assertIsNotEnabled()
+        assertEquals("the page stands still", title, rule.onNodeWithTag("appLock.title").getUnclippedBoundsInRoot())
+        // It came to nothing: both can be pressed again.
+        rule.runOnIdle { signingOut = false }
+        rule.onNodeWithTag("appLock.signOut").assertIsDisplayed()
+        rule.onNodeWithTag("appLock.unlock").assertIsEnabled()
     }
 
     /** iOS `.frame(maxWidth: 280)`: the blue fill itself is 280 wide (it was 248). */
