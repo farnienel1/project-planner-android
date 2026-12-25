@@ -179,7 +179,7 @@ class OperativeJobReadsTest {
     private inner class Rig(
         scope: TestScope, bookings: PlannedRows? = server(), tasks: PlannedRows? = server(), deadlines: PlannedRows? = server(),
         rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeJobReadsTest.rules, operatives: PlannedRows = server(),
-        unread: Set<String> = emptySet(), silent: () -> Boolean = { false }, config: Flow<JsonObject?> = flowOf(null),
+        unread: Set<String> = emptySet(), config: Flow<JsonObject?> = flowOf(null), silent: () -> Boolean = { false },
     ) {
         val retries = ReadRetries()
         val listener = Listener(retries, bookings, tasks, deadlines).also {
