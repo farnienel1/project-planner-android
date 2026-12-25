@@ -3,6 +3,9 @@ package us.projectplanner.android.ui.orgsettings
 import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LineManagerReminderWords
+import us.projectplanner.android.rulebook.PaymentRunCoverage
+import us.projectplanner.android.rulebook.PaymentRunDay
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -98,7 +101,15 @@ class OrgSettingsEditControllerTest {
         override suspend fun payRunChoices() = PayRunChoices(
             weekdays = listOf(OrgChoice("friday", "Friday")), reminderDays = listOf(1, 2, 3), monthDays = listOf(OrgChoice("1", "1st")),
             reminder = LineManagerReminderWords("label", "days", "help", "note"), payeLabel = "Set PAYE payday", payeDays = (1..31).toList(),
+            payeShortMonthNotes = mapOf(31 to "short months"),
         )
+        /** As `paymentRunMonthCoverage`, its words the runs it was asked about; a weekly run has no strip. False: no answer. */
+        var stripAnswers = true
+        var stripHold: CompletableDeferred<Unit>? = null
+        override suspend fun payRunCoverage(draft: PayRunsDraft): Answered<PaymentRunCoverage>? {
+            stripHold?.await()
+            return if (!stripAnswers) null else Answered(stripOf(draft).coverage.takeIf { draft.runMode == "date_ranges" })
+        }
         /** As `validateInvoicingSettings` refuses a run 2 that does not end on day 31; null: no answer. */
         var checkAnswers = true
         val checkAsks = mutableListOf<PayRunsDraft>()
@@ -746,6 +757,52 @@ class OrgSettingsEditControllerTest {
     }
 
     private val twoRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), payePayday = "25")
+
+    /** P788, iOS `PaymentRunMonthStrip`: the days of the month follow the choices, saved or not. */
+    @Test fun theStripFollowsTheUnsavedDays() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        assertEquals(stripOf(twoRuns), c.state.value.payRunStrip)
+        val short = twoRuns.copy(ranges = listOf("1" to "15", "16" to "30"))
+        c.payRuns(short)
+        assertEquals(stripOf(short), c.state.value.payRunStrip)
+        // An answer that comes once the days were changed again is not theirs.
+        val hold = CompletableDeferred<Unit>().also { saves.stripHold = it }
+        c.payRuns(twoRuns.copy(ranges = listOf("1" to "10", "11" to "31")))
+        saves.stripHold = null
+        c.payRuns(short)
+        hold.complete(Unit)
+        assertEquals(stripOf(short), c.state.value.payRunStrip)
+        c.discard()
+        assertEquals("back to what is saved", stripOf(twoRuns), c.state.value.payRunStrip)
+    }
+
+    /** 16 days to a row as on the iPhone; 8 on a phone too narrow for two figures in 16, all 31 on a wide screen. */
+    @Test fun theStripHasRoomForItsNumbers() =
+        assertEquals(listOf(8, 16, 16, 31), listOf(232, 272, 323, 600).map { stripDaysPerRow(it.dp) })
+
+    @Test fun aWeeklyRunHasNoStrip() = scope {
+        val (c, _) = controller(edit = base(payRuns = twoRuns))
+        c.payRunMode("recurring_timeframe")
+        assertNull(c.state.value.payRunStrip)
+        c.payRunMode("date_ranges")
+        assertEquals(stripOf(twoRuns), c.state.value.payRunStrip)
+    }
+
+    /** No answer for the strip: it says so, the days can still be changed and saved, and "Try again" asks for it. */
+    @Test fun noAnswerLeavesTheFieldsUsable() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        saves.stripAnswers = false
+        val other = twoRuns.copy(ranges = listOf("1" to "10", "11" to "31"))
+        c.payRuns(other)
+        assertEquals(PayRunStrip.RulesUnavailable, c.state.value.payRunStrip)
+        assertNull("nothing else is held back", c.state.value.payRunCheck)
+        assertEquals(other, c.currentPayRuns())
+        saves.stripAnswers = true
+        c.askAgain()
+        assertEquals(stripOf(other), c.state.value.payRunStrip)
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(other.ranges, saves.payRunsCall!!.first.ranges)
+    }
 
     /** iOS `inlineValidationError`: the check of the unsaved payment runs, never of the saved ones or of a PAYE pick alone. */
     @Test fun thePageSaysWhatStopsASaveWhileItIsChanged() = scope {
@@ -1480,3 +1537,7 @@ class OrgSettingsEditControllerTest {
 
 /** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */
 private const val REFUSED = "Payment run 2 must end on day 31 so all days of the month are covered."
+
+/** The fake rulebook's month strip for [draft]: its words name the runs, so a strip of other days is seen. */
+private fun stripOf(draft: PayRunsDraft) =
+    PayRunStrip.Days(PaymentRunCoverage(listOf(PaymentRunDay(1, "one")), draft.ranges.joinToString { (start, end) -> "$start to $end" }, complete = true))

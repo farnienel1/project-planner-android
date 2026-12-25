@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.orgsettings
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.PaymentRunCoverage
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
@@ -146,6 +147,8 @@ data class OrgEditState(
     val payRunGlance: PayRunGlance? = null,
     /** The weekly run of the draft in words, under its days ("In arrears: Monday to Sunday (of the previous week)"); null until (or without) an answer. */
     val payRunWeek: String? = null,
+    /** The month strip under the draft's date ranges; null until it comes, and for a weekly run. */
+    val payRunStrip: PayRunStrip? = null,
     /** What stops the unsaved payment runs from being saved; null when nothing does, or only the PAYE payday was changed. */
     val payRunCheck: PayRunCheck? = null,
     /** The payment runs draft's "Timesheet reminders" rows; null until they come, `Answered(null)` when the rules gave none. */
@@ -531,7 +534,8 @@ class OrgSettingsEditController(
         val now = mutable.value
         if (now.hoursUnanswered || now.hoursPreview?.let { it.countsAs.size < WEEKEND_DAYS } == true) refreshHoursPreview()
         if (now.mayEdit == null || now.payChoices == null || now.currencies == null || now.cutOffTimes == null) askChoices(s)
-        if (now.payRunGlance == PayRunGlance.RulesUnavailable || now.payRunCheck == PayRunCheck.RulesUnavailable || now.deadlines?.let { it.value == null } == true) refreshReminder()
+        if (now.payRunGlance == PayRunGlance.RulesUnavailable || now.payRunCheck == PayRunCheck.RulesUnavailable ||
+            now.payRunStrip == PayRunStrip.RulesUnavailable || now.deadlines?.let { it.value == null } == true) refreshReminder()
         if (now.gates.values.any { it == ActionGate.RulesUnavailable }) scope.launch { askGates(saves.online.value) }
     }
 
@@ -716,7 +720,7 @@ class OrgSettingsEditController(
         }
     }
 
-    /** The payment runs page's answers for the draft: the reminder line, "At a glance" and what stops a save. */
+    /** The payment runs page's answers for the draft: the reminder line, the month strip, "At a glance" and what stops a save. */
     private fun refreshReminder() {
         val draft = currentPayRuns() ?: return
         val days = draft.reminderDays
@@ -737,6 +741,13 @@ class OrgSettingsEditController(
                 else -> answer.value?.let { PayRunCheck.Refused(it) }
             }
             if (currentPayRuns() == draft) mutable.update { it.copy(payRunCheck = check) }
+        }
+        scope.launch {
+            val strip = when (val answer = saves.payRunCoverage(draft)) {
+                null -> PayRunStrip.RulesUnavailable
+                else -> answer.value?.let { PayRunStrip.Days(it) }
+            }
+            if (currentPayRuns() == draft) mutable.update { it.copy(payRunStrip = strip) }
         }
         val zone = session?.timeZone ?: return
         scope.launch {
@@ -1046,6 +1057,14 @@ sealed interface PayRunGlance {
     data object NotConfigured : PayRunGlance
     /** No answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : PayRunGlance
+}
+
+/** The month strip under the two date ranges (iOS `PaymentRunMonthStrip`). */
+sealed interface PayRunStrip {
+    /** `paymentRunMonthCoverage` of the draft. */
+    data class Days(val coverage: PaymentRunCoverage) : PayRunStrip
+    /** No answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : PayRunStrip
 }
 
 /** What stops the unsaved payment runs from being saved (iOS `inlineValidationError`). */
