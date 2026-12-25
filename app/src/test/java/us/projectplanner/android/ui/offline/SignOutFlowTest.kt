@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.ui.session.OneSignOut
 
 /** The two buttons of the sign-out question with changes waiting (parity A7) against iOS `SignOutConfirmationModifier`. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -28,7 +29,7 @@ class SignOutFlowTest {
             MutableStateFlow(2),
             syncFirst = { left().also { done += "synced" } },
             waitUntilIdle = { idle(); done += "idle" },
-            signOut = signOut,
+            out = OneSignOut(backgroundScope, signOut = signOut),
         )
         backgroundScope.launch { flow.askAgain.collect { asks++ } }
         return flow
@@ -72,6 +73,24 @@ class SignOutFlowTest {
         flow.signOutAnyway()
         sending.complete(0)
         assertEquals(listOf("synced", "signOut"), done)
+    }
+
+    /** The lock's page and this question ask for the same sign-out: the lock shows it, and "Sign out" pressed there too is no second one. */
+    @Test fun theAppLockKnowsOfItAndDoesNotSignOutASecondTime() = runTest(UnconfinedTestDispatcher()) {
+        val sending = CompletableDeferred<Unit>()
+        val noSignal = CompletableDeferred<Unit>()
+        var times = 0
+        val out = OneSignOut(backgroundScope) { times++; noSignal.await() }
+        val flow = SignOutFlow(backgroundScope, MutableStateFlow(2), syncFirst = { 0 }, waitUntilIdle = { sending.await() }, out = out)
+        flow.signOutAnyway()
+        assertFalse("still sending", out.running.value)
+        sending.complete(Unit)
+        assertTrue("the lock's spinner", out.running.value)
+        out.start()
+        noSignal.complete(Unit)
+        assertEquals(1, times)
+        assertFalse(out.running.value)
+        assertFalse(flow.finishing.value)
     }
 
     /** "Finishing sync…" goes when the sign-out ends, not before it. */

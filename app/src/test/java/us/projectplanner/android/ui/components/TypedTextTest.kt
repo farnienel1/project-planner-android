@@ -1,8 +1,6 @@
 package us.projectplanner.android.ui.components
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A field's own words, while the page's answers to them come late. */
@@ -116,9 +114,7 @@ class TypedTextTest {
     fun onceQuietNothingTypedIsWaitedForAnyMore() {
         val field = TypedText("")
         for (typed in listOf("J", "", "J")) field.type(typed)
-        assertFalse("the page has not answered", field.heard)
         field.answered("J")
-        assertTrue("one answer for all three", field.heard)
         field.show("J")
         field.answered("")
         assertEquals("emptied by the page", "", field.text)

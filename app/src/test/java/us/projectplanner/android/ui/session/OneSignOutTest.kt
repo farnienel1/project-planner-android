@@ -33,4 +33,17 @@ class OneSignOutTest {
         out.start()
         assertEquals("the next person's", 2, times)
     }
+
+    /** What it throws has nobody above it to hear it, and closed the app. Now the page is the person's again, to press once more. */
+    @Test fun oneThatFailsClosesNothingAndCanBePressedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val failed = mutableListOf<String?>()
+        var times = 0
+        val out = OneSignOut(backgroundScope, onFailed = { failed += it.message }) { if (++times == 1) error("no answer") }
+        out.start()
+        assertEquals(listOf<String?>("no answer"), failed)
+        assertFalse("the page is not left covered", out.running.value)
+        out.finish()
+        assertEquals(2, times)
+        assertEquals(1, failed.size)
+    }
 }
