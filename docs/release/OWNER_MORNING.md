@@ -76,7 +76,7 @@ First wait until I say the newest app is on `main` and green. Use the **test org
 
 ## E. Google's questions about the app (25 minutes). Closes 4.5, 4.8, 4.9 and 4.10
 
-Testers don't need blocks E, F and G [Certain]. The public launch does, and Google then checks the app first: "a few hours or up to seven days (or longer in exceptional cases)" [Certain: its help page, 25 Dec]. None of the three waits for any code, so for 1 January do them today or tomorrow. The texts to paste are in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).
+Testers don't need blocks E, F and G [Certain]. The public launch does, and Google then checks the app first: "a few hours or up to seven days (or longer in exceptional cases)" [Certain: its help page, 25 Dec]. None of the three waits for any code, so for 1 January do them today or tomorrow. **Leave one press for later: step 53.** Google also checks a first test build, up to seven days, unless the app isn't fully set up yet [Certain]. With this form still a draft, the build should go straight to your testers [Likely]. The texts to paste are in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).
 
 First, on the website, invite one account for Google's reviewers to the **test organisation** as a manager. Sign in as it once, and accept anything it asks.
 
@@ -105,7 +105,7 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 50 | Deleting only some data: **No**. Then **Next** | The list of data types |
 | 51 | Tick the 15 types below, and nothing else. Then **Next** | 15 types, each with **Start** |
 | 52 | In each: **Collected**, not shared; not ephemeral; Required or Optional as below; **App functionality** (also **Account management** for the first three) | Each marked as done |
-| 53 | **Next**, read the preview, then **Submit** | Data safety is done |
+| 53 | **Next**, read the preview, then **Save as draft**. Press **Submit** only once testers have the first test build | A draft, then Data safety is done |
 
 - **Required (8):** Name, Email address, User IDs, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
 - **Optional (7):** Precise location, Phone number, Other info, Other financial info, Emails, Photos, Files and docs.
@@ -134,4 +134,4 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 3.9 | A week after testers start: two percentages (guide, O4 step 5) |
 | 3.6 | When you stop testing on the emulator (guide, O4 step 6) |
 | 3.10 | Only if a test build is broken (guide, O7 step 2) |
-| 5.6 | The public launch, step by step with you. Google's check comes first (see E) |
+| 5.6 | The public launch, after your yes: [PUBLIC_RELEASE_STEPS.md](PUBLIC_RELEASE_STEPS.md). Google's check comes first (see E) |
