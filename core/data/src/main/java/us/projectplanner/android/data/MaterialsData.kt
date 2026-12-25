@@ -459,7 +459,7 @@ class MaterialCatalogueData(
         .mapLatest { live ->
             when (live) {
                 Live.RulesUnavailable -> ReadState.RulesUnavailable
-                is Live.Rows -> load(live.items)?.let { live.ready(it) } ?: ReadState.RulesUnavailable
+                is Live.Rows -> load(live.items)?.let { live.ready(it).copy(unread = live.notRead()) } ?: ReadState.RulesUnavailable
             }
         }
         .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
@@ -476,7 +476,7 @@ class MaterialCatalogueData(
                     ReadState.RulesUnavailable -> ReadState.RulesUnavailable
                     is ReadState.Ready -> {
                         val counts = engine.materialCatalogueCounts(state.value.items.map { it.row }, now, session.timeZone)
-                        ReadState.Ready(Loaded(state.value.items, state.value.records, Answered(counts)), state.fromCache, state.failedSources)
+                        ReadState.Ready(Loaded(state.value.items, state.value.records, Answered(counts)), state.fromCache, state.failedSources, state.unread)
                     }
                 }
             }
@@ -524,7 +524,7 @@ class MaterialCatalogueData(
                     hits.mapNotNull { all.getOrNull(it) }
                 }
                 val groups = all.groupBy { it.row.text("category").orEmpty() }.toSortedMap().map { (k, v) -> CatalogueGroup(k, v) }
-                ReadState.Ready(MaterialCatalogue(all, groups, matches, state.value.counts), state.fromCache, state.failedSources)
+                ReadState.Ready(MaterialCatalogue(all, groups, matches, state.value.counts), state.fromCache, state.failedSources, state.unread)
             }
         }
     }.startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }.distinctUntilChanged()

@@ -103,11 +103,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -323,7 +326,10 @@ internal fun WorksListContent(
                         LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.lastUpdated"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val rows = ui.rows
+                    val unread = ui.unread
                     when {
+                        // A read that failed has its own words below (iOS "Couldn’t load projects").
+                        unread == NotRead.WAITING -> item { NotReadCard(NotRead.WAITING, kind.tag) }
                         rows == null -> item {
                             // iOS `myListLoadingState`: `ProgressView("Loading your list…")`, centred, 28 above and below.
                             Column(
@@ -436,13 +442,18 @@ private fun HeaderContent(
             if (ready.hasMine) Chip(kind, "mine", "${ready.myTabLabel} · ${ready.mineCount ?: "…"}", ready.tab, onChoose)
             // iOS: the ⚙ beside My list, while My list is shown, opens the picker (A38).
             if (ready.hasMine && ready.tab == "mine") PickerButton(kind, onOpenPicker)
-            Chip(kind, "all", stringResource(R.string.works_chip, stringResource(R.string.works_all), ready.counts["all"] ?: 0), ready.tab, onChoose)
-            Chip(kind, "active", stringResource(R.string.works_chip, stringResource(R.string.works_active), ready.counts["active"] ?: 0), ready.tab, onChoose)
-            Chip(kind, "upcoming", stringResource(R.string.works_chip, stringResource(R.string.works_upcoming), ready.counts["upcoming"] ?: 0), ready.tab, onChoose)
-            Chip(kind, "completed", stringResource(R.string.works_chip, stringResource(R.string.works_completed), ready.counts["completed"] ?: 0), ready.tab, onChoose)
+            Chip(kind, "all", chipText(ready, "all", R.string.works_all), ready.tab, onChoose)
+            Chip(kind, "active", chipText(ready, "active", R.string.works_active), ready.tab, onChoose)
+            Chip(kind, "upcoming", chipText(ready, "upcoming", R.string.works_upcoming), ready.tab, onChoose)
+            Chip(kind, "completed", chipText(ready, "completed", R.string.works_completed), ready.tab, onChoose)
         }
     }
 }
+
+/** "Active · 3"; only "Active" while the jobs were not read. */
+@Composable
+private fun chipText(ui: WorksUi.Ready, tab: String, @StringRes name: Int): String =
+    if (ui.unread == null) stringResource(R.string.works_chip, stringResource(name), ui.counts[tab] ?: 0) else stringResource(name)
 
 /**
  * The ⚙ that opens the My list picker ("Choose projects for your list"; iOS `projects.myList.picker`,
@@ -476,7 +487,8 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
     // iOS `.sensoryFeedback(.selection, trigger: selectionTick)` on the stats row: a selection tick on each tap (not
     // under the Haptics switch on iOS either; the phone's own touch-feedback setting still applies).
     val view = LocalView.current
-    val spoken = "${stringResource(label)}, ${ui.counts[tab] ?: 0}"
+    val count = figure("${ui.counts[tab] ?: 0}", ui.unread)
+    val spoken = "${stringResource(label)}, $count"
     Row(
         modifier
             .height(IntrinsicSize.Min)
@@ -497,7 +509,7 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
             // 227–228), the name on two lines at most, shrinking to 80 % (`lineLimit(2)`, `minimumScaleFactor(0.8)`,
             // :232–233); each then ends in "…" (SwiftUI's default tail truncation).
             Text(
-                "${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour),
+                count, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 autoSize = TextAutoSize.StepBased(
@@ -539,10 +551,10 @@ private fun FilterMenu(kind: WorksKind, ui: WorksUi.Ready, onChoose: (String) ->
             val completed = stringResource(R.string.works_completed)
             val entries = buildList {
                 if (ui.hasMine) add("mine" to "${ui.myTabLabel} · ${ui.mineCount ?: "…"}")
-                add("all" to "$all · ${ui.counts["all"] ?: 0}")
-                add("active" to "$active · ${ui.counts["active"] ?: 0}")
-                add("upcoming" to "$upcoming · ${ui.counts["upcoming"] ?: 0}")
-                add("completed" to "$completed · ${ui.counts["completed"] ?: 0}")
+                add("all" to "$all · ${figure("${ui.counts["all"] ?: 0}", ui.unread)}")
+                add("active" to "$active · ${figure("${ui.counts["active"] ?: 0}", ui.unread)}")
+                add("upcoming" to "$upcoming · ${figure("${ui.counts["upcoming"] ?: 0}", ui.unread)}")
+                add("completed" to "$completed · ${figure("${ui.counts["completed"] ?: 0}", ui.unread)}")
             }
             entries.forEach { (tab, title) ->
                 DropdownMenuItem(

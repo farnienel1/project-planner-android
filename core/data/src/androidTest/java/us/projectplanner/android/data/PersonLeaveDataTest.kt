@@ -536,6 +536,14 @@ class PersonLeaveDataTest {
         assertEquals(4, s.records.size)
     }
 
+    /** Known issue #1227: leave that was not read is not "none taken", with the whole allowance left. */
+    @Test fun leaveThatWasNotReadHasNoBalance() = runTest(timeout = 120.seconds) {
+        val s = ready(person("mia", "ollie", withOllie("employmentType" to "paye"), refused = setOf("holidayBookings")))
+        assertEquals(NotRead.FAILED, s.leaveUnread)
+        assertEquals(LeaveBalance.LeaveNotRead, s.balance)
+        assertEquals(null, ready(person("mia", "ollie", withOllie("employmentType" to "paye"))).leaveUnread)
+    }
+
     /** Without the balance years' bank holidays no figure is shown (the page says why). */
     @Test fun withoutTheBankHolidaysTheBalanceIsHidden() = runTest(timeout = 120.seconds) {
         val s = ready(person("mia", "ollie", nager = FakeNagerDate(failing = true)))

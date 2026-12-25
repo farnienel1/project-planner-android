@@ -508,6 +508,17 @@ class PayDataTest {
         assertTrue(ready(data("ollie", change = requests).overtimeWaiting("pat")).isEmpty())
     }
 
+    /** Known issue #1227: claims this phone never read are not "none". */
+    @Test fun claimsThatWereNotReadAreNotNone() = runTest(timeout = 120.seconds) {
+        suspend fun unread(drop: Set<String>): NotRead? {
+            val page = data("mia", fromCache = true, drop = drop).claims("pat", "priceWork", "2026-11-26", "2026-12-25").first { it !is PayLoad.Loading }
+            assertTrue("got $page", page is PayLoad.Ready)
+            return (page as PayLoad.Ready).unread
+        }
+        assertEquals(NotRead.WAITING, unread(setOf("priceWorkItems")))
+        assertNull(unread(emptySet()))
+    }
+
     /** Nobody has said it was never saved, so the page does not show it as a new one (iOS `periodLoadFailed`). */
     @Test fun aSheetThePhoneHoldsNoCopyOfOfflineIsUnread() = runTest(timeout = 120.seconds) {
         val sheetId = engine.timesheetDocumentId("ollie", "2026-12-07", zone)!!

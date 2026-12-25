@@ -167,6 +167,24 @@ class SiteDataTest {
         }
     }
 
+    /** Known issue #1227: the same for the Projects and Small works lists, the job list on Site audits, the inbox, the library and the catalogue. */
+    @Test fun theOtherListsThatWereNotReadAreNotEmptyOnes() = runTest(timeout = 120.seconds) {
+        val jobs = { source: String -> source == "projects" || source == "smallWorks" }
+        unreadIsNotEmpty("Projects", jobs) { w ->
+            (WorksListData(engine, w.org, w.listener, w.session, "projects", w.scope, nowMs = now).list.first { it !is WorksListState.Loading } as WorksListState.Ready).unread
+        }
+        unreadIsNotEmpty("Site audits' jobs", jobs) { unread(hub(it).browse) }
+        unreadIsNotEmpty("Notifications", { it == "notifications" }) { w ->
+            (AccountData(engine, w.org, w.listener, w.session, MutableStateFlow(null), w.scope, nowMs = now).inbox.first { it !is AccountLoad.Loading } as AccountLoad.Ready).unread
+        }
+        unreadIsNotEmpty("Qualifications", { it == "qualifications" }) { w ->
+            (QualificationLibraryData(engine, w.listener, w.session, w.scope).state("", null).first { it !is ReadState.Loading } as ReadState.Ready).unread
+        }
+        unreadIsNotEmpty("Material catalogue", { it == "materialCatalogue" }) { w ->
+            (MaterialCatalogueData(engine, w.listener, w.session, w.scope, withCounts = true) { now() }.state("").first { it !is ReadState.Loading } as ReadState.Ready).unread
+        }
+    }
+
     /** One of a list's places could not be read and the others have nothing: nobody knows. What another place has is shown. */
     @Test fun oneUnreadPlaceOfTheVariationsIsEnough() = runTest(timeout = 120.seconds) {
         for ((stored, said) in listOf(emptyMap<String, List<StoredDocument>>() to NotRead.FAILED, variations to null)) {

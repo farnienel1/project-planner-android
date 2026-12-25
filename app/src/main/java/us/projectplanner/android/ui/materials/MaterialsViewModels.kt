@@ -525,6 +525,7 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
                         counts = state.value.counts,
                     ),
                     offline = state.failedSources > 0,
+                    unread = state.unread,
                 )
             }
         }

@@ -119,6 +119,15 @@ class TeamLeavePresentTest {
         assertEquals(true, refused.balancesUnavailable)
     }
 
+    /** Known issue #1227: leave that was not read has the page's own card, not the words of a balance that failed. */
+    @Test fun balancesWithoutTheLeaveAreNotSaidTwice() {
+        fun missing(read: Boolean) = AnnualLeaveViewModel.teamList(
+            basis.copy(leaveRead = read), AnnualLeaveViewModel.TeamPart(TeamListQuery(), TeamListing(listOf("ann"), emptyList()), figures(known = false)),
+        ).balancesMissing
+        assertEquals(true, missing(read = true))
+        assertEquals(false, missing(read = false))
+    }
+
     /** "Days booked" waits for everybody: too low a total is never shown. */
     @Test fun daysBookedIsOnlyShownWhenEverybodysIsIn() {
         fun booked(figures: TeamFigures) = AnnualLeaveViewModel.teamHero(basis, figures)!!.tiles.last()

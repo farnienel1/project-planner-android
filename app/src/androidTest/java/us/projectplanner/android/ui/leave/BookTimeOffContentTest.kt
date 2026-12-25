@@ -32,6 +32,8 @@ import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.showUnderEachCondition
 import kotlin.math.abs
 import us.projectplanner.android.data.LeaveDayColours
+import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.ui.offline.WithSignal
 
 /**
  * Book time off on My leave (S3; iOS `HolidayView` :637–651, `submitButton`, the tooltip sheet, toast and error alert):
@@ -328,5 +330,22 @@ class BookTimeOffContentTest {
         scrollTo("leave.book.retry")
         rule.onNodeWithTag("leave.book.retry").performClick()
         assertEquals(1, asks)
+    }
+
+    /**
+     * Known issue #1227: days cannot be checked against leave that was not read. With a signal nothing can be sent until it is
+     * here; without one the request waits and is checked before it is sent.
+     */
+    @Test fun daysThatCannotBeCheckedAreNotSentWithASignal() {
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { AnnualLeaveContent(ready(book().copy(leaveUnread = NotRead.WAITING)).copy(leaveUnread = NotRead.WAITING), onPage = {}, onMonth = {}, book = actions) } }
+        scrollTo("leave.paperplaneFill")
+        rule.onNodeWithTag("leave.book.notRead").assertTextEquals("Your annual leave hasn't loaded yet, so these days can't be checked. Try again when it has.")
+        rule.onNodeWithTag("leave.paperplaneFill").assertIsNotEnabled()
+        rule.runOnIdle { online = false }
+        scrollTo("leave.paperplaneFill")
+        rule.onNodeWithTag("leave.book.notRead").assertTextEquals("Your annual leave hasn't loaded on this phone. These days are checked against it before your request is sent.")
+        rule.onNodeWithTag("leave.paperplaneFill").performClick()
+        rule.runOnIdle { assertEquals(1, submits) }
     }
 }

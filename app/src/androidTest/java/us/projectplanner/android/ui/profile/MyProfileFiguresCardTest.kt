@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.MyProfileFiguresState
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.MyProfileSummary
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -141,5 +142,14 @@ class MyProfileFiguresCardTest {
             }
         }
         assertEquals(PhoneCondition.entries.size * 4, opened.size)
+    }
+
+    /** Known issue #1227: 0 hours, 0 tasks and a whole allowance stood here for lists this phone had never read. */
+    @Test fun whatWasNotReadIsADash() {
+        val unread = MyProfileFiguresState.Unread(leave = NotRead.WAITING, hours = NotRead.WAITING, tasks = NotRead.FAILED)
+        rule.setContent { MyProfileFiguresCard(ready().copy(unread = unread), onFigure = {}, onRetry = {}) }
+        for (row in listOf("leave", "hours", "tasks")) rule.onNodeWithTag("myProfileFigures.$row.value", useUnmergedTree = true).assertTextEquals("–")
+        for (row in listOf("leave", "tasks")) rule.onNodeWithTag("myProfileFigures.$row.detail", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("myProfileFigures.qualifications.value", useUnmergedTree = true).assertTextEquals("1 expired · 1 expiring soon")
     }
 }

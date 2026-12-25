@@ -84,6 +84,8 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.OnNavyPlainBack
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.LastUpdatedLabel
+import us.projectplanner.android.ui.components.LocalPhoneOnline
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RulesUnavailableRow
@@ -278,6 +280,7 @@ internal fun AnnualLeaveContent(
                     LeaveUi.RulesUnavailable -> item { RulesUnavailableRow("leave", modifier = Modifier.padding(24.dp)) }
                     is LeaveUi.Ready -> {
                         if (ui.leaveFailed) item { LeaveNotRead(onRetry) }
+                        else if (ui.leaveUnread != null) item { NotReadCard(ui.leaveUnread, "leave") }
                         else if (ui.offline) item {
                             LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -295,7 +298,7 @@ internal fun AnnualLeaveContent(
         AlertDialog(
             onDismissRequest = onMessageShown,
             title = { Text(stringResource(R.string.leave_book_error_title)) },
-            text = { Text(error.text ?: stringResource(R.string.engine_failed), modifier = Modifier.testTag("leave.book.error.text")) },
+            text = { Text(error.text ?: stringResource(error.words), modifier = Modifier.testTag("leave.book.error.text")) },
             confirmButton = {
                 TextButton(onClick = onMessageShown, modifier = Modifier.testTag("leave.ok")) { Text(stringResource(R.string.ok)) }
             },
@@ -415,10 +418,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(
     item { LeaveCalendar(ui.leadingBlanks, ui.days, onDay = if (book != null) actions.onDay else null) }
     if (book != null) item { BookTimeOffSubmit(book, actions) }
     if (ui.bookUnavailable) item { NoticeWithRetry("leave.book", "leave.book.unavailable") }
-    // iOS `upcomingLeaveSection`, then `ownRequestsSection` (no buttons on its rows): `leavePhoneLists`' lists and words.
-    item { SectionTitle(ui.upcomingWords.title) }
+    // iOS `upcomingLeaveSection`, then `ownRequestsSection` (no buttons on its rows): `leavePhoneLists`' lists and words. While the
+    // leave is not read only what waits on this phone is known: a list with nothing of it is left out, never "none".
+    val unread = ui.leaveUnread != null
+    if (!unread || ui.upcoming.isNotEmpty()) item { SectionTitle(ui.upcomingWords.title) }
     if (ui.upcoming.isEmpty()) {
-        item { EmptyCard(ui.upcomingWords.empty, "leave.upcoming.empty") }
+        if (!unread) item { EmptyCard(ui.upcomingWords.empty, "leave.upcoming.empty") }
     } else {
         items(ui.upcoming, key = { "upcoming." + it.id }) { row ->
             LeaveListCard(
@@ -429,6 +434,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(
             )
         }
     }
+    if (unread && ui.requests.isEmpty()) return
     item { SectionTitle(ui.requestsWords.title) }
     item {
         Text(
@@ -453,6 +459,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(
     listActions: TeamListActions,
     onDay: (String) -> Unit,
 ) {
+    // The leave was not read: nobody knows who is away or what waits, so only the people are listed.
+    if (ui.leaveUnread != null) {
+        item { SectionTitle(stringResource(R.string.leave_people_title)) }
+        teamPeople(ui.team, ui.teamEmptyMessage, listActions, onPerson)
+        return
+    }
     ui.teamHero?.let { hero -> item { TeamHero(hero) } }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
     if (ui.waiting.isEmpty()) {
@@ -518,6 +530,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(
         }
         BalanceUi.HolidaysMissing -> item { Notice(stringResource(wording.holidaysHidden), "$tag.balance.holidaysMissing") }
         BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "$tag.balance.adjustmentsFailed") }
+        BalanceUi.LeaveNotRead -> Unit
         BalanceUi.RulesUnavailable -> item { NoticeWithRetry("$tag.balance") }
         BalanceUi.Loading -> item {
             Box(Modifier.fillMaxWidth().padding(16.dp).testTag("$tag.balance.loading"), contentAlignment = Alignment.Center) {
@@ -1155,7 +1168,15 @@ private fun BookTimeOffSubmit(book: BookTimeOffUi, actions: BookActions) {
                 BookPreviewUi.None -> Unit
             }
         }
-        SubmitButton(book, actions.onSubmit)
+        // Whether a day is already taken cannot be asked of leave that was not read. Without a signal the request waits and is checked
+        // against the server's leave before it is sent.
+        val unread = book.leaveUnread != null
+        val online = LocalPhoneOnline.current
+        if (unread) Text(
+            stringResource(if (online) R.string.leave_book_not_read else R.string.leave_book_not_read_offline),
+            style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("leave.book.notRead"),
+        )
+        SubmitButton(book, held = unread && online, actions.onSubmit)
     }
 }
 
@@ -1208,12 +1229,12 @@ private fun SlotButton(chip: LeavePickChip, slot: String, title: String, actions
 
 /** Submit (iOS: paper plane for a request, a tick to book; a spinner while saving; grey until a day is picked). */
 @Composable
-private fun SubmitButton(book: BookTimeOffUi, onSubmit: () -> Unit) {
-    val enabled = book.chips.isNotEmpty() && !book.saving
+private fun SubmitButton(book: BookTimeOffUi, held: Boolean, onSubmit: () -> Unit) {
+    val enabled = book.chips.isNotEmpty() && !book.saving && !held
     val savingLabel = stringResource(R.string.leave_book_saving)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(if (book.chips.isNotEmpty()) LeavePalette.LeaveFill else LeavePalette.Ink2.copy(alpha = 0.45f))
+            .background(if (book.chips.isNotEmpty() && !held) LeavePalette.LeaveFill else LeavePalette.Ink2.copy(alpha = 0.45f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onSubmit)
             .padding(vertical = 14.dp)
             .then(if (book.saving) Modifier.semantics { contentDescription = savingLabel } else Modifier)

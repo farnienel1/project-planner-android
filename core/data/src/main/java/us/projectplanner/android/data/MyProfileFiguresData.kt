@@ -62,7 +62,14 @@ sealed interface MyProfileFiguresState {
     data object NotShown : MyProfileFiguresState
 
     /** [summary] is `myProfileSummary`'s answer as given; [hoursText] is `formatOverviewHours(summary.hoursThisWeek)`. */
-    data class Ready(val summary: MyProfileSummary, val hoursText: String, val fromCache: Boolean, val leave: LeaveWords) : MyProfileFiguresState
+    data class Ready(
+        val summary: MyProfileSummary, val hoursText: String, val fromCache: Boolean, val leave: LeaveWords,
+        /** What was not read ([NotRead]): that figure is a dash, never 0 and never the whole allowance. */
+        val unread: Unread = Unread(),
+    ) : MyProfileFiguresState
+
+    /** Each list the figures count that was not read and of which the phone holds nothing; null: read. */
+    data class Unread(val leave: NotRead? = null, val hours: NotRead? = null, val tasks: NotRead? = null)
 
     /**
      * The leave figure in the rulebook's words (P160): [remaining] "23 days" and [pending] "1 day" are `leaveDaysText`,
@@ -143,6 +150,8 @@ class MyProfileFiguresInputs(
      * so the download was never asked to reach back: "Couldn't load the rules — try again", which asks again.
      */
     val mondayAsked: Boolean = true,
+    /** [MyProfileFiguresState.Unread] of the lists above. */
+    val unread: MyProfileFiguresState.Unread = MyProfileFiguresState.Unread(),
 )
 
 /**
@@ -259,7 +268,7 @@ class MyProfileFiguresBuilder(
         val hours = engine.formatOverviewHours(summary.hoursThisWeek) ?: return built(MyProfileFiguresState.RulesUnavailable)
         val days = engine.leaveDaysTexts(listOf(summary.leave.remaining ?: 0.0, summary.leave.pending)) ?: return built(MyProfileFiguresState.RulesUnavailable)
         val used = engine.leaveAllowanceDaysText(summary.leave.usedThisYear) ?: return built(MyProfileFiguresState.RulesUnavailable)
-        return built(MyProfileFiguresState.Ready(summary, hours, inputs.fromCache, MyProfileFiguresState.LeaveWords(days[0], days[1], used)))
+        return built(MyProfileFiguresState.Ready(summary, hours, inputs.fromCache, MyProfileFiguresState.LeaveWords(days[0], days[1], used), inputs.unread))
     }
 
     /**
@@ -590,6 +599,12 @@ class MyProfileFiguresData(
             bookingWindows = listOf(rows[6].window, rows[7].window),
             downloadUnanswered = values[14] as Boolean,
             mondayAsked = (values[13] as Pair<*, *>).second != null,
+            // Their hours are one figure over both lists: one of them unread and the other empty is not "0 hours".
+            unread = MyProfileFiguresState.Unread(
+                leave = rows[4].notRead(),
+                hours = if (rows[6].items.isEmpty() && rows[7].items.isEmpty()) rows[6].notRead() ?: rows[7].notRead() else null,
+                tasks = rows[5].notRead(),
+            ),
         ))
         built.holidayYears?.let { years -> holidayYears.update { it + years } }
         return built.state

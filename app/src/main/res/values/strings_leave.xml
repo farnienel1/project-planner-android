@@ -71,4 +71,7 @@
         <item quantity="other">Annual leave booked for %1$d days.</item>
     </plurals>
     <string name="leave_book_error_title">Error</string>
+    <!-- Android's own (known issue #1227): the person's leave was not read, so no day can be checked against it. -->
+    <string name="leave_book_not_read">Your annual leave hasn\'t loaded yet, so these days can\'t be checked. Try again when it has.</string>
+    <string name="leave_book_not_read_offline">Your annual leave hasn\'t loaded on this phone. These days are checked against it before your request is sent.</string>
 </resources>

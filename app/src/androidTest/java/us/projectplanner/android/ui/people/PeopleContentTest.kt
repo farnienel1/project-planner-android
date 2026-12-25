@@ -34,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.PeopleFilterField
@@ -47,6 +48,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -924,5 +926,23 @@ class PeopleContentTest {
         rule.onNodeWithTag("operatives.deleteQuestion.retry").performClick()
         assertEquals(1, driver.askedAgain)
         rule.onNodeWithTag("operatives.deleteConfirm").assertDoesNotExist()
+    }
+
+    /** Known issue #1227: "0" and "Nobody yet" stood over people this phone had never read, without a signal. */
+    @Test fun peopleWhoWereNotReadAreNotNobody() {
+        val none = counts.mapValues { 0 }
+        var users by mutableStateOf(false)
+        rule.setContent {
+            WithSignal(online = false) {
+                if (users) ManageUsersContent(PageState.Ready(manage(rows = emptyList()).copy(counts = none), unread = NotRead.WAITING), {}, {}, {}, {})
+                else RosterContent(PageState.Ready(RosterUi(none, RosterSegment.Active, emptyList(), listEmpty = true), unread = NotRead.WAITING), "managers", {}, {}, {})
+            }
+        }
+        rule.onNodeWithTag("managers.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("managers.stat.active").assertDoesNotExist()
+        rule.runOnIdle { users = true }
+        rule.onNodeWithTag("manageUsers.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.count").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.segment.active").assertDoesNotExist()
     }
 }

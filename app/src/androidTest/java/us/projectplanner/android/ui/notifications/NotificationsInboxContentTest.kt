@@ -35,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.InboxRow
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.NotificationToggle
 import us.projectplanner.android.ui.feedback.FeedbackSettingsActions
 import us.projectplanner.android.ui.feedback.FeedbackSettingsUi
@@ -46,6 +47,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.offline.WithSignal
 
 @RunWith(AndroidJUnit4::class)
 class NotificationsInboxContentTest {
@@ -276,5 +278,12 @@ class NotificationsInboxContentTest {
         val times = PhoneCondition.entries.size
         assertEquals(times, backs)
         assertEquals(List(times) { "n1" }, opened)
+    }
+
+    /** Known issue #1227: an inbox this phone had never read was "No notifications". */
+    @Test fun anInboxThatWasNotReadIsNotAnEmptyOne() {
+        rule.setContent { WithSignal(online = false) { NotificationsInboxContent(AccountLoad.Ready(emptyList(), unread = NotRead.WAITING), "Europe/London", onBack = {}, onOpen = {}) } }
+        rule.onNodeWithTag("notifications.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("notifications.empty").assertDoesNotExist()
     }
 }

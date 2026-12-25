@@ -42,6 +42,8 @@ class MyProfileFiguresDataTest {
         var holidayWatches = 0
         val bookings = MutableStateFlow<Live?>(rows(window = monday))
         val managerBookings = MutableStateFlow<Live?>(rows(window = monday))
+        val leave = MutableStateFlow<Live?>(rows())
+        val tasks = MutableStateFlow<Live?>(rows())
         val needed = mutableListOf<List<String>>()
         val downloadUnanswered = MutableStateFlow(false)
         var downloadRetries = 0
@@ -51,8 +53,8 @@ class MyProfileFiguresDataTest {
                 users = MutableStateFlow(rows(figuresObj("id" to "u1", "email" to "ann@test.example"))),
                 operatives = MutableStateFlow(rows()),
                 managers = MutableStateFlow(rows()),
-                leave = MutableStateFlow(rows()),
-                tasks = MutableStateFlow(rows()),
+                leave = leave,
+                tasks = tasks,
                 bookings = bookings,
                 managerBookings = managerBookings,
                 downloadUnanswered = downloadUnanswered,
@@ -77,6 +79,22 @@ class MyProfileFiguresDataTest {
     }
 
     private fun TestScope.rig(engine: CannedFiguresEngine = CannedFiguresEngine()) = Rig(backgroundScope, engine)
+
+    /** Known issue #1227: a list this phone never read is not 0 hours, 0 tasks or a whole allowance left. */
+    @Test fun eachListThatWasNotReadIsNamed() = runTest {
+        val r = rig()
+        r.leave.value = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        r.tasks.value = Live.Rows(emptyList(), fromCache = true, failedSources = 1)
+        r.managerBookings.value = Live.Rows(emptyList(), fromCache = true, failedSources = 0, window = monday)
+        r.answerAll()
+        runCurrent()
+        assertEquals(MyProfileFiguresState.Unread(leave = NotRead.WAITING, hours = NotRead.WAITING, tasks = NotRead.FAILED), (r.state.value as MyProfileFiguresState.Ready).unread)
+        r.leave.value = rows()
+        r.tasks.value = rows()
+        r.managerBookings.value = rows(window = monday)
+        runCurrent()
+        assertEquals(MyProfileFiguresState.Unread(), (r.state.value as MyProfileFiguresState.Ready).unread)
+    }
 
     @Test fun answersOnceEverythingIsRead() = runTest {
         val r = rig()

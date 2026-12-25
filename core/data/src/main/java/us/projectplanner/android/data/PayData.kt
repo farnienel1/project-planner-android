@@ -162,7 +162,8 @@ import us.projectplanner.android.rulebook.timesheetPaymentRunPeriodsFromWindow
 sealed interface PayLoad<out T> {
     data object Loading : PayLoad<Nothing>
     data object RulesUnavailable : PayLoad<Nothing>
-    data class Ready<T>(val value: T, val offline: Boolean) : PayLoad<T>
+    /** [unread]: the page's own list has nothing in it and was not read ([NotRead]); only on the pages that say so. */
+    data class Ready<T>(val value: T, val offline: Boolean, val unread: NotRead? = null) : PayLoad<T>
 }
 
 /** The pay run containing the organisation's today (`activePaymentRunSummary` over `parseInvoicing`). */
@@ -2410,6 +2411,7 @@ class PayData(
                         defaultDay = if (b.today in start..end) b.today else start,
                     ),
                     offline = b.offline || offline,
+                    unread = items.notRead(),
                 )
             }
     }

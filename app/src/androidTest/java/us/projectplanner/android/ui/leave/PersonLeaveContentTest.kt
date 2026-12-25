@@ -38,6 +38,8 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.data.LeaveDayColours
+import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.ui.offline.WithSignal
 
 /** A Team person's leave calendar (A63) and the Annual leave report (A64), read only, from plain UI state. */
 @RunWith(AndroidJUnit4::class)
@@ -501,5 +503,13 @@ class PersonLeaveContentTest {
         scrollTo("personLeave.adjust.save")
         rule.onNodeWithTag("personLeave.adjust.preview.retry").performClick()
         assertEquals(2, asks)
+    }
+
+    /** Known issue #1227: a person's leave this phone had never read was "none", with the whole allowance left. */
+    @Test fun aPersonsLeaveThatWasNotReadIsNotNone() {
+        rule.setContent { WithSignal(online = false) { PersonLeaveContent(person().copy(unread = NotRead.WAITING), onBack = {}, onMonth = {}, onReport = {}) } }
+        rule.onNodeWithTag("personLeave.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.balance").assertDoesNotExist()
+        rule.onNodeWithTag("personLeave.month.title").assertDoesNotExist()
     }
 }
