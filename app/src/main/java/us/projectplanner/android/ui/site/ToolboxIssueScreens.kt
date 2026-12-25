@@ -169,7 +169,6 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
                         item { ChosenCard(p.chosen, actions::togglePerson) }
                     }
                     if (!pinned) item { SendFooter(form, p, sending, held = offline != null, actions::send) }
-                    item { Spacer(Modifier.height(24.dp)) }
                 }
             }
         }

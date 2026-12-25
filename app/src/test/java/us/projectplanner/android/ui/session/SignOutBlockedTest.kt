@@ -4,10 +4,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.offline.OfflineSyncControl
@@ -60,10 +62,28 @@ class SignOutBlockedTest {
         return OfflineSyncControl(store, replayer, MutableStateFlow(true), backgroundScope, alsoClear = { done += "drafts deleted" })
     }
 
+    /** The app's one sign-out, as `AppLockModule.provideOneSignOut` puts it together. */
+    private fun TestScope.oneSignOut(): OneSignOut {
+        val control = control()
+        return OneSignOut(backgroundScope) { chosen ->
+            control.clearOnSignOut(chosen)
+            done += "signed out"
+        }
+    }
+
     @Test fun theSiteAuditDraftsStayAndTheSignInPageSaysWhy() = runTest {
         val notice = SignedOutNotice()
-        signOutBlocked(SessionGate.TrialBlocked("One free trial"), notice, control()) { done += "signed out" }
+        val out = oneSignOut()
+        signOutBlocked(SessionGate.TrialBlocked("One free trial"), notice, out)
         assertEquals("One free trial", notice.message.value)
+        assertTrue("the app lock knows that it is on its way", out.running.value)
+        out.running.first { !it }
         assertEquals("no draft is deleted: nobody chose this", listOf("signed out"), done)
+    }
+
+    /** "Sign Out", and Delete my account after the server deleted the login. */
+    @Test fun oneThatSomebodyAskedForDeletesTheirDrafts() = runTest {
+        oneSignOut().finish()
+        assertEquals(listOf("drafts deleted", "signed out"), done)
     }
 }

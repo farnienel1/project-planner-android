@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.WindowInsets
@@ -31,20 +32,26 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.clients.ClientEditorContent
+import us.projectplanner.android.ui.clients.ClientEditorUi
+import us.projectplanner.android.ui.clients.PageGate
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.qualifications.LibraryUi
@@ -147,6 +154,16 @@ class KeyboardRoomTest {
         assertEquals(PAGES.associateWith { 32 }, spaceUnderTheLastRow())
         // iOS's 44 for a bar that stays, with 6 above and 6 under it.
         assertEquals(56f, rule.onNodeWithTag("stays.page").getUnclippedBoundsInRoot().top.value, 1f)
+    }
+
+    /** The page's own 32 under Delete and the 8 it has itself. Failed before: a form had 24 more, a foot of its own over the page's. */
+    @Test fun aFormHasOneFoot() {
+        show(keyboard = 0.dp, phone = Modifier.height(320.dp)) {
+            ClientEditorContent(ClientEditorUi("c1", JsonObject(emptyMap()), ClientInput("Acme Homes")), deleteGate = PageGate.Open)
+        }
+        rule.onNodeWithTag("clientEditor.page").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        rule.onNodeWithTag("clientEditor.delete").assertIsDisplayed()
+        assertEquals(40, (bottomOf("clientEditor.page") - bottomOf("clientEditor.delete")).value.roundToInt())
     }
 
     /** The tab bar stands on the three buttons, so the page above it makes no room for them. */

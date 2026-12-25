@@ -328,7 +328,6 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
                             expanded = ArrayList(if (key in expanded) expanded - key else expanded + key)
                         })
                     }
-                    item { Spacer(Modifier.padding(bottom = 24.dp)) }
                 }
             }
         }

@@ -335,8 +335,11 @@ class OrganizationData(
         emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.takeIf { it.isNotEmpty() || rows.serverAnswered } })
     }.distinctUntilChanged()
 
-    /** The people the users list does not give, as this company has them (null: no answer); [whole] once each has been asked for. */
-    private data class Unlisted(val people: List<PersonHere>?, val whole: Boolean)
+    /** Whom the users list does not give ([who]; null: no answer), worked out from [ask]. */
+    private data class UnlistedAnswer(val ask: UnlistedAsk, val who: UnlistedPeople?)
+
+    /** [who], as this company has them ([people]; null: no answer); [whole] once each has been asked for. */
+    private data class Unlisted(val who: UnlistedPeople?, val people: List<PersonHere>?, val whole: Boolean)
 
     /** The roster as read; [rows] null: the rulebook had no answer. [visitingIds], [whole]: as [StoredRoster] and [wholeRoster] say. */
     private data class RosterRead(val rows: PlannedRows?, val visitingIds: Set<String>, val whole: Boolean)
@@ -357,20 +360,25 @@ class OrganizationData(
     private fun listenTo(unlisted: UnlistedPeople, lineManagers: Flow<List<StoredDocument>?>): Flow<Unlisted> =
         combine(unlisted.roles.keys.map { id -> listener.listenDocument("users/$id") }) { it.toList() }
             .combine(lineManagers) { answers, records ->
-                val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted) ?: return@combine Unlisted(null, whole = true) }
+                val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted) ?: return@combine Unlisted(unlisted, null, whole = true) }
                 val laid = engine.withOrganizationLineManagers(people.map { it.document }, org, records.orEmpty())
-                    ?: return@combine Unlisted(null, whole = true)
+                    ?: return@combine Unlisted(unlisted, null, whole = true)
                 Unlisted(
+                    unlisted,
                     people.zip(laid) { person, document -> person.copy(document = document) },
                     whole = records != null && answers.all { it.documents.isNotEmpty() || it.serverAnswered },
                 )
             }
 
+    /** Null until its first value, so what is combined with it does not wait for it. */
+    private fun <T> Flow<T>.orNullFirst(): Flow<T?> = onStart<T?> { emit(null) }
+
     /**
      * Everyone on the company's roster as stored: the users documents that name it, and, each read by its id, the people
      * who are on it though theirs does not (somebody in two companies who opened the other one last; RULEBOOK §1 "Anchored
      * people", known issue #594), at their level and with their line manager here. The pages never wait for them, and one the
-     * server refuses or whose document is gone is left out, as on web.
+     * server refuses or whose document is gone is left out, as on web. Whole only for the people listed and the company's
+     * document as they now are: somebody who has just opened another company is off the users list and not yet asked for.
      */
     private val roster: Flow<RosterRead> = channelFlow {
         val listed = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
@@ -378,26 +386,30 @@ class OrganizationData(
             .shareIn(this, SharingStarted.Lazily, 1)
         val lineManagers = memberLineManagers.stateIn(this, SharingStarted.Eagerly, null)
         val organization = listener.listenOrganization(org).map { it.documents.firstOrNull()?.data }.filterNotNull().distinctUntilChanged()
-        val others = combine(listed, organization, ::Pair)
-            .mapLatestAgain(listener.retryAsks, { it == null }) { (rows, document) -> engine.unlistedPeople(org, rows.documents, document, session.uid) }
+            .shareIn(this, SharingStarted.Lazily, 1)
+        val answers = combine(listed, organization) { rows, document -> unlistedAsk(rows.documents, document) }
+            .mapLatestAgain(listener.retryAsks, { it.who == null }) { ask -> UnlistedAnswer(ask, engine.unlistedPeople(org, ask, session.uid)) }
+            .distinctUntilChanged()
+            .shareIn(this, SharingStarted.Lazily, 1)
+        val others = answers.map { it.who }
             .distinctUntilChanged()
             .flatMapLatest { unlisted ->
                 when {
-                    unlisted == null -> flowOf(Unlisted(null, whole = true))
-                    unlisted.roles.isEmpty() -> flowOf(Unlisted(emptyList(), whole = true))
+                    unlisted == null -> flowOf(Unlisted(null, null, whole = true))
+                    unlisted.roles.isEmpty() -> flowOf(Unlisted(unlisted, emptyList(), whole = true))
                     else -> listenTo(unlisted, lineManagers)
                 }
             }
-            .onStart { emit(Unlisted(emptyList(), whole = false)) }
+            .onStart { emit(Unlisted(null, emptyList(), whole = false)) }
             .distinctUntilChanged()
-        combine(listed, others) { rows, unlisted ->
+        combine(listed, organization.orNullFirst(), answers.orNullFirst(), others) { rows, document, answer, unlisted ->
             val people = unlisted.people ?: return@combine RosterRead(null, emptySet(), whole = true)
             val ids = rows.documents.mapTo(HashSet()) { it.id.lowercase() }
             val added = people.filterNot { it.document.id.lowercase() in ids }
             RosterRead(
                 if (added.isEmpty()) rows else rows.copy(documents = rows.documents + added.map { it.document }),
                 added.filter { it.visiting }.mapTo(LinkedHashSet()) { it.document.id },
-                unlisted.whole,
+                unlisted.whole && answer != null && document != null && answer.who == unlisted.who && answer.ask == unlistedAsk(rows.documents, document),
             )
         }.distinctUntilChanged().collect { send(it) }
     }.shareIn(scope, sharing, 1)

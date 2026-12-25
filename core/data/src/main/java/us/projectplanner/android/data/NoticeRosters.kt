@@ -79,7 +79,7 @@ class SessionNoticeRosters(
      * iOS. Null: no answer.
      */
     private suspend fun unlisted(org: String, listed: List<StoredDocument>, organization: JsonObject?, uid: String): List<StoredDocument>? {
-        val people = engine.unlistedPeople(org, listed, organization ?: return emptyList(), uid.ifEmpty { null }) ?: return null
+        val people = engine.unlistedPeople(org, unlistedAsk(listed, organization ?: return emptyList()), uid.ifEmpty { null }) ?: return null
         val here = people.roles.mapNotNull { (id, role) ->
             val person = read("users/$id") ?: return@mapNotNull null
             (engine.personHere(org, StoredDocument(id, person), role, people.creatorUserId) ?: return null).document
