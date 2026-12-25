@@ -29,7 +29,7 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 | #427 (batch 18) | Rulebooks 1.168.0 to 1.171.0 and the screens that waited for them: Weekly report, leave, catalogue figures, sub contractors, Change Super Admin; picture tests like the iPhone's |
 | #428 (batch 19) | Rulebook 1.172.0: My Profile, the file viewer, reminder lines in Notifications, role counts, Health & Safety search; the picture faults; nothing promises what isn't there |
 | #430 (batches 20 and 21) | Rulebooks 1.173.0 to 1.175.0: Leave settings, Job types, Not synced and Overtime are finished; timesheet saves, Cancel changes, a line manager's decisions in your own figures; qualifications of somebody without a staff row; what you typed on a deadline is kept; a second company's own bookings |
-| batch 22, this one | Rulebook 1.176.0; two people saving one task, firm or qualification both keep what they changed; a member whose own company is another one can be edited; the mobile number on Edit user; forms come back when the phone closed the app behind the camera; Cancel stays free while a form is saving; "Must finish first" on a deadline; Weekly report names who it could not get; Home's sizes and the cards' corners as the iPhone's; Try again on every page that says "Couldn't load the rules" |
+| batch 22, this one | Rulebook 1.176.0; two people saving one task, firm or qualification both keep what they changed; a member whose own company is another one can be edited; the mobile number on Edit user; forms come back when the phone closed the app behind the camera; Cancel stays free while a form is saving; "Must finish first" on a deadline; Weekly report names who it could not get; Home's sizes and the cards' corners as the iPhone's; Try again on every whole page that says "Couldn't load the rules" |
 
 ### What waits
 
@@ -49,7 +49,7 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 
 ### What the owner must do
 
-1. **Walk through the app on a real phone** with `docs/release/PHONE_WALKTHROUGH.md` (60 steps, one sitting). It closes about 26 items of the
+1. **Walk through the app on a real phone** with `docs/release/PHONE_WALKTHROUGH.md` (63 steps, one sitting). It closes about 26 items of the
    launch checklist, the seven core flows included. One real push message must arrive on that phone too.
 2. **Switch Crashlytics on, then Play Console and Firebase:** `docs/release/RELEASE_GUIDE.md` (O1 to O8), with the Data safety answers in
    `docs/release/PLAY_DATA_SAFETY.md` and the store words and pictures in `PLAY_STORE_LISTING.md` and `play/`. The upload key is made and
