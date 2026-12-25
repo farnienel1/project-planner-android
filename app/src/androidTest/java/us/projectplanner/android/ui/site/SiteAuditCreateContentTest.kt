@@ -4,6 +4,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.ui.assertUsable
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -165,7 +167,6 @@ class SiteAuditCreateContentTest {
         scroll("siteAuditItems", "siteAuditItems.tip")
         rule.assertFamilyTile("siteAuditItems.tip", PPFamily.Trade, 31.dp)
         rule.onNodeWithText("Photos get auto-timestamped so the PDF shows when each was taken.").assertExists()
-        scroll("siteAuditItems", "siteAuditItems.preview")
         rule.onNodeWithTag("siteAuditItems.preview").assertIsNotEnabled()
         scroll("siteAuditItems", "siteAuditItems.add")
         rule.onNodeWithTag("siteAuditItems.add").performClick()
@@ -183,7 +184,6 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithText("Taken", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("siteAuditItems.row.i2").performClick()
         rule.onNodeWithTag("siteAuditItems.row.i2.delete", useUnmergedTree = true).performClick()
-        scroll("siteAuditItems", "siteAuditItems.preview")
         rule.onNodeWithTag("siteAuditItems.preview").assertIsEnabled().performClick()
         assertEquals(listOf("new", "open i2", "remove i2", "next"), r.asked)
     }
@@ -209,15 +209,30 @@ class SiteAuditCreateContentTest {
         assertEquals("", r.ui.item!!.title)
         rule.onNodeWithTag("siteAuditItem.field.title.clear", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("siteAuditItem.field.title").performTextInput("Door")
-        scroll("siteAuditItem", "siteAuditItem.save")
         rule.onNodeWithTag("siteAuditItem.save").assertIsNotEnabled()
         rule.runOnIdle { r.ui = r.ui.copy(item = r.ui.item!!.copy(photo = "i1.photo"), itemReady = true) }
-        scroll("siteAuditItem", "siteAuditItem.save")
         rule.onNodeWithTag("siteAuditItem.save").performClick()
-        // The bar scrolls with the page, and Save is below the tall picture.
-        scroll("siteAuditItem", "siteAuditItem.cancel")
         rule.onNodeWithTag("siteAuditItem.cancel").performClick()
         assertEquals(listOf("save", "close"), r.asked)
+    }
+
+    /** The iPhone's bar stays on each step: at the end of the page Next, Preview and an item's Save are still there. */
+    @Test fun nextPreviewAndSaveStayInSightDownThePage() {
+        val pages = listOf(
+            Triple(base, "siteAuditCreate" to "siteAuditCreate.visibility", "siteAuditCreate.next"),
+            Triple(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = (1..12).map { item.copy(id = "i$it") })), "siteAuditItems" to "siteAuditItems.row.i12", "siteAuditItems.preview"),
+            Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem" to "siteAuditItem.field.annotations", "siteAuditItem.save"),
+        )
+        val r = Recorder(base)
+        rule.setContent { Box(Modifier.height(400.dp)) { SiteAuditCreateContent(r.ui, r, onClose = {}) } }
+        for ((ui, end, button) in pages) {
+            rule.runOnIdle { r.ui = ui }
+            rule.waitForIdle()
+            scroll(end.first, end.second)
+            rule.onNodeWithTag(end.second).assertIsDisplayed()
+            rule.onNodeWithTag(button).assertIsDisplayed().performClick()
+        }
+        assertEquals(listOf("next", "next", "save"), r.asked)
     }
 
     /** A photo taken again: Save waits for it, and the page says so. */
@@ -225,11 +240,9 @@ class SiteAuditCreateContentTest {
         val r = show(base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "i1.photo"), itemReady = true, photosComing = listOf(item.id)))
         scroll("siteAuditItem", "siteAuditItem.photoComing")
         rule.onNodeWithTag("siteAuditItem.photoComing").assertTextEquals("Preparing…")
-        scroll("siteAuditItem", "siteAuditItem.save")
         rule.onNodeWithTag("siteAuditItem.save").assertIsNotEnabled()
         rule.runOnIdle { r.ui = r.ui.copy(photosComing = emptyList()) }
         rule.onNodeWithTag("siteAuditItem.photoComing").assertDoesNotExist()
-        scroll("siteAuditItem", "siteAuditItem.save")
         rule.onNodeWithTag("siteAuditItem.save").assertIsEnabled()
     }
 
@@ -419,21 +432,21 @@ class SiteAuditCreateContentTest {
         val pages = listOf(
             Triple(base, "siteAuditCreate", "siteAuditCreate.visibility"),
             Triple(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item))), "siteAuditItems", "siteAuditItems.row.i1"),
-            Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem", "siteAuditItem.save"),
+            Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem", "siteAuditItem.field.annotations"),
             Triple(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item))), "siteAuditPreview", "siteAuditPreview.submit"),
             Triple(base.copy(step = SiteAuditStep.Submitted), "siteAuditSubmitted", "siteAuditSubmitted.done"),
         )
         var page by mutableStateOf(pages.first())
-        val bar = mapOf("siteAuditCreate" to "siteAuditCreate.next", "siteAuditItems" to "siteAuditItems.preview", "siteAuditItem" to "siteAuditItem.cancel")
+        val bar = mapOf("siteAuditCreate" to listOf("siteAuditCreate.next"), "siteAuditItems" to listOf("siteAuditItems.preview"), "siteAuditItem" to listOf("siteAuditItem.cancel", "siteAuditItem.save"))
         rule.showUnderEachCondition(content = { SiteAuditCreateContent(page.first, Recorder(page.first), onClose = {}, sending = SiteAuditSendState.NotSent("No connection")) }) {
             pages.forEach { shown ->
                 rule.runOnIdle { page = shown }
                 rule.waitForIdle()
                 val (_, name, last) = shown
-                // The bar is the top of the list, and two of the pages are one list: the one before may have left it scrolled.
-                bar[name]?.let { scroll(name, it); rule.onNodeWithTag(it).assertIsDisplayed() }
                 scroll(name, last)
                 rule.onNodeWithTag(last).assertIsDisplayed()
+                // The bar stays over the page: there at its end too.
+                bar[name]?.forEach { rule.onNodeWithTag(it).assertIsDisplayed(); rule.assertTextsNotCut(it) }
             }
         }
     }

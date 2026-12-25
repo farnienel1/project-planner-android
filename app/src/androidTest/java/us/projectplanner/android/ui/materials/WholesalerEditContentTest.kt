@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -124,6 +128,24 @@ class WholesalerEditContentTest {
         // One contact: no Remove; a new firm has no Delete.
         rule.onNodeWithTag("wholesalerEditor.contact.n1.more").assertDoesNotExist()
         rule.onNodeWithTag("wholesalerEditor.delete").assertDoesNotExist()
+    }
+
+    /** The iPhone's bar stays: past every contact, at Delete, Save is still there. */
+    @Test fun saveStaysInSightDownTheSheet() {
+        var saves = 0
+        rule.setContent {
+            Box(Modifier.height(300.dp)) {
+                WholesalerEditorContent(
+                    WholesalerEditorUi("w2", bolt, checked = bolt), onCancel = {}, onSave = { saves++ }, onChange = {}, onContact = {}, onAddContact = {},
+                    onMakePrimary = {}, onRemoveContact = {}, onDelete = {}, onRetry = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.delete"))
+        rule.onNodeWithTag("wholesalerEditor.delete").assertIsDisplayed()
+        rule.onNodeWithTag("wholesalerEditor.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("wholesalerEditor.save").assertIsDisplayed().performClick()
+        assertEquals(1, saves)
     }
 
     @Test fun anEditSheetsContactsPrimaryRemoveAndDelete() {

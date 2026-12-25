@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.clients
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -196,6 +200,28 @@ class ClientEditContentTest {
             rule.onNodeWithTag("jobTypes.delete.$name").performClick()
         }
         assertEquals(listOf("CAT A", "Heritage"), removed)
+    }
+
+    /** The iPhone's header and bar are over the list: down a long one "Add Job Type" is still there. */
+    @Test fun addStaysInSightDownTheJobTypes() {
+        var adds = 0
+        val many = PageState.Ready((1..30).map { "Type $it" })
+        rule.setContent { Box(Modifier.height(400.dp)) { JobTypesContent(many, {}, onAdd = { adds++ }) } }
+        rule.onNodeWithTag("jobTypes.page").performScrollToNode(hasTestTag("jobTypes.more.Type 30"))
+        rule.onNodeWithTag("jobTypes.more.Type 30").assertIsDisplayed()
+        rule.onNodeWithTag("jobTypes.count").assertIsDisplayed()
+        rule.onNodeWithTag("jobTypes.add").assertIsDisplayed().performClick()
+        assertEquals(1, adds)
+    }
+
+    /** iOS `AddJobTypeView`'s Done is in the bar, which stays. */
+    @Test fun doneStaysInSightDownTheNewJobType() {
+        var done = 0
+        rule.setContent { Box(Modifier.height(200.dp)) { AddJobTypeContent(JobTypesEditUi(adding = "Roofing"), onDone = { done++ }) } }
+        rule.onNodeWithTag("addJobType.page").performScrollToNode(hasTestTag("addJobType.create"))
+        rule.onNodeWithTag("addJobType.create").assertIsDisplayed()
+        rule.onNodeWithTag("addJobType.done").assertIsDisplayed().performClick()
+        assertEquals(1, done)
     }
 
     @Test fun offlineJobTypesSayWhyAndStayGrey() {

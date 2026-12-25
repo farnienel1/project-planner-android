@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.qualifications
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -190,9 +193,20 @@ class QualificationsContentTest {
             ui = edit
             rule.waitForIdle()
             for (tag in listOf("name", "note", "delete", "deleteNote", "message")) reach("qualificationEntry", tag).assertUsable()
-            // The bar scrolls with the page: back up to it.
-            for (tag in listOf("cancel", "save")) reach("qualificationEntry", tag).assertUsable()
+            // The bar stays over the page: there without going back up.
+            for (tag in listOf("cancel", "save")) rule.onNodeWithTag("qualificationEntry.$tag").assertUsable()
         }
+    }
+
+    /** The iPhone's bar stays: at the end of the form Save is still there. */
+    @Test fun saveStaysInSightDownTheEntryForm() {
+        val actions = EntryRecorder()
+        val ui = LibraryEntryUi(entry = ecs.copy(detail = "Electrical · JIB · EL-ECS"), name = "ECS Gold Card", canSave = true)
+        rule.setContent { Box(Modifier.height(240.dp)) { LibraryEntryContent(ui, actions) } }
+        reach("qualificationEntry", "deleteNote").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationEntry.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationEntry.save").assertIsDisplayed().performClick()
+        assertEquals(listOf("save"), actions.done)
     }
 
     // MARK: - The form
@@ -242,6 +256,23 @@ class QualificationsContentTest {
             listOf("expires Q1 false", "upload Q1", "expires Q2 true", "view https://files.test/ipaf.pdf", "removeCertificate Q2", "remove Q2", "add", "add"),
             actions.calls,
         )
+    }
+
+    /** The iPhone's bar stays, on your own list and on somebody else's: under the last one Save is still there. */
+    @Test fun saveStaysInSightDownTheList() {
+        val actions = Recorder()
+        var mine by mutableStateOf(true)
+        rule.setContent {
+            Box(Modifier.height(400.dp)) { MyQualificationsContent(listed(form(gold, ipaf).copy(hasChanges = true)), onBack = {}, mine = mine, actions = actions) }
+        }
+        for (page in listOf("myQualifications", "personQualifications")) {
+            mine = page == "myQualifications"
+            rule.waitForIdle()
+            reach(page, "add").assertIsDisplayed()
+            rule.onNodeWithTag("$page.cancel").assertIsDisplayed()
+            rule.onNodeWithTag("$page.save").assertIsDisplayed().performClick()
+        }
+        assertEquals(listOf("save", "save"), actions.calls)
     }
 
     @Test fun theDayIsPickedOnTheOrganisationsCalendar() {
@@ -423,10 +454,22 @@ class QualificationsContentTest {
         rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals("No qualification templates yet. Ask someone who can manage qualifications to add them.")
     }
 
+    /** The iPhone's bar stays: down a long library Done is still there. */
+    @Test fun doneStaysInSightDownThePicker() {
+        var done = 0
+        val many = (1..30).map { LibraryRowUi("Q$it", "Qualification $it", "JIB") }
+        rule.setContent { Box(Modifier.height(400.dp)) { QualificationPickerContent(QualificationPickerUi(library(many, total = 30), emptySet(), "", keeper), {}, {}, {}, { done++ }) } }
+        reach("qualificationPicker", "row.Q30").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationPicker.add").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationPicker.done").assertIsDisplayed().performClick()
+        assertEquals(1, done)
+    }
+
     @Test fun thePickerFitsEveryPhone() {
         val ui = QualificationPickerUi(library(), setOf("Q1"), "", LibraryKeeperUi(allowed = true, enabled = true, message = "Connect to the internet to change this"))
         rule.showUnderEachCondition(content = { QualificationPickerContent(ui, {}, {}, {}, {}) }) { _ ->
-            for (tag in listOf("done", "add", "message", "hint", "row.Q1")) reach("qualificationPicker", tag).assertUsable()
+            for (tag in listOf("message", "hint", "row.Q1")) reach("qualificationPicker", tag).assertUsable()
+            for (tag in listOf("done", "add")) rule.onNodeWithTag("qualificationPicker.$tag").assertUsable()
         }
     }
 
@@ -552,8 +595,8 @@ class QualificationsContentTest {
                 mine = page == "myQualifications"
                 rule.waitForIdle()
                 for (tag in listOf("problem", "row.Q1.expires.yes", "row.Q1.expiry", "row.Q1.upload", "row.Q2.view", "row.Q2.removeCertificate", "add")) reach(page, tag).assertUsable()
-                // The bar scrolls with the page, as on every page: back up to it.
-                for (tag in bar) reach(page, tag).assertUsable()
+                // The bar stays over the page: there without going back up.
+                for (tag in bar) rule.onNodeWithTag("$page.$tag").assertUsable()
             }
         }
     }

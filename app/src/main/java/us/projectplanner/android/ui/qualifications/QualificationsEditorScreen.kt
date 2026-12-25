@@ -291,6 +291,8 @@ internal fun MyQualificationsContent(
         title = stringResource(if (mine) R.string.my_qualifications_title else R.string.qualifications_title),
         tag = tag,
         onBack = if (mine) back else null,
+        // The iPhone's Save is in its bar, and the title and the two tabs under it stay as well (QualificationsManagementView.swift:45).
+        barStays = true,
         actions = {
             // iOS `line.3.horizontal.decrease.circle`: "Filter list".
             if (form != null) IconButton(onClick = { filtering = true }, modifier = Modifier.testTag("$tag.filter")) {
@@ -502,7 +504,7 @@ internal fun QualificationPickerContent(
     // Its own window, which Android does not make smaller for the keyboard: the list ends above it (the search is at its top).
     Box(Modifier.imePadding(), propagateMinConstraints = true) {
         PPPage(
-            plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null,
+            plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null, barStays = true,
             actions = {
                 TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
                 if (ui.keeper.allowed) {

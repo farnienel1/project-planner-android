@@ -229,6 +229,7 @@ internal fun CatalogueEditorContent(
         tag = "catalogueEditor",
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("catalogueEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)

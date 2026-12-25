@@ -117,6 +117,7 @@ internal fun WholesalerEditorContent(
         tag = "wholesalerEditor",
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, enabled = !ui.deleting, modifier = Modifier.testTag("wholesalerEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
